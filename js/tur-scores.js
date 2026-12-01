@@ -32,6 +32,7 @@
     warSearch: '',
     // Certificate state
     certSearch: '',
+    certSourceKey: '',
     selectedRow: null,
     selectedIsExternalCert: false,
     photoImg: null,
@@ -111,7 +112,7 @@
     }
   }
 
-  function openCertFromRecord(App, certRow) {
+  function openCertFromRecord(App, certRow, sourceKey = '') {
     if (!certRow) return;
     const chk = C.isCertEligible(certRow.event, certRow);
     if (!chk.ok) {
@@ -120,8 +121,22 @@
     }
     S.selectedRow = certRow;
     S.selectedIsExternalCert = true;
+    if (sourceKey) {
+      S.certSourceKey = sourceKey;
+    } else if (String(certRow.event?.eventId || '').startsWith('HIS-EV-')) {
+      const dStr = String(certRow.event?.raceStart || '').slice(0, 10) || '-';
+      S.certSourceKey = `HIS::${dStr}::${certRow.event?.nameZh || ''}`;
+    } else if (certRow.event?.eventId) {
+      S.certSourceKey = `EV::${certRow.event.eventId}`;
+    }
+    loadCertConfigForEvent(certRow.event);
     App.State.scoreSubTab = 'cert';
-    App.renderAll();
+    if (App.switchView) App.switchView('scores');
+    else App.renderAll();
+    setTimeout(() => {
+      const cv = $('#scCertCanvas');
+      if (cv && cv.scrollIntoView) cv.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
   }
 
   function renderScoresView(App) {
@@ -139,7 +154,7 @@
     if (tab === 'live') renderLiveTab(App, box, data);
     else if (tab === 'history') renderHistoryTab(App, box, unifiedHistory);
     else if (tab === 'warriors') renderWarriorsTab(App, box, unifiedHistory);
-    else if (tab === 'cert') renderCertTab(App, box, data);
+    else if (tab === 'cert') renderCertTab(App, box, data, unifiedHistory);
   }
 
   /* --------------------------------------------------------------------------
@@ -677,7 +692,9 @@
     $$('[data-sc-his-cert]').forEach((b) => {
       b.onclick = () => {
         const rec = all.find((x) => x.recordId === b.dataset.scHisCert);
-        if (rec) openCertFromRecord(App, rec.certRow);
+        if (!rec) return;
+        const srcKey = rec.source === 'history' ? `HIS::${rec.eventDate}::${rec.eventName}` : (rec.certRow?.event?.eventId ? `EV::${rec.certRow.event.eventId}` : '');
+        openCertFromRecord(App, rec.certRow, srcKey);
       };
     });
   }
@@ -829,7 +846,9 @@
     $$('[data-sc-war-cert]').forEach((b) => {
       b.onclick = () => {
         const rec = all.find((x) => x.recordId === b.dataset.scWarCert);
-        if (rec) openCertFromRecord(App, rec.certRow);
+        if (!rec) return;
+        const srcKey = rec.source === 'history' ? `HIS::${rec.eventDate}::${rec.eventName}` : (rec.certRow?.event?.eventId ? `EV::${rec.certRow.event.eventId}` : '');
+        openCertFromRecord(App, rec.certRow, srcKey);
       };
     });
   }
@@ -888,51 +907,111 @@
     });
   }
 
-  function renderCertTab(App, box, data) {
+  function renderCertTab(App, box, data, unifiedHistory = []) {
     C.ensureCertFonts();
-    let ev = ensureActiveEvent(data);
-    if (!S.selectedIsExternalCert && ev && ev.status !== 'finished') {
-      const fin = data.events.find((e) => e.status === 'finished');
-      if (fin) { ev = fin; S.activeEventId = fin.eventId; }
+
+    // 彙整所有可印證書來源：1. 系統內活動（已結案優先） 2. 歷年匯入完賽場次
+    const liveSources = [...(data.events || [])]
+      .sort((a, b) => (a.status === 'finished' ? -1 : 1) - (b.status === 'finished' ? -1 : 1))
+      .map((e) => ({
+        key: `EV::${e.eventId}`,
+        kind: 'live',
+        event: e,
+        label: `[${e.status === 'finished' ? '已結案' : '進行中'}] ${e.nameZh}`
+      }));
+
+    const hisMap = new Map();
+    (unifiedHistory || []).filter((h) => h.source === 'history' && h.canCert && h.certRow).forEach((h) => {
+      const k = `HIS::${h.eventDate}::${h.eventName}`;
+      if (!hisMap.has(k)) {
+        hisMap.set(k, {
+          key: k,
+          kind: 'history',
+          event: h.certRow.event,
+          label: `[歷年] ${h.eventDate} ${h.eventName}`,
+          rows: []
+        });
+      }
+      hisMap.get(k).rows.push(h.certRow);
+    });
+    const hisSources = [...hisMap.values()];
+    const allSources = [...liveSources, ...hisSources];
+
+    // 決定目前顯示的場次來源（若由「歷年成績」或「八百壯士」點擊進來，優先鎖定該場次，絕不因無即時活動而顯示空白）
+    let activeSrc = null;
+    if (S.certSourceKey) {
+      activeSrc = allSources.find((src) => src.key === S.certSourceKey) || null;
     }
-    if (!ev) {
-      box.innerHTML = '<div class="bg-slate-900 text-slate-300 p-10 rounded-2xl text-center">尚無可列印證書之活動。</div>';
+    if (!activeSrc && S.selectedIsExternalCert && S.selectedRow?.event) {
+      const evObj = S.selectedRow.event;
+      const dStr = String(evObj.raceStart || '').slice(0, 10) || '-';
+      activeSrc = allSources.find((src) => src.key === `HIS::${dStr}::${evObj.nameZh}`)
+        || allSources.find((src) => src.kind === 'history' && src.event?.nameZh === evObj.nameZh)
+        || allSources.find((src) => src.key === `EV::${evObj.eventId}`)
+        || {
+          key: `HIS::${dStr}::${evObj.nameZh || '歷年賽事'}`,
+          kind: 'history',
+          event: evObj,
+          label: `[歷年] ${dStr} ${evObj.nameZh || '歷年賽事'}`,
+          rows: [S.selectedRow]
+        };
+      if (!allSources.some((x) => x.key === activeSrc.key)) allSources.unshift(activeSrc);
+    }
+    if (!activeSrc) {
+      activeSrc = liveSources.find((s) => s.event.status === 'finished') || hisSources[0] || liveSources[0] || null;
+    }
+
+    if (!activeSrc) {
+      box.innerHTML = '<div class="bg-slate-900 text-slate-300 p-10 rounded-2xl text-center">尚無可列印證書之活動或歷年完賽紀錄。</div>';
       return;
     }
-    const rows = C.computeLeaderboard({
-      event: ev, categories: data.categories, stations: data.stations,
-      participants: data.participants, timingLogs: data.timingLogs
-    });
-    const eligAll = rows.filter((r) => C.isCertEligible(ev, r).ok);
-    if (!S.selectedIsExternalCert && (!S.selectedRow || !eligAll.some((x) => x.participant.participantId === S.selectedRow.participant?.participantId))) {
+    S.certSourceKey = activeSrc.key;
+    if (activeSrc.kind === 'live') S.activeEventId = activeSrc.event.eventId;
+
+    let eligAll = [];
+    if (activeSrc.kind === 'history') {
+      eligAll = activeSrc.rows || [];
+    } else {
+      const rows = C.computeLeaderboard({
+        event: activeSrc.event, categories: data.categories, stations: data.stations,
+        participants: data.participants, timingLogs: data.timingLogs
+      });
+      eligAll = rows.filter((r) => C.isCertEligible(activeSrc.event, r).ok);
+    }
+
+    const rowKey = (r) => String(r?.participant?.participantId || `${r?.participant?.bibNumber || ''}_${r?.participant?.name || ''}`);
+    if (!S.selectedRow || (!S.selectedIsExternalCert && !eligAll.some((x) => rowKey(x) === rowKey(S.selectedRow)))) {
       S.selectedRow = eligAll[0] || null;
     }
+    const ev = S.selectedRow?.event || activeSrc.event;
     if (!S.overrideLayout) loadCertConfigForEvent(ev);
 
     const q = (S.certSearch || '').trim().toUpperCase();
-    const filteredList = eligAll.filter((r) => !q || `${r.participant.bibNumber} ${r.participant.name}`.toUpperCase().includes(q));
+    const filteredList = eligAll.filter((r) => !q || `${r.participant?.bibNumber || ''} ${r.participant?.name || ''} ${r.category?.name || ''}`.toUpperCase().includes(q));
     const isCustom = S.certMode === 'custom_runner';
 
     box.innerHTML = `
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 shadow-lg border border-slate-800 text-xs">
         <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-          <div class="font-black text-sm text-amber-400">🔍 選擇已結案活動與完賽選手</div>
+          <div class="font-black text-sm text-amber-400">🔍 選擇完賽活動與選手（含歷年成績）</div>
           <select id="scCertEvSel" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-amber-300 font-bold">
-            ${data.events.map((e) => `<option value="${e.eventId}" ${e.eventId === ev.eventId ? 'selected' : ''}>[${e.status === 'finished' ? '已結案' : '進行中'}] ${C.escapeHtml(e.nameZh)}</option>`).join('')}
+            ${allSources.map((src) => `<option value="${C.escapeHtml(src.key)}" ${src.key === activeSrc.key ? 'selected' : ''}>${C.escapeHtml(src.label)}</option>`).join('')}
           </select>
-          <input id="scCertSearch" type="text" value="${C.escapeHtml(S.certSearch)}" placeholder="搜尋號碼布或姓名" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+          <input id="scCertSearch" type="text" value="${C.escapeHtml(S.certSearch)}" placeholder="搜尋號碼布 / 姓名 / 組別" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white" />
           <div class="divide-y divide-slate-800 max-h-[440px] overflow-y-auto">
             ${filteredList.map((r) => {
-              const act = !S.selectedIsExternalCert && S.selectedRow?.participant?.participantId === r.participant.participantId;
+              const rk = rowKey(r);
+              const act = S.selectedRow && rowKey(S.selectedRow) === rk;
+              const timeStr = r.finishTimeText || C.formatDuration(r.elapsedSec);
               return `
-                <button type="button" data-sc-pick-cert="${r.participant.participantId}" class="w-full text-left py-2.5 px-2.5 rounded-xl flex justify-between ${act ? 'bg-amber-500/20 border border-amber-400/50' : 'hover:bg-slate-800'}">
+                <button type="button" data-sc-pick-cert="${C.escapeHtml(rk)}" class="w-full text-left py-2.5 px-2.5 rounded-xl flex justify-between ${act ? 'bg-amber-500/20 border border-amber-400/50' : 'hover:bg-slate-800'}">
                   <div>
-                    <div class="font-bold text-white">#${r.overallRank} ${C.escapeHtml(r.participant.bibNumber)} ${C.escapeHtml(r.participant.name)}</div>
-                    <div class="text-[10px] text-slate-400">${C.escapeHtml(r.category.name)} · ${r.totalDistanceKm} km</div>
+                    <div class="font-bold text-white">${r.overallRank && r.overallRank !== '-' ? `#${r.overallRank} ` : ''}${C.escapeHtml(r.participant?.bibNumber || '')} ${C.escapeHtml(r.participant?.name || '')}</div>
+                    <div class="text-[10px] text-slate-400">${C.escapeHtml(r.category?.name || '')}${r.totalDistanceKm > 0 ? ` · ${C.formatDistanceKm(r.totalDistanceKm)} km` : ''}</div>
                   </div>
-                  <div class="mono font-bold text-emerald-400">${C.formatDuration(r.elapsedSec)}</div>
+                  <div class="mono font-bold text-emerald-400">${C.escapeHtml(timeStr)}</div>
                 </button>`;
-            }).join('') || '<p class="text-slate-500 text-center py-6">此場尚無已結案完賽選手（亦可從「歷年成績」或「八百壯士」列尾直點 🏆 證書）</p>'}
+            }).join('') || '<p class="text-slate-500 text-center py-6">此場尚無可列印證書之完賽選手（請切換上方活動下拉選單，或從「歷年成績」點擊 🏆 列印/下載）</p>'}
           </div>
         </div>
 
@@ -994,17 +1073,28 @@
         </div>
       </div>`;
 
-    $('#scCertEvSel').onchange = (e) => { S.activeEventId = e.target.value; S.selectedIsExternalCert = false; loadCertConfigForEvent(data.events.find((x) => x.eventId === S.activeEventId)); renderCertTab(App, box, data); };
-    C.bindFastInput($('#scCertSearch'), (e) => { S.certSearch = e.target.value; renderCertTab(App, box, data); }, 150);
+    $('#scCertEvSel').onchange = (e) => {
+      S.certSourceKey = e.target.value;
+      S.selectedIsExternalCert = false;
+      S.selectedRow = null;
+      const picked = allSources.find((x) => x.key === S.certSourceKey);
+      if (picked) {
+        if (picked.kind === 'live') S.activeEventId = picked.event.eventId;
+        loadCertConfigForEvent(picked.event);
+      }
+      renderCertTab(App, box, data, unifiedHistory);
+    };
+    C.bindFastInput($('#scCertSearch'), (e) => { S.certSearch = e.target.value; renderCertTab(App, box, data, unifiedHistory); }, 150);
     $$('[data-sc-pick-cert]').forEach((b) => {
       b.onclick = () => {
-        S.selectedRow = eligAll.find((r) => r.participant.participantId === b.dataset.scPickCert) || null;
-        S.selectedIsExternalCert = false;
-        renderCertTab(App, box, data);
+        const found = eligAll.find((r) => rowKey(r) === b.dataset.scPickCert) || null;
+        S.selectedRow = found;
+        S.selectedIsExternalCert = activeSrc.kind === 'history';
+        renderCertTab(App, box, data, unifiedHistory);
       };
     });
-    $('#btnScModeOff').onclick = () => { S.certMode = 'official'; renderCertTab(App, box, data); };
-    $('#btnScModeCus').onclick = () => { S.certMode = 'custom_runner'; renderCertTab(App, box, data); };
+    $('#btnScModeOff').onclick = () => { S.certMode = 'official'; renderCertTab(App, box, data, unifiedHistory); };
+    $('#btnScModeCus').onclick = () => { S.certMode = 'custom_runner'; renderCertTab(App, box, data, unifiedHistory); };
     $('#scOrient').onchange = (e) => { S.overrideOrient = e.target.value; drawCertNow(ev); };
     $('#scLayout').onchange = (e) => { S.overrideLayout = e.target.value; drawCertNow(ev); };
     $('#scPalette').onchange = (e) => { S.overridePalette = e.target.value; drawCertNow(ev); };
@@ -1034,7 +1124,7 @@
       const chk = C.isCertEligible(S.selectedRow?.event || ev, S.selectedRow);
       if (!chk.ok) return App.toast(`🔒 ${chk.reason}`, 'warn');
       const a = document.createElement('a');
-      a.download = `TUR_Cert_${S.selectedRow?.participant?.bibNumber || 'FINISHER'}.png`;
+      a.download = `TUR_Cert_${S.selectedRow?.participant?.bibNumber || S.selectedRow?.participant?.name || 'FINISHER'}.png`;
       a.href = cv.toDataURL('image/png', 1.0);
       a.click();
     };
@@ -1046,13 +1136,18 @@
       if (global.jspdf?.jsPDF) {
         const pdf = new global.jspdf.jsPDF({ orientation: orient, unit: 'mm', format: 'a4' });
         pdf.addImage(cv.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, orient === 'portrait' ? 210 : 297, orient === 'portrait' ? 297 : 210);
-        pdf.save(`TUR_Cert_${S.selectedRow?.participant?.bibNumber || 'FINISHER'}.pdf`);
+        pdf.save(`TUR_Cert_${S.selectedRow?.participant?.bibNumber || S.selectedRow?.participant?.name || 'FINISHER'}.pdf`);
       } else {
         window.print();
       }
     };
 
     drawCertNow(ev);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if ($('#scCertCanvas') === cv) drawCertNow(ev);
+      }).catch(() => {});
+    }
   }
 
   global.TurScores = { renderScoresView, openCertFromRecord };

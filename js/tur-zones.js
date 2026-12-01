@@ -5378,6 +5378,7 @@
    * -------------------------------------------------------------------------- */
   let pendingHistoryPreview = [];
   let pendingHisRawMatrix = null;
+  let pendingHisColSummary = '';
   const z4Filter = { year: 'all', eventName: 'all', onlyW800: false, q: '' };
 
   function renderZone4(App) {
@@ -5475,6 +5476,7 @@
             <div>
               <div class="font-black text-amber-950 text-sm">🛡️ 2. 預覽核對與八百壯士標示（共 ${pendingHistoryPreview.length} 筆｜FINISH 可印證書：${prevFinishCnt} 筆${prevWarnCnt ? `｜⚠️ 格式警示：${prevWarnCnt} 筆` : ''}）</div>
               <div class="text-[11px] text-amber-900 mt-0.5">🔒 身分證字號已完成雜湊歸併並於預覽隱匿｜已標示八百壯士：<b class="text-rose-700 mono">${prevW800Cnt} / ${pendingHistoryPreview.length}</b> 人</div>
+              ${pendingHisColSummary ? `<div class="text-[11px] text-slate-700 mt-1 mono bg-white/80 px-2 py-1 rounded border border-amber-300">🧭 欄位偵測：${C.escapeHtml(pendingHisColSummary)}</div>` : ''}
             </div>
             <button type="button" id="btnHisConfirmCommit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">✅ 3. 確認存檔匯入</button>
           </div>
@@ -5590,7 +5592,10 @@
                       ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black">🏅 本場為八百壯士（${g.w800} 人）</span>`
                       : (g.w800 > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black">🏅 含八百壯士 ${g.w800} 人</span>` : '<span class="text-slate-400">一般場次</span>')}</td>
                     <td class="p-2 text-right whitespace-nowrap">
-                      <button type="button" data-his-del-event-date="${C.escapeHtml(g.eventDate)}" data-his-del-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 刪除整場</button>
+                      <div class="inline-flex items-center gap-1">
+                        <button type="button" data-his-rename-event-date="${C.escapeHtml(g.eventDate)}" data-his-rename-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-bold">✏️ 改名</button>
+                        <button type="button" data-his-del-event-date="${C.escapeHtml(g.eventDate)}" data-his-del-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 刪除整場</button>
+                      </div>
                     </td>
                   </tr>`).join('') || '<tr><td colspan="5" class="p-5 text-center text-slate-400">尚未匯入任何歷年活動</td></tr>'}
               </tbody>
@@ -5755,9 +5760,24 @@
       }
       const rawMatrix = pendingHisRawMatrix && pendingHisRawMatrix.length
         ? pendingHisRawMatrix
-        : raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((ln) => ln.split(/,|\t/).map((s) => s.replace(/^"|"$/g, '').trim()));
-      const { items, hasHeader } = await C.parseHistory13Rows(rawMatrix);
+        : C.parseDelimitedTextToMatrix(raw);
+      const { items, hasHeader, colMap, headerRow } = await C.parseHistory13Rows(rawMatrix);
       if (!items.length) return App.toast('未解析到有效資料列，請檢查 13 欄格式', 'warn');
+      const colDesc = (key, label) => {
+        const idx = colMap?.[key];
+        if (idx === undefined) return `${label}=未對應`;
+        const hdr = headerRow?.[idx] ? `「${String(headerRow[idx]).trim()}」` : '';
+        return `${label}=第${idx + 1}欄${hdr}`;
+      };
+      pendingHisColSummary = [
+        colDesc('eventDate', '活動日期'),
+        colDesc('eventName', '活動名稱'),
+        colDesc('categoryName', '組別'),
+        colDesc('bibNumber', '參賽編號'),
+        colDesc('name', '姓名'),
+        colDesc('finishTime', '完賽時間'),
+        colDesc('status', '完賽狀態')
+      ].join(' ｜ ');
       pendingHistoryPreview = items;
       renderZone4(App);
       const warnCnt = items.filter((x) => (x._warnings || []).length > 0).length;
@@ -5816,10 +5836,36 @@
         const wCnt = rowsToSave.filter((r) => r.isWarrior800).length;
         pendingHistoryPreview = [];
         pendingHisRawMatrix = null;
+        pendingHisColSummary = '';
         renderZone4(App);
         App.toast(`✅ 已存檔匯入 ${cnt} 筆歷年成績（可列印證書 ${finCnt} 筆／八百壯士 ${wCnt} 人），前台成績查詢與證書已即刻同步！`, 'success');
       };
     }
+
+    $$('[data-his-rename-event-name]').forEach((b) => {
+      b.onclick = async () => {
+        const evDate = b.dataset.hisRenameEventDate || '';
+        const oldName = b.dataset.hisRenameEventName || '';
+        const targets = App.State.historyResults.filter((h) => {
+          const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '');
+          return (h.eventName || '') === oldName && (!evDate || evDate === '-' || dStr === evDate || (h.eventDate || '') === evDate);
+        });
+        if (!targets.length) return;
+        const newName = prompt(`✏️ 修改整場歷年活動名稱（共 ${targets.length} 筆）：\n若新名稱含「八百壯士」，將自動標示本場為八百壯士。`, oldName);
+        if (newName === null) return;
+        const trimmed = String(newName).trim();
+        if (!trimmed || trimmed === oldName) return;
+        const autoW800 = C.isEventNameWarrior800(trimmed);
+        for (const h of targets) {
+          h.eventName = trimmed;
+          if (autoW800) h.isWarrior800 = true;
+          await C.TurDB.put('historyResults', h);
+        }
+        await App.enqueueSync('batchImportHistory', { rows: targets });
+        renderZone4(App);
+        App.toast(`✅ 已將整場活動更名為「${trimmed}」（共更新 ${targets.length} 筆${autoW800 ? '，並自動標示本場為八百壯士' : ''}）`, 'success');
+      };
+    });
 
     $$('[data-his-del-event-name]').forEach((b) => {
       b.onclick = async () => {

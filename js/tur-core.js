@@ -1727,7 +1727,7 @@
 
   const HISTORY_IMPORT_SPEC = [
     { order: 1, key: 'eventDate', label: '活動日期*', required: true, aliases: ['活動日期', '比賽日期', '日期', 'eventdate', 'date'], example: '2025-11-15', desc: 'YYYY-MM-DD（支援 Excel 日期自動轉換）' },
-    { order: 2, key: 'eventName', label: '活動名稱*', required: true, aliases: ['活動名稱', '賽事名稱', '場次名稱', '活動全名', '賽事', 'eventname', 'racename'], example: '2025 台北超馬挑戰賽', desc: '該場歷史賽事完整名稱' },
+    { order: 2, key: 'eventName', label: '活動名稱*', required: true, aliases: ['活動名稱', '歷年活動名稱', '賽事名稱', '比賽名稱', '競賽名稱', '場次名稱', '活動全名', '活動主題', '賽事', 'eventname', 'racename'], exactAliases: ['活動', '場次', 'event'], example: '2025 台北超馬挑戰賽', desc: '該場歷史賽事完整名稱' },
     { order: 3, key: 'categoryName', label: '組別*', required: true, aliases: ['組別', '組別名稱', '參賽組別', '分組', 'category', 'categoryname'], example: '100K組', desc: '參賽組別名稱' },
     { order: 4, key: 'bibNumber', label: '參賽編號*', required: true, aliases: ['參賽編號', '號碼布', 'bib', 'bibnumber', '編號'], example: 'W001', desc: '選手號碼布編號' },
     { order: 5, key: 'name', label: '姓名*', required: true, aliases: ['姓名', '選手姓名', '跑者姓名', 'fullname', 'name'], example: '陳大文', desc: '選手完整姓名' },
@@ -1741,12 +1741,51 @@
     { order: 13, key: 'remark', label: '備註', required: false, aliases: ['備註', '說明', 'remark', 'note'], example: '', desc: '選填備註（例如：八百壯士）' }
   ];
 
+  function parseDelimitedTextToMatrix(rawText = '') {
+    const text = String(rawText || '').replace(/^\uFEFF/, '');
+    const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
+    if (!lines.length) return [];
+    // 若含 Tab（常見於 Excel 直接複製貼上），嚴格以 Tab 分欄，絕不因活動名稱含逗號而錯欄
+    const isTsv = lines.slice(0, 5).some((l) => l.includes('\t'));
+    if (isTsv) {
+      return lines.map((ln) => ln.split('\t').map((cell) => cell.replace(/^"|"$/g, '').trim()));
+    }
+    // 標準 RFC-4180 CSV 解析：正確保留引號內的逗號
+    const parseCsvLine = (ln) => {
+      const cells = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < ln.length; i++) {
+        const ch = ln[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (ln[i + 1] === '"') { cur += '"'; i++; }
+            else inQuotes = false;
+          } else {
+            cur += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          cells.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      cells.push(cur.trim());
+      return cells;
+    };
+    return lines.map(parseCsvLine);
+  }
+
   function matchImportHeaderColumns(firstRow = [], specList = []) {
     const normHeader = (v) => String(v ?? '')
+      .replace(/^\uFEFF/, '')
       .trim()
-      .replace(/^\d+[.、\s]+/, '')
+      .replace(/^[（(]?\d+[）).、\s]+/, '')
       .toLowerCase()
-      .replace(/[\s*/()（）\-_]+/g, '');
+      .replace(/[\s*＊/()（）【】[\]:：、.\-_]+/g, '');
     const headers = (firstRow || []).map(normHeader);
     const colMap = {};
     const usedCols = new Set();
@@ -1757,7 +1796,8 @@
       if (!h || usedCols.has(idx)) return;
       for (const spec of specList) {
         if (colMap[spec.key] !== undefined) continue;
-        if (spec.aliases.some((a) => h === normHeader(a))) {
+        const exactList = [...(spec.aliases || []), ...(spec.exactAliases || [])];
+        if (exactList.some((a) => h === normHeader(a))) {
           colMap[spec.key] = idx;
           usedCols.add(idx);
           headerHits++;
@@ -1766,11 +1806,11 @@
       }
     });
 
-    // 第二輪：剩餘未對應欄位改採部分包含（長別名優先，且排除過短 ASCII 誤判）
+    // 第二輪：剩餘未對應欄位改採部分包含（長別名優先，排除 exactAliases 與過短 ASCII 誤判）
     const candidates = [];
     specList.forEach((spec) => {
       if (colMap[spec.key] !== undefined) return;
-      spec.aliases.forEach((a) => {
+      (spec.aliases || []).forEach((a) => {
         const al = normHeader(a);
         if (!al) return;
         if (/^[a-z0-9]+$/.test(al) && al.length <= 2) return;
@@ -1792,33 +1832,64 @@
       }
     }
 
-    return { colMap, headerHits };
+    return { colMap, usedCols, headerHits };
   }
 
   async function parseHistory13Rows(rawRows = [], { markWarrior800 = false } = {}) {
     const cleanRows = (rawRows || [])
       .map((r) => (Array.isArray(r) ? r : []))
       .filter((r) => r.some((x) => String(x ?? '').trim() !== ''));
-    if (!cleanRows.length) return { items: [], hasHeader: false };
+    if (!cleanRows.length) return { items: [], hasHeader: false, colMap: {}, headerRow: [] };
 
-    const { colMap, headerHits } = matchImportHeaderColumns(cleanRows[0], HISTORY_IMPORT_SPEC);
-    const hasHeader = headerHits >= 3;
-    const dataRows = hasHeader ? cleanRows.slice(1) : cleanRows;
+    // 掃描前 5 列尋找最佳表頭列（避免 Excel 第 1 列有合併標題列造成偏移）
+    let bestRowIdx = 0;
+    let bestMatch = { colMap: {}, usedCols: new Set(), headerHits: 0 };
+    const scanLimit = Math.min(5, cleanRows.length);
+    for (let r = 0; r < scanLimit; r++) {
+      const m = matchImportHeaderColumns(cleanRows[r], HISTORY_IMPORT_SPEC);
+      if (m.headerHits > bestMatch.headerHits) {
+        bestMatch = m;
+        bestRowIdx = r;
+      }
+    }
+
+    const hasHeader = bestMatch.headerHits >= 3;
+    const colMap = hasHeader ? { ...bestMatch.colMap } : {};
+    const usedCols = hasHeader ? new Set(bestMatch.usedCols) : new Set();
+    const headerRow = hasHeader ? cleanRows[bestRowIdx] : [];
+    const dataRows = hasHeader ? cleanRows.slice(bestRowIdx + 1) : cleanRows;
+
     if (!hasHeader) {
       HISTORY_IMPORT_SPEC.forEach((spec, idx) => { colMap[spec.key] = idx; });
+    } else {
+      // 若有標準 13 欄檔案含自訂表頭文字未命中別名，且該標準順位欄尚未被佔用，自動依標準順位補齊
+      HISTORY_IMPORT_SPEC.forEach((spec, idx) => {
+        if (colMap[spec.key] === undefined && !usedCols.has(idx) && idx < headerRow.length) {
+          colMap[spec.key] = idx;
+          usedCols.add(idx);
+        }
+      });
     }
 
     const items = [];
+    let lastEventDate = '';
+    let lastEventName = '';
     for (let idx = 0; idx < dataRows.length; idx++) {
       const cols = dataRows[idx];
       const getRaw = (k) => (colMap[k] !== undefined && cols[colMap[k]] !== undefined) ? cols[colMap[k]] : '';
       const getStr = (k) => String(getRaw(k) ?? '').trim();
 
-      const eventDate = normalizeExcelDate(getRaw('eventDate'));
-      const eventName = getStr('eventName');
+      let eventDate = normalizeExcelDate(getRaw('eventDate'));
+      let eventName = getStr('eventName');
       const categoryName = getStr('categoryName');
       const bibNumber = getStr('bibNumber').toUpperCase() || `H${String(idx + 1).padStart(3, '0')}`;
       const name = getStr('name');
+      // 支援 Excel 垂直合併儲存格（僅首列有填活動日期/活動名稱，下方列自動承接）
+      if (!eventDate && lastEventDate && name) eventDate = lastEventDate;
+      if (!eventName && lastEventName && name) eventName = lastEventName;
+      if (eventDate) lastEventDate = eventDate;
+      if (eventName) lastEventName = eventName;
+
       const idCardRaw = getStr('idCard').toUpperCase();
       const finishTime = normalizeFinishTime(getRaw('finishTime')) || getStr('finishTime');
       const distNum = Number(String(getStr('distanceKm')).replace(/[^\d.]/g, '')) || 0;
@@ -1859,10 +1930,10 @@
         isWarrior800,
         remark,
         _warnings: warnings,
-        _rowNum: idx + (hasHeader ? 2 : 1)
+        _rowNum: idx + (hasHeader ? bestRowIdx + 2 : 1)
       });
     }
-    return { items, hasHeader };
+    return { items, hasHeader, colMap, headerRow };
   }
 
   function parseExternalRosterRows({ rawRows = [], event, categories = [], existingParticipants = [] }) {
@@ -3895,7 +3966,7 @@
     getBannerStyle, sanitizeBrochureText, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
-    isCertEligible, buildUnifiedHistoryRecords, parseHistory13Rows, parseExternalRosterRows,
+    isCertEligible, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,
     FONT_SCALE_MODES, applyFontScale, getSavedFontScale, getRaceTypeWorkflow, getStationSopInfo,
