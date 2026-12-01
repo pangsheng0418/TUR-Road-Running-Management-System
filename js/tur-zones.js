@@ -5386,7 +5386,8 @@
       box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：專區 4 僅限最高管理員存取。</div>';
       return;
     }
-    const warriors = App.State.historyResults.filter((h) => h.isWarrior800);
+    const isHisW800 = (h) => Boolean(h.isWarrior800) || C.isEventNameWarrior800(h.eventName);
+    const warriors = App.State.historyResults.filter((h) => isHisW800(h));
     const prevW800Cnt = pendingHistoryPreview.filter((r) => r.isWarrior800).length;
     const prevFinishCnt = pendingHistoryPreview.filter((r) => C.isFinishedStatus(r.status)).length;
     const prevWarnCnt = pendingHistoryPreview.filter((r) => (r._warnings || []).length > 0).length;
@@ -5555,18 +5556,18 @@
         App.State.historyResults.forEach((h) => {
           const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '-');
           const key = `${dStr}::${h.eventName || ''}`;
-          if (!grpEvMap.has(key)) grpEvMap.set(key, { key, eventDate: dStr || '-', eventName: h.eventName || '未命名活動', total: 0, finishCnt: 0, w800: 0 });
+          if (!grpEvMap.has(key)) grpEvMap.set(key, { key, eventDate: dStr || '-', eventName: h.eventName || '未命名活動', total: 0, finishCnt: 0, w800: 0, isW800Event: C.isEventNameWarrior800(h.eventName) });
           const g = grpEvMap.get(key);
           g.total++;
           if (C.isFinishedStatus(h.status)) g.finishCnt++;
-          if (h.isWarrior800) g.w800++;
+          if (isHisW800(h)) g.w800++;
         });
         const grpEvList = [...grpEvMap.values()].sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)));
         return `
         <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-2.5 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
             <h3 class="font-black text-sm text-slate-900">📋 已匯入歷年活動場次（共 ${grpEvList.length} 場 / ${App.State.historyResults.length} 筆）</h3>
-            <span class="text-[11px] text-slate-500">已自動依活動日期歸入前台年度篩選，並支援最高管理員「刪除整場」</span>
+            <span class="text-[11px] text-slate-500">活動名稱含「八百壯士」即自動標示本場為八百壯士；支援最高管理員「刪除整場」</span>
           </div>
           <div class="overflow-x-auto max-h-60">
             <table class="w-full text-left">
@@ -5585,7 +5586,9 @@
                     <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(g.eventDate)}</td>
                     <td class="p-2 font-black text-slate-900">${C.escapeHtml(g.eventName)}</td>
                     <td class="p-2 mono text-right font-bold">${g.total} / <span class="text-emerald-700">${g.finishCnt}</span></td>
-                    <td class="p-2 whitespace-nowrap">${g.w800 > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black">🏅 含八百壯士 ${g.w800} 人</span>` : '<span class="text-slate-400">一般場次</span>'}</td>
+                    <td class="p-2 whitespace-nowrap">${(g.isW800Event || (g.w800 > 0 && g.w800 === g.total))
+                      ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black">🏅 本場為八百壯士（${g.w800} 人）</span>`
+                      : (g.w800 > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black">🏅 含八百壯士 ${g.w800} 人</span>` : '<span class="text-slate-400">一般場次</span>')}</td>
                     <td class="p-2 text-right whitespace-nowrap">
                       <button type="button" data-his-del-event-date="${C.escapeHtml(g.eventDate)}" data-his-del-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 刪除整場</button>
                     </td>
@@ -5642,7 +5645,7 @@
         const y = (dStr.match(/^(\d{4})/) || [])[1] || '';
         if (z4Filter.year !== 'all' && y !== z4Filter.year) return false;
         if (z4Filter.eventName !== 'all' && (h.eventName || '') !== z4Filter.eventName) return false;
-        if (z4Filter.onlyW800 && !h.isWarrior800) return false;
+        if (z4Filter.onlyW800 && !isHisW800(h)) return false;
         if (q) {
           const hay = `${h.name || ''} ${h.bibNumber || ''} ${h.categoryName || ''} ${h.eventName || ''} ${h.remark || ''}`.toUpperCase();
           if (!hay.includes(q)) return false;
@@ -5657,9 +5660,10 @@
       if (!tbody) return;
       tbody.innerHTML = filtered.map((h) => {
         const okFin = C.isFinishedStatus(h.status);
+        const w800On = isHisW800(h);
         const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '-');
         return `
-          <tr class="${h.isWarrior800 ? 'bg-amber-50/60' : 'hover:bg-slate-50'}">
+          <tr class="${w800On ? 'bg-amber-50/60' : 'hover:bg-slate-50'}">
             <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(dStr)}</td>
             <td class="p-2 font-semibold">${C.escapeHtml(h.eventName || '-')}</td>
             <td class="p-2 whitespace-nowrap"><span class="font-black">${C.escapeHtml(h.name || '-')}</span> <span class="mono text-[11px] text-slate-500">${C.escapeHtml(h.bibNumber || '')}</span></td>
@@ -5671,7 +5675,7 @@
               ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">✅ FINISH</span>'
               : `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold text-[10px]">${C.escapeHtml(h.status || 'DNF')}</span>`}</td>
             <td class="p-2 whitespace-nowrap">
-              <button type="button" data-his-saved-w800="${C.escapeHtml(h.historyId)}" class="px-2 py-0.5 rounded-full font-bold text-[11px] border ${h.isWarrior800 ? 'bg-rose-600 border-rose-700 text-white' : 'bg-white border-slate-300 text-slate-500 hover:bg-amber-50'}">${h.isWarrior800 ? '🏅 八百壯士 ✓' : '☆ 標示壯士'}</button>
+              <button type="button" data-his-saved-w800="${C.escapeHtml(h.historyId)}" class="px-2 py-0.5 rounded-full font-bold text-[11px] border ${w800On ? 'bg-rose-600 border-rose-700 text-white' : 'bg-white border-slate-300 text-slate-500 hover:bg-amber-50'}">${w800On ? '🏅 八百壯士 ✓' : '☆ 標示壯士'}</button>
             </td>
           </tr>`;
       }).join('') || '<tr><td colspan="9" class="p-6 text-center text-slate-400">查無符合交叉篩選條件之歷年紀錄</td></tr>';

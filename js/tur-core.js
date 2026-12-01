@@ -1000,13 +1000,19 @@
   /* --------------------------------------------------------------------------
    * 6. Dual-Mode Race Results Calculator (Distance + Lap Timed + 800 Warriors)
    * -------------------------------------------------------------------------- */
+  function isEventNameWarrior800(eventName) {
+    return /八百壯士|800壯士/i.test(String(eventName || ''));
+  }
+
   function isCategoryWarrior800(cat) {
     if (!cat) return false;
     return cat.isWarrior800 === true || cat.isWarrior800 === 1 || String(cat.isWarrior800).toLowerCase() === 'true';
   }
 
   function isWarrior800Eligible(eventName, catName, totalDistanceKm, catObj = null) {
-    // 若已傳入組別物件，一律嚴格依承辦人於組別設定之 isWarrior800 標示為準
+    // 活動名稱包含「八百壯士」即整場自動標示為八百壯士
+    if (isEventNameWarrior800(eventName)) return true;
+    // 否則若已傳入組別物件，依承辦人於組別設定之 isWarrior800 標示為準
     if (catObj && typeof catObj === 'object') return isCategoryWarrior800(catObj);
     if (Number(totalDistanceKm || 0) >= 100) return true;
     const text = `${eventName || ''} ${catName || ''}`;
@@ -1015,6 +1021,7 @@
 
   function computeLeaderboard({ event, categories, stations, participants, timingLogs }) {
     if (!event) return [];
+    const isEventW800 = isEventNameWarrior800(event.nameZh) || isEventNameWarrior800(event.nameEn);
     const catMap = new Map(categories.filter((c) => c.eventId === event.eventId).map((c) => [c.catId, c]));
     const evStations = stations
       .filter((s) => s.eventId === event.eventId && String(s.stationCode).toUpperCase() !== 'CHECKIN')
@@ -1116,7 +1123,7 @@
           avgPace: elapsedSec && totalDistanceKm > 0 ? formatPace(elapsedSec, totalDistanceKm) : '--:--',
           splits: {}, splitDetails, lapDetails,
           etaSec: null, etaTimeStr: '',
-          isWarrior800: status === 'finished' && isCategoryWarrior800(cat),
+          isWarrior800: status === 'finished' && (isEventW800 || isCategoryWarrior800(cat)),
           status
         };
       } else {
@@ -1181,7 +1188,7 @@
           avgPace: elapsedSec && totalDistanceKm > 0 ? formatPace(elapsedSec, totalDistanceKm) : '--:--',
           splits, splitDetails, lapDetails: [],
           etaSec, etaTimeStr,
-          isWarrior800: status === 'finished' && isCategoryWarrior800(cat),
+          isWarrior800: status === 'finished' && (isEventW800 || isCategoryWarrior800(cat)),
           status
         };
       }
@@ -1585,7 +1592,7 @@
       const finishedOk = isFinishedStatus(rawStatus);
       const statusNorm = finishedOk ? 'FINISH' : rawStatus.toUpperCase();
       const canCert = finishedOk;
-      const isW800 = h.isWarrior800 === true || h.isWarrior800 === 1 || String(h.isWarrior800).toLowerCase() === 'true';
+      const isW800 = h.isWarrior800 === true || h.isWarrior800 === 1 || String(h.isWarrior800).toLowerCase() === 'true' || isEventNameWarrior800(h.eventName);
       const key = `${dateStr}::${h.eventName}::${h.name}::${h.bibNumber || idx}`;
       if (dedup.has(key)) return;
       dedup.add(key);
@@ -1720,19 +1727,73 @@
 
   const HISTORY_IMPORT_SPEC = [
     { order: 1, key: 'eventDate', label: '活動日期*', required: true, aliases: ['活動日期', '比賽日期', '日期', 'eventdate', 'date'], example: '2025-11-15', desc: 'YYYY-MM-DD（支援 Excel 日期自動轉換）' },
-    { order: 2, key: 'eventName', label: '活動名稱*', required: true, aliases: ['活動名稱', '賽事名稱', '活動', 'eventname', 'event'], example: '2025 台北超馬挑戰賽', desc: '該場歷史賽事完整名稱' },
-    { order: 3, key: 'categoryName', label: '組別*', required: true, aliases: ['組別', '組別名稱', '參賽組別', 'category', 'categoryname'], example: '100K組', desc: '參賽組別名稱' },
+    { order: 2, key: 'eventName', label: '活動名稱*', required: true, aliases: ['活動名稱', '賽事名稱', '場次名稱', '活動全名', '賽事', 'eventname', 'racename'], example: '2025 台北超馬挑戰賽', desc: '該場歷史賽事完整名稱' },
+    { order: 3, key: 'categoryName', label: '組別*', required: true, aliases: ['組別', '組別名稱', '參賽組別', '分組', 'category', 'categoryname'], example: '100K組', desc: '參賽組別名稱' },
     { order: 4, key: 'bibNumber', label: '參賽編號*', required: true, aliases: ['參賽編號', '號碼布', 'bib', 'bibnumber', '編號'], example: 'W001', desc: '選手號碼布編號' },
-    { order: 5, key: 'name', label: '姓名*', required: true, aliases: ['姓名', '選手姓名', 'name', 'fullname'], example: '陳大文', desc: '選手完整姓名' },
-    { order: 6, key: 'idCard', label: '身份證字號*', required: true, aliases: ['身份證字號', '身分證字號', '身分證', '身份證', '身分證/護照', 'idcard', 'id'], example: 'A123456789', desc: '自動雜湊歸併，預覽與列表不顯示明碼' },
+    { order: 5, key: 'name', label: '姓名*', required: true, aliases: ['姓名', '選手姓名', '跑者姓名', 'fullname', 'name'], example: '陳大文', desc: '選手完整姓名' },
+    { order: 6, key: 'idCard', label: '身份證字號*', required: true, aliases: ['身份證字號', '身分證字號', '身分證', '身份證', '身分證護照', '護照號碼', 'idcard', 'passport'], example: 'A123456789', desc: '自動雜湊歸併，預覽與列表不顯示明碼' },
     { order: 7, key: 'finishTime', label: '完賽時間*', required: true, aliases: ['完賽時間', '完賽成績', '成績', 'finishtime', 'time'], example: '09:48:12', desc: 'HH:mm:ss 格式（支援 Excel 時間自動轉換）' },
     { order: 8, key: 'distanceKm', label: '完賽里程km', required: false, aliases: ['完賽里程km', '完賽里程', '完賽距離', '距離', '里程', 'distance', 'distancekm'], example: '100', desc: '支援至小數點後三位（如 42.195）' },
     { order: 9, key: 'lapCount', label: '圈數', required: false, aliases: ['圈數', '有效圈數', 'lapcount', 'laps', 'lap'], example: '0', desc: '繞圈賽填圈數，一般距離賽可留空或填 0' },
-    { order: 10, key: 'overallRank', label: '總名次', required: false, aliases: ['總名次', '總排', '名次', 'overallrank', 'rank'], example: '1', desc: '總排名次（選填）' },
+    { order: 10, key: 'overallRank', label: '總名次', required: false, aliases: ['總名次', '總排', '總排名', 'overallrank'], example: '1', desc: '總排名次（選填）' },
     { order: 11, key: 'catRank', label: '組名次', required: false, aliases: ['組名次', '分組名次', '組排', 'catrank'], example: '1', desc: '分組名次（選填）' },
     { order: 12, key: 'status', label: '完賽狀態*', required: true, aliases: ['完賽狀態', '狀態', 'status'], example: 'FINISH', desc: '填 FINISH 或 完賽 即點亮證書；DNF/DNS 不核發證書' },
     { order: 13, key: 'remark', label: '備註', required: false, aliases: ['備註', '說明', 'remark', 'note'], example: '', desc: '選填備註（例如：八百壯士）' }
   ];
+
+  function matchImportHeaderColumns(firstRow = [], specList = []) {
+    const normHeader = (v) => String(v ?? '')
+      .trim()
+      .replace(/^\d+[.、\s]+/, '')
+      .toLowerCase()
+      .replace(/[\s*/()（）\-_]+/g, '');
+    const headers = (firstRow || []).map(normHeader);
+    const colMap = {};
+    const usedCols = new Set();
+    let headerHits = 0;
+
+    // 第一輪：完全相符（Exact Match）優先，確保每一欄與每一個規格嚴格一對一對應
+    headers.forEach((h, idx) => {
+      if (!h || usedCols.has(idx)) return;
+      for (const spec of specList) {
+        if (colMap[spec.key] !== undefined) continue;
+        if (spec.aliases.some((a) => h === normHeader(a))) {
+          colMap[spec.key] = idx;
+          usedCols.add(idx);
+          headerHits++;
+          break;
+        }
+      }
+    });
+
+    // 第二輪：剩餘未對應欄位改採部分包含（長別名優先，且排除過短 ASCII 誤判）
+    const candidates = [];
+    specList.forEach((spec) => {
+      if (colMap[spec.key] !== undefined) return;
+      spec.aliases.forEach((a) => {
+        const al = normHeader(a);
+        if (!al) return;
+        if (/^[a-z0-9]+$/.test(al) && al.length <= 2) return;
+        candidates.push({ spec, al });
+      });
+    });
+    candidates.sort((a, b) => b.al.length - a.al.length);
+
+    for (const { spec, al } of candidates) {
+      if (colMap[spec.key] !== undefined) continue;
+      for (let idx = 0; idx < headers.length; idx++) {
+        if (usedCols.has(idx) || !headers[idx]) continue;
+        if (headers[idx].includes(al)) {
+          colMap[spec.key] = idx;
+          usedCols.add(idx);
+          headerHits++;
+          break;
+        }
+      }
+    }
+
+    return { colMap, headerHits };
+  }
 
   async function parseHistory13Rows(rawRows = [], { markWarrior800 = false } = {}) {
     const cleanRows = (rawRows || [])
@@ -1740,22 +1801,7 @@
       .filter((r) => r.some((x) => String(x ?? '').trim() !== ''));
     if (!cleanRows.length) return { items: [], hasHeader: false };
 
-    const firstLower = cleanRows[0].map((c) => String(c ?? '').trim().toLowerCase().replace(/[\s*()（）*]/g, ''));
-    const colMap = {};
-    let headerHits = 0;
-    firstLower.forEach((h, idx) => {
-      HISTORY_IMPORT_SPEC.forEach((spec) => {
-        if (colMap[spec.key] !== undefined) return;
-        if (spec.aliases.some((a) => {
-          const al = a.toLowerCase().replace(/[\s/()*]/g, '');
-          return h === al || h.includes(al);
-        })) {
-          colMap[spec.key] = idx;
-          headerHits++;
-        }
-      });
-    });
-
+    const { colMap, headerHits } = matchImportHeaderColumns(cleanRows[0], HISTORY_IMPORT_SPEC);
     const hasHeader = headerHits >= 3;
     const dataRows = hasHeader ? cleanRows.slice(1) : cleanRows;
     if (!hasHeader) {
@@ -1794,7 +1840,7 @@
       if (!finishTime) warnings.push('缺少完賽時間');
 
       const idCardHash = await sha256Hex(idCardRaw || `${name}_${bibNumber}`);
-      const isWarrior800 = Boolean(markWarrior800 || /八百壯士|800壯士/i.test(`${categoryName} ${remark}`));
+      const isWarrior800 = Boolean(markWarrior800 || isEventNameWarrior800(eventName) || /八百壯士|800壯士/i.test(`${categoryName} ${remark}`));
 
       items.push({
         historyId: `HIS-${Date.now()}-${idx}-${Math.floor(Math.random() * 900 + 100)}`,
@@ -1834,20 +1880,8 @@
       .filter((r) => r.some((x) => String(x ?? '').trim() !== ''));
     if (!cleanRows.length) return { items: [], summary: { total: 0, ready: 0, dupUpdate: 0, invalid: 0 } };
 
-    // 偵測第一列是否為表頭列，並自動建立欄位索引對照
-    const firstLower = cleanRows[0].map((c) => String(c ?? '').trim().toLowerCase().replace(/[\s*()（）*]/g, ''));
-    const colMap = {};
-    let headerHits = 0;
-    firstLower.forEach((h, idx) => {
-      EXTERNAL_IMPORT_SPEC.forEach((spec) => {
-        if (colMap[spec.key] !== undefined) return;
-        if (spec.aliases.some((a) => h === a.toLowerCase().replace(/[\s/]/g, '') || h.includes(a.toLowerCase().replace(/[\s/]/g, '')))) {
-          colMap[spec.key] = idx;
-          headerHits++;
-        }
-      });
-    });
-
+    // 偵測第一列是否為表頭列，並自動建立嚴格一對一欄位索引對照
+    const { colMap, headerHits } = matchImportHeaderColumns(cleanRows[0], EXTERNAL_IMPORT_SPEC);
     const hasHeader = headerHits >= 2;
     const dataRows = hasHeader ? cleanRows.slice(1) : cleanRows;
     if (!hasHeader) {
@@ -3860,7 +3894,7 @@
     CURATED_BANNERS, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
     getBannerStyle, sanitizeBrochureText, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, buildGasQueryUrl, gasGet, gasPost,
-    isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
+    isEventNameWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, buildUnifiedHistoryRecords, parseHistory13Rows, parseExternalRosterRows,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,

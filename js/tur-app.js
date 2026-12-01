@@ -1256,7 +1256,7 @@
           bibStartNum: '001',
           quota: Math.max(1, Number(c.quota || 200)),
           customRaceStart: '',
-          isWarrior800: Boolean(c.isWarrior800)
+          isWarrior800: Boolean(c.isWarrior800 || C.isEventNameWarrior800(nameZh))
         };
       });
 
@@ -4433,7 +4433,7 @@
         brochureText: '',
         formSchemaJson: JSON.stringify(newSchema), certConfigJson: JSON.stringify(C.defaultCertConfig())
       };
-      const isW800Cat = Boolean($('#newEvCatWarrior800')?.checked);
+      const isW800Cat = Boolean($('#newEvCatWarrior800')?.checked || C.isEventNameWarrior800(nameZh));
       const validEbFee = (ebOn && rawEbFee > 0 && rawEbFee < baseFee) ? rawEbFee : 0;
       const distKmInput = Math.max(0.001, Number(Number($('#newEvDistKm').value || 42.195).toFixed(3)));
       const cat = isLap
