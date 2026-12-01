@@ -1004,6 +1004,14 @@
     return /八百壯士|800壯士/i.test(String(eventName || ''));
   }
 
+  function resolveHistoryWarrior800(h) {
+    if (!h) return false;
+    const v = h.isWarrior800;
+    if (v === true || v === 1 || String(v).toLowerCase() === 'true') return true;
+    if (v === false || v === 0 || String(v).toLowerCase() === 'false') return false;
+    return isEventNameWarrior800(h.eventName);
+  }
+
   function isCategoryWarrior800(cat) {
     if (!cat) return false;
     return cat.isWarrior800 === true || cat.isWarrior800 === 1 || String(cat.isWarrior800).toLowerCase() === 'true';
@@ -1592,7 +1600,7 @@
       const finishedOk = isFinishedStatus(rawStatus);
       const statusNorm = finishedOk ? 'FINISH' : rawStatus.toUpperCase();
       const canCert = finishedOk;
-      const isW800 = h.isWarrior800 === true || h.isWarrior800 === 1 || String(h.isWarrior800).toLowerCase() === 'true' || isEventNameWarrior800(h.eventName);
+      const isW800 = resolveHistoryWarrior800(h);
       const key = `${dateStr}::${h.eventName}::${h.name}::${h.bibNumber || idx}`;
       if (dedup.has(key)) return;
       dedup.add(key);
@@ -3965,7 +3973,7 @@
     CURATED_BANNERS, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
     getBannerStyle, sanitizeBrochureText, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, buildGasQueryUrl, gasGet, gasPost,
-    isEventNameWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
+    isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,

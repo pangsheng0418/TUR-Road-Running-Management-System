@@ -5401,7 +5401,7 @@
       box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：專區 4 僅限最高管理員存取。</div>';
       return;
     }
-    const isHisW800 = (h) => Boolean(h.isWarrior800) || C.isEventNameWarrior800(h.eventName);
+    const isHisW800 = (h) => C.resolveHistoryWarrior800(h);
     const warriors = App.State.historyResults.filter((h) => isHisW800(h));
     const prevW800Cnt = pendingHistoryPreview.filter((r) => r.isWarrior800).length;
     const prevFinishCnt = pendingHistoryPreview.filter((r) => C.isFinishedStatus(r.status)).length;
@@ -5602,9 +5602,9 @@
                     <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(g.eventDate)}</td>
                     <td class="p-2 font-black text-slate-900">${C.escapeHtml(g.eventName)}</td>
                     <td class="p-2 mono text-right font-bold">${g.total} / <span class="text-emerald-700">${g.finishCnt}</span></td>
-                    <td class="p-2 whitespace-nowrap">${(g.isW800Event || (g.w800 > 0 && g.w800 === g.total))
+                    <td class="p-2 whitespace-nowrap">${(g.w800 > 0 && g.w800 === g.total)
                       ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black">🏅 本場為八百壯士（${g.w800} 人）</span>`
-                      : (g.w800 > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black">🏅 含八百壯士 ${g.w800} 人</span>` : '<span class="text-slate-400">一般場次</span>')}</td>
+                      : (g.w800 > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black">🏅 含八百壯士 ${g.w800} / ${g.total} 人</span>` : '<span class="text-slate-400">一般場次</span>')}</td>
                     <td class="p-2 text-right whitespace-nowrap">
                       <div class="inline-flex items-center gap-1">
                         <button type="button" data-his-rename-event-date="${C.escapeHtml(g.eventDate)}" data-his-rename-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-bold">✏️ 改名</button>
@@ -5703,7 +5703,7 @@
         b.onclick = async () => {
           const h = App.State.historyResults.find((x) => x.historyId === b.dataset.hisSavedW800);
           if (!h) return;
-          h.isWarrior800 = !Boolean(h.isWarrior800);
+          h.isWarrior800 = !C.resolveHistoryWarrior800(h);
           await C.TurDB.put('historyResults', h);
           await App.enqueueSync('saveHistory', { history: h });
           renderZone4(App);
