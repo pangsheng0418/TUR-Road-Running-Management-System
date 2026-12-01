@@ -5393,6 +5393,7 @@
   let pendingHistoryPreview = [];
   let pendingHisRawMatrix = null;
   let pendingHisColSummary = '';
+  const z4EvFilter = { year: 'all', eventName: 'all', w800Mode: 'all', q: '' };
   const z4Filter = { year: 'all', eventName: 'all', onlyW800: false, q: '' };
 
   function renderZone4(App) {
@@ -5566,26 +5567,56 @@
         </div>
       </div>
 
-      <!-- 已匯入歷年活動場次清單（標示八百壯士＋可刪除整場功能） -->
+      <!-- 已匯入歷年活動場次清單（支援年度／場次篩選 ＋ 整場一鍵標示/取消八百壯士 ＋ 改名 ＋ 刪除整場） -->
       ${(() => {
         const grpEvMap = new Map();
         App.State.historyResults.forEach((h) => {
           const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '-');
+          const yr = (dStr.match(/^(\d{4})/) || [])[1] || '未知';
           const key = `${dStr}::${h.eventName || ''}`;
-          if (!grpEvMap.has(key)) grpEvMap.set(key, { key, eventDate: dStr || '-', eventName: h.eventName || '未命名活動', total: 0, finishCnt: 0, w800: 0, isW800Event: C.isEventNameWarrior800(h.eventName) });
+          if (!grpEvMap.has(key)) grpEvMap.set(key, { key, year: yr, eventDate: dStr || '-', eventName: h.eventName || '未命名活動', total: 0, finishCnt: 0, w800: 0 });
           const g = grpEvMap.get(key);
           g.total++;
           if (C.isFinishedStatus(h.status)) g.finishCnt++;
           if (isHisW800(h)) g.w800++;
         });
-        const grpEvList = [...grpEvMap.values()].sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)));
+        const allGrpEvList = [...grpEvMap.values()].sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)));
+        if (z4EvFilter.year !== 'all' && !years.includes(z4EvFilter.year)) z4EvFilter.year = 'all';
+        const evScopedNames = [...new Set(allGrpEvList.filter((g) => z4EvFilter.year === 'all' || g.year === z4EvFilter.year).map((g) => g.eventName))].sort((a, b) => a.localeCompare(b));
+        if (z4EvFilter.eventName !== 'all' && !evScopedNames.includes(z4EvFilter.eventName)) z4EvFilter.eventName = 'all';
+        const evQ = String(z4EvFilter.q || '').trim().toUpperCase();
+        const grpEvList = allGrpEvList.filter((g) => {
+          if (z4EvFilter.year !== 'all' && g.year !== z4EvFilter.year) return false;
+          if (z4EvFilter.eventName !== 'all' && g.eventName !== z4EvFilter.eventName) return false;
+          if (z4EvFilter.w800Mode === 'w800' && g.w800 === 0) return false;
+          if (z4EvFilter.w800Mode === 'normal' && g.w800 > 0) return false;
+          if (evQ && !`${g.eventDate} ${g.eventName}`.toUpperCase().includes(evQ)) return false;
+          return true;
+        });
         return `
         <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-2.5 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-            <h3 class="font-black text-sm text-slate-900">📋 已匯入歷年活動場次（共 ${grpEvList.length} 場 / ${App.State.historyResults.length} 筆）</h3>
-            <span class="text-[11px] text-slate-500">活動名稱含「八百壯士」即自動標示本場為八百壯士；支援最高管理員「刪除整場」</span>
+            <h3 class="font-black text-sm text-slate-900">📋 已匯入歷年活動場次（顯示 ${grpEvList.length} / 共 ${allGrpEvList.length} 場・${App.State.historyResults.length} 筆）</h3>
+            <span class="text-[11px] text-slate-500">可依年度與場次篩選，並一次針對全場標示／取消八百壯士</span>
           </div>
-          <div class="overflow-x-auto max-h-60">
+          <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2.5 rounded-xl border">
+            <select id="z4EvFilterYear" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+              <option value="all" ${z4EvFilter.year === 'all' ? 'selected' : ''}>全部年度</option>
+              ${years.map((y) => `<option value="${y}" ${z4EvFilter.year === y ? 'selected' : ''}>${y} 年度</option>`).join('')}
+            </select>
+            <select id="z4EvFilterEvent" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold max-w-[260px]">
+              <option value="all" ${z4EvFilter.eventName === 'all' ? 'selected' : ''}>全部場次（${evScopedNames.length} 場）</option>
+              ${evScopedNames.map((n) => `<option value="${C.escapeHtml(n)}" ${z4EvFilter.eventName === n ? 'selected' : ''}>${C.escapeHtml(n)}</option>`).join('')}
+            </select>
+            <select id="z4EvFilterW800" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+              <option value="all" ${z4EvFilter.w800Mode === 'all' ? 'selected' : ''}>全部標示</option>
+              <option value="w800" ${z4EvFilter.w800Mode === 'w800' ? 'selected' : ''}>🏅 僅八百壯士場次</option>
+              <option value="normal" ${z4EvFilter.w800Mode === 'normal' ? 'selected' : ''}>一般場次</option>
+            </select>
+            <input id="z4EvFilterSearch" type="text" value="${C.escapeHtml(z4EvFilter.q)}" placeholder="🔎 搜尋日期 / 活動名稱" class="flex-1 min-w-[160px] px-2.5 py-1.5 border rounded-lg bg-white" />
+            <button type="button" id="btnZ4EvResetFilter" class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 font-bold text-slate-600">↺ 重設</button>
+          </div>
+          <div class="overflow-x-auto max-h-72">
             <table class="w-full text-left">
               <thead class="bg-slate-100 sticky top-0">
                 <tr>
@@ -5606,12 +5637,14 @@
                       ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black">🏅 本場為八百壯士（${g.w800} 人）</span>`
                       : (g.w800 > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black">🏅 含八百壯士 ${g.w800} / ${g.total} 人</span>` : '<span class="text-slate-400">一般場次</span>')}</td>
                     <td class="p-2 text-right whitespace-nowrap">
-                      <div class="inline-flex items-center gap-1">
+                      <div class="inline-flex flex-wrap items-center justify-end gap-1">
+                        ${g.w800 < g.total ? `<button type="button" data-his-event-w800-set="1" data-his-event-date="${C.escapeHtml(g.eventDate)}" data-his-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black">🏅 全場標示壯士</button>` : ''}
+                        ${g.w800 > 0 ? `<button type="button" data-his-event-w800-set="0" data-his-event-date="${C.escapeHtml(g.eventDate)}" data-his-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-bold">☆ 全場取消壯士</button>` : ''}
                         <button type="button" data-his-rename-event-date="${C.escapeHtml(g.eventDate)}" data-his-rename-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-bold">✏️ 改名</button>
                         <button type="button" data-his-del-event-date="${C.escapeHtml(g.eventDate)}" data-his-del-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 刪除整場</button>
                       </div>
                     </td>
-                  </tr>`).join('') || '<tr><td colspan="5" class="p-5 text-center text-slate-400">尚未匯入任何歷年活動</td></tr>'}
+                  </tr>`).join('') || '<tr><td colspan="5" class="p-5 text-center text-slate-400">查無符合條件之歷年活動場次</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -5855,6 +5888,37 @@
         App.toast(`✅ 已存檔匯入 ${cnt} 筆歷年成績（可列印證書 ${finCnt} 筆／八百壯士 ${wCnt} 人），前台成績查詢與證書已即刻同步！`, 'success');
       };
     }
+
+    if ($('#z4EvFilterYear')) $('#z4EvFilterYear').onchange = (e) => { z4EvFilter.year = e.target.value; z4EvFilter.eventName = 'all'; renderZone4(App); };
+    if ($('#z4EvFilterEvent')) $('#z4EvFilterEvent').onchange = (e) => { z4EvFilter.eventName = e.target.value; renderZone4(App); };
+    if ($('#z4EvFilterW800')) $('#z4EvFilterW800').onchange = (e) => { z4EvFilter.w800Mode = e.target.value; renderZone4(App); };
+    if ($('#z4EvFilterSearch')) C.bindFastInput($('#z4EvFilterSearch'), (e) => { z4EvFilter.q = e.target.value; renderZone4(App); }, 150);
+    if ($('#btnZ4EvResetFilter')) $('#btnZ4EvResetFilter').onclick = () => {
+      z4EvFilter.year = 'all'; z4EvFilter.eventName = 'all'; z4EvFilter.w800Mode = 'all'; z4EvFilter.q = '';
+      renderZone4(App);
+    };
+
+    $$('[data-his-event-w800-set]').forEach((b) => {
+      b.onclick = async () => {
+        const nextVal = b.dataset.hisEventW800Set === '1';
+        const evDate = b.dataset.hisEventDate || '';
+        const evName = b.dataset.hisEventName || '';
+        const targets = App.State.historyResults.filter((h) => {
+          const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '');
+          return (h.eventName || '') === evName && (!evDate || evDate === '-' || dStr === evDate || (h.eventDate || '') === evDate);
+        });
+        if (!targets.length) return;
+        const actLabel = nextVal ? '全場標示為「🏅 八百壯士」' : '全場取消「八百壯士」標示';
+        if (!confirm(`確定要針對「${evDate} ${evName}」（共 ${targets.length} 筆）執行${actLabel}嗎？`)) return;
+        for (const h of targets) {
+          h.isWarrior800 = nextVal;
+        }
+        await C.TurDB.bulkPut('historyResults', targets);
+        await App.enqueueSync('batchImportHistory', { rows: targets });
+        renderZone4(App);
+        App.toast(`✅ 已完成「${evName}」${actLabel}（共更新 ${targets.length} 筆並同步雲端）`, 'success');
+      };
+    });
 
     $$('[data-his-rename-event-name]').forEach((b) => {
       b.onclick = async () => {
