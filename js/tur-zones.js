@@ -283,35 +283,59 @@
     App.toast(`📡 已匯出晶片專用 CSV（${parts.length} 位已繳費選手）`, 'success');
   }
 
-  function buildDuvText(App, ev, delimiter = '\t') {
+  function buildDuvRows(App, ev) {
     const rows = C.computeLeaderboard({
       event: ev, categories: App.State.categories, stations: App.State.stations,
       participants: App.State.participants, timingLogs: App.State.timingLogs
     });
-    const dateStr = (ev.raceStart || C.formatDateTime()).slice(0, 10);
+    const dateStr = C.normalizeExcelDate(ev.raceStart) || (ev.raceStart || C.formatDateTime()).slice(0, 10);
     const fmt = ev.raceType === 'lap_timed' ? 'Timed Race (Lap Ultra)' : 'Distance Race';
-    const join = (arr) => delimiter === ',' ? arr.map(csvCell).join(',') : arr.map((v) => String(v ?? '').replace(/\t|\r|\n/g, ' ')).join('\t');
-
-    const lines = [
-      join(['Event Name', 'Date', 'Race Format', 'Organizer', 'Country', 'Event ID']),
-      join([ev.nameEn || ev.nameZh, dateStr, fmt, ev.organizerEn || ev.organizerZh || 'TUR', 'TWN', ev.eventId]),
-      join(['Rank', 'Bib', 'Last Name', 'First Name', 'Gender', 'DOB', 'Nationality', 'Category', 'Performance', 'Distance (km)', 'Status'])
+    const headerMeta = [
+      ['Event Code', 'Event Name', 'Date', 'Race Format', 'Organizer', 'Country'],
+      [ev.eventId, ev.nameEn || ev.nameZh, dateStr, fmt, ev.organizerEn || ev.organizerZh || 'TUR', 'TWN'],
+      ['Rank', 'Event Code', 'Event Name', 'Distance (km)', 'Bib', 'Runner Name', 'Last Name', 'First Name', 'Gender', 'YOB', 'DOB', 'Nationality', 'Category', 'Net/Total Time', 'Performance', 'Status']
     ];
+    const dataRows = rows
+      .filter((r) => C.isFinishedStatus(r.status))
+      .map((r, idx) => {
+        const p = r.participant;
+        const split = (p.lastName || p.firstName) ? { lastName: p.lastName, firstName: p.firstName } : C.splitFullName(p.name);
+        const gender = p.gender || C.inferGenderFromId(p.idCard) || 'M';
+        const dob = C.normalizeExcelDate(p.birthday) || p.birthday || '';
+        const yob = dob.slice(0, 4);
+        const netTime = C.formatDuration(r.elapsedSec);
+        const perf = ev.raceType === 'lap_timed'
+          ? `${C.formatDistanceKm(r.totalDistanceKm)} km (${netTime})`
+          : netTime;
+        return [
+          r.overallRank || (idx + 1), ev.eventId, ev.nameEn || ev.nameZh,
+          Number(r.totalDistanceKm || 0).toFixed(3), p.bibNumber || '',
+          p.name || '', split.lastName, split.firstName, gender,
+          yob, dob, p.nationality || 'TWN', r.category?.name || '',
+          netTime, perf, 'FINISH'
+        ];
+      });
+    return { headerMeta, dataRows };
+  }
 
-    rows.forEach((r) => {
-      const p = r.participant;
-      const split = (p.lastName || p.firstName) ? { lastName: p.lastName, firstName: p.firstName } : C.splitFullName(p.name);
-      const gender = p.gender || C.inferGenderFromId(p.idCard) || 'M';
-      const perf = ev.raceType === 'lap_timed'
-        ? `${r.totalDistanceKm.toFixed(3)} km (${C.formatDuration(r.elapsedSec)})`
-        : C.formatDuration(r.elapsedSec);
-      lines.push(join([
-        r.overallRank, p.bibNumber, split.lastName, split.firstName, gender,
-        p.birthday || '', p.nationality || 'TWN', r.category.name, perf,
-        r.totalDistanceKm.toFixed(3), String(r.status || 'dns').toUpperCase()
-      ]));
-    });
-    return lines.join('\r\n');
+  function buildDuvText(App, ev, delimiter = '\t') {
+    const { headerMeta, dataRows } = buildDuvRows(App, ev);
+    const join = (arr) => delimiter === ',' ? arr.map(csvCell).join(',') : arr.map((v) => String(v ?? '').replace(/\t|\r|\n/g, ' ')).join('\t');
+    return [...headerMeta, ...dataRows].map(join).join('\r\n');
+  }
+
+  async function exportDuvExcel(App, ev) {
+    await C.ensureExternalLib('xlsx');
+    const { headerMeta, dataRows } = buildDuvRows(App, ev);
+    if (!global.XLSX) {
+      downloadText(`${ev.eventId}_DUV.csv`, '\uFEFF' + buildDuvText(App, ev, ','), 'text/csv;charset=utf-8');
+      return App.toast('已降級下載 DUV 標準 CSV', 'info');
+    }
+    const wb = global.XLSX.utils.book_new();
+    const ws = global.XLSX.utils.aoa_to_sheet([...headerMeta, ...dataRows]);
+    global.XLSX.utils.book_append_sheet(wb, ws, 'DUV_Results');
+    global.XLSX.writeFile(wb, `${ev.eventId}_DUV_Standard.xlsx`);
+    App.toast(`🌍 已匯出 DUV 標準 Excel（${dataRows.length} 位完賽選手）`, 'success');
   }
 
   /* --------------------------------------------------------------------------
@@ -773,23 +797,48 @@
                 }).join('')}
               </div>
             </div>
+            <div class="col-span-2 p-2.5 rounded-xl bg-amber-50/70 border border-amber-300 space-y-2">
+              <div class="font-black text-amber-950">🏦 指定匯款帳號（銀行轉帳必填）*</div>
+              ${(() => {
+                const bi = C.getEventBankInfo(ev, App.State.globalConfig);
+                return `
+                <div class="grid grid-cols-2 gap-1.5">
+                  <input id="z1BankCode" value="${C.escapeHtml(bi.bankCode)}" placeholder="銀行代碼 (004)" class="px-2 py-1.5 border rounded-lg bg-white mono" />
+                  <input id="z1BankName" value="${C.escapeHtml(bi.bankName)}" placeholder="銀行名稱" class="px-2 py-1.5 border rounded-lg bg-white" />
+                  <input id="z1BankAccount" value="${C.escapeHtml(bi.bankAccount)}" placeholder="必填：指定匯款帳號" class="col-span-2 px-2 py-1.5 border border-amber-400 rounded-lg bg-white mono font-bold" />
+                  <input id="z1BankAccountName" value="${C.escapeHtml(bi.bankAccountName)}" placeholder="收款戶名" class="col-span-2 px-2 py-1.5 border rounded-lg bg-white" />
+                </div>`;
+              })()}
+            </div>
+            <div>
+              <label class="font-bold">📅 報名開始 (年/月/日) *</label>
+              <input id="z1RegStart" type="date" value="${C.escapeHtml(C.normalizeExcelDate(ev.regStart) || '')}" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono font-bold" />
+            </div>
+            <div>
+              <label class="font-bold">📅 報名截止 (年/月/日) *</label>
+              <input id="z1RegEnd" type="date" value="${C.escapeHtml(C.normalizeExcelDate(ev.regEnd) || '')}" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono font-bold" />
+            </div>
             <div class="col-span-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300">
-              <label class="font-black text-amber-950 block">🏁 起跑時間 *</label>
+              <label class="font-black text-amber-950 block">🏁 比賽日期與起跑時間（須晚於報名截止日）*</label>
               <input id="z1RaceStart" value="${C.escapeHtml(ev.raceStart || '')}" placeholder="YYYY-MM-DD HH:mm:ss" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg mt-1 bg-white mono font-bold" />
             </div>
             ${(() => {
               const ebCfg = C.getEventEarlyBirdConfig(ev);
               const ebAct = C.isEarlyBirdActive(ev);
+              const ebLock = C.hasEarlyBirdRegistrations(ev, App.State.participants, App.State.categories);
               return `
                 <div class="col-span-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 space-y-1.5">
                   <div class="flex flex-wrap items-center justify-between gap-1">
-                    <label class="inline-flex items-center gap-1.5 font-black text-emerald-950 cursor-pointer">
-                      <input id="z1EarlyBirdEnabled" type="checkbox" ${ebCfg.enabled ? 'checked' : ''} class="accent-emerald-600" />
-                      <span>🐤 啟用早鳥價</span>
+                    <label class="inline-flex items-center gap-1.5 font-black text-emerald-950 ${ebLock.locked ? 'cursor-not-allowed' : 'cursor-pointer'}">
+                      <input id="z1EarlyBirdEnabled" type="checkbox" ${ebCfg.enabled ? 'checked' : ''} ${ebLock.locked ? 'disabled' : ''} class="accent-emerald-600" />
+                      <span>🐤 啟用早鳥價${ebLock.locked ? `（🔒 已有 ${ebLock.count} 人早鳥報名，不可關閉）` : ''}</span>
                     </label>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${!ebCfg.enabled ? 'bg-slate-200 text-slate-600' : (ebAct ? 'bg-emerald-600 text-white' : 'bg-amber-200 text-amber-950')}">${!ebCfg.enabled ? '未啟用' : (ebAct ? '🟢 進行中' : '⏰ 已截止')}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${!ebCfg.enabled ? 'bg-slate-200 text-slate-600' : (ebAct ? 'bg-emerald-600 text-white' : 'bg-amber-200 text-amber-950')}">${!ebCfg.enabled ? '未啟用' : (ebAct ? '🟢 進行中' : '⏰ 已截止（延後截止日可重啟）')}</span>
                   </div>
-                  <input id="z1EarlyBirdEnd" value="${C.escapeHtml(ebCfg.endTime || '')}" placeholder="截止時間 YYYY-MM-DD HH:mm:ss" class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mono font-bold" />
+                  <div id="z1EarlyBirdEndWrap" class="${ebCfg.enabled ? '' : 'hidden'}">
+                    <label class="text-[11px] font-bold text-emerald-900">早鳥截止日（須介於報名起訖日之間）*</label>
+                    <input id="z1EarlyBirdEnd" type="date" value="${C.escapeHtml(C.normalizeExcelDate(ebCfg.endTime) || '')}" ${ebCfg.enabled ? '' : 'disabled'} class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 mono font-bold" />
+                  </div>
                 </div>`;
             })()}
             <div>
@@ -875,21 +924,21 @@
                   <label class="font-bold text-[11px]">組別名稱 <span class="text-rose-600">*</span></label>
                   <input id="z1CatName" type="text" value="" placeholder="例：50K 超馬組" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5" />
                 </div>
-                <div>
-                  <label class="font-bold text-[11px]">距離 (km) <span class="text-rose-600">*</span></label>
-                  <input id="z1CatDist" type="number" step="0.1" min="0" value="" placeholder="50" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+                <div id="z1CatDistWrap" class="${isLap ? 'hidden' : ''}">
+                  <label class="font-bold text-[11px]">距離 (km，至小數 3 位) <span class="text-rose-600">*</span></label>
+                  <input id="z1CatDist" type="number" step="0.001" min="0.001" value="" placeholder="42.195" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
                 </div>
                 <div>
-                  <label class="font-bold text-[11px]">限時 (時) <span class="text-rose-600">*</span></label>
-                  <input id="z1CatHrs" type="number" step="0.5" min="0.5" value="" placeholder="8" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+                  <label class="font-bold text-[11px]">${isLap ? '比賽時長 (小時 hours)' : '限時 (小時)'} <span class="text-rose-600">*</span></label>
+                  <input id="z1CatHrs" type="number" step="0.5" min="0.5" value="" placeholder="${isLap ? '12' : '8'}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
                 </div>
                 <div>
                   <label class="font-bold text-[11px]">報名費 <span class="text-rose-600">*</span></label>
                   <input id="z1CatFee" type="number" min="0" value="" placeholder="1800" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
                 </div>
-                <div>
-                  <label class="font-bold text-[11px]">早鳥價</label>
-                  <input id="z1CatEarlyFee" type="number" min="0" value="" placeholder="選填" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+                <div id="z1CatEarlyFeeWrap" class="${C.getEventEarlyBirdConfig(ev).enabled ? '' : 'hidden'}">
+                  <label class="font-bold text-[11px]">早鳥價 <span class="text-rose-600">*</span> <span id="z1CatEarlyLockHint" class="text-amber-700"></span></label>
+                  <input id="z1CatEarlyFee" type="number" min="1" value="" ${C.getEventEarlyBirdConfig(ev).enabled ? '' : 'disabled'} placeholder="必填早鳥金額" class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 mono" />
                 </div>
                 <div>
                   <label class="font-bold text-[11px]">配號前綴 <span class="text-rose-600">*</span></label>
@@ -1051,12 +1100,25 @@
                     <input id="z1CfReq" type="checkbox" /> 必填
                   </label>
                 </div>
-                <button type="button" id="btnZ1AddCustomField" class="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">+ 加入欄位</button>
+                <div class="flex gap-2">
+                  <button type="button" id="btnZ1AddCustomField" class="flex-1 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">+ 加入欄位</button>
+                  <button type="button" id="btnZ1SaveCustomFields" class="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存自訂欄位</button>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>`;
+
+    if ($('#z1EarlyBirdEnabled')) {
+      $('#z1EarlyBirdEnabled').onchange = (e) => {
+        const on = e.target.checked;
+        if ($('#z1EarlyBirdEndWrap')) $('#z1EarlyBirdEndWrap').classList.toggle('hidden', !on);
+        if ($('#z1EarlyBirdEnd')) $('#z1EarlyBirdEnd').disabled = !on;
+        if ($('#z1CatEarlyFeeWrap')) $('#z1CatEarlyFeeWrap').classList.toggle('hidden', !on);
+        if ($('#z1CatEarlyFee')) $('#z1CatEarlyFee').disabled = !on;
+      };
+    }
 
     $('#z1NameZh').oninput = (e) => { $('#z1NameEn').value = C.zhToEnEventName(e.target.value); };
     $$('[data-z1-racetype]').forEach((b) => {
@@ -1104,23 +1166,47 @@
       reader.readAsDataURL(f);
     };
     $('#btnZ1SaveEvent').onclick = async () => {
+      const bibLock = C.getEventBibConfirmInfo(ev);
+      if (bibLock.confirmed && ev.status !== 'finished') {
+        return App.toast('🔒 本場已完成最終配號鎖定，如需修改設定請先於「名單對帳」點擊「🔓 臨時解鎖補登」', 'error');
+      }
       const rs = ($('#z1RaceStart')?.value || '').trim();
-      if (rs && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(rs)) {
-        return App.toast('起跑時間格式須為 YYYY-MM-DD HH:mm:ss（含完整日期與整數秒）', 'error');
+      if (rs && !/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?$/.test(rs)) {
+        return App.toast('起跑時間格式須為 YYYY-MM-DD HH:mm:ss', 'error');
       }
+      const regStartRaw = ($('#z1RegStart')?.value || '').trim();
+      const regEndRaw = ($('#z1RegEnd')?.value || '').trim();
       const ebOn = Boolean($('#z1EarlyBirdEnabled')?.checked);
-      const ebEndNorm = C.normalizeEarlyBirdEnd($('#z1EarlyBirdEnd')?.value || '');
-      if (ebOn && (!ebEndNorm || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(ebEndNorm))) {
-        return App.toast('啟用早鳥價時，請填寫正確之早鳥截止日期（YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss）', 'error');
+      const ebEndRaw = ebOn ? ($('#z1EarlyBirdEnd')?.value || '').trim() : '';
+      const chain = C.validateEventDateChain({
+        regStart: regStartRaw, regEnd: regEndRaw, raceStart: rs,
+        earlyBirdEnabled: ebOn, earlyBirdEnd: ebEndRaw
+      });
+      if (!chain.ok) return App.toast(`🔒 時間鏈防呆：${chain.reason}`, 'error');
+
+      const curPayMode = $('#z1PayMode')?.value || C.getEventPaymentMode(ev);
+      const bankAccount = ($('#z1BankAccount')?.value || '').trim();
+      if (curPayMode === 'MANUAL_ATM' && !bankAccount) {
+        return App.toast('🏦 銀行轉帳模式必填「指定匯款帳號」', 'error');
       }
+
+      const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd(ebEndRaw) : '';
       schema.earlyBirdEnabled = ebOn;
       schema.earlyBirdEnd = ebEndNorm;
+      schema.bankInfo = {
+        bankCode: ($('#z1BankCode')?.value || '').trim(),
+        bankName: ($('#z1BankName')?.value || '').trim(),
+        bankAccount,
+        bankAccountName: ($('#z1BankAccountName')?.value || '').trim()
+      };
       ev.formSchemaJson = JSON.stringify(schema);
       ev.nameZh = $('#z1NameZh').value.trim() || ev.nameZh;
       ev.nameEn = $('#z1NameEn').value.trim() || C.zhToEnEventName(ev.nameZh);
       ev.raceType = $('#z1RaceType').value;
       ev.status = $('#z1Status').value;
-      ev.raceStart = rs;
+      ev.regStart = `${chain.regStart} 00:00:00`;
+      ev.regEnd = `${chain.regEnd} 23:59:59`;
+      ev.raceStart = rs.length === 10 ? `${rs} 05:00:00` : rs;
       ev.lapDistanceKm = Number($('#z1LapDist').value || 0);
       ev.maxQuota = Number($('#z1MaxQuota').value || 0);
       ev.organizerZh = $('#z1OrgZh').value.trim();
@@ -1134,7 +1220,7 @@
       await C.TurDB.put('events', ev);
       await App.enqueueSync('saveEvent', { event: ev });
       App.renderAll();
-      App.toast('✅ 活動設定、早鳥時段、起跑時間、橫幅與簡章已儲存並同步雲端', 'success');
+      App.toast('✅ 活動時間鏈、匯款帳號、早鳥時段與設定已儲存', 'success');
     };
     const resetCatEditor = () => {
       $('#z1CatEditId').value = '';
@@ -1143,14 +1229,19 @@
       $('#z1CatHrs').value = '';
       $('#z1CatFee').value = '';
       $('#z1CatEarlyFee').value = '';
+      $('#z1CatEarlyFee').disabled = !Boolean($('#z1EarlyBirdEnabled')?.checked);
+      if ($('#z1CatEarlyLockHint')) $('#z1CatEarlyLockHint').textContent = '';
       $('#z1CatPrefix').value = '';
       $('#z1CatStartNum').value = '';
       $('#z1CatQuota').value = '';
       $('#z1CatW800').checked = false;
-      $('#z1CatEditorTitle').textContent = '➕ 新增分組（所有欄位預設空白，八百壯士有需要再打勾）';
+      $('#z1CatEditorTitle').textContent = '➕ 新增分組';
       $('#btnZ1SaveCat').textContent = '💾 新增並儲存分組';
     };
     $('#btnZ1AddCat').onclick = () => {
+      if (C.isEventBibConfirmed(ev) && ev.status !== 'finished') {
+        return App.toast('🔒 本場已完成最終配號鎖定，禁止異動組別架構', 'error');
+      }
       resetCatEditor();
       $('#z1CatEditorBox').classList.remove('hidden');
       $('#z1CatName').focus();
@@ -1161,14 +1252,23 @@
     };
     $$('[data-edit-cat]').forEach((b) => {
       b.onclick = () => {
+        if (C.isEventBibConfirmed(ev) && ev.status !== 'finished') {
+          return App.toast('🔒 本場已完成最終配號鎖定，請先「臨時解鎖補登」後再編輯組別', 'error');
+        }
         const cat = App.State.categories.find((c) => c.catId === b.dataset.editCat);
         if (!cat) return;
+        const ebLockCat = C.hasEarlyBirdRegistrations(ev, App.State.participants, App.State.categories, cat.catId);
+        const ebEnabledNow = Boolean($('#z1EarlyBirdEnabled')?.checked);
         $('#z1CatEditId').value = cat.catId;
         $('#z1CatName').value = cat.name || '';
         $('#z1CatDist').value = cat.distanceKm !== undefined ? String(cat.distanceKm) : '';
         $('#z1CatHrs').value = cat.timeLimitHours !== undefined ? String(cat.timeLimitHours) : '';
         $('#z1CatFee').value = cat.fee !== undefined ? String(cat.fee) : '';
         $('#z1CatEarlyFee').value = Number(cat.earlyBirdFee || 0) > 0 ? String(cat.earlyBirdFee) : '';
+        $('#z1CatEarlyFee').disabled = !ebEnabledNow || ebLockCat.locked;
+        if ($('#z1CatEarlyLockHint')) {
+          $('#z1CatEarlyLockHint').textContent = ebLockCat.locked ? `🔒 已有 ${ebLockCat.count} 人早鳥報名已鎖死` : '';
+        }
         $('#z1CatPrefix').value = cat.bibPrefix || '';
         $('#z1CatStartNum').value = cat.bibStartNum || '';
         $('#z1CatQuota').value = cat.quota !== undefined ? String(cat.quota) : '';
@@ -1190,28 +1290,34 @@
       const startNum = $('#z1CatStartNum').value.trim() || '001';
       const quotaRaw = $('#z1CatQuota').value.trim();
       const isWarrior800 = Boolean($('#z1CatW800').checked);
+      const ebEnabledNow = Boolean($('#z1EarlyBirdEnabled')?.checked);
 
       if (!name) return App.toast('請填寫分組名稱', 'error');
-      if (!distRaw || isNaN(Number(distRaw)) || Number(distRaw) <= 0) return App.toast('請填寫正確之距離 (km)', 'error');
-      if (!hrsRaw || isNaN(Number(hrsRaw)) || Number(hrsRaw) <= 0) return App.toast('請填寫正確之限時 (小時)', 'error');
+      if (!isLap && (!distRaw || isNaN(Number(distRaw)) || Number(distRaw) <= 0)) return App.toast('一般距離賽請填寫距離 (km，支援至小數點後三位)', 'error');
+      if (!hrsRaw || isNaN(Number(hrsRaw)) || Number(hrsRaw) <= 0) return App.toast('請填寫正確之比賽時長 / 限時 (小時)', 'error');
       if (feeRaw === '' || isNaN(Number(feeRaw)) || Number(feeRaw) < 0) return App.toast('請填寫正確之一般報名費 (NT$)', 'error');
       if (!prefix) return App.toast('請填寫號碼布前綴（如 A、B）', 'error');
 
       const fee = Number(feeRaw);
-      const earlyBirdFee = ebRaw === '' ? 0 : Math.max(0, Number(ebRaw));
-      if (earlyBirdFee > 0 && earlyBirdFee >= fee) {
-        return App.toast(`早鳥優惠價 (${earlyBirdFee}) 必須低於一般報名費 (${fee})！`, 'error');
+      let earlyBirdFee = ebEnabledNow ? (ebRaw === '' ? 0 : Math.max(0, Number(ebRaw))) : 0;
+      if (ebEnabledNow && (!earlyBirdFee || earlyBirdFee <= 0 || earlyBirdFee >= fee)) {
+        return App.toast(`🐤 啟用早鳥價時，早鳥金額為必填且必須低於一般報名費 (NT$${fee})！`, 'error');
       }
       const quota = quotaRaw === '' ? 300 : Math.max(1, Number(quotaRaw));
+      const distFinal = isLap ? 0 : Number(Number(distRaw).toFixed(3));
 
       if (editId) {
         const cat = App.State.categories.find((c) => c.catId === editId);
         if (!cat) return App.toast('找不到要修改的分組', 'error');
+        const ebLockCat = C.hasEarlyBirdRegistrations(ev, App.State.participants, App.State.categories, cat.catId);
+        if (ebLockCat.locked && Number(cat.earlyBirdFee || 0) !== earlyBirdFee) {
+          return App.toast(`🔒 已有 ${ebLockCat.count} 位跑者以早鳥價報名本組，早鳥金額已鎖死不得修改！`, 'error');
+        }
         cat.name = name;
-        cat.distanceKm = Number(distRaw);
+        cat.distanceKm = distFinal;
         cat.timeLimitHours = Number(hrsRaw);
         cat.fee = fee;
-        cat.earlyBirdFee = earlyBirdFee;
+        cat.earlyBirdFee = ebLockCat.locked ? Number(cat.earlyBirdFee || 0) : earlyBirdFee;
         cat.bibPrefix = prefix;
         cat.bibStartNum = startNum;
         cat.quota = quota;
@@ -1220,13 +1326,13 @@
         await App.enqueueSync('saveCategory', { category: cat });
         resetCatEditor();
         renderZone1(App);
-        App.toast(`✅ 已更新分組「${name}」${earlyBirdFee ? `（🐤 早鳥 NT$${earlyBirdFee}）` : ''}${isWarrior800 ? '（🏅 八百壯士）' : ''}`, 'success');
+        App.toast(`✅ 已更新分組「${name}」${earlyBirdFee ? `（🐤 早鳥 NT$${earlyBirdFee}）` : ''}`, 'success');
       } else {
         const cat = {
           catId: `CAT-${Date.now().toString().slice(-5)}`,
           eventId: ev.eventId,
           name,
-          distanceKm: Number(distRaw),
+          distanceKm: distFinal,
           timeLimitHours: Number(hrsRaw),
           fee,
           earlyBirdFee,
@@ -1389,6 +1495,11 @@
       schema.customFields.push({ key, label, type, required, options, placeholder });
       await saveSchema(`✅ 已新增自訂欄位「${label}」(${type})`);
     };
+    if ($('#btnZ1SaveCustomFields')) {
+      $('#btnZ1SaveCustomFields').onclick = async () => {
+        await saveSchema(`💾 已儲存本活動全部 ${schema.customFields.length} 項自訂欄位並同步雲端`);
+      };
+    }
 
     $$('[data-move-reg-field]').forEach((b) => {
       b.onclick = async () => {
@@ -1482,9 +1593,9 @@
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button type="button" id="btnZ1AutoBib" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold" title="保留既有號碼布，僅為已繳費未配號選手補配">🏷️ 補缺配號</button>
-            <button type="button" id="btnZ1ReassignAllBib" ${chippedCnt > 0 || isFinishedEv ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-bold border ${chippedCnt > 0 || isFinishedEv ? 'bg-slate-200 border-slate-300 text-slate-500 cursor-not-allowed' : 'bg-white hover:bg-indigo-50 border-indigo-400 text-indigo-900'}" title="${chippedCnt > 0 ? `已有 ${chippedCnt} 人寫入晶片 UID，防呆鎖定禁止重整` : '依各組起始號從頭連續編排（無跳號）'}">
-              ${chippedCnt > 0 ? `🔒 已寫卡(${chippedCnt})禁止重整` : '🔢 全組重整連號'}
+            <button type="button" id="btnZ1AutoBib" ${bibInfo.confirmed || isFinishedEv ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-bold ${bibInfo.confirmed || isFinishedEv ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-slate-900 hover:bg-slate-800 text-white'}" title="保留既有號碼布，僅為已繳費未配號選手補配">🏷️ 補缺配號</button>
+            <button type="button" id="btnZ1ReassignAllBib" ${bibInfo.confirmed || isFinishedEv ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-bold border ${bibInfo.confirmed || isFinishedEv ? 'bg-slate-200 border-slate-300 text-slate-400 cursor-not-allowed' : 'bg-white hover:bg-indigo-50 border-indigo-400 text-indigo-900'}" title="依各組起始號從頭連續編排；已寫入晶片 UID 之選手號碼布將自動防呆鎖定保留">
+              ${chippedCnt > 0 ? `🔢 全組重新連號（鎖定已寫卡 ${chippedCnt} 人）` : '🔢 全組重新連號'}
             </button>
             ${!bibInfo.confirmed && unpaid.length > 0 && !isFinishedEv ? `<button type="button" id="btnZ1CancelUnpaid" class="px-3 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-900 font-bold">🧹 逾期未繳轉取消 (${unpaid.length})</button>` : ''}
             ${!isFinishedEv ? (bibInfo.confirmed
@@ -1497,19 +1608,19 @@
       <div class="bg-white p-3 rounded-xl border shadow-sm space-y-2.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap gap-1.5">
-            <button id="btnZ1BatchPaid" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">✅ 批次入帳</button>
-            ${groupsUnpaid.map((gc) => `<button data-group-paid="${gc}" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black">👥 入帳 ${gc}</button>`).join('')}
+            <button id="btnZ1BatchPaid" ${bibInfo.confirmed || isFinishedEv ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-bold ${bibInfo.confirmed || isFinishedEv ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 text-white'}">✅ 批次入帳</button>
+            ${!bibInfo.confirmed && !isFinishedEv ? groupsUnpaid.map((gc) => `<button data-group-paid="${gc}" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black">👥 入帳 ${gc}</button>`).join('') : ''}
           </div>
           <div class="flex flex-wrap gap-1.5">
             <button id="btnZ1ExportPaidXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-black">📋 繳費名單 .xlsx</button>
             <button id="btnZ1ExportPaidCsv" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold border border-emerald-300">📄 CSV</button>
             <button id="btnZ1ExportXlsx" class="px-3 py-1.5 rounded-lg bg-sky-600 text-white font-bold">📊 全場 Excel</button>
             <button id="btnZ1ExportChipCsv" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">📡 晶片 CSV</button>
-            <button id="btnZ1ToggleExtCsv" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-black border border-indigo-300">📥 匯入名單</button>
+            <button id="btnZ1ToggleExtCsv" ${bibInfo.confirmed || isFinishedEv ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-black border ${bibInfo.confirmed || isFinishedEv ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-300'}">📥 匯入名單</button>
           </div>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
-          <input id="z1ReconSearch" type="text" value="${C.escapeHtml(App.State.z1ReconSearch || '')}" placeholder="🔎 姓名 / 身分證 / 號碼布 / 手機" class="w-full sm:w-80 px-3 py-1.5 border rounded-lg text-xs" />
+          <input id="z1ReconSearch" type="text" value="${C.escapeHtml(App.State.z1ReconSearch || '')}" placeholder="🔎 搜尋姓名 / 號碼布 / 跑團 / 末五碼" class="w-full sm:w-80 px-3 py-1.5 border rounded-lg text-xs" />
           <span class="px-2 py-0.5 rounded-full font-bold ${isPayuniEv ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${isPayuniEv ? '💳 線上金流' : '🏦 銀行轉帳'}</span>
         </div>
       </div>
@@ -1554,20 +1665,13 @@
           </div>
         </details>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-white p-3 rounded-xl border border-indigo-200">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-white p-3 rounded-xl border border-indigo-200">
           <div>
-            <label class="font-bold block mb-1">1. 上傳 Excel / CSV</label>
+            <label class="font-bold block mb-1">1. 上傳 Excel / CSV（標準 11 欄，生日自動轉 YYYY-MM-DD）</label>
             <input id="z1ExtCsvFile" type="file" accept=".xlsx,.xls,.csv,.txt" class="w-full text-[11px]" />
           </div>
-          <div>
-            <label class="font-bold block mb-1">2. 匯入狀態</label>
-            <select id="z1ExtJoinMode" class="w-full px-2.5 py-1.5 border rounded-lg bg-slate-50 font-bold">
-              <option value="pre_pending" ${!ev.raceStart ? 'selected' : ''}>賽前匯入（未報到）</option>
-              <option value="pre_checked">已報到匯入</option>
-              <option value="mid_race" ${ev.raceStart ? 'selected' : ''}>🏃 賽中補加（進行中）</option>
-            </select>
-          </div>
           <div class="space-y-1.5 pt-1">
+            <div class="text-[11px] font-bold text-indigo-800">📌 匯入報到狀態一律預設為「未報到」</div>
             <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="z1ExtAutoBib" type="checkbox" checked /> 自動補配號碼布</label>
             <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="z1ExtMergeDup" type="checkbox" checked /> 重複身分證合併更新</label>
           </div>
@@ -1605,7 +1709,7 @@
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-black mono">${C.escapeHtml(g.groupCode)}</span>
                       <span class="font-black text-slate-900">${C.escapeHtml(g.groupName)}</span>
-                      <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 font-bold">👑 團長：${C.escapeHtml(g.leader.name)} (${C.escapeHtml(C.maskIdCard(g.leader.idCard))})</span>
+                      <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 font-bold">👑 團長：${C.escapeHtml(g.leader.name)}</span>
                       <span class="px-2 py-0.5 rounded-full font-bold ${g.allPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${g.allPaid ? `✅ 全團 ${g.memberCount} 人已入帳` : `待對帳 ${g.unpaidCount}/${g.memberCount} 人`}</span>
                       ${g.remittanceLast5 ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 mono font-bold">統一末五碼 ${C.escapeHtml(g.remittanceLast5)}</span>` : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-500">尚未填報末五碼</span>'}
                     </div>
@@ -1650,7 +1754,6 @@
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 font-black mono">${b.bundleCode}</span>
                         <span class="font-black text-slate-900">${C.escapeHtml(b.runnerName)}</span>
-                        <span class="mono text-slate-500">${C.escapeHtml(C.maskIdCard(b.idCard))}</span>
                         <span class="px-2 py-0.5 rounded-full font-bold ${b.allPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${b.allPaid ? '✅ 已全數入帳' : `待對帳 ${b.unpaidCount}/${b.items.length} 場`}</span>
                         ${b.remittanceLast5 ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 mono font-bold">末五碼 ${C.escapeHtml(b.remittanceLast5)}</span>` : ''}
                       </div>
@@ -1694,12 +1797,15 @@
               .map((p) => {
               const st = String(p.payStatus).toUpperCase();
               const isUn = st === 'UNPAID' || st === 'PENDING_PAY';
+              const isPaidRow = st === 'PAID';
+              const isPayuniRow = String(p.payMethod || '') === 'ONLINE_PAYUNi';
+              const rowLocked = bibInfo.confirmed || isFinishedEv;
               const grpRole = p.groupCode ? C.getParticipantGroupRole(p, parts) : '';
               return `
                 <tr class="${isUn ? 'bg-rose-50/90' : ''}">
-                  <td class="p-2"><input type="checkbox" class="z1-cb" value="${p.participantId}" ${isUn ? '' : 'disabled'} /></td>
+                  <td class="p-2"><input type="checkbox" class="z1-cb" value="${p.participantId}" ${isUn && !rowLocked ? '' : 'disabled'} /></td>
                   <td class="p-2 whitespace-nowrap">
-                    <span class="px-2 py-0.5 rounded-full font-bold ${isUn ? 'bg-rose-600 text-white' : (st === 'PAID' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600')}">${st}</span>
+                    <span class="px-2 py-0.5 rounded-full font-bold ${isUn ? 'bg-rose-600 text-white' : (isPaidRow ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600')}">${st}</span>
                     <div class="text-[10px] text-slate-500 mt-0.5">${p.payMethod || 'MANUAL_ATM'}</div>
                   </td>
                   <td class="p-2 mono font-black">${p.bibNumber || '<span class="text-slate-400 font-normal">未配</span>'}</td>
@@ -1709,7 +1815,7 @@
                       <span class="px-1 rounded bg-sky-100 text-sky-800 text-[10px]">${p.nationality || 'TWN'}</span>
                       ${grpRole === 'leader' ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black">👑 團長</span>' : (grpRole === 'member' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">👥 組員</span>' : '')}
                     </div>
-                    <div class="text-[10px] text-slate-500 mono">${C.escapeHtml(C.maskIdCard(p.idCard))} · ${p.phone || '-'} ${p.groupCode ? `· <b class="text-amber-700">${p.groupCode}</b>` : ''}</div>
+                    ${p.groupCode || p.groupName ? `<div class="text-[10px] text-slate-500 mono">${p.groupName ? C.escapeHtml(p.groupName) : ''}${p.groupCode ? ` · <b class="text-amber-700">${p.groupCode}</b>` : ''}</div>` : ''}
                   </td>
                   <td class="p-2">${C.escapeHtml(catMap.get(p.catId) || p.catId)}</td>
                   <td class="p-2 mono font-bold">
@@ -1723,13 +1829,16 @@
                   </td>
                   <td class="p-2 whitespace-nowrap">
                     <div class="flex flex-wrap gap-1">
-                      ${isUn
+                      ${!rowLocked && isUn
                         ? (p.groupCode
                           ? `<button data-group-paid="${C.escapeHtml(p.groupCode)}" class="px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">👥 整團入帳</button>`
-                          : `<button data-mark-paid="${p.participantId}" class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold">入帳</button>`)
+                          : `<button data-mark-paid="${p.participantId}" class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold">✅ 入帳</button>`)
                         : ''}
-                      <button data-edit-part="${p.participantId}" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold">✏️ 修改</button>
-                      <button data-del-part="${p.participantId}" class="px-2 py-1 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold">🗑️ 刪除</button>
+                      ${!rowLocked && isPaidRow && !isPayuniRow
+                        ? `<button data-revert-unpaid="${p.participantId}" class="px-2 py-1 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold" title="退回未入帳狀態">↩️ 退回未入帳</button>`
+                        : ''}
+                      <button data-edit-part="${p.participantId}" ${rowLocked ? 'disabled' : ''} class="px-2 py-1 rounded font-bold ${rowLocked ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-sky-600 hover:bg-sky-500 text-white'}">✏️ 修改</button>
+                      <button data-del-part="${p.participantId}" ${rowLocked ? 'disabled' : ''} class="px-2 py-1 rounded font-bold ${rowLocked ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-rose-100 hover:bg-rose-200 text-rose-700'}">🗑️ 刪除</button>
                     </div>
                   </td>
                 </tr>`;
@@ -1759,11 +1868,41 @@
     $$('[data-mark-paid]').forEach((b) => {
       b.onclick = () => markParticipantsPaid(App, [b.dataset.markPaid]);
     });
+    $$('[data-revert-unpaid]').forEach((b) => {
+      b.onclick = async () => {
+        if (C.isEventBibConfirmed(ev) || ev.status === 'finished') {
+          return App.toast('🔒 本場已完成最終配號鎖定，請先「臨時解鎖補登」', 'error');
+        }
+        const pid = b.dataset.revertUnpaid;
+        const p = App.State.participants.find((x) => x.participantId === pid);
+        if (!p) return;
+        if (String(p.payMethod || '') === 'ONLINE_PAYUNi') {
+          return App.toast('🔒 線上金流已成功入帳之紀錄不可退回未入帳', 'error');
+        }
+        if (!confirm(`確定要將選手「${p.name}」退回「未入帳 (UNPAID)」狀態嗎？`)) return;
+        p.payStatus = 'UNPAID';
+        p.paidAt = '';
+        await C.TurDB.put('participants', p);
+        await App.enqueueSync('updateParticipant', { participantId: p.participantId, payStatus: 'UNPAID', paidAt: '' });
+        z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
+        App.rebuildIndices(ev.eventId);
+        App.renderAll();
+        App.toast(`↩️ 已將 ${p.name} 退回未入帳狀態`, 'warn');
+      };
+    });
     $$('[data-edit-part]').forEach((b) => {
-      b.onclick = () => openEditParticipantModal(App, ev, b.dataset.editPart);
+      b.onclick = () => {
+        if (C.isEventBibConfirmed(ev) || ev.status === 'finished') {
+          return App.toast('🔒 本場已完成最終配號鎖定，請先點擊「🔓 臨時解鎖補登」再編輯選手資料', 'error');
+        }
+        openEditParticipantModal(App, ev, b.dataset.editPart);
+      };
     });
     $$('[data-del-part]').forEach((b) => {
       b.onclick = async () => {
+        if (C.isEventBibConfirmed(ev) || ev.status === 'finished') {
+          return App.toast('🔒 本場已完成最終配號鎖定，請先點擊「🔓 臨時解鎖補登」再刪除選手', 'error');
+        }
         const pid = b.dataset.delPart;
         const target = App.State.participants.find((x) => x.participantId === pid);
         if (!target) return;
@@ -1773,14 +1912,25 @@
           const typed = prompt(`🔒 階段 2/4 資料防呆保護！\n選手「${target.name}」${isPaid ? '【已繳費 PAID】' : ''}${hasLogs ? '【已有賽道感應紀錄】' : ''}。\n為避免誤刪帳務與成績，請輸入選手完整姓名「${target.name}」以確認永久刪除：`);
           if (typed !== target.name) return App.toast('姓名輸入不符，已安全取消刪除', 'info');
         } else {
-          if (!confirm(`⚠️ 確定要永久刪除待繳費選手「${target.name} (${target.participantId})」嗎？此動作將同步刪除雲端 Google 試算表該筆紀錄。`)) return;
+          if (!confirm(`⚠️ 確定要永久刪除待繳費選手「${target.name} (${target.participantId})」嗎？此動作將同步刪除雲端該筆紀錄並釋出唯一鍵，允許重新報名。`)) return;
         }
+        // 清除該筆選手於記憶體、IndexedDB 及任何未上傳的舊同步佇列，徹底釋出有效唯一鍵池
         App.State.participants = App.State.participants.filter((x) => x.participantId !== pid);
         await C.TurDB.remove('participants', pid);
+        const staleQids = [];
+        for (const q of (App.State.syncQueue || [])) {
+          if (q.action === 'updateParticipant' && q.payload?.participantId === pid) staleQids.push(q.qid);
+          if (q.action === 'registerRunner' && Array.isArray(q.payload?.runners) && q.payload.runners.length === 1 && q.payload.runners[0]?.participantId === pid) staleQids.push(q.qid);
+        }
+        for (const qid of staleQids) {
+          await C.TurDB.remove('syncQueue', qid);
+          App.State.syncQueue = App.State.syncQueue.filter((x) => x.qid !== qid);
+        }
         await App.enqueueSync('deleteParticipant', { participantId: pid });
+        z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
         App.rebuildIndices(ev.eventId);
         App.renderAll();
-        App.toast(`🗑️ 已刪除選手 ${target.name}（同步雲端）`, 'warn');
+        App.toast(`🗑️ 已刪除選手 ${target.name}（已自有效唯一鍵池移除，可重新報名）`, 'warn');
       };
     });
     $('#btnZ1BatchPaid').onclick = () => {
@@ -1879,7 +2029,7 @@
         <div class="max-h-52 overflow-y-auto border rounded-lg">
           <table class="w-full text-[11px] text-left">
             <thead class="bg-slate-100 sticky top-0">
-              <tr><th class="p-1.5">列</th><th class="p-1.5">檢核狀態</th><th class="p-1.5">姓名</th><th class="p-1.5">身分證/護照</th><th class="p-1.5">性別</th><th class="p-1.5">對應組別</th><th class="p-1.5">號碼布</th><th class="p-1.5">備註/提醒</th></tr>
+              <tr><th class="p-1.5">列</th><th class="p-1.5">檢核狀態</th><th class="p-1.5">姓名</th><th class="p-1.5">性別</th><th class="p-1.5">生日</th><th class="p-1.5">對應組別</th><th class="p-1.5">號碼布</th><th class="p-1.5">備註/警示</th></tr>
             </thead>
             <tbody class="divide-y">
               ${extParsedResult.items.map((it) => `
@@ -1887,11 +2037,11 @@
                   <td class="p-1.5 mono text-slate-400">#${it.rowNum}</td>
                   <td class="p-1.5 font-bold whitespace-nowrap">${it.status === 'ready' ? '<span class="text-emerald-700">✅ 可新增</span>' : (it.status === 'duplicate' ? '<span class="text-amber-800">🔄 重複</span>' : '<span class="text-rose-700">❌ 異常</span>')}</td>
                   <td class="p-1.5 font-bold">${C.escapeHtml(it.data.name || '-')}</td>
-                  <td class="p-1.5 mono">${C.escapeHtml(C.maskIdCard(it.data.idCard) || '-')}</td>
                   <td class="p-1.5 mono">${C.escapeHtml(it.data.gender || '-')}</td>
+                  <td class="p-1.5 mono">${C.escapeHtml(it.data.birthday || '-')}</td>
                   <td class="p-1.5">${C.escapeHtml(it.data.categoryName)}</td>
                   <td class="p-1.5 mono">${it.data.bibNumber || '<span class="text-indigo-600">(自動配號)</span>'}</td>
-                  <td class="p-1.5 text-[10px] ${it.errors.length ? 'text-rose-700 font-bold' : 'text-slate-500'}">${C.escapeHtml([...it.errors, ...it.warnings].join('；') || 'OK')}</td>
+                  <td class="p-1.5 text-[10px] ${it.errors.length ? 'text-rose-700 font-bold' : (it.warnings.length ? 'text-amber-800 font-bold' : 'text-slate-500')}">${C.escapeHtml([...it.errors, ...it.warnings].join('；') || 'OK')}</td>
                 </tr>`).join('')}
             </tbody>
           </table>
@@ -1922,11 +2072,11 @@
     $('#btnZ1RunExtImport').onclick = async () => {
       const parsed = runExtPreview();
       if (!parsed || !parsed.items.length) return;
-      const joinMode = $('#z1ExtJoinMode').value;
       const autoBib = $('#z1ExtAutoBib').checked;
       const mergeDup = $('#z1ExtMergeDup').checked;
-      const checkinStatus = joinMode === 'pre_pending' ? 'pending' : 'checked_in';
-      const raceStatus = joinMode === 'mid_race' ? 'on_track' : 'dns';
+      // 狀態一致性：匯入名單一律預設為「未報到」
+      const checkinStatus = 'pending';
+      const raceStatus = 'dns';
 
       const added = [];
       const updated = [];
@@ -1947,10 +2097,9 @@
             if (d.phone) exist.phone = d.phone;
             if (d.email) exist.email = d.email;
             if (d.chipUid) exist.chipUid = d.chipUid;
+            if (d.birthday) exist.birthday = d.birthday;
             exist.payStatus = 'PAID';
             if (!exist.paidAt) exist.paidAt = now;
-            if (checkinStatus === 'checked_in') exist.checkinStatus = 'checked_in';
-            if (raceStatus === 'on_track' && exist.raceStatus === 'dns') exist.raceStatus = 'on_track';
             await C.TurDB.put('participants', exist);
             await App.enqueueSync('updateParticipant', exist);
             updated.push(exist);
@@ -1968,10 +2117,10 @@
           idCard: d.idCard, gender: d.gender, birthday: d.birthday, age: C.calcAge(d.birthday) || 35,
           nationality: d.nationality || 'TWN', phone: d.phone, email: d.email, city: '',
           emergencyName: '', emergencyPhone: '', diet: '葷',
-          remark: joinMode === 'mid_race' ? '外部名單（賽事進行中補加）' : '外部名單匯入',
+          remark: d.remark || '外部名單匯入',
           totalAmount: d.fee, addonsDetail: '[]', customFieldsJson: '{}',
           payMethod: 'EXTERNAL_IMPORT', remittanceLast5: '', merTradeNo: '',
-          payStatus: 'PAID', paymentType: 'EXTERNAL', tradeNo: '', payInfo: '外部名單匯入免收費', paidAt: now,
+          payStatus: 'PAID', paymentType: 'EXTERNAL', tradeNo: '', payInfo: '外部名單匯入', paidAt: now,
           chipUid: d.chipUid, checkinStatus, raceStatus, penaltySeconds: 0, createdAt: now
         };
         App.State.participants.push(rec);
@@ -1982,9 +2131,10 @@
 
       if (added.length) await App.enqueueSync('registerRunner', { runners: added });
       if (needBibIds.length) await App.autoAssignBibsForEvent(ev.eventId, needBibIds);
+      z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
       App.rebuildIndices(ev.eventId);
       App.renderAll();
-      App.toast(`📥 外部名單匯入完成！新增 ${added.length} 位、合併更新 ${updated.length} 位${joinMode === 'mid_race' ? '（已設為賽道進行中，立即可感應計時！）' : ''}`, 'success');
+      App.toast(`📥 外部名單匯入完成！新增 ${added.length} 位、合併更新 ${updated.length} 位（報到狀態一律預設未報到）`, 'success');
     };
   }
 
@@ -1997,10 +2147,11 @@
     $('#epName').value = p.name || '';
     $('#epCatId').innerHTML = cats.map((c) => `<option value="${c.catId}" ${c.catId === p.catId ? 'selected' : ''}>${C.escapeHtml(c.name)} ($${c.fee})</option>`).join('');
     $('#epBib').value = p.bibNumber || '';
-    $('#epIdCard').value = '';
-    $('#epIdCard').placeholder = p.idCard ? `${C.maskIdCard(p.idCard)}（隱碼保護，留空不變更）` : '請輸入身分證 / 護照';
+    // 僅在單筆編輯/修改視窗顯示明文身分證與電話
+    $('#epIdCard').value = String(p.idCard || '').toUpperCase();
+    $('#epIdCard').placeholder = '10 碼英數字（明文編輯）';
     $('#epGender').value = p.gender || 'M';
-    $('#epBirthday').value = p.birthday || '';
+    $('#epBirthday').value = C.normalizeExcelDate(p.birthday) || p.birthday || '';
     $('#epNat').value = p.nationality || 'TWN';
     $('#epPhone').value = p.phone || '';
     $('#epEmail').value = p.email || '';
@@ -2013,11 +2164,12 @@
     $('#epAmount').value = Number(p.totalAmount || 0);
     $('#epLast5').value = p.remittanceLast5 || '';
     const wasPaid = String(p.payStatus || '').toUpperCase() === 'PAID';
+    const isPayuniPaid = wasPaid && String(p.payMethod || '') === 'ONLINE_PAYUNi';
     const isSuper = App.State.currentUser?.role === 'super_admin';
     $('#epPayStatus').value = String(p.payStatus || 'UNPAID').toUpperCase();
     $('#epRemark').value = p.remark || '';
 
-    // 階段 2 防呆管制：已繳費選手預設鎖定費用相關欄位（組別、應繳金額、末五碼、繳費狀態）
+    // 線上金流成功者金額與入帳狀態維持鎖定；ATM 轉帳在解鎖狀態下恢復可自由修改
     const setFeeLock = (locked) => {
       ['#epCatId', '#epAmount', '#epLast5', '#epPayStatus'].forEach((sel) => {
         const el = $(sel);
@@ -2028,21 +2180,20 @@
         }
       });
     };
-    setFeeLock(wasPaid);
+    setFeeLock(isPayuniPaid);
 
-    // 承辦人自訂擴充欄位顯示與編輯 ＋ 已繳費費用防呆提示
     const schema = C.parseJsonSafe(ev.formSchemaJson, C.defaultFormSchema());
     const cfDefs = Array.isArray(schema.customFields) ? schema.customFields : [];
     const cfVals = C.parseJsonSafe(p.customFieldsJson, {});
     const cfBox = $('#epCustomFieldsBox');
     if (cfBox) {
-      const lockBanner = wasPaid
+      const lockBanner = isPayuniPaid
         ? `<div class="mb-2.5 p-2.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[11px] flex flex-wrap items-center justify-between gap-2">
-            <span>🔒 <b>已繳費費用防呆保護</b>：組別、金額、末五碼與繳費狀態已鎖定，避免帳務異動異常。</span>
-            ${isSuper ? '<label class="flex items-center gap-1 font-black cursor-pointer text-rose-800"><input type="checkbox" id="epAdminUnlockFee" /> 🔓 最高管理員緊急解鎖費用欄位</label>' : ''}
+            <span>🔒 <b>線上金流已入帳保護</b>：金額與入帳狀態已鎖定（ATM 轉帳於未鎖定前均可自由調整）。</span>
+            ${isSuper ? '<label class="flex items-center gap-1 font-black cursor-pointer text-rose-800"><input type="checkbox" id="epAdminUnlockFee" /> 🔓 最高管理員緊急解鎖</label>' : ''}
           </div>`
         : '';
-      if (!cfDefs.length && !wasPaid) {
+      if (!cfDefs.length && !isPayuniPaid) {
         cfBox.classList.add('hidden');
         cfBox.innerHTML = '';
       } else {
@@ -2074,7 +2225,7 @@
       const newName = $('#epName').value.trim();
       if (!newName) return App.toast('姓名不可為空', 'error');
       const split = C.splitFullName(newName);
-      const feeAllowed = !wasPaid || Boolean($('#epAdminUnlockFee')?.checked);
+      const feeAllowed = !isPayuniPaid || Boolean($('#epAdminUnlockFee')?.checked);
       p.name = newName;
       p.lastName = split.lastName;
       p.firstName = split.firstName;
@@ -2450,10 +2601,7 @@
           <span class="px-2.5 py-1 rounded-lg font-bold ${diag.supported ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}">${diag.statusMessage}</span>
           <span class="px-2 py-1 rounded-lg bg-slate-100 font-bold mono">已寫卡 ${chippedCnt}/${paid.length} (${chipPct}%)</span>
         </div>
-        <div class="flex flex-wrap gap-1.5">
-          <button type="button" id="btnZ1TapReadReal" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🔍 實體貼卡讀卡測試</button>
-          <button type="button" id="btnZ1TapReadSim" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold">🧪 模擬讀卡</button>
-        </div>
+        <span class="text-[11px] text-slate-500 font-bold">卡片寫入姓名與身分證後即可跨場通用</span>
       </div>
 
       <div id="z1ChipTapResult" class="hidden p-3.5 rounded-xl border-2 text-xs space-y-1"></div>
@@ -2462,7 +2610,7 @@
         <!-- 左：已繳費選手清單 -->
         <div class="lg:col-span-5 bg-white p-3.5 rounded-xl border shadow-sm space-y-2.5">
           <div class="flex flex-wrap gap-2">
-            <input id="z1ChipSearch" value="${C.escapeHtml(App.State.z1ChipSearch || '')}" placeholder="🔎 號碼布 / 姓名 / 身分證 / UID" class="flex-1 min-w-[140px] px-2.5 py-1.5 border rounded-lg" />
+            <input id="z1ChipSearch" value="${C.escapeHtml(App.State.z1ChipSearch || '')}" placeholder="🔎 號碼布 / 姓名 / UID" class="flex-1 min-w-[140px] px-2.5 py-1.5 border rounded-lg" />
             <select id="z1ChipFilter" class="px-2 py-1.5 border rounded-lg bg-slate-50 font-bold">
               <option value="all" ${flt === 'all' ? 'selected' : ''}>全部 (${paid.length})</option>
               <option value="no_chip" ${flt === 'no_chip' ? 'selected' : ''}>⏳ 未寫卡 (${paid.length - chippedCnt})</option>
@@ -2520,10 +2668,10 @@
           `}
 
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <button type="button" id="btnZ1WriteNtag" ${selRunner ? '' : 'disabled'} class="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-black">✍️ 寫入 NTAG</button>
-            <button type="button" id="btnZ1VerifyChip" ${selRunner ? '' : 'disabled'} class="p-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white font-black">✅ 回讀驗證</button>
-            <button type="button" id="btnZ1BindUid" ${selRunner ? '' : 'disabled'} class="p-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-black">🔗 綁定 UID</button>
-            <button type="button" id="btnZ1SimWrite" ${selRunner ? '' : 'disabled'} class="p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold">🧪 模擬寫卡</button>
+            <button type="button" id="btnZ1WriteNtag" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-black transition ${App.State.z1ActiveNfcBtn === 'write' ? 'nfc-btn-active' : ''}">✍️ 寫入 NTAG</button>
+            <button type="button" id="btnZ1VerifyChip" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn p-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white font-black transition ${App.State.z1ActiveNfcBtn === 'verify' ? 'nfc-btn-active' : ''}">✅ 回讀驗證</button>
+            <button type="button" id="btnZ1BindUid" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn p-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-black transition ${App.State.z1ActiveNfcBtn === 'uid' ? 'nfc-btn-active' : ''}">🔗 綁定 UID</button>
+            <button type="button" id="btnZ1SimWrite" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold transition">🧪 模擬寫卡</button>
           </div>
 
           <div id="z1ChipVerifyBox" class="hidden p-3.5 rounded-xl border-2 text-xs space-y-2">
@@ -2598,6 +2746,7 @@
       }
       await C.TurDB.put('participants', runner);
       await App.enqueueSync('updateParticipant', { participantId: runner.participantId, chipUid: runner.chipUid, checkinStatus: runner.checkinStatus });
+      z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
       App.rebuildIndices(ev.eventId);
       renderZ1StageGateBar(App, ev);
     };
@@ -2679,35 +2828,18 @@
       }
     };
 
-    $('#btnZ1WriteNtag').onclick = () => runWrite(false);
-    $('#btnZ1SimWrite').onclick = () => runWrite(true);
-    $('#btnZ1VerifyChip').onclick = runVerify;
-    $('#btnZ1PostVerify').onclick = runVerify;
-    $('#btnZ1BindUid').onclick = runBindUid;
-    $('#btnZ1FallbackUid').onclick = runBindUid;
-
-    $('#btnZ1TapReadReal').onclick = async () => {
-      const boxEl = $('#z1ChipTapResult');
-      boxEl.classList.remove('hidden');
-      boxEl.className = 'p-3.5 rounded-xl border-2 border-sky-400 bg-sky-50 text-sky-950 text-xs font-bold';
-      boxEl.textContent = '📡 請將任意 NFC 晶片緊貼手機背面感應區…';
-      try {
-        const tag = await C.NFC.readSingleTag();
-        const rId = String(tag.parsed?.idNumber || '').toUpperCase();
-        const m = paid.find((p) => (rId && String(p.idCard || '').toUpperCase() === rId) || (tag.nfcUid && String(p.chipUid || '').toUpperCase() === tag.nfcUid));
-        if (m) { App.State.z1ChipSelectedPid = m.participantId; renderZ1ChipControl(App, ev); }
-        showTapCard(m, tag.nfcUid, tag.raw);
-      } catch (err) {
-        boxEl.className = 'p-3.5 rounded-xl border-2 border-rose-400 bg-rose-50 text-rose-900 text-xs font-bold';
-        boxEl.textContent = `❌ 讀卡失敗：${err.message}`;
-      }
+    const markZ1NfcActive = (key) => {
+      App.State.z1ActiveNfcBtn = key;
+      $$('.z1-nfc-btn').forEach((b) => b.classList.remove('nfc-btn-active'));
+      const map = { write: '#btnZ1WriteNtag', verify: '#btnZ1VerifyChip', uid: '#btnZ1BindUid' };
+      if (map[key] && $(map[key])) $(map[key]).classList.add('nfc-btn-active');
     };
-    $('#btnZ1TapReadSim').onclick = () => {
-      const sample = selRunner || paid.find((p) => p.chipUid) || paid[0];
-      if (!sample) return App.toast('本場尚無已繳費選手可模擬', 'warn');
-      C.NFC.sound.beepSuccess();
-      showTapCard(sample, sample.chipUid || 'SIM-UID-01', `${sample.name}|${sample.idCard}`);
-    };
+    $('#btnZ1WriteNtag').onclick = () => { markZ1NfcActive('write'); runWrite(false); };
+    $('#btnZ1SimWrite').onclick = () => { markZ1NfcActive('write'); runWrite(true); };
+    $('#btnZ1VerifyChip').onclick = () => { markZ1NfcActive('verify'); runVerify(); };
+    $('#btnZ1PostVerify').onclick = () => { markZ1NfcActive('verify'); runVerify(); };
+    $('#btnZ1BindUid').onclick = () => { markZ1NfcActive('uid'); runBindUid(); };
+    $('#btnZ1FallbackUid').onclick = () => { markZ1NfcActive('uid'); runBindUid(); };
   }
 
   /* ---- 子分頁 2：📋 報到管制（含即時 NFC 感應報到、報到時間紀錄與防重複） ---- */
@@ -3012,9 +3144,10 @@
       .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
 
     const totalPaid = lbRows.length;
-    const checkedCnt = lbRows.filter((r) => r.checkedIn || r.status === 'finished' || r.status === 'on_track').length;
+    const checkedCnt = lbRows.filter((r) => String(r.participant?.checkinStatus || '').toLowerCase() === 'checked_in').length;
     const finishedCnt = lbRows.filter((r) => r.status === 'finished').length;
     const onTrackCnt = lbRows.filter((r) => r.status === 'on_track').length;
+    const dnfCnt = lbRows.filter((r) => r.status === 'dnf').length;
     const totalLapsAll = lbRows.reduce((s, r) => s + Number(r.lapCount || 0), 0);
     const totalKmAll = lbRows.reduce((s, r) => s + Number(r.totalDistanceKm || 0), 0);
     const topKm = lbRows.length ? Math.max(...lbRows.map((r) => Number(r.totalDistanceKm || 0))) : 0;
@@ -3094,7 +3227,7 @@
       <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-black text-sm">📡 總部即時站點感應／快刷</div>
-          <button type="button" id="btnZ1TrackToggleNfc" class="px-3 py-1.5 rounded-lg font-black ${C.NFC.isScanning ? 'bg-rose-600 text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}">
+          <button type="button" id="btnZ1TrackToggleNfc" class="px-3 py-1.5 rounded-lg font-black transition ${C.NFC.isScanning ? 'bg-rose-600 text-white nfc-btn-active' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}">
             ${C.NFC.isScanning ? '🛑 停止 NFC 感應' : '📡 啟動該站 NFC 感應'}
           </button>
         </div>
@@ -3177,30 +3310,51 @@
                     </button>
                   </td>
                   <td class="p-2 mono font-black text-indigo-800 whitespace-nowrap">${r.lapCount} 圈${r.overtimeCount ? ` <span class="text-[10px] text-rose-600">(+${r.overtimeCount}超時)</span>` : ''}</td>
-                  <td class="p-2 mono font-black text-emerald-700 whitespace-nowrap">${r.totalDistanceKm.toFixed(2)} km</td>
+                  <td class="p-2 mono font-black text-emerald-700 whitespace-nowrap">${C.formatDistanceKm(r.totalDistanceKm)} km</td>
                   <td class="p-2 mono whitespace-nowrap">${r.elapsedSec !== null ? C.formatDuration(r.elapsedSec) : '--'}</td>
                   <td class="p-2 mono text-[11px] whitespace-nowrap">${r.bestLapSec !== null ? C.formatDuration(r.bestLapSec) : '--'} / ${r.avgLapSec !== null ? C.formatDuration(r.avgLapSec) : '--'}</td>
                   <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(r.avgPace)}</td>
-                  <td class="p-2 whitespace-nowrap">
-                    <button type="button" data-open-lap-mgr="${r.participant.participantId}" class="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">🔁 逐圈 (${r.lapDetails.length})</button>
+                  <td class="p-2 whitespace-nowrap flex flex-wrap items-center gap-1">
+                    <button type="button" data-open-lap-mgr="${r.participant.participantId}" class="px-2 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">🔁 逐圈 (${r.lapDetails.length})</button>
+                    <select data-track-race-status="${r.participant.participantId}" class="px-1.5 py-1 border rounded-lg text-[11px] font-bold ${r.status === 'dnf' ? 'bg-rose-100 border-rose-400 text-rose-800' : 'bg-white'}">
+                      <option value="dns" ${r.participant.raceStatus === 'dns' ? 'selected' : ''}>未起跑</option>
+                      <option value="on_track" ${r.participant.raceStatus === 'on_track' ? 'selected' : ''}>進行中</option>
+                      <option value="finished" ${r.participant.raceStatus === 'finished' ? 'selected' : ''}>已完賽</option>
+                      <option value="dnf" ${r.participant.raceStatus === 'dnf' ? 'selected' : ''}>🛑 棄賽 (DNF)</option>
+                    </select>
                   </td>
                 </tr>`).join('') || '<tr><td colspan="10" class="p-6 text-center text-slate-400">查無符合條件之選手</td></tr>'
-              ) : (filtered.map((r) => `
+              ) : (filtered.map((r) => {
+                // 找出該選手最新通過之站點，以「黃框加強顯色」標示
+                let latestStCode = '';
+                raceStations.forEach((st) => { if (r.splits[st.stationCode]) latestStCode = st.stationCode; });
+                return `
                 <tr class="hover:bg-slate-50 align-top">
                   <td class="p-2 mono font-black text-amber-700 whitespace-nowrap">${r.overallRank} <span class="text-slate-400 font-normal">/ ${r.catRank}</span></td>
                   <td class="p-2 whitespace-nowrap"><b class="mono">${C.escapeHtml(r.participant.bibNumber)}</b> ${C.escapeHtml(r.participant.name)}</td>
                   <td class="p-2 whitespace-nowrap text-slate-600">${C.escapeHtml(r.category.name)}</td>
-                  <td class="p-2 whitespace-nowrap">${statusBadge[r.status] || r.status}</td>
+                  <td class="p-2 whitespace-nowrap">
+                    <select data-track-race-status="${r.participant.participantId}" class="px-1.5 py-0.5 border rounded-lg text-[11px] font-bold ${r.status === 'dnf' ? 'bg-rose-100 border-rose-400 text-rose-800' : (r.status === 'finished' ? 'bg-emerald-50 border-emerald-400 text-emerald-800' : 'bg-white')}">
+                      <option value="dns" ${r.participant.raceStatus === 'dns' ? 'selected' : ''}>未起跑</option>
+                      <option value="on_track" ${r.participant.raceStatus === 'on_track' ? 'selected' : ''}>賽道上</option>
+                      <option value="finished" ${r.participant.raceStatus === 'finished' ? 'selected' : ''}>已完賽</option>
+                      <option value="dnf" ${r.participant.raceStatus === 'dnf' ? 'selected' : ''}>🛑 棄賽 (DNF)</option>
+                    </select>
+                  </td>
                   <td class="p-2 mono whitespace-nowrap">
-                    <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border border-dashed ${r.checkedIn ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'border-slate-300 text-slate-400 hover:border-sky-400'}">
+                    <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border border-dashed ${r.checkedIn ? (latestStCode ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'station-latest-highlight') : 'border-slate-300 text-slate-400 hover:border-sky-400'}">
                       ${r.checkInTime ? `✅ ${r.checkInTime}` : (r.checkedIn ? '✅ 已報到' : '+ 報到')}
                     </button>
                   </td>
                   ${raceStations.map((st) => {
                     const sp = r.splits[st.stationCode];
+                    const isLatest = Boolean(sp && st.stationCode === latestStCode);
+                    const btnCls = isLatest
+                      ? 'station-latest-highlight'
+                      : (sp ? 'border-sky-400 bg-sky-50 text-sky-900 font-bold' : 'border-slate-300 text-slate-400 hover:border-amber-400 hover:text-amber-700');
                     return `
                       <td class="p-2 mono whitespace-nowrap">
-                        <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="${C.escapeHtml(st.stationCode)}" data-cell-log="${C.escapeHtml(sp?.logId || '')}" class="px-2 py-0.5 rounded border border-dashed ${sp ? 'border-sky-400 bg-sky-50 text-sky-900 font-bold' : 'border-slate-300 text-slate-400 hover:border-amber-400 hover:text-amber-700'}">
+                        <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="${C.escapeHtml(st.stationCode)}" data-cell-log="${C.escapeHtml(sp?.logId || '')}" class="px-2 py-0.5 rounded border ${isLatest ? '' : 'border-dashed'} ${btnCls}">
                           ${sp ? sp.time : '+ 補登'}
                         </button>
                       </td>`;
@@ -3214,7 +3368,8 @@
                     ${r.elapsedSec !== null ? C.formatDuration(r.elapsedSec) : '--'}
                     ${r.elapsedSec !== null ? `<div class="text-[10px] font-normal text-slate-500">${C.escapeHtml(r.avgPace)}</div>` : ''}
                   </td>
-                </tr>`).join('') || `<tr><td colspan="${7 + raceStations.length}" class="p-6 text-center text-slate-400">查無符合條件之選手</td></tr>`)}
+                </tr>`;
+              }).join('') || `<tr><td colspan="${7 + raceStations.length}" class="p-6 text-center text-slate-400">查無符合條件之選手</td></tr>`)}
             </tbody>
           </table>
         </div>
@@ -3276,6 +3431,22 @@
     };
     $('#z1TrackCatFilter').onchange = (e) => { flt.catId = e.target.value; renderZ1ChipControl(App, ev); };
     $('#z1TrackStatusFilter').onchange = (e) => { flt.status = e.target.value; renderZ1ChipControl(App, ev); };
+
+    // 賽道管制明細即時切換棄賽 (DNF) / 賽道狀態
+    $$('[data-track-race-status]').forEach((sel) => {
+      sel.onchange = async () => {
+        const pid = sel.dataset.trackRaceStatus;
+        const p = App.State.participants.find((x) => x.participantId === pid);
+        if (!p) return;
+        p.raceStatus = sel.value;
+        await C.TurDB.put('participants', p);
+        await App.enqueueSync('updateParticipant', { participantId: pid, raceStatus: p.raceStatus });
+        z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
+        renderZ1StageGateBar(App, ev);
+        renderZ1ChipControl(App, ev);
+        App.toast(`已更新 ${p.bibNumber} ${p.name} 賽道狀態為「${p.raceStatus === 'dnf' ? '🛑 棄賽 (DNF)' : p.raceStatus}」`, p.raceStatus === 'dnf' ? 'warn' : 'success');
+      };
+    });
 
     // 點擊任一站點時間格 → 開啟內嵌補登 / 修訂 / 作廢面板
     $$('[data-cell-edit]').forEach((btn) => {
@@ -3738,7 +3909,16 @@
         </div>
 
         <div class="bg-white p-4 rounded-xl border shadow-sm space-y-2.5">
-          <h3 class="font-black text-sm">🛠️ 補登與明細</h3>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-black text-sm">🛠️ 補登與明細</h3>
+            <select id="z1ScoreLogStFilter" class="px-2.5 py-1 border border-indigo-300 rounded-lg bg-indigo-50/50 text-xs font-bold text-indigo-950">
+              <option value="all" ${(App.State.z1ScoreLogStation || 'all') === 'all' ? 'selected' : ''}>📍 全部站點 (${logs.length} 筆)</option>
+              ${sts.map((s) => {
+                const cnt = logs.filter((l) => String(l.stationCode).toUpperCase() === String(s.stationCode).toUpperCase()).length;
+                return `<option value="${C.escapeHtml(s.stationCode)}" ${(App.State.z1ScoreLogStation || 'all') === s.stationCode ? 'selected' : ''}>${C.escapeHtml(s.stationCode)} ${C.escapeHtml(s.name)} (${cnt} 筆)</option>`;
+              }).join('')}
+            </select>
+          </div>
           <form id="z1AddLogForm" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-50 p-2 rounded-lg border">
             <input id="z1LogBib" placeholder="號碼布" required class="px-2 py-1 border rounded uppercase mono" />
             <select id="z1LogSt" class="px-2 py-1 border rounded">${sts.map((s) => `<option value="${s.stationCode}">${s.stationCode}</option>`).join('')}</select>
@@ -3749,13 +3929,15 @@
             <table class="w-full text-left">
               <thead class="bg-slate-100 sticky top-0"><tr><th class="p-1.5">號碼布</th><th class="p-1.5">站點</th><th class="p-1.5">時間</th><th class="p-1.5">狀態</th></tr></thead>
               <tbody class="divide-y">
-                ${logs.map((l) => `
+                ${logs
+                  .filter((l) => (App.State.z1ScoreLogStation || 'all') === 'all' || String(l.stationCode).toUpperCase() === String(App.State.z1ScoreLogStation).toUpperCase())
+                  .map((l) => `
                   <tr class="${l.isValid === false ? 'bg-rose-50 text-slate-400 line-through' : ''}">
                     <td class="p-1.5 mono font-bold">${l.bibNumber}</td>
                     <td class="p-1.5 mono">${l.stationCode}${l.lapCount ? `#${l.lapCount}` : ''}</td>
                     <td class="p-1.5 mono">${l.sensedTime}</td>
                     <td class="p-1.5"><button data-z1-toggle-log="${l.logId}" class="px-2 py-0.5 rounded font-bold ${l.isValid === false ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${l.isValid === false ? '還原' : '作廢'}</button></td>
-                  </tr>`).join('') || '<tr><td colspan="4" class="p-4 text-center text-slate-400">尚無感應紀錄</td></tr>'}
+                  </tr>`).join('') || '<tr><td colspan="4" class="p-4 text-center text-slate-400">查無符合篩選站點之感應紀錄</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -3838,6 +4020,13 @@
       App.toast(`✅ 已補登 ${bib} @ ${st}`, 'success');
     };
 
+    if ($('#z1ScoreLogStFilter')) {
+      $('#z1ScoreLogStFilter').onchange = (e) => {
+        App.State.z1ScoreLogStation = e.target.value;
+        renderZ1Score(App, ev);
+      };
+    }
+
     $$('[data-z1-toggle-log]').forEach((b) => {
       b.onclick = async () => {
         const l = App.State.timingLogs.find((x) => x.logId === b.dataset.z1ToggleLog);
@@ -3845,6 +4034,8 @@
         l.isValid = l.isValid === false ? true : false;
         await C.TurDB.put('timingLogs', l);
         await App.enqueueSync('adjustTimingLog', { log: l });
+        z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
+        renderZ1StageGateBar(App, ev);
         renderZ1Score(App, ev);
       };
     });
@@ -3937,7 +4128,7 @@
           <input type="hidden" id="opEditOrigUser" value="" />
           <input type="hidden" id="opEditEventId" value="${C.escapeHtml(ev.eventId)}" />
           <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            <input id="opNewUser" required placeholder="帳號 (例 cp2)" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
+            <input id="opNewUser" required value="${C.escapeHtml(C.getNextOperatorUsername(App.State.users))}" placeholder="自動編號 op001" class="px-2.5 py-1.5 border rounded-lg bg-white mono font-bold" />
             <input id="opNewPass" required type="text" autocomplete="off" placeholder="密碼" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
             <input id="opNewName" required placeholder="顯示名稱" class="px-2.5 py-1.5 border rounded-lg bg-white" />
             <select id="opNewStation" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
@@ -3989,7 +4180,7 @@
     const resetOpForm = () => {
       $('#opEditOrigUser').value = '';
       $('#opEditEventId').value = ev.eventId;
-      $('#opNewUser').value = '';
+      $('#opNewUser').value = C.getNextOperatorUsername(App.State.users);
       $('#opNewUser').disabled = false;
       $('#opNewPass').value = '';
       $('#opNewName').value = '';
@@ -4193,11 +4384,28 @@
     const warriorsCount = certRows.filter((r) => r.isWarrior800).length;
 
     const toggles = [
-      ['showEventName', '活動名稱'], ['showRunnerName', '選手姓名'], ['showBib', '參賽編號 Bib'],
-      ['showCategory', '參賽組別'], ['showPrimaryResult', '主要成績'], ['showSecondaryResult', '次要成績'],
-      ['showDate', '活動日期'], ['showRaceDirector', '賽事總監姓名'], ['showOverallRank', '總名次 Overall'], ['showCatRank', '分組名次 Cat'],
-      ['showPace', '平均配速 Pace'], ['showSplitAnalysis', '感應點區段均速分析'], ['showOfficialStamp', '下方 Logo 與鋼印'],
-      ['allowPublicPhotoQuote', '開放前台照片(3框)與40字感言'], ['enableWarrior800', '啟用八百壯士 100K+ 榮譽標註']
+      ['showEventName', '1. 活動名稱'],
+      ['showDate', '2. 活動日期'],
+      ['showRunnerName', '3. 選手姓名'],
+      ['showBib', '4. 號碼布'],
+      ['showGender', '5. 性別'],
+      ['showCategory', '6. 組別'],
+      ['showOverallRank', '7. 總名次'],
+      ['showCatRank', '8. 組名次'],
+      ['showPrimaryResult', '9. 完賽時間'],
+      ['showSecondaryResult', '10. 里程/圈數'],
+      ['showPace', '11. 均速'],
+      ['showChipTime', '12. 晶片時間'],
+      ['showGunTime', '13. 大會時間'],
+      ['showCertNo', '14. 證書字號'],
+      ['showRemark', '15. 備註']
+    ];
+    const extraToggles = [
+      ['showRaceDirector', '賽事總監姓名'],
+      ['showSplitAnalysis', '站點區段均速'],
+      ['showOfficialStamp', '官方 LOGO 與鋼印'],
+      ['allowPublicPhotoQuote', '開放個人照與感言'],
+      ['enableWarrior800', '八百壯士榮譽標註']
     ];
 
     box.innerHTML = `
@@ -4223,12 +4431,18 @@
           </div>
         </div>
         <div class="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm space-y-2">
-          <h3 class="font-black text-sm text-emerald-900">🌍 DUV 送審檔</h3>
+          <h3 class="font-black text-sm text-emerald-900">🌍 DUV 國際超馬標準格式匯出</h3>
           <div class="flex flex-wrap gap-1.5">
+            <button id="btnZ2DuvXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">⬇️ Excel (.xlsx)</button>
+            <button id="btnZ2DuvCsv" class="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold">⬇️ CSV (.csv)</button>
             <button id="btnZ2DuvPrev" class="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 font-bold">👁️ 預覽</button>
-            <button id="btnZ2DuvTxt" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">⬇️ .txt</button>
-            <button id="btnZ2DuvCsv" class="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-bold">⬇️ .csv</button>
+            <button id="btnZ2DuvTxt" class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-bold">.txt</button>
           </div>
+          <details class="text-[11px] bg-emerald-50/70 rounded-lg border border-emerald-200 p-2">
+            <summary class="cursor-pointer font-bold text-emerald-900">📖 DUV 範例格式參考</summary>
+            <div class="mt-1.5 mono text-[10px] text-slate-700 overflow-x-auto whitespace-pre">Rank | Event Code | Event Name | Distance(km) | Bib | Runner Name | Gender | YOB | Nationality | Net/Total Time | Status
+1 | TUR-2026 | Taiwan 100K | 100.000 | A001 | Lin Da-Wei | M | 1988 | TWN | 09:42:15 | FINISH</div>
+          </details>
         </div>
         <div class="bg-gradient-to-br from-rose-50 to-amber-50 p-4 rounded-xl border border-rose-200 shadow-sm space-y-2">
           <h3 class="font-black text-sm text-rose-900">🏅 八百壯士（${warriorsCount} 位）</h3>
@@ -4299,12 +4513,16 @@
               </div>
             </div>
 
-            <details id="certCustomBgDetails" ${cfg.customBgDataUrl ? 'open' : ''} class="rounded-xl bg-indigo-50/70 border-2 border-indigo-300">
+            <details id="certCustomBgDetails" open class="rounded-xl bg-indigo-50/70 border-2 border-indigo-300">
               <summary class="px-3 py-2.5 cursor-pointer font-black text-indigo-950 flex items-center justify-between">
-                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-indigo-500">▶</span><span>🖼️ 自訂底圖排版</span></span>
-                <span class="text-[11px] font-bold ${cfg.customBgDataUrl ? 'text-emerald-700' : 'text-indigo-700'}">${cfg.customBgDataUrl ? '已啟用 ✓' : '選用'}</span>
+                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-indigo-500">▶</span><span>🖱️ 畫布自由拖曳排版 / 自訂底圖</span></span>
+                <span class="text-[11px] font-bold ${cfg.useFreeLayout || cfg.customBgDataUrl ? 'text-emerald-700' : 'text-indigo-700'}">${cfg.useFreeLayout || cfg.customBgDataUrl ? '拖曳已啟用 ✓' : '可開啟'}</span>
               </summary>
               <div class="px-3 pb-3 pt-2 space-y-2.5 border-t border-indigo-200/70">
+                <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-indigo-300 font-black text-indigo-950 cursor-pointer">
+                  <input id="certFreeDragToggle" type="checkbox" ${cfg.useFreeLayout ? 'checked' : ''} class="accent-indigo-600" />
+                  <span>🖱️ 啟用 15 欄畫布自由拖曳排版（免上傳底圖亦可直接拖曳位置）</span>
+                </label>
                 <div class="flex items-center justify-between gap-2">
                   <input id="certCustomBgFile" type="file" accept="image/*" class="text-[11px] flex-1" />
                   <button type="button" id="btnCertClearBg" class="px-2.5 py-1 rounded-lg bg-white border border-indigo-300 text-indigo-800 font-bold text-[11px] shrink-0">恢復內建</button>
@@ -4314,7 +4532,7 @@
                   <button type="button" id="btnCertApplyBgUrl" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px] shrink-0">套用</button>
                 </div>
 
-                <div id="certCustomElemEditor" class="${cfg.customBgDataUrl ? '' : 'hidden'} p-2.5 rounded-xl bg-white border border-indigo-200 space-y-2.5">
+                <div id="certCustomElemEditor" class="${cfg.customBgDataUrl || cfg.useFreeLayout ? '' : 'hidden'} p-2.5 rounded-xl bg-white border border-indigo-200 space-y-2.5">
                   <div class="flex items-center justify-between">
                     <span class="font-black text-indigo-950">🎯 選欄位或直接拖曳畫布</span>
                     <button type="button" id="btnCeResetAll" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10px]">↩️ 重設</button>
@@ -4360,17 +4578,26 @@
               <input id="certDirectorInput" value="${C.escapeHtml(cfg.raceDirectorName || '')}" placeholder="例如：林政宏" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white font-bold" />
             </div>
 
-            <details class="rounded-xl bg-slate-50 border">
+            <details open class="rounded-xl bg-slate-50 border">
               <summary class="px-3 py-2.5 cursor-pointer font-bold text-slate-800 flex items-center justify-between">
-                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>🎛️ 欄位顯示開關（15 項）</span></span>
-                <span class="text-[11px] text-slate-500 font-normal">點開細調</span>
+                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>🎛️ 證書 15 項標準欄位自選開關</span></span>
+                <span class="text-[11px] text-slate-500 font-normal">個別勾選開/關</span>
               </summary>
-              <div class="px-3 pb-3 pt-1 grid grid-cols-2 gap-1.5 border-t">
-                ${toggles.map(([k, lbl]) => `
-                  <label class="flex items-center gap-1.5 cursor-pointer">
-                    <input type="checkbox" class="cert-toggle" data-ckey="${k}" ${cfg[k] ? 'checked' : ''} />
-                    <span>${lbl}</span>
-                  </label>`).join('')}
+              <div class="px-3 pb-3 pt-2 space-y-2 border-t">
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  ${toggles.map(([k, lbl]) => `
+                    <label class="flex items-center gap-1.5 cursor-pointer font-bold text-slate-800">
+                      <input type="checkbox" class="cert-toggle accent-indigo-600" data-ckey="${k}" ${cfg[k] ? 'checked' : ''} />
+                      <span>${lbl}</span>
+                    </label>`).join('')}
+                </div>
+                <div class="pt-2 border-t grid grid-cols-2 gap-1.5 text-[11px] text-slate-600">
+                  ${extraToggles.map(([k, lbl]) => `
+                    <label class="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" class="cert-toggle" data-ckey="${k}" ${cfg[k] ? 'checked' : ''} />
+                      <span>${lbl}</span>
+                    </label>`).join('')}
+                </div>
               </div>
             </details>
 
@@ -4394,10 +4621,12 @@
     cfg.customBgElements = C.getMergedCustomBgElements(cfg);
     let selectedElemKey = 'runnerName';
 
+    const isFreeDragActive = () => Boolean(z2CustomBgImg || cfg.useFreeLayout);
+
     const syncCustomElemEditorUI = () => {
       const edBox = $('#certCustomElemEditor');
       if (!edBox) return;
-      edBox.classList.toggle('hidden', !z2CustomBgImg);
+      edBox.classList.toggle('hidden', !isFreeDragActive());
       const pillsEl = $('#ceLayerPills');
       if (pillsEl) {
         pillsEl.innerHTML = C.CERT_CUSTOM_ELEMENTS.map((m) => {
@@ -4446,7 +4675,7 @@
       C.renderCertificateCanvas(cEl, targetRow, cfg, {
         certMode: cfg.certMode || 'official',
         customBgImg: z2CustomBgImg,
-        selectedElementKey: z2CustomBgImg ? selectedElemKey : '',
+        selectedElementKey: isFreeDragActive() ? selectedElemKey : '',
         showPhotoPlaceholder: cfg.certMode === 'custom_runner',
         quote: '突破極限，感謝每一站熱情的志工！'
       });
@@ -4487,10 +4716,18 @@
     $('#btnZ2XlsxFull').onclick = () => export3SheetExcel(App, ev, false);
     $('#btnZ2XlsxMask').onclick = () => export3SheetExcel(App, ev, true);
     $('#btnZ2ExportW800').onclick = () => export800WarriorsExcel(App, ev);
+    if ($('#btnZ2DuvXlsx')) $('#btnZ2DuvXlsx').onclick = () => exportDuvExcel(App, ev);
     $('#btnZ2DuvPrev').onclick = () => { $('#z2DuvPre').textContent = buildDuvText(App, ev, '\t'); $('#z2DuvBox').classList.remove('hidden'); };
     $('#btnZ2DuvClose').onclick = () => $('#z2DuvBox').classList.add('hidden');
     $('#btnZ2DuvTxt').onclick = () => downloadText(`${ev.eventId}_DUV.txt`, buildDuvText(App, ev, '\t'));
     $('#btnZ2DuvCsv').onclick = () => downloadText(`${ev.eventId}_DUV.csv`, '\uFEFF' + buildDuvText(App, ev, ','), 'text/csv;charset=utf-8');
+    if ($('#certFreeDragToggle')) {
+      $('#certFreeDragToggle').onchange = (e) => {
+        cfg.useFreeLayout = e.target.checked;
+        syncCustomElemEditorUI();
+        redraw();
+      };
+    }
 
     const syncModeBtns = () => {
       const isCust = cfg.certMode === 'custom_runner';
@@ -4506,9 +4743,25 @@
     $('#certPaletteSel').onchange = (e) => { cfg.paletteId = e.target.value; redraw(); };
     C.bindFastInput($('#certDirectorInput'), (e) => { cfg.raceDirectorName = e.target.value; redraw(); }, 150);
     $('#certPreviewRunner').onchange = redraw;
-    $$('.cert-toggle').forEach((cb) => { cb.onchange = () => { cfg[cb.dataset.ckey] = cb.checked; redraw(); }; });
+    $$('.cert-toggle').forEach((cb) => {
+      cb.onchange = () => {
+        cfg[cb.dataset.ckey] = cb.checked;
+        const meta = C.CERT_CUSTOM_ELEMENTS.find((m) => m.toggleKey === cb.dataset.ckey);
+        if (meta && cfg.customBgElements[meta.key]) {
+          cfg.customBgElements[meta.key].visible = cb.checked;
+        }
+        syncCustomElemEditorUI();
+        redraw();
+      };
+    });
     $('#ceVisible').onchange = (e) => {
       cfg.customBgElements[selectedElemKey].visible = e.target.checked;
+      const meta = C.CERT_CUSTOM_ELEMENTS.find((m) => m.key === selectedElemKey);
+      if (meta && meta.toggleKey) {
+        cfg[meta.toggleKey] = e.target.checked;
+        const tCb = document.querySelector(`.cert-toggle[data-ckey="${meta.toggleKey}"]`);
+        if (tCb) tCb.checked = e.target.checked;
+      }
       syncCustomElemEditorUI();
       redraw();
     };
@@ -4585,7 +4838,7 @@
     let grabOffsetX = 0;
     let grabOffsetY = 0;
     cv.onpointerdown = (e) => {
-      if (!z2CustomBgImg) return;
+      if (!isFreeDragActive()) return;
       const rect = cv.getBoundingClientRect();
       const px = (e.clientX - rect.left) * (cv.width / rect.width);
       const py = (e.clientY - rect.top) * (cv.height / rect.height);
@@ -4612,7 +4865,7 @@
     cv.onpointerup = () => { dragElemKey = ''; };
     cv.onpointercancel = () => { dragElemKey = ''; };
     cv.onpointermove = (e) => {
-      if (!dragElemKey || !z2CustomBgImg) return;
+      if (!dragElemKey || !isFreeDragActive()) return;
       const rect = cv.getBoundingClientRect();
       let nx = (e.clientX - rect.left) / rect.width - grabOffsetX;
       let ny = (e.clientY - rect.top) / rect.height - grabOffsetY;
@@ -4786,7 +5039,7 @@
           <input type="hidden" id="z3EditOrigUser" value="" />
           ${tab === 'operator' ? `
             <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
-              <input id="z3User" required placeholder="帳號" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
+              <input id="z3User" required value="${C.escapeHtml(C.getNextOperatorUsername(App.State.users))}" placeholder="自動編號 (op001)" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
               <input id="z3Pass" required type="text" autocomplete="off" placeholder="密碼" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
               <input id="z3Name" required placeholder="名稱" class="px-2.5 py-1.5 border rounded-lg bg-white" />
               <select id="z3Event" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
@@ -4879,7 +5132,7 @@
 
     const resetForm = () => {
       $('#z3EditOrigUser').value = '';
-      $('#z3User').value = '';
+      $('#z3User').value = tab === 'operator' ? C.getNextOperatorUsername(App.State.users) : '';
       $('#z3User').disabled = false;
       $('#z3Pass').value = '';
       $('#z3Name').value = '';
@@ -5121,9 +5374,11 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 專區 4：📚 歷屆完賽成績匯入與手動標示八百壯士（7 欄標準順序 + 金框預覽選組/選員標示）
+   * 專區 4：📚 歷年成績 13 欄標準匯入、多條件交叉查詢與手動標示八百壯士
    * -------------------------------------------------------------------------- */
   let pendingHistoryPreview = [];
+  let pendingHisRawMatrix = null;
+  const z4Filter = { year: 'all', eventName: 'all', onlyW800: false, q: '' };
 
   function renderZone4(App) {
     const box = $('#view-zone4');
@@ -5133,6 +5388,8 @@
     }
     const warriors = App.State.historyResults.filter((h) => h.isWarrior800);
     const prevW800Cnt = pendingHistoryPreview.filter((r) => r.isWarrior800).length;
+    const prevFinishCnt = pendingHistoryPreview.filter((r) => C.isFinishedStatus(r.status)).length;
+    const prevWarnCnt = pendingHistoryPreview.filter((r) => (r._warnings || []).length > 0).length;
     const prevGroupMap = new Map();
     pendingHistoryPreview.forEach((r) => {
       const g = r.categoryName || '未分組';
@@ -5142,19 +5399,42 @@
       if (r.isWarrior800) info.marked++;
     });
 
+    // 整理已存檔歷屆資料的年度與活動清單供多條件交叉篩選
+    const yearSet = new Set();
+    App.State.historyResults.forEach((h) => {
+      const d = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10);
+      const m = d.match(/^(\d{4})/);
+      if (m) yearSet.add(m[1]);
+    });
+    const years = [...yearSet].sort((a, b) => b.localeCompare(a));
+    if (z4Filter.year !== 'all' && !years.includes(z4Filter.year)) z4Filter.year = 'all';
+
+    const evNameSet = new Set();
+    App.State.historyResults.forEach((h) => {
+      const d = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10);
+      const y = (d.match(/^(\d{4})/) || [])[1] || '';
+      if (z4Filter.year !== 'all' && y !== z4Filter.year) return;
+      if (h.eventName) evNameSet.add(h.eventName);
+    });
+    const evNames = [...evNameSet].sort((a, b) => a.localeCompare(b));
+    if (z4Filter.eventName !== 'all' && !evNames.includes(z4Filter.eventName)) z4Filter.eventName = 'all';
+
     box.innerHTML = `
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
-          <h2 class="font-black text-base">📚 歷屆成績匯入</h2>
+          <div>
+            <h2 class="font-black text-base">📚 歷年成績 13 欄標準匯入</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">嚴格依序對應 13 欄標準規格；身分證欄位僅於後端雜湊歸併，預覽與列表全面隱匿個資；完賽狀態為 FINISH/完賽 即刻點亮前台證書。</p>
+          </div>
           <div class="flex flex-wrap gap-1.5">
-            <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">📥 Excel 範本</button>
-            <button type="button" id="btnHisDlCsv" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border font-bold text-slate-800">📄 CSV 範本</button>
+            <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">📥 13 欄 Excel 範本</button>
+            <button type="button" id="btnHisDlCsv" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border font-bold text-slate-800">📄 13 欄 CSV 範本</button>
           </div>
         </div>
 
         <details class="rounded-xl border border-amber-300 overflow-hidden">
           <summary class="px-3 py-2 bg-slate-900 text-white font-bold cursor-pointer flex items-center justify-between">
-            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-300">▶</span><span>📋 欄位格式說明（7 欄）</span></span>
+            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-300">▶</span><span>📋 歷年成績 13 欄標準欄位順序說明</span></span>
             <span class="text-[11px] text-amber-300">展開查看</span>
           </summary>
           <div class="overflow-x-auto">
@@ -5162,7 +5442,7 @@
               <thead class="bg-amber-50 border-b">
                 <tr>
                   <th class="p-1.5 text-center w-12">序</th>
-                  <th class="p-1.5">欄位</th>
+                  <th class="p-1.5">欄位名稱</th>
                   <th class="p-1.5 w-16">必填</th>
                   <th class="p-1.5">範例</th>
                   <th class="p-1.5">說明</th>
@@ -5182,30 +5462,20 @@
           </div>
         </details>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <div>
-            <label class="font-bold text-[11px] text-slate-600">日期</label>
-            <input id="hisEventDate" value="2025-11-15" placeholder="YYYY-MM-DD" class="w-full px-2.5 py-1.5 border rounded-lg mono mt-0.5" />
-          </div>
-          <div class="sm:col-span-2">
-            <label class="font-bold text-[11px] text-slate-600">賽事名稱</label>
-            <input id="hisEventName" value="2025 TUR 冬季八百壯士 100K 邀請賽" placeholder="賽事名稱" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" />
-          </div>
-        </div>
         <div class="flex flex-wrap items-center gap-2">
           <input id="hisFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" class="text-[11px]" />
-          <button type="button" id="btnHisSample" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200">✨ 載入範例</button>
+          <button type="button" id="btnHisSample" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200">✨ 載入 13 欄範例</button>
         </div>
-        <textarea id="hisRawInput" rows="3" placeholder="組別,號碼布,姓,名,身分證,成績,距離km" class="w-full p-2.5 border rounded-lg mono bg-slate-50"></textarea>
-        <button type="button" id="btnHisAnalyze" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">🔍 1. 解析預覽</button>
+        <textarea id="hisRawInput" rows="4" placeholder="1.活動日期*,2.活動名稱*,3.組別*,4.參賽編號*,5.姓名*,6.身份證字號*,7.完賽時間*,8.完賽里程km,9.圈數,10.總名次,11.組名次,12.完賽狀態*,13.備註" class="w-full p-2.5 border rounded-lg mono bg-slate-50"></textarea>
+        <button type="button" id="btnHisAnalyze" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">🔍 1. 解析 13 欄預覽</button>
 
         <div id="hisGoldenBox" class="${pendingHistoryPreview.length ? '' : 'hidden'} p-4 rounded-2xl border-4 border-amber-400 bg-amber-50/70 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div class="font-black text-amber-950 text-sm">🛡️ 2. 預覽與標示八百壯士（${pendingHistoryPreview.length} 筆）</div>
-              <div class="text-[11px] text-amber-900 mt-0.5">已標示：<b class="text-rose-700 mono">${prevW800Cnt} / ${pendingHistoryPreview.length}</b> 人</div>
+              <div class="font-black text-amber-950 text-sm">🛡️ 2. 預覽核對與八百壯士標示（共 ${pendingHistoryPreview.length} 筆｜FINISH 可印證書：${prevFinishCnt} 筆${prevWarnCnt ? `｜⚠️ 格式警示：${prevWarnCnt} 筆` : ''}）</div>
+              <div class="text-[11px] text-amber-900 mt-0.5">🔒 身分證字號已完成雜湊歸併並於預覽隱匿｜已標示八百壯士：<b class="text-rose-700 mono">${prevW800Cnt} / ${pendingHistoryPreview.length}</b> 人</div>
             </div>
-            <button type="button" id="btnHisConfirmCommit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">✅ 3. 確認匯入</button>
+            <button type="button" id="btnHisConfirmCommit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">✅ 3. 確認存檔匯入</button>
           </div>
 
           <!-- 依組別快速批次標示工具列 -->
@@ -5227,35 +5497,52 @@
             </div>
           </div>
 
-          <div class="overflow-x-auto max-h-64">
+          <div class="overflow-x-auto max-h-72">
             <table class="w-full text-left bg-white rounded-lg overflow-hidden">
-              <thead class="bg-amber-200/70">
+              <thead class="bg-amber-200/70 sticky top-0">
                 <tr>
                   <th class="p-2">八百壯士</th>
-                  <th class="p-2">合併姓名</th>
-                  <th class="p-2">組別 / 號碼布</th>
-                  <th class="p-2">成績</th>
-                  <th class="p-2">距離</th>
+                  <th class="p-2">活動日期</th>
+                  <th class="p-2">活動名稱</th>
+                  <th class="p-2">組別 / 編號</th>
+                  <th class="p-2">姓名</th>
+                  <th class="p-2">完賽時間</th>
+                  <th class="p-2">里程 / 圈數</th>
+                  <th class="p-2">總 / 組名次</th>
                   <th class="p-2">完賽狀態</th>
-                  <th class="p-2">SHA-256 歸併碼</th>
+                  <th class="p-2">檢核 / 備註</th>
                 </tr>
               </thead>
               <tbody class="divide-y">
-                ${pendingHistoryPreview.map((r, idx) => `
-                  <tr class="${r.isWarrior800 ? 'bg-amber-50/70' : ''}">
+                ${pendingHistoryPreview.map((r, idx) => {
+                  const okFin = C.isFinishedStatus(r.status);
+                  const warns = r._warnings || [];
+                  return `
+                  <tr class="${warns.length ? 'bg-rose-50/70' : (r.isWarrior800 ? 'bg-amber-50/70' : '')}">
                     <td class="p-2 whitespace-nowrap">
                       <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold">
                         <input type="checkbox" data-his-prev-w800="${idx}" ${r.isWarrior800 ? 'checked' : ''} class="accent-rose-600" />
                         ${r.isWarrior800 ? '<span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">🏅 八百壯士</span>' : '<span class="text-slate-400 text-[10px]">一般</span>'}
                       </label>
                     </td>
-                    <td class="p-2 font-bold">${C.escapeHtml(r.name)}</td>
-                    <td class="p-2">${C.escapeHtml(r.categoryName)} / <span class="mono">${C.escapeHtml(r.bibNumber)}</span></td>
-                    <td class="p-2 mono">${C.escapeHtml(r.finishTime)}</td>
-                    <td class="p-2 mono font-bold">${r.distanceKm} km</td>
-                    <td class="p-2"><span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">✅ 已完賽</span></td>
-                    <td class="p-2 mono text-[10px] text-slate-500">${String(r.idCardHash).slice(0, 14)}...</td>
-                  </tr>`).join('')}
+                    <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(r.eventDate || '-')}</td>
+                    <td class="p-2 font-semibold">${C.escapeHtml(r.eventName || '-')}</td>
+                    <td class="p-2 whitespace-nowrap">${C.escapeHtml(r.categoryName || '-')} / <span class="mono font-bold">${C.escapeHtml(r.bibNumber)}</span></td>
+                    <td class="p-2 font-black whitespace-nowrap">${C.escapeHtml(r.name || '-')}</td>
+                    <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(r.finishTime)}</td>
+                    <td class="p-2 mono whitespace-nowrap">${r.distanceKm ? `${C.formatDistanceKm(r.distanceKm)} km` : '-'}${r.lapCount ? ` / ${r.lapCount} 圈` : ''}</td>
+                    <td class="p-2 mono whitespace-nowrap">${r.overallRank || '-'} / ${r.catRank || '-'}</td>
+                    <td class="p-2 whitespace-nowrap">
+                      ${okFin
+                        ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">✅ FINISH（可印證書）</span>'
+                        : `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold text-[10px]">${C.escapeHtml(r.status || 'DNF')}</span>`}
+                    </td>
+                    <td class="p-2 text-[11px]">
+                      ${warns.length ? `<div class="text-rose-700 font-bold">⚠️ ${C.escapeHtml(warns.join('；'))}</div>` : ''}
+                      ${r.remark ? `<div class="text-slate-600">${C.escapeHtml(r.remark)}</div>` : (!warns.length ? '<span class="text-emerald-600">✓ 正常</span>' : '')}
+                    </td>
+                  </tr>`;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -5266,10 +5553,12 @@
       ${(() => {
         const grpEvMap = new Map();
         App.State.historyResults.forEach((h) => {
-          const key = `${h.eventDate || ''}::${h.eventName || ''}`;
-          if (!grpEvMap.has(key)) grpEvMap.set(key, { key, eventDate: h.eventDate || '-', eventName: h.eventName || '未命名活動', total: 0, w800: 0 });
+          const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '-');
+          const key = `${dStr}::${h.eventName || ''}`;
+          if (!grpEvMap.has(key)) grpEvMap.set(key, { key, eventDate: dStr || '-', eventName: h.eventName || '未命名活動', total: 0, finishCnt: 0, w800: 0 });
           const g = grpEvMap.get(key);
           g.total++;
+          if (C.isFinishedStatus(h.status)) g.finishCnt++;
           if (h.isWarrior800) g.w800++;
         });
         const grpEvList = [...grpEvMap.values()].sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)));
@@ -5277,7 +5566,7 @@
         <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-2.5 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
             <h3 class="font-black text-sm text-slate-900">📋 已匯入歷年活動場次（共 ${grpEvList.length} 場 / ${App.State.historyResults.length} 筆）</h3>
-            <span class="text-[11px] text-slate-500">標示含八百壯士場次，並提供最高管理員「刪除整場」功能</span>
+            <span class="text-[11px] text-slate-500">已自動依活動日期歸入前台年度篩選，並支援最高管理員「刪除整場」</span>
           </div>
           <div class="overflow-x-auto max-h-60">
             <table class="w-full text-left">
@@ -5285,7 +5574,7 @@
                 <tr>
                   <th class="p-2">活動日期</th>
                   <th class="p-2">歷年活動名稱</th>
-                  <th class="p-2 text-right">完賽筆數</th>
+                  <th class="p-2 text-right">匯入 / 完賽</th>
                   <th class="p-2">八百壯士標示</th>
                   <th class="p-2 text-right">整場操作</th>
                 </tr>
@@ -5295,8 +5584,8 @@
                   <tr class="hover:bg-slate-50">
                     <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(g.eventDate)}</td>
                     <td class="p-2 font-black text-slate-900">${C.escapeHtml(g.eventName)}</td>
-                    <td class="p-2 mono text-right font-bold">${g.total} 人</td>
-                    <td class="p-2 whitespace-nowrap">${g.w800 > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black">🏅 含八百壯士 ${g.w800} 人</span>` : '<span class="text-slate-400">一般完賽場次</span>'}</td>
+                    <td class="p-2 mono text-right font-bold">${g.total} / <span class="text-emerald-700">${g.finishCnt}</span></td>
+                    <td class="p-2 whitespace-nowrap">${g.w800 > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black">🏅 含八百壯士 ${g.w800} 人</span>` : '<span class="text-slate-400">一般場次</span>'}</td>
                     <td class="p-2 text-right whitespace-nowrap">
                       <button type="button" data-his-del-event-date="${C.escapeHtml(g.eventDate)}" data-his-del-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 刪除整場</button>
                     </td>
@@ -5307,51 +5596,117 @@
         </div>`;
       })()}
 
-      <!-- 八百壯士英雄榜 + 歷屆資料庫總覽（支援事後補改標示） -->
-      <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-2 text-xs">
+      <!-- 多條件交叉查詢 + 歷屆資料庫總覽（年度 × 活動名稱 × 八百壯士標籤） -->
+      <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-2.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-black text-sm text-rose-900">🏅 歷屆資料庫總覽（已標示八百壯士 ${warriors.length} 筆 / 全歷屆已完賽 ${App.State.historyResults.length} 筆）</h3>
-          <span class="text-[11px] text-slate-500">點擊右側標註鈕可直接切換已存檔紀錄之八百壯士資格並同步雲端</span>
+          <h3 class="font-black text-sm text-rose-900">🏅 歷屆資料庫交叉查詢（八百壯士 ${warriors.length} 筆 / 全歷屆 ${App.State.historyResults.length} 筆）</h3>
+          <span id="z4HistoryCount" class="mono text-[11px] font-bold text-slate-600"></span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2.5 rounded-xl border">
+          <select id="z4FilterYear" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+            <option value="all" ${z4Filter.year === 'all' ? 'selected' : ''}>全部年度</option>
+            ${years.map((y) => `<option value="${y}" ${z4Filter.year === y ? 'selected' : ''}>${y} 年度</option>`).join('')}
+          </select>
+          <select id="z4FilterEvent" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold max-w-[260px]">
+            <option value="all" ${z4Filter.eventName === 'all' ? 'selected' : ''}>全部活動名稱</option>
+            ${evNames.map((n) => `<option value="${C.escapeHtml(n)}" ${z4Filter.eventName === n ? 'selected' : ''}>${C.escapeHtml(n)}</option>`).join('')}
+          </select>
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border bg-white cursor-pointer font-black text-rose-700">
+            <input type="checkbox" id="z4FilterW800" ${z4Filter.onlyW800 ? 'checked' : ''} class="accent-rose-600" />
+            <span>🏅 僅顯示八百壯士</span>
+          </label>
+          <input id="z4FilterSearch" type="text" value="${C.escapeHtml(z4Filter.q)}" placeholder="🔎 搜尋姓名 / 編號 / 組別 / 活動" class="flex-1 min-w-[170px] px-2.5 py-1.5 border rounded-lg bg-white" />
+          <button type="button" id="btnZ4ResetFilter" class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 font-bold text-slate-600">↺ 重設</button>
         </div>
         <div class="overflow-x-auto max-h-80">
           <table class="w-full text-left">
             <thead class="bg-slate-900 text-white sticky top-0">
-              <tr><th class="p-2">日期</th><th class="p-2">賽事名稱</th><th class="p-2">姓名</th><th class="p-2">組別</th><th class="p-2">距離</th><th class="p-2">成績</th><th class="p-2">狀態</th><th class="p-2">八百壯士標註</th></tr>
+              <tr><th class="p-2">活動日期</th><th class="p-2">活動名稱</th><th class="p-2">姓名 / 編號</th><th class="p-2">組別</th><th class="p-2">里程 / 圈數</th><th class="p-2">完賽時間</th><th class="p-2">總 / 組名次</th><th class="p-2">狀態</th><th class="p-2">八百壯士標註</th></tr>
             </thead>
-            <tbody class="divide-y">
-              ${App.State.historyResults.map((h) => `
-                <tr class="${h.isWarrior800 ? 'bg-amber-50/60' : ''}">
-                  <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(h.eventDate)}</td>
-                  <td class="p-2 font-semibold">${C.escapeHtml(h.eventName)}</td>
-                  <td class="p-2 font-black whitespace-nowrap">${C.escapeHtml(h.name)}</td>
-                  <td class="p-2 whitespace-nowrap">${C.escapeHtml(h.categoryName)}</td>
-                  <td class="p-2 mono font-bold whitespace-nowrap">${h.distanceKm} km</td>
-                  <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(h.finishTime)}</td>
-                  <td class="p-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">已完賽</span></td>
-                  <td class="p-2 whitespace-nowrap">
-                    <button type="button" data-his-saved-w800="${C.escapeHtml(h.historyId)}" class="px-2 py-0.5 rounded-full font-bold text-[11px] border ${h.isWarrior800 ? 'bg-rose-600 border-rose-700 text-white' : 'bg-white border-slate-300 text-slate-500 hover:bg-amber-50'}">${h.isWarrior800 ? '🏅 八百壯士 ✓' : '☆ 標示壯士'}</button>
-                  </td>
-                </tr>`).join('')}
-            </tbody>
+            <tbody id="z4HistoryTbody" class="divide-y"></tbody>
           </table>
         </div>
       </div>`;
 
     const buildHisSampleRows = () => [
-      ['組別名稱', '參賽號碼布', '姓', '名', '身分證', '完賽成績', '完賽距離km'],
-      ['100K八百壯士組', 'W001', '諸葛', '亮', 'A123456789', '09:48:12', '100'],
-      ['100K八百壯士組', 'W002', 'Smith', 'John', 'US88776655', '10:32:05', '100'],
-      ['50K挑戰組', 'B023', '上官', '婉兒', 'F223456786', '05:12:40', '50']
+      ['活動日期*', '活動名稱*', '組別*', '參賽編號*', '姓名*', '身份證字號*', '完賽時間*', '完賽里程km', '圈數', '總名次', '組名次', '完賽狀態*', '備註'],
+      ['2025-11-15', '2025 超馬挑戰邀請賽', '100K組', 'W001', '陳大文', 'A123456789', '09:48:12', '100', '0', '1', '1', 'FINISH', '八百壯士'],
+      ['2025-11-15', '2025 超馬挑戰邀請賽', '42.195K全馬組', 'M012', '林小美', 'F223456786', '03:58:25', '42.195', '0', '3', '1', '完賽', ''],
+      ['2025-11-15', '2025 超馬挑戰邀請賽', '6小時繞圈賽', 'L005', '王志強', 'B123456780', '05:54:10', '56.400', '28', '2', '2', 'FINISH', '']
     ];
+
+    const renderZ4HistoryRows = () => {
+      const q = String(z4Filter.q || '').trim().toUpperCase();
+      const filtered = App.State.historyResults.filter((h) => {
+        const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10);
+        const y = (dStr.match(/^(\d{4})/) || [])[1] || '';
+        if (z4Filter.year !== 'all' && y !== z4Filter.year) return false;
+        if (z4Filter.eventName !== 'all' && (h.eventName || '') !== z4Filter.eventName) return false;
+        if (z4Filter.onlyW800 && !h.isWarrior800) return false;
+        if (q) {
+          const hay = `${h.name || ''} ${h.bibNumber || ''} ${h.categoryName || ''} ${h.eventName || ''} ${h.remark || ''}`.toUpperCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }).sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || '')));
+
+      const cntEl = $('#z4HistoryCount');
+      if (cntEl) cntEl.textContent = `顯示 ${filtered.length} / ${App.State.historyResults.length} 筆`;
+
+      const tbody = $('#z4HistoryTbody');
+      if (!tbody) return;
+      tbody.innerHTML = filtered.map((h) => {
+        const okFin = C.isFinishedStatus(h.status);
+        const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '-');
+        return `
+          <tr class="${h.isWarrior800 ? 'bg-amber-50/60' : 'hover:bg-slate-50'}">
+            <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(dStr)}</td>
+            <td class="p-2 font-semibold">${C.escapeHtml(h.eventName || '-')}</td>
+            <td class="p-2 whitespace-nowrap"><span class="font-black">${C.escapeHtml(h.name || '-')}</span> <span class="mono text-[11px] text-slate-500">${C.escapeHtml(h.bibNumber || '')}</span></td>
+            <td class="p-2 whitespace-nowrap">${C.escapeHtml(h.categoryName || '-')}</td>
+            <td class="p-2 mono font-bold whitespace-nowrap">${h.distanceKm ? `${C.formatDistanceKm(h.distanceKm)} km` : '-'}${h.lapCount ? ` / ${h.lapCount} 圈` : ''}</td>
+            <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(C.normalizeFinishTime(h.finishTime) || h.finishTime || '-')}</td>
+            <td class="p-2 mono whitespace-nowrap">${h.overallRank || '-'} / ${h.catRank || '-'}</td>
+            <td class="p-2 whitespace-nowrap">${okFin
+              ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">✅ FINISH</span>'
+              : `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold text-[10px]">${C.escapeHtml(h.status || 'DNF')}</span>`}</td>
+            <td class="p-2 whitespace-nowrap">
+              <button type="button" data-his-saved-w800="${C.escapeHtml(h.historyId)}" class="px-2 py-0.5 rounded-full font-bold text-[11px] border ${h.isWarrior800 ? 'bg-rose-600 border-rose-700 text-white' : 'bg-white border-slate-300 text-slate-500 hover:bg-amber-50'}">${h.isWarrior800 ? '🏅 八百壯士 ✓' : '☆ 標示壯士'}</button>
+            </td>
+          </tr>`;
+      }).join('') || '<tr><td colspan="9" class="p-6 text-center text-slate-400">查無符合交叉篩選條件之歷年紀錄</td></tr>';
+
+      $$('[data-his-saved-w800]').forEach((b) => {
+        b.onclick = async () => {
+          const h = App.State.historyResults.find((x) => x.historyId === b.dataset.hisSavedW800);
+          if (!h) return;
+          h.isWarrior800 = !Boolean(h.isWarrior800);
+          await C.TurDB.put('historyResults', h);
+          await App.enqueueSync('saveHistory', { history: h });
+          renderZone4(App);
+          App.toast(h.isWarrior800 ? `🏅 已標示「${h.name}」為八百壯士` : `已取消「${h.name}」的八百壯士標示`, 'info');
+        };
+      });
+    };
+
+    renderZ4HistoryRows();
+    $('#z4FilterYear').onchange = (e) => { z4Filter.year = e.target.value; z4Filter.eventName = 'all'; renderZone4(App); };
+    $('#z4FilterEvent').onchange = (e) => { z4Filter.eventName = e.target.value; renderZ4HistoryRows(); };
+    $('#z4FilterW800').onchange = (e) => { z4Filter.onlyW800 = e.target.checked; renderZ4HistoryRows(); };
+    C.bindFastInput($('#z4FilterSearch'), (e) => { z4Filter.q = e.target.value; renderZ4HistoryRows(); }, 100);
+    $('#btnZ4ResetFilter').onclick = () => {
+      z4Filter.year = 'all'; z4Filter.eventName = 'all'; z4Filter.onlyW800 = false; z4Filter.q = '';
+      renderZone4(App);
+    };
 
     $('#btnHisDlXlsx').onclick = async () => {
       const rows = buildHisSampleRows();
       await C.ensureExternalLib('xlsx');
       if (global.XLSX) {
         const wb = global.XLSX.utils.book_new();
-        global.XLSX.utils.book_append_sheet(wb, global.XLSX.utils.aoa_to_sheet(rows), '歷屆完賽成績範本');
-        global.XLSX.writeFile(wb, 'TUR_歷屆完賽成績匯入範本.xlsx');
-        App.toast('📥 已下載歷屆成績 Excel 範本 (.xlsx)', 'success');
+        global.XLSX.utils.book_append_sheet(wb, global.XLSX.utils.aoa_to_sheet(rows), '歷年成績13欄範本');
+        global.XLSX.writeFile(wb, 'TUR_歷年成績13欄標準範本.xlsx');
+        App.toast('📥 已下載 13 欄歷年成績 Excel 範本 (.xlsx)', 'success');
       } else {
         $('#btnHisDlCsv').click();
       }
@@ -5359,16 +5714,13 @@
     $('#btnHisDlCsv').onclick = () => {
       const rows = buildHisSampleRows();
       const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
-      downloadText('TUR_歷屆完賽成績匯入範本.csv', csv, 'text/csv;charset=utf-8');
-      App.toast('📄 已下載歷屆成績 CSV 範本 (.csv)', 'success');
+      downloadText('TUR_歷年成績13欄標準範本.csv', csv, 'text/csv;charset=utf-8');
+      App.toast('📄 已下載 13 欄歷年成績 CSV 範本 (.csv)', 'success');
     };
 
     $('#hisFileInput').onchange = async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
-      const dateMatch = f.name.match(/(20\d{2}[-_]?\d{2}[-_]?\d{2})/);
-      if (dateMatch) $('#hisEventDate').value = dateMatch[1].replace(/_/g, '-');
-      $('#hisEventName').value = f.name.replace(/\.(xlsx|xls|csv|txt)$/i, '');
       if (/\.(xlsx|xls)$/i.test(f.name)) {
         await C.ensureExternalLib('xlsx');
         if (global.XLSX) {
@@ -5376,82 +5728,36 @@
           const wb = global.XLSX.read(buf, { type: 'array' });
           const sheet = wb.Sheets[wb.SheetNames[0]];
           const mat = global.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-          $('#hisRawInput').value = mat.map((r) => r.join(',')).join('\n');
-          return App.toast(`已載入 Excel 檔案（${mat.length} 列），請按「步驟 1」產生預覽`, 'info');
+          pendingHisRawMatrix = mat;
+          $('#hisRawInput').value = mat.map((r) => r.map((v) => String(v ?? '')).join(',')).join('\n');
+          return App.toast(`已載入 Excel 檔案（${mat.length} 列，保留原始日期/時間數值），請按「1. 解析 13 欄預覽」`, 'info');
         }
       }
+      pendingHisRawMatrix = null;
       $('#hisRawInput').value = await f.text();
     };
 
+    $('#hisRawInput').oninput = () => { pendingHisRawMatrix = null; };
+
     $('#btnHisSample').onclick = () => {
+      pendingHisRawMatrix = null;
       $('#hisRawInput').value = buildHisSampleRows().map((r) => r.join(',')).join('\n');
     };
 
     $('#btnHisAnalyze').onclick = async () => {
       const raw = $('#hisRawInput').value.trim();
-      if (!raw) return App.toast('請先貼上或上傳歷屆成績檔案', 'warn');
-      const defaultEvDate = $('#hisEventDate').value.trim() || C.formatDateTime().slice(0, 10);
-      const defaultEvName = $('#hisEventName').value.trim() || '歷屆賽事';
-      const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      const parseLine = (ln) => ln.split(/,|\t/).map((s) => s.replace(/^"|"$/g, '').trim());
-
-      // 智慧表頭欄位辨識：可判斷不同來源檔案表頭順序並自動對應系統欄位
-      const firstCols = parseLine(lines[0] || '');
-      const headerMap = { cat: -1, bib: -1, fullName: -1, lastName: -1, firstName: -1, idCard: -1, time: -1, dist: -1, evDate: -1, evName: -1, w800: -1 };
-      const matchAlias = (txt, re) => re.test(txt);
-      let matchedHeaderCnt = 0;
-      firstCols.forEach((h, i) => {
-        const s = h.toLowerCase();
-        if (headerMap.cat < 0 && matchAlias(s, /組別|項目|分組|category|group|division/)) { headerMap.cat = i; matchedHeaderCnt++; }
-        else if (headerMap.bib < 0 && matchAlias(s, /號碼布|號碼|編號|bib|no\.?$/)) { headerMap.bib = i; matchedHeaderCnt++; }
-        else if (headerMap.lastName < 0 && matchAlias(s, /^姓$|姓氏|last.?name|surname/)) { headerMap.lastName = i; matchedHeaderCnt++; }
-        else if (headerMap.firstName < 0 && matchAlias(s, /^名$|名字|first.?name|given/)) { headerMap.firstName = i; matchedHeaderCnt++; }
-        else if (headerMap.fullName < 0 && matchAlias(s, /姓名|全名|選手|name|runner/)) { headerMap.fullName = i; matchedHeaderCnt++; }
-        else if (headerMap.idCard < 0 && matchAlias(s, /身分證|身份證|護照|證號|id.?card|passport/)) { headerMap.idCard = i; matchedHeaderCnt++; }
-        else if (headerMap.time < 0 && matchAlias(s, /成績|完賽時間|時間|淨時間|大會時間|time|result|duration/)) { headerMap.time = i; matchedHeaderCnt++; }
-        else if (headerMap.dist < 0 && matchAlias(s, /距離|里程|公里|km|distance/)) { headerMap.dist = i; matchedHeaderCnt++; }
-        else if (headerMap.evDate < 0 && matchAlias(s, /日期|date/)) { headerMap.evDate = i; matchedHeaderCnt++; }
-        else if (headerMap.evName < 0 && matchAlias(s, /賽事|活動名稱|場次|event/)) { headerMap.evName = i; matchedHeaderCnt++; }
-        else if (headerMap.w800 < 0 && matchAlias(s, /八百壯士|壯士|warrior|800/)) { headerMap.w800 = i; matchedHeaderCnt++; }
-      });
-
-      const useSmartHeader = matchedHeaderCnt >= 2;
-      const startIdx = (useSmartHeader || /組別|姓名|號碼布|bib|name/i.test(lines[0] || '')) ? 1 : 0;
-      const out = [];
-      for (let i = startIdx; i < lines.length; i++) {
-        const cols = parseLine(lines[i]);
-        if (!cols.some(Boolean)) continue;
-        const cat = (useSmartHeader && headerMap.cat >= 0 ? cols[headerMap.cat] : cols[0]) || '超馬組';
-        const bib = (useSmartHeader && headerMap.bib >= 0 ? cols[headerMap.bib] : cols[1]) || `H${out.length + 1}`;
-        let mergedName = '';
-        if (useSmartHeader) {
-          if (headerMap.fullName >= 0 && cols[headerMap.fullName]) mergedName = cols[headerMap.fullName];
-          else mergedName = C.mergeNameParts(headerMap.lastName >= 0 ? cols[headerMap.lastName] : '', headerMap.firstName >= 0 ? cols[headerMap.firstName] : '');
-        } else {
-          mergedName = C.mergeNameParts(cols[2], cols[3]);
-        }
-        if (!mergedName) mergedName = `選手${bib}`;
-        const idCard = (useSmartHeader && headerMap.idCard >= 0 ? cols[headerMap.idCard] : cols[4]) || `${mergedName}-${bib}`;
-        const rawTime = (useSmartHeader && headerMap.time >= 0 ? cols[headerMap.time] : cols[5]) || '00:00:00';
-        const finishTime = String(rawTime).split('.')[0];
-        const rawDist = (useSmartHeader && headerMap.dist >= 0 ? cols[headerMap.dist] : cols[6]) || '';
-        const distNum = Number(String(rawDist).replace(/[^\d.]/g, '') || 0);
-        const rowEvDate = (useSmartHeader && headerMap.evDate >= 0 && cols[headerMap.evDate]) ? cols[headerMap.evDate] : defaultEvDate;
-        const rowEvName = (useSmartHeader && headerMap.evName >= 0 && cols[headerMap.evName]) ? cols[headerMap.evName] : defaultEvName;
-        const autoW800 = (useSmartHeader && headerMap.w800 >= 0 && /^(1|true|y|yes|是|v|✓)$/i.test(String(cols[headerMap.w800] || '')))
-          || /八百壯士|100k|百k/i.test(cat) || distNum >= 100;
-        const hash = await C.sha256Hex(idCard);
-        out.push({
-          historyId: `HIS-${Date.now()}-${out.length}`,
-          eventDate: rowEvDate, eventName: rowEvName, categoryName: cat, bibNumber: bib,
-          name: mergedName, idCardHash: hash, finishTime, distanceKm: distNum,
-          lapCount: 0, overallRank: out.length + 1, catRank: 1, status: 'FINISHED',
-          isWarrior800: autoW800, remark: '歷屆完賽匯入'
-        });
+      if (!raw && (!pendingHisRawMatrix || !pendingHisRawMatrix.length)) {
+        return App.toast('請先上傳 13 欄 Excel/CSV 或貼上歷年成績資料', 'warn');
       }
-      pendingHistoryPreview = out;
+      const rawMatrix = pendingHisRawMatrix && pendingHisRawMatrix.length
+        ? pendingHisRawMatrix
+        : raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((ln) => ln.split(/,|\t/).map((s) => s.replace(/^"|"$/g, '').trim()));
+      const { items, hasHeader } = await C.parseHistory13Rows(rawMatrix);
+      if (!items.length) return App.toast('未解析到有效資料列，請檢查 13 欄格式', 'warn');
+      pendingHistoryPreview = items;
       renderZone4(App);
-      App.toast(`✨ 已${useSmartHeader ? `智慧對應 ${matchedHeaderCnt} 個表頭欄位並` : '依標準 7 欄'}解析 ${out.length} 筆明細！請確認八百壯士標示後按「確認匯入」`, 'success');
+      const warnCnt = items.filter((x) => (x._warnings || []).length > 0).length;
+      App.toast(`✨ 已${hasHeader ? '對應表頭' : '依 13 欄標準順序'}解析 ${items.length} 筆明細${warnCnt ? `（⚠️ ${warnCnt} 筆含警示）` : ''}！確認無誤後請按「✅ 3. 確認存檔匯入」`, warnCnt ? 'warn' : 'success');
     };
 
     if ($('#btnHisW800All')) {
@@ -5488,39 +5794,39 @@
     if ($('#btnHisConfirmCommit')) {
       $('#btnHisConfirmCommit').onclick = async () => {
         if (!pendingHistoryPreview.length) return;
-        const rowsToSave = pendingHistoryPreview.map((r) => ({ ...r, status: 'FINISHED', isWarrior800: Boolean(r.isWarrior800) }));
+        const rowsToSave = pendingHistoryPreview.map((r) => {
+          const clean = { ...r };
+          delete clean._warnings;
+          delete clean._rowNum;
+          clean.status = C.isFinishedStatus(clean.status) ? 'FINISH' : String(clean.status || 'FINISH').toUpperCase();
+          clean.isWarrior800 = Boolean(clean.isWarrior800);
+          return clean;
+        });
         for (const r of rowsToSave) {
           App.State.historyResults.push(r);
           await C.TurDB.put('historyResults', r);
         }
         await App.enqueueSync('batchImportHistory', { rows: rowsToSave });
         const cnt = rowsToSave.length;
+        const finCnt = rowsToSave.filter((r) => C.isFinishedStatus(r.status)).length;
         const wCnt = rowsToSave.filter((r) => r.isWarrior800).length;
         pendingHistoryPreview = [];
+        pendingHisRawMatrix = null;
         renderZone4(App);
-        App.toast(`✅ 已存檔匯入 ${cnt} 筆歷屆已完賽成績（含手動標示八百壯士 ${wCnt} 人）並同步雲端！`, 'success');
+        App.toast(`✅ 已存檔匯入 ${cnt} 筆歷年成績（可列印證書 ${finCnt} 筆／八百壯士 ${wCnt} 人），前台成績查詢與證書已即刻同步！`, 'success');
       };
     }
-
-    $$('[data-his-saved-w800]').forEach((b) => {
-      b.onclick = async () => {
-        const h = App.State.historyResults.find((x) => x.historyId === b.dataset.hisSavedW800);
-        if (!h) return;
-        h.isWarrior800 = !Boolean(h.isWarrior800);
-        await C.TurDB.put('historyResults', h);
-        await App.enqueueSync('saveHistory', { history: h });
-        renderZone4(App);
-        App.toast(h.isWarrior800 ? `🏅 已標示「${h.name}」為八百壯士` : `已取消「${h.name}」的八百壯士標示`, 'info');
-      };
-    });
 
     $$('[data-his-del-event-name]').forEach((b) => {
       b.onclick = async () => {
         const evDate = b.dataset.hisDelEventDate || '';
         const evName = b.dataset.hisDelEventName || '';
-        const targets = App.State.historyResults.filter((h) => (h.eventName || '') === evName && (!evDate || evDate === '-' || (h.eventDate || '') === evDate));
+        const targets = App.State.historyResults.filter((h) => {
+          const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '');
+          return (h.eventName || '') === evName && (!evDate || evDate === '-' || dStr === evDate || (h.eventDate || '') === evDate);
+        });
         if (!targets.length) return;
-        if (!confirm(`⚠️ 確定要「刪除整場」歷年活動成績嗎？\n\n活動：${evDate} ${evName}\n即將刪除：${targets.length} 筆完賽紀錄（含本機與雲端同步刪除）`)) return;
+        if (!confirm(`⚠️ 確定要「刪除整場」歷年活動成績嗎？\n\n活動：${evDate} ${evName}\n即將刪除：${targets.length} 筆紀錄（含本機與雲端同步刪除）`)) return;
         const delIds = new Set(targets.map((x) => x.historyId));
         App.State.historyResults = App.State.historyResults.filter((h) => !delIds.has(h.historyId));
         await C.TurDB.clearAndFill('historyResults', App.State.historyResults);
@@ -5532,12 +5838,14 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 專區 5：🗄️ 資料庫與系統設定（Organizer 精簡同步 vs Super Admin 直通控制台）
+   * 專區 5：🗄️ 資料庫與系統設定（分層隔離備份／還原 ＋ 最高管理員二次密碼防護）
    * -------------------------------------------------------------------------- */
   let directSheetName = 'GlobalConfig';
 
   function renderZone5(App) {
-    const isSuper = App.State.currentUser?.role === 'super_admin';
+    const curUser = App.State.currentUser;
+    const isSuper = curUser?.role === 'super_admin';
+    const isOrg = curUser?.role === 'organizer';
     const box = $('#view-zone5');
 
     const storeMap = {
@@ -5551,13 +5859,44 @@
     const activeTbl = storeMap[directSheetName] || storeMap.GlobalConfig;
 
     const isOfflineMode = App.State.syncMode === 'offline';
+    const singleBackupEvents = isSuper
+      ? [...App.State.events]
+      : (isOrg ? App.State.events.filter((e) => e.ownerUsername === curUser.username) : []);
+    singleBackupEvents.sort((a, b) => String(b.raceStart || '').localeCompare(String(a.raceStart || '')));
+
+    const invalidateZ1Cache = () => {
+      z1RenderedEventId = '';
+      z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'score', 'ops']);
+    };
+
+    const verifySuperAdminSecondaryPassword = (actionLabel, confirmKeyword, warnDetail) => {
+      if (!isSuper) {
+        App.toast('⛔ 此操作僅限最高管理員執行', 'error');
+        return false;
+      }
+      const enteredPw = prompt(`🔐 二次密碼驗證（步驟 1/2）\n\n即將執行高風險操作：「${actionLabel}」\n請重新輸入目前最高管理員（${curUser.username}）登入密碼：`);
+      if (enteredPw === null) {
+        App.toast('已取消操作', 'info');
+        return false;
+      }
+      if (String(enteredPw).trim() !== String(curUser.passwordHash || '')) {
+        App.toast('❌ 二次密碼驗證失敗，已中止操作！', 'error');
+        return false;
+      }
+      const typed = prompt(`⚠️ 最終警語確認（步驟 2/2）\n\n${warnDetail}\n\n此操作不可逆！確定繼續請輸入大寫 ${confirmKeyword}：`);
+      if (typed !== confirmKeyword) {
+        App.toast('確認字串不符，已安全中止操作', 'info');
+        return false;
+      }
+      return true;
+    };
 
     box.innerHTML = `
-      <!-- （三）雲端資料庫同步 ＋ 單機離線 ⇄ 雲端連線 4 步驟互動引導 -->
+      <!-- （一）雲端資料庫同步 ＋ 單機離線 ⇄ 雲端連線 -->
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
           <div>
-            <h2 class="font-black text-base">🗄️ 五、資料庫專區 — 雲端同步與雙模式操作</h2>
+            <h2 class="font-black text-base">🗄️ 五、資料庫專區 — 雲端同步與分層備份</h2>
             <p class="text-[11px] text-slate-500 mt-0.5">目前模式：<b>${isOfflineMode ? '📴 單機離線（只存本機，不自動上傳）' : '🌐 雲端連線（多機即時共用 Google 試算表）'}</b></p>
           </div>
           <div class="flex items-center gap-1.5">
@@ -5566,25 +5905,17 @@
           </div>
         </div>
 
-        <!-- 單機離線 ⇄ 雲端連線 4 步驟互動操作說明 -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
-          <div class="p-2.5 rounded-xl bg-slate-50 border"><div class="font-black text-slate-900">步驟 1｜依現場環境選模式</div><div class="text-slate-600 mt-0.5">📴 單機離線只存本機；🌐 雲端連線多機即時共用試算表。</div></div>
-          <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200"><div class="font-black text-amber-950">步驟 2｜離線作業安全暫存</div><div class="text-amber-900 mt-0.5">離線或斷網皆正常保存，右上角累計 <b>☁️ 同步 (${App.State.syncQueue.length})</b>。</div></div>
-          <div class="p-2.5 rounded-xl bg-sky-50/70 border border-sky-200"><div class="font-black text-sky-950">步驟 3｜切回連線雙向同步</div><div class="text-sky-900 mt-0.5">切 🌐 雲端連線按「🔄 立即雙向同步」先上傳去重再下載。</div></div>
-          <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200"><div class="font-black text-indigo-950">步驟 4｜特殊單向同步(進階)</div><div class="text-indigo-900 mt-0.5">新手機按「⬇️ 僅拉取」；JSON 還原覆蓋雲端按「📤 強制推送」。</div></div>
-        </div>
-
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mono">
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mono">
           <div class="p-2.5 rounded-xl bg-slate-50 border">活動：<b>${App.State.events.length}</b> 場</div>
           <div class="p-2.5 rounded-xl bg-slate-50 border">選手：<b>${App.State.participants.length}</b> 人</div>
           <div class="p-2.5 rounded-xl bg-slate-50 border">計時：<b>${App.State.timingLogs.length}</b> 筆</div>
-          <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">待上傳佇列：<b>${App.State.syncQueue.length}</b> 筆</div>
+          <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">會員：<b>${(App.State.members || []).length}</b> 人</div>
+          <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">待同步：<b>${App.State.syncQueue.length}</b> 筆</div>
         </div>
 
-        <!-- （三）設定資料來源 (尾 /exec) -> 儲存並測試 ＋ 立即雙向同步 -->
         <div class="flex flex-wrap gap-2 items-end pt-1">
           <div class="flex-1 min-w-[260px]">
-            <label class="font-bold block mb-1">（三）雲端資料來源網址（Google Apps Script 尾端為 /exec）</label>
+            <label class="font-bold block mb-1">雲端資料來源網址（Google Apps Script 尾端為 /exec）</label>
             <input id="z5GasUrl" value="${C.escapeHtml(App.State.gasUrl)}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 border rounded-lg mono" />
           </div>
           <button type="button" id="btnZ5TestGas" class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black">💾 儲存並測試</button>
@@ -5592,59 +5923,59 @@
           <button type="button" id="btnZ5Push" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">☁️ 僅上傳佇列 (${App.State.syncQueue.length})</button>
         </div>
 
-        <!-- （四）進階單向同步工作 -->
         <div class="pt-3 border-t space-y-2">
-          <div class="font-black text-slate-800">（四）進階單向同步工作</div>
+          <div class="font-black text-slate-800">進階單向同步工作</div>
           <div class="flex flex-wrap gap-2 items-center">
             <button type="button" id="btnZ5PullOnly" class="px-3.5 py-2 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-950 font-black">⬇️ 僅拉取雲端（新手機全量抓取）</button>
-            ${isSuper ? '<button type="button" id="btnZ5ForcePushAll" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black">📤 強制推送本機設定至雲端（覆寫全 8 表）</button>' : ''}
+            ${isSuper ? '<button type="button" id="btnZ5ForcePushAll" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black">📤 強制推送本機設定至雲端</button>' : ''}
             <button type="button" id="btnZ5CopyConfigJs" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">📋 複製 config.js</button>
           </div>
         </div>
       </div>
 
-      ${isSuper ? `
-        <!-- （一）&（二）資料庫備份及還原（僅最高管理權責限定） -->
-        <div class="bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-sm space-y-3 text-xs">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-            <h3 class="font-black text-sm text-slate-900">💾 （一）資料庫備份與（二）匯入備份檔還原（最高管理員限定）</h3>
-            <span class="text-[11px] text-slate-500">還原後若要同步覆寫雲端，請再點上方「📤 強制推送本機設定至雲端」</span>
+      ${(isSuper || isOrg) ? `
+        <!-- （二）單一活動分層隔離備份與還原（承辦人與最高管理員皆可用；嚴格不影響會員庫／他場活動／歷年成績） -->
+        <div class="bg-white p-4 rounded-2xl border-2 border-sky-300 shadow-sm space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2">
+            <div>
+              <h3 class="font-black text-sm text-sky-950">📦 單一活動隔離備份與還原（${isSuper ? '全平台活動' : '本人承辦活動'}）</h3>
+              <p class="text-[11px] text-slate-600 mt-0.5">🛡️ 嚴格隔離保護：還原單一活動檔案時，僅覆寫該場活動之設定、組別、站點、選手與計時紀錄，<b>絕不覆寫會員資料庫、其他場次活動或歷年成績</b>。</p>
+            </div>
           </div>
           <div class="flex flex-wrap gap-2 items-center">
-            <button type="button" id="btnZ5DownloadJson" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black shadow">⬇️ 下載本機完整備份 (.json)</button>
+            <select id="z5SingleEventSel" class="flex-1 min-w-[240px] px-3 py-2 border rounded-xl bg-slate-50 font-bold">
+              ${singleBackupEvents.length
+                ? singleBackupEvents.map((e) => `<option value="${C.escapeHtml(e.eventId)}">${e.status === 'finished' ? '[已結案] ' : '[進行中] '}${C.escapeHtml(e.nameZh)} (${C.escapeHtml(e.eventId)})</option>`).join('')
+                : '<option value="">（尚無可備份之活動）</option>'}
+            </select>
+            <button type="button" id="btnZ5BackupSingleEvent" ${singleBackupEvents.length ? '' : 'disabled'} class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-black shadow">💾 備份單一活動 (.json)</button>
             <label class="px-4 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-950 font-black cursor-pointer">
-              ➕ 合併還原（保留現有＋去重複）<input id="z5RestoreMerge" type="file" accept=".json" class="hidden" />
-            </label>
-            <label class="px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-black cursor-pointer">
-              ♻️ 覆蓋還原（清空後完整取代）<input id="z5RestoreOverwrite" type="file" accept=".json" class="hidden" />
+              📥 還原單一活動 (.json)<input id="z5RestoreSingleEvent" type="file" accept=".json" class="hidden" />
             </label>
           </div>
         </div>
+      ` : ''}
 
-        <!-- （五）測試資料與重置（含 AI 預建全情境十場示範活動） -->
-        ${(() => {
-          const ts = C.countTestSuiteStats(App.State);
-          const realEvCnt = App.State.events.length - ts.events;
-          const realPartCnt = App.State.participants.length - ts.participants;
-          return `
-          <div class="bg-emerald-50/70 p-4 rounded-2xl border-2 border-emerald-400 shadow-sm space-y-3 text-xs">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-2">
-              <div>
-                <h3 class="font-black text-base text-emerald-950">🧪 （五）測試資料與重置（含 AI 預建全情境十場示範活動 TEST-S01～S10）</h3>
-                <p class="text-[11px] text-emerald-800 mt-0.5">涵蓋：早鳥開放/截止、同主辦聯報、不同主辦隔離、線上金流、晶片距離賽、繞圈賽、無晶片場、已結案證書與八百壯士；單獨一鍵清除 100% 不傷正式資料。</p>
-              </div>
-              <div class="text-right mono text-[11px]">
-                <span class="text-emerald-900 font-black">測試：${ts.events} 場 / ${ts.participants} 人</span> ｜ <span class="text-slate-600">正式：${realEvCnt} 場 / ${realPartCnt} 人</span>
-              </div>
+      ${isSuper ? `
+        <!-- （三）全站完整備份與高風險覆蓋／清空（僅最高管理員限定＋二次密碼防護） -->
+        <div class="bg-white p-4 rounded-2xl border-2 border-rose-200 shadow-sm space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+            <div>
+              <h3 class="font-black text-sm text-rose-950">🔐 全站資料庫備份與高風險維運（最高管理員限定）</h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">全站覆蓋還原與清空全庫皆強制執行「二次密碼驗證 ＋ 警語關鍵字確認」，防止誤刪正式資料。</p>
             </div>
-            <div class="flex flex-wrap gap-2 items-center">
-              <button type="button" id="btnZ5LoadTestSuite10" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">🧪 載入全情境 10 場示範活動</button>
-              <button type="button" id="btnZ5ClearTestSuite10" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow">🧹 一鍵單獨清除測試資料</button>
-              <button type="button" id="btnZ5Seed5" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold">⚡ 重建 6 場基礎示範</button>
-              <button type="button" id="btnZ5ClearAll" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black">🗑️ 清空全庫並重建預設帳號</button>
-            </div>
-          </div>`;
-        })()}
+          </div>
+          <div class="flex flex-wrap gap-2 items-center">
+            <button type="button" id="btnZ5DownloadJson" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black shadow">⬇️ 下載全站完整備份 (.json)</button>
+            <label class="px-4 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-950 font-black cursor-pointer">
+              ➕ 全站合併還原（保留現有＋去重複）<input id="z5RestoreMerge" type="file" accept=".json" class="hidden" />
+            </label>
+            <label class="px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black cursor-pointer">
+              ♻️ 全站覆蓋還原（需二次密碼）<input id="z5RestoreOverwrite" type="file" accept=".json" class="hidden" />
+            </label>
+            <button type="button" id="btnZ5ClearAll" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black shadow">🗑️ 清空全站活動並重建預設帳號（需二次密碼）</button>
+          </div>
+        </div>
 
         <details class="bg-white p-4 rounded-2xl border-2 border-indigo-300 shadow-sm text-xs">
           <summary class="cursor-pointer font-black text-sm text-indigo-950 flex items-center justify-between">
@@ -5716,6 +6047,76 @@
       };
     }
 
+    // 單一活動隔離備份／還原（承辦人 ＋ 最高管理員）
+    if ($('#btnZ5BackupSingleEvent')) {
+      $('#btnZ5BackupSingleEvent').onclick = () => {
+        const evId = $('#z5SingleEventSel')?.value;
+        const ev = singleBackupEvents.find((e) => e.eventId === evId);
+        if (!ev) return App.toast('請先選擇要備份的活動', 'warn');
+        const dump = {
+          backupScope: 'single_event',
+          version: 'v6.3',
+          exportedAt: C.formatDateTime(),
+          exportedBy: curUser?.username || '',
+          eventId: ev.eventId,
+          event: ev,
+          categories: App.State.categories.filter((c) => c.eventId === ev.eventId),
+          stations: App.State.stations.filter((s) => s.eventId === ev.eventId),
+          participants: App.State.participants.filter((p) => p.eventId === ev.eventId),
+          timingLogs: App.State.timingLogs.filter((l) => l.eventId === ev.eventId)
+        };
+        const safeName = String(ev.nameZh || ev.eventId).replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
+        downloadText(`TUR_EventBackup_${safeName}_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dump, null, 2), 'application/json');
+        App.toast(`💾 已下載單一活動「${ev.nameZh}」隔離備份（組別 ${dump.categories.length} / 站點 ${dump.stations.length} / 選手 ${dump.participants.length} / 計時 ${dump.timingLogs.length}）`, 'success');
+      };
+    }
+
+    if ($('#z5RestoreSingleEvent')) {
+      $('#z5RestoreSingleEvent').onchange = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+          const data = JSON.parse(await file.text());
+          if (data.backupScope !== 'single_event' || !data.event || !data.event.eventId) {
+            return App.toast('❌ 格式不符：請選擇「單一活動隔離備份 (.json)」檔案（禁止在此匯入全站備份）', 'error');
+          }
+          const evId = String(data.event.eventId).trim();
+          const existingEv = App.State.events.find((x) => x.eventId === evId);
+          if (!isSuper && existingEv && existingEv.ownerUsername && existingEv.ownerUsername !== curUser.username) {
+            return App.toast('⛔ 權限隔離：此活動編號屬於其他承辦人，禁止覆寫！', 'error');
+          }
+          const cats = Array.isArray(data.categories) ? data.categories.filter((c) => c.eventId === evId) : [];
+          const sts = Array.isArray(data.stations) ? data.stations.filter((s) => s.eventId === evId) : [];
+          const parts = Array.isArray(data.participants) ? data.participants.filter((p) => p.eventId === evId) : [];
+          const logs = Array.isArray(data.timingLogs) ? data.timingLogs.filter((l) => l.eventId === evId) : [];
+          if (!confirm(`確定還原單一活動「${data.event.nameZh || evId}」？\n\n將還原該活動：組別 ${cats.length} / 站點 ${sts.length} / 選手 ${parts.length} / 計時 ${logs.length}\n\n🛡️ 隔離保護：會員資料庫、其他場次活動與歷年成績完全不受影響。`)) return;
+
+          const restoredEv = { ...data.event };
+          if (!isSuper) restoredEv.ownerUsername = curUser.username;
+
+          App.State.events = [...App.State.events.filter((x) => x.eventId !== evId), restoredEv];
+          App.State.categories = [...App.State.categories.filter((x) => x.eventId !== evId), ...cats];
+          App.State.stations = [...App.State.stations.filter((x) => x.eventId !== evId), ...sts];
+          App.State.participants = [...App.State.participants.filter((x) => x.eventId !== evId), ...parts];
+          App.State.timingLogs = [...App.State.timingLogs.filter((x) => x.eventId !== evId), ...logs];
+
+          await C.TurDB.clearAndFill('events', App.State.events);
+          await C.TurDB.clearAndFill('categories', App.State.categories);
+          await C.TurDB.clearAndFill('stations', App.State.stations);
+          await C.TurDB.clearAndFill('participants', App.State.participants);
+          await C.TurDB.clearAndFill('timingLogs', App.State.timingLogs);
+
+          invalidateZ1Cache();
+          App.rebuildIndices();
+          App.renderAll();
+          App.toast(`✅ 已完成單一活動「${restoredEv.nameZh}」隔離還原（會員與其他場次均完整保留）`, 'success');
+        } catch (err) {
+          App.toast(`單一活動還原失敗：${err.message}`, 'error');
+        }
+      };
+    }
+
     if (isSuper) {
       $$('[data-pick-sheet]').forEach((b) => { b.onclick = () => { directSheetName = b.dataset.pickSheet; renderZone5(App); }; });
 
@@ -5747,26 +6148,40 @@
           await App.enqueueSync('adminBatchUpdateSheet', { sheetName: directSheetName, rows: activeTbl.arr, mode: 'replace' });
           App.toast(`💾 本機 ${directSheetName} 已更新（${activeTbl.arr.length} 列），連網設定 GAS 後自動 BatchUpdate 至雲端`, 'success');
         }
+        invalidateZ1Cache();
         App.rebuildIndices();
         App.renderAll();
       };
 
       $('#btnZ5DownloadJson').onclick = () => {
         const dump = {
-          version: 'v3.0', exportedAt: C.formatDateTime(),
+          backupScope: 'full_site',
+          version: 'v6.3', exportedAt: C.formatDateTime(),
           events: App.State.events, categories: App.State.categories, stations: App.State.stations,
           participants: App.State.participants, timingLogs: App.State.timingLogs,
-          historyResults: App.State.historyResults, users: App.State.users, globalConfig: App.State.globalConfig
+          historyResults: App.State.historyResults, members: App.State.members || [],
+          users: App.State.users, globalConfig: App.State.globalConfig
         };
-        downloadText(`TUR_v3_FullBackup_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dump, null, 2), 'application/json');
-        App.toast('💾 已下載全機完整封存備份 (.json)', 'success');
+        downloadText(`TUR_FullBackup_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dump, null, 2), 'application/json');
+        App.toast('💾 已下載全站完整封存備份 (.json)', 'success');
       };
 
       const handleRestore = async (file, mode) => {
         if (!file) return;
         try {
           const data = JSON.parse(await file.text());
-          const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'users', 'globalConfig'];
+          if (data.backupScope === 'single_event') {
+            return App.toast('⚠️ 此檔案為「單一活動隔離備份」，請使用上方「📥 還原單一活動」入口！', 'warn');
+          }
+          if (mode === 'overwrite') {
+            const ok = verifySuperAdminSecondaryPassword(
+              '全站覆蓋還原',
+              'OVERWRITE',
+              '即將以備份檔完整覆寫本機所有活動、選手、計時、歷年成績、會員與帳號資料！\n建議先下載一份目前備份留存。'
+            );
+            if (!ok) return;
+          }
+          const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig'];
           for (const st of stores) {
             if (!Array.isArray(data[st])) continue;
             if (mode === 'overwrite') {
@@ -5774,152 +6189,34 @@
               await C.TurDB.clearAndFill(st, data[st]);
             } else {
               const kf = C.TurDB.KEY_PATHS[st];
-              const map = new Map(App.State[st].map((x) => [String(x[kf]), x]));
-              data[st].forEach((x) => { if (x[kf]) map.set(String(x[kf]), x); });
+              const map = new Map((App.State[st] || []).map((x) => [String(x[kf]), x]));
+              data[st].forEach((x) => { if (x && x[kf]) map.set(String(x[kf]), x); });
               App.State[st] = [...map.values()];
               await C.TurDB.clearAndFill(st, App.State[st]);
             }
           }
+          invalidateZ1Cache();
           App.rebuildIndices();
           App.renderAll();
-          App.toast(`✅ 已完成「${mode === 'merge' ? '合併還原（去重累加）' : '覆蓋還原（整機回溯）'}」`, 'success');
+          App.toast(`✅ 已完成「${mode === 'merge' ? '全站合併還原（去重累加）' : '全站覆蓋還原（整機回溯）'}」`, 'success');
         } catch (err) {
           App.toast(`還原失敗：${err.message}`, 'error');
         }
       };
 
-      $('#z5RestoreMerge').onchange = (e) => handleRestore(e.target.files?.[0], 'merge');
-      $('#z5RestoreOverwrite').onchange = (e) => handleRestore(e.target.files?.[0], 'overwrite');
-
-      $('#btnZ5LoadTestSuite10').onclick = async () => {
-        const hasCloud = Boolean(App.State.gasUrl && navigator.onLine);
-        if (!confirm(`確定載入／重建「10 大全情境測試資料（TEST-S01 ～ TEST-S10）」？\n\n✅ 本操作採「獨立隔離合併寫入」，100% 保留您現有的所有正式活動、選手與帳號！\n${hasCloud ? '☁️ 已連線 GAS：將同步以 Upsert 寫入 Google 試算表。' : '💻 本機模式：將寫入本機 IndexedDB。'}`)) return;
-
-        const { suite, merged } = C.mergeTestSuiteIntoState(App.State);
-        const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'users'];
-        for (const k of stores) {
-          App.State[k] = merged[k];
-          await C.TurDB.clearAndFill(k, merged[k]);
-        }
-
-        let cloudMsg = '';
-        if (hasCloud) {
-          App.toast('☁️ 正在以安全 Upsert 模式同步 10 大情境測試資料至雲端試算表...', 'info');
-          const pairs = [
-            ['Events', suite.events], ['Categories', suite.categories], ['Stations', suite.stations],
-            ['Participants', suite.participants], ['TimingLogs', suite.timingLogs],
-            ['HistoryResults', suite.historyResults], ['Users', suite.users]
-          ];
-          let okCnt = 0;
-          for (const [sn, rows] of pairs) {
-            try {
-              const r = await C.gasPost(App.State.gasUrl, { action: 'adminBatchUpdateSheet', sheetName: sn, rows, mode: 'upsert' });
-              if (r && r.ok) okCnt++;
-            } catch (_) {}
-          }
-          cloudMsg = `（☁️ 雲端同步 ${okCnt}/${pairs.length} 表）`;
-        }
-        App.rebuildIndices();
-        App.renderAll();
-        App.toast(`🧪 已載入 10 大情境測試資料（${suite.events.length} 場 / ${suite.participants.length} 筆報名 / ${suite.timingLogs.length} 筆感應），正式資料完整保留！${cloudMsg}`, 'success');
-      };
-
-      $('#btnZ5ClearTestSuite10').onclick = async () => {
-        const ts = C.countTestSuiteStats(App.State);
-        if (ts.total === 0) return App.toast('目前系統內已無任何 TEST-* 測試資料', 'info');
-        const hasCloud = Boolean(App.State.gasUrl && navigator.onLine);
-        if (!confirm(`確定「單獨一鍵清除」全部測試資料嗎？\n\n即將清除（僅限 TEST-* 與 test_*）：\n• 測試活動：${ts.events} 場\n• 測試組別／站點：${ts.categories} 組 / ${ts.stations} 站\n• 測試報名填表資料：${ts.participants} 筆（含您於測試場內新增之測試單）\n• 測試計時紀錄：${ts.timingLogs} 筆\n• 測試歷屆紀錄：${ts.historyResults} 筆\n• 測試帳號：${ts.users} 個\n\n🛡️ 所有正式活動、正式選手、正式帳號與系統設定 100% 保留不受影響！`)) return;
-
-        const { cleaned, totalRemoved } = C.stripTestSuiteFromState(App.State);
-        const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'users'];
-        for (const k of stores) {
-          App.State[k] = cleaned[k];
-          await C.TurDB.clearAndFill(k, cleaned[k]);
-        }
-        // 同步清除佇列中屬於測試場的待傳項目，保留正式資料待傳項目
-        App.State.syncQueue = App.State.syncQueue.filter((q) => {
-          const p = q.payload || {};
-          const evId = p.eventId || p.event?.eventId || p.category?.eventId || p.station?.eventId || p.log?.eventId || (Array.isArray(p.runners) ? p.runners[0]?.eventId : '');
-          const pid = p.participantId || '';
-          const un = p.user?.username || '';
-          return !C.isTestSuiteId(evId) && !C.isTestSuiteId(pid) && !/^test_/i.test(String(un));
-        });
-        await C.TurDB.clearAndFill('syncQueue', App.State.syncQueue);
-
-        let cloudMsg = '';
-        if (hasCloud) {
-          try {
-            const res = await C.gasPost(App.State.gasUrl, { action: 'clearTestSuiteData' });
-            if (res && res.ok) cloudMsg = `（☁️ 雲端試算表同步清除 ${res.totalDeleted} 列測試資料！）`;
-          } catch (err) {
-            await App.enqueueSync('clearTestSuiteData', {});
-            cloudMsg = `（雲端清除已排入佇列）`;
-          }
-        }
-        localStorage.setItem('TUR_CLEAN_RESET', '1');
-        App.State.z1EventId = App.State.events.find((e) => e.status !== 'finished')?.eventId || '';
-        App.State.z2EventId = App.State.events.find((e) => e.status === 'finished')?.eventId || '';
-        App.rebuildIndices();
-        App.renderAll();
-        App.toast(`🧹 已安全清除 ${totalRemoved} 筆測試資料，正式資料 100% 完整保留！${cloudMsg}`, 'success');
-      };
-
-      $('#btnZ5Seed5').onclick = async () => {
-        const hasCloud = Boolean(App.State.gasUrl && navigator.onLine);
-        const tip = hasCloud
-          ? '確定清空「本機與雲端 Google 試算表」原來建的所有活動資料，並重建 6 場全情境示範資料（64 位選手／70+ 筆計時紀錄／18 筆 2022–2025 歷年成績）？\n\n註：您的帳號密碼 (Users) 與系統參數 (GlobalConfig) 會保留不變！'
-          : '確定清空原來建的所有活動資料，並重建 6 場全情境示範資料（64 位選手／70+ 筆計時紀錄／18 筆 2022–2025 歷年成績）？';
-        if (!confirm(tip)) return;
-
-        const seed = C.buildFull5EventsSeed();
-        const eventStores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults'];
-        for (const k of eventStores) {
-          App.State[k] = seed[k];
-          await C.TurDB.clearAndFill(k, seed[k]);
-        }
-        App.State.syncQueue = [];
-        await C.TurDB.clear('syncQueue');
-        if (!App.State.users.length) { App.State.users = seed.users; await C.TurDB.clearAndFill('users', seed.users); }
-        if (!App.State.globalConfig.length) { App.State.globalConfig = seed.globalConfig; await C.TurDB.clearAndFill('globalConfig', seed.globalConfig); }
-
-        let cloudMsg = '';
-        if (hasCloud) {
-          App.toast('☁️ 正在清空雲端試算表舊活動並寫入 6 場全情境示範資料...', 'info');
-          const sheetPairs = [
-            ['Events', seed.events],
-            ['Categories', seed.categories],
-            ['Stations', seed.stations],
-            ['Participants', seed.participants],
-            ['TimingLogs', seed.timingLogs],
-            ['HistoryResults', seed.historyResults]
-          ];
-          let okCnt = 0;
-          for (const [sn, rows] of sheetPairs) {
-            try {
-              const r = await C.gasPost(App.State.gasUrl, { action: 'adminBatchUpdateSheet', sheetName: sn, rows, mode: 'replace' });
-              if (r && r.ok) okCnt++;
-            } catch (_) {}
-          }
-          cloudMsg = okCnt === sheetPairs.length ? '（☁️ 雲端 Google 試算表 6 張表已同步清空重建！）' : `（雲端同步完成 ${okCnt}/${sheetPairs.length} 表）`;
-        }
-
-        App.State.z1EventId = seed.events[0]?.eventId || '';
-        App.State.z2EventId = seed.events.find((e) => e.status === 'finished')?.eventId || '';
-        App.rebuildIndices();
-        App.renderAll();
-        App.toast(`⚡ 已清空舊活動並重建 6 場全情境示範資料（${seed.participants.length} 位選手 / ${seed.timingLogs.length} 筆感應 / ${seed.historyResults.length} 筆歷年）${cloudMsg}`, 'success');
-      };
+      $('#z5RestoreMerge').onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; handleRestore(f, 'merge'); };
+      $('#z5RestoreOverwrite').onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; handleRestore(f, 'overwrite'); };
 
       $('#btnZ5ClearAll').onclick = async () => {
         const hasCloud = Boolean(App.State.gasUrl && navigator.onLine);
-        const confirmWord = prompt(
-          `⚠️ 高風險不可逆操作！即將清空「${hasCloud ? '本機＋雲端 Google 試算表' : '本機資料庫'}」：\n` +
+        const ok = verifySuperAdminSecondaryPassword(
+          '清空全站活動並重建預設帳號',
+          'RESET',
+          `高風險不可逆操作！即將清空「${hasCloud ? '本機＋雲端 Google 試算表' : '本機資料庫'}」：\n` +
           `• 清空全部活動、分組、站點、報名、計時與歷屆成績（6 張表）\n` +
-          `• 重建預設帳號（密碼皆為 1234）：superadmin / org_north / org_south / writer01、checkin01、cp1、finish01、lap01\n` +
-          `• 保留系統參數 (GlobalConfig)，重整不會自動回填舊示範資料\n\n` +
-          `建議先點「⬇️ 備份 JSON」。確定執行請輸入大寫 RESET：`
+          `• 重建預設管理與作業帳號（保留系統參數 GlobalConfig 與會員資料庫 Members）`
         );
-        if (confirmWord !== 'RESET') return App.toast('輸入不符，已取消清空操作', 'info');
+        if (!ok) return;
 
         for (const st of ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'syncQueue']) {
           App.State[st] = [];
@@ -5954,6 +6251,7 @@
 
         App.State.z1EventId = '';
         App.State.z2EventId = '';
+        invalidateZ1Cache();
         App.rebuildIndices();
         App.renderAll();
         App.toast(`🗑️ 已清空全部活動、報名與歷屆成績，並重建基礎帳號！${cloudMsg}`, 'success');

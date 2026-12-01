@@ -33,6 +33,9 @@
     .input-invalid { border-color: #dc2626 !important; box-shadow: 0 0 0 2px rgba(220,38,38,0.16); background-color: #fef2f2; }
     .nav-pill.active, .nav-pill.active:hover, .nav-pill.active:focus { background-color: #0f172a !important; color: #ffffff !important; }
     .sub-pill.active, .sub-pill.active:hover { background-color: #f59e0b !important; color: #0f172a !important; font-weight: 800; }
+    .nfc-btn-active { outline: 3px solid #f59e0b !important; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.35), 0 10px 20px -5px rgba(15, 23, 42, 0.25) !important; transform: scale(1.02); }
+    .station-latest-highlight { border: 3px solid #f59e0b !important; background-color: #fef3c7 !important; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3); color: #92400e !important; font-weight: 900 !important; }
+    .station-latest-highlight-dark { border: 2px solid #facc15 !important; background-color: rgba(250, 204, 21, 0.2) !important; box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35); color: #fef08a !important; font-weight: 900 !important; }
     details > summary { list-style: none; }
     details > summary::-webkit-details-marker { display: none; }
     details > summary .acc-arrow { transition: transform 0.15s ease; }
@@ -91,6 +94,7 @@
         <button type="button" data-font-scale="large" class="px-2 py-1 rounded text-xs font-bold">A+</button>
         <button type="button" data-font-scale="xlarge" class="px-2 py-1 rounded text-xs font-bold">A++</button>
       </div>
+      <button type="button" id="btnOpenMemberModal" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold whitespace-nowrap">👤 會員</button>
       <button type="button" id="btnOpenLogin" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold whitespace-nowrap">🔐 登入</button>
       <button type="button" id="btnLogout" class="hidden px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold whitespace-nowrap">🚪 登出</button>
     </div>
@@ -103,7 +107,6 @@
         <button type="button" id="btnBackToPortalHome" class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black whitespace-nowrap shadow">← 回首頁</button>
         <span id="activePillarTitle" class="font-black text-white text-sm sm:text-base"></span>
       </div>
-      <span id="activePillarHint" class="text-[11px] text-slate-400 hidden sm:inline">完成作業後可點左側「← 回首頁」切換其他區塊</span>
     </div>
   </div>
 
@@ -161,6 +164,9 @@
       <div id="regBrochureContent" class="p-4 border-t text-sm text-slate-700 leading-relaxed whitespace-pre-line"></div>
     </details>
 
+    <!-- 會員一鍵帶入 / 免登入雙軌提示列 -->
+    <div id="regMemberBar" class="rounded-2xl border-2 border-emerald-300 bg-emerald-50/80 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
+
     <!-- 個人 / 團報 切換卡 -->
     <div class="grid grid-cols-2 gap-3">
       <button type="button" id="btnModeSolo" class="p-3.5 rounded-2xl border-2 border-slate-900 bg-slate-900 text-white text-left shadow transition">
@@ -216,8 +222,8 @@
               <p id="err-regName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="idCard">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">4. </span>身分證 / 護照 <span class="text-rose-600 font-black">*</span></label>
-              <input id="regIdCard" type="text" placeholder="A123456789" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono" />
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">4. </span>身分證字號（10 碼英數字） <span class="text-rose-600 font-black">*</span></label>
+              <input id="regIdCard" type="text" maxlength="10" placeholder="A123456789（強制 10 碼）" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono" />
               <p id="err-regIdCard" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="gender">
@@ -230,10 +236,13 @@
               <p id="err-regGender" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="birthday">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">6. </span>出生日期 <span class="text-rose-600 font-black">*</span></label>
-              <div class="flex gap-2 items-center">
-                <input id="regBirthday" type="date" class="flex-1 px-3 py-2 border rounded-lg text-sm" />
-                <span id="regAgeDisplay" class="px-2.5 py-2 rounded-lg bg-slate-100 text-xs font-bold min-w-[62px] text-center">-- 歲</span>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">6. </span>出生年月日（下拉選取） <span class="text-rose-600 font-black">*</span></label>
+              <div class="flex flex-wrap gap-1.5 items-center">
+                <select id="regBirthYear" class="flex-1 min-w-[82px] px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
+                <select id="regBirthMonth" class="w-20 px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
+                <select id="regBirthDay" class="w-20 px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
+                <input id="regBirthday" type="hidden" value="" />
+                <span id="regAgeDisplay" class="px-2 py-2 rounded-lg bg-slate-100 text-xs font-bold min-w-[56px] text-center">-- 歲</span>
               </div>
               <p id="err-regBirthday" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
@@ -256,17 +265,21 @@
               </select>
               <p id="err-regDiet" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
+            <div id="regClubWrap" data-reg-field="club">
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">10. </span>跑團名稱 <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-bold">個人選填</span></label>
+              <input id="regClubName" type="text" placeholder="選填（例：台北超馬團）" class="w-full px-3 py-2 border rounded-lg text-sm" />
+            </div>
             <div data-reg-field="remark">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">10. </span>備註 <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-bold">選填</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">11. </span>備註 <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-bold">選填</span></label>
               <input id="regRemark" type="text" placeholder="選填" class="w-full px-3 py-2 border rounded-lg text-sm" />
             </div>
             <div data-reg-field="emergName">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">11. </span>緊急聯絡人 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">12. </span>緊急聯絡人 <span class="text-rose-600 font-black">*</span></label>
               <input id="regEmergName" type="text" placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm" />
               <p id="err-regEmergName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="emergPhone">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">12. </span>緊急聯絡電話 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">13. </span>緊急聯絡電話 <span class="text-rose-600 font-black">*</span></label>
               <input id="regEmergPhone" type="tel" maxlength="10" placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
               <p id="err-regEmergPhone" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
@@ -279,9 +292,13 @@
           </div>
 
           <!-- 動態加購項目區 -->
-          <div class="p-3 bg-slate-50 rounded-xl border">
-            <div class="text-xs font-bold text-slate-700 mb-2">加購服務（選填）</div>
+          <div class="p-3 bg-slate-50 rounded-xl border space-y-2.5">
+            <div class="text-xs font-bold text-slate-700">加購服務（選填）</div>
             <div id="regAddonsContainer" class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs"></div>
+            <div id="regLodgingNoteWrap" class="hidden p-2.5 rounded-lg bg-amber-50 border border-amber-300 space-y-1">
+              <label class="block text-xs font-bold text-amber-950">🏨 住宿加購說明（房型、床數或同住人補充，選填）</label>
+              <input id="regLodgingNote" type="text" placeholder="例：雙人房 1 間（含 1 晚住宿）" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg text-xs bg-white" />
+            </div>
           </div>
 
           <!-- 繳費方式 -->
@@ -296,22 +313,23 @@
                   <input type="radio" name="payMethod" value="MANUAL_ATM" checked />
                   <span class="font-black text-xs text-slate-900">🏦 銀行轉帳</span>
                 </div>
-                <div id="bankAccountPreview" class="text-[11px] text-slate-600 mt-1.5 mono leading-relaxed"></div>
+                <div id="bankAccountPreview" class="text-[11px] text-slate-700 mt-1.5 mono leading-relaxed font-semibold"></div>
                 <div id="regLast5Wrap" class="mt-2">
-                  <input id="regLast5" type="text" maxlength="5" placeholder="匯款末 5 碼（選填，可事後補填）" class="w-full px-2.5 py-1.5 border rounded-lg text-xs mono bg-white" />
+                  <label class="block text-[11px] font-black text-amber-950 mb-1">匯款帳號末 5 碼 <span class="text-rose-600">*</span></label>
+                  <input id="regLast5" type="text" maxlength="5" placeholder="必填：請輸入 5 碼數字" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg text-xs mono bg-white" />
                   <p id="err-regLast5" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
                 </div>
                 <div id="regLast5GroupNote" class="hidden mt-2 p-2 rounded-lg bg-amber-100/90 border border-amber-300 text-[11px] font-bold text-amber-950">
-                  👥 整團統一匯款，請於右側填寫末 5 碼（亦可事後補填）。
+                  👥 整團統一匯款，請於右側必填整團「匯款末 5 碼」後送出。
                 </div>
               </label>
 
-              <label id="payCardPayuni" class="p-3.5 rounded-xl border-2 border-emerald-500 bg-emerald-50/70 block">
+              <label id="payCardPayuni" class="p-3.5 rounded-xl border-2 border-slate-200 bg-slate-100 opacity-65 block">
                 <div class="flex items-center gap-2">
-                  <input type="radio" name="payMethod" value="ONLINE_PAYUNi" />
-                  <span class="font-black text-xs text-slate-900">💳 線上金流 (PAYUNi)</span>
+                  <input type="radio" name="payMethod" value="ONLINE_PAYUNi" disabled />
+                  <span class="font-black text-xs text-slate-600">💳 線上金流（未開放）</span>
                 </div>
-                <select id="payuniTypeSelect" class="mt-2 w-full px-2.5 py-1.5 border rounded-lg text-xs bg-white font-semibold">
+                <select id="payuniTypeSelect" disabled class="mt-2 w-full px-2.5 py-1.5 border rounded-lg text-xs bg-white font-semibold">
                   <option value="CREDIT">信用卡</option>
                   <option value="ATM">虛擬 ATM</option>
                   <option value="CVS">超商代碼</option>
@@ -348,8 +366,8 @@
           </div>
           <div id="groupCartList" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
           <div id="groupUnifiedLast5Wrap" class="pt-2 border-t space-y-1">
-            <label class="block text-[11px] font-black text-amber-950">🏦 整團匯款末 5 碼（選填）</label>
-            <input id="groupUnifiedLast5" type="text" maxlength="5" placeholder="5 碼數字（可事後補填）" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg text-xs mono bg-amber-50/40" />
+            <label class="block text-[11px] font-black text-amber-950">🏦 整團匯款末 5 碼 <span class="text-rose-600">*</span></label>
+            <input id="groupUnifiedLast5" type="text" maxlength="5" placeholder="必填：請輸入 5 碼數字" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg text-xs mono bg-amber-50/40" />
           </div>
           <div class="border-t pt-3 flex items-center justify-between gap-2">
             <div>
@@ -375,6 +393,9 @@
 
     <!-- 承辦人與金流篩選列 -->
     <div id="multiPayModeBar" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2"></div>
+
+    <!-- 會員一鍵帶入 / 免登入雙軌提示列 -->
+    <div id="multiMemberBar" class="rounded-2xl border-2 border-emerald-300 bg-emerald-50/80 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
 
     <!-- 合併報名完成確認卡 -->
     <div id="multiReceiptBox" class="hidden bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-5 shadow-md space-y-3 text-sm"></div>
@@ -412,8 +433,8 @@
               <p id="err-mName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">身分證 / 護照 <span class="text-rose-600 font-black">*</span></label>
-              <input id="mIdCard" type="text" placeholder="A123456789" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono" />
+              <label class="block font-semibold text-slate-700 mb-1">身分證字號（10 碼英數字） <span class="text-rose-600 font-black">*</span></label>
+              <input id="mIdCard" type="text" maxlength="10" placeholder="A123456789（強制 10 碼）" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono" />
               <p id="err-mIdCard" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div>
@@ -426,10 +447,13 @@
               <p id="err-mGender" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">出生日期 <span class="text-rose-600 font-black">*</span></label>
-              <div class="flex gap-2 items-center">
-                <input id="mBirthday" type="date" class="flex-1 px-3 py-2 border rounded-lg text-sm" />
-                <span id="mAgeDisplay" class="px-2.5 py-2 rounded-lg bg-slate-100 text-xs font-bold min-w-[62px] text-center">-- 歲</span>
+              <label class="block font-semibold text-slate-700 mb-1">出生年月日（下拉選取） <span class="text-rose-600 font-black">*</span></label>
+              <div class="flex flex-wrap gap-1.5 items-center">
+                <select id="mBirthYear" class="flex-1 min-w-[82px] px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
+                <select id="mBirthMonth" class="w-20 px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
+                <select id="mBirthDay" class="w-20 px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
+                <input id="mBirthday" type="hidden" value="" />
+                <span id="mAgeDisplay" class="px-2 py-2 rounded-lg bg-slate-100 text-xs font-bold min-w-[56px] text-center">-- 歲</span>
               </div>
               <p id="err-mBirthday" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
@@ -470,8 +494,8 @@
 
           <!-- 合併付款欄位 -->
           <div id="mLast5Wrap" class="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-1.5 text-xs">
-            <label class="block font-black text-amber-950">🏦 匯款末 5 碼（選填，可事後補填）</label>
-            <input id="mLast5" type="text" maxlength="5" placeholder="例：12345" class="w-full sm:w-80 px-3 py-2 border rounded-lg text-sm mono bg-white" />
+            <label class="block font-black text-amber-950">🏦 匯款末 5 碼 <span class="text-rose-600">*</span>（必填，5 碼數字）</label>
+            <input id="mLast5" type="text" maxlength="5" placeholder="必填：例 12345" class="w-full sm:w-80 px-3 py-2 border border-amber-400 rounded-lg text-sm mono bg-white" />
             <p id="err-mLast5" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
           </div>
 
@@ -538,45 +562,123 @@
   <!-- ==================== 視圖 C3：二、成績查詢（即時賽事 / 歷年成績 / 八百壯士 / 完賽證書） ==================== -->
   <section id="view-scores" class="app-view hidden space-y-4"></section>
 
-  <!-- ==================== 視圖 D：三、晶片計時（三步驟登錄 ＋ 晶片感應作業） ==================== -->
+  <!-- ==================== 視圖 D：晶片計時（雙軌入口：選手自助作業 / 作業人員登入 ＋ 晶片感應作業） ==================== -->
   <section id="view-operator-station" class="app-view hidden space-y-4">
-    <!-- 三步驟作業人員登錄（直接作為「三、晶片計時」入口畫面） -->
-    <div id="opInlineLoginCard" class="hidden max-w-2xl mx-auto bg-white rounded-2xl border-2 border-slate-200 shadow-sm p-5 space-y-4 text-xs">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-        <div>
-          <h2 class="text-lg font-black text-slate-900">📡 三、晶片計時 — 作業人員登錄</h2>
-          <p class="text-[11px] text-slate-500 mt-0.5">1. 選擇作業活動 → 2. 點選本活動作業組別 → 3. 登錄帳號與密碼進入作業</p>
+    <!-- 雙軌分流入口（選定場次後分為「選手自助作業」與「作業人員登入」） -->
+    <div id="timingEntryGateway" class="hidden max-w-3xl mx-auto space-y-4 text-xs">
+      <div class="bg-white rounded-2xl border-2 border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-lg font-black text-slate-900">📡 晶片計時作業中心</h2>
+          <span id="opInlineSyncBadge" class="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800">🌐 雲端連線</span>
         </div>
-        <span id="opInlineSyncBadge" class="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800">🌐 雲端連線</span>
-      </div>
-      <form id="opInlineLoginForm" autocomplete="off" class="space-y-4">
-        <div class="space-y-1.5">
-          <label class="block font-black text-sm text-slate-800">1. 選擇作業活動</label>
+        <div class="space-y-1">
+          <label class="block font-black text-sm text-slate-800">1. 請先選擇場次</label>
           <select id="opInlineEventSelect" class="w-full px-3 py-2.5 border-2 border-slate-300 rounded-xl text-sm font-bold bg-slate-50"></select>
         </div>
-        <div class="space-y-1.5">
-          <label class="block font-black text-sm text-slate-800">2. 點選本活動作業組別（站點）</label>
-          <div id="opInlineStationGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          <button type="button" id="btnTimingModeSelf" class="p-3.5 rounded-2xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 text-left shadow-sm transition">
+            <div class="font-black text-sm sm:text-base">🏃 選手自助作業</div>
+            <div class="text-[11px] text-emerald-800 mt-0.5">免帳密：自助寫卡報到 / 查詢晶片 / 自助棄賽</div>
+          </button>
+          <button type="button" id="btnTimingModeStaff" class="p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-slate-800 text-left transition">
+            <div class="font-black text-sm sm:text-base">🔐 作業人員登入</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">需帳密：站點權限寫卡、感應計時、手動補登</div>
+          </button>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border">
-          <div>
-            <label class="block font-bold mb-1 text-slate-700">3. 登錄帳號</label>
-            <input id="opInlineUser" type="text" autocomplete="off" placeholder="點選組別自動帶入或輸入帳號" class="w-full px-3 py-2 border rounded-lg text-sm mono bg-white font-bold" />
+      </div>
+
+      <!-- 選手自助作業區（免帳密） -->
+      <div id="timingSelfServicePanel" class="bg-white rounded-2xl border-2 border-emerald-400 shadow-sm p-4 sm:p-5 space-y-4">
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" data-self-tab="write" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-emerald-600 text-white shadow">✍️ 自助寫卡/報到</button>
+          <button type="button" data-self-tab="query" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">🔍 自助查詢晶片</button>
+          <button type="button" data-self-tab="dnf" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">🛑 賽道自助棄賽</button>
+        </div>
+
+        <!-- 子功能 1：自助寫卡 / 報到 -->
+        <div id="selfTabWrite" class="space-y-3">
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 leading-relaxed">
+            <b>📱 操作說明：</b>輸入您的<b>姓名</b>與<b>身分證字號</b>（自動轉大寫），開啟手機 NFC 功能後感應空白晶片卡，系統將自動寫入晶片並比對賽事名單完成自助報到。
           </div>
-          <div>
-            <label class="block font-bold mb-1 text-slate-700">登錄密碼</label>
-            <input id="opInlinePass" type="password" autocomplete="new-password" placeholder="輸入作業密碼" class="w-full px-3 py-2 border rounded-lg text-sm bg-white" />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">選手姓名 *</label>
+              <input id="selfWriteName" type="text" placeholder="請輸入報名真實姓名" class="w-full px-3 py-2.5 border rounded-xl text-sm font-bold" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">身分證字號 *</label>
+              <input id="selfWriteId" type="text" maxlength="10" placeholder="A123456789" class="w-full px-3 py-2.5 border rounded-xl text-sm mono uppercase font-bold" />
+            </div>
           </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnSelfNfcWrite" class="flex-1 min-w-[200px] py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">📡 感應空卡・自動寫卡並報到</button>
+            <button type="button" id="btnSelfSimWrite" class="py-3 px-3.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold text-xs">🧪 模擬感應測試</button>
+          </div>
+          <div id="selfWriteResult" class="hidden p-4 rounded-xl border-2 text-sm"></div>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span id="opInlinePickedHint" class="text-[11px] font-bold text-indigo-700">請先選擇活動與作業組別</span>
-          <button type="submit" class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">📡 進入晶片感應作業</button>
+
+        <!-- 子功能 2：自助查詢晶片 -->
+        <div id="selfTabQuery" class="hidden space-y-3">
+          <div class="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-950">
+            <b>🔍 操作說明：</b>將手機靠近晶片卡感應，即可確認卡片內寫入的跑者資料與目前報到狀態。
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnSelfNfcQuery" class="flex-1 min-w-[200px] py-3 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm shadow">📡 感應晶片・查詢報到資訊</button>
+            <button type="button" id="btnSelfSimQuery" class="py-3 px-3.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold text-xs">🧪 模擬讀卡查詢</button>
+          </div>
+          <div id="selfQueryResult" class="hidden p-4 rounded-xl border-2 text-sm"></div>
         </div>
-      </form>
-      <details class="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border">
-        <summary class="cursor-pointer font-bold text-slate-700">📖 預設作業員帳號參考（密碼皆為 1234）</summary>
-        <div class="mt-1.5 mono">writer01（寫卡）、checkin01（報到）、cp1（檢查站）、finish01（終點）、lap01（繞圈）</div>
-      </details>
+
+        <!-- 子功能 3：賽道自助棄賽（DNF） -->
+        <div id="selfTabDnf" class="hidden space-y-3">
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 leading-relaxed">
+            <b>🛑 賽道棄賽回報（DNF）：</b>請輸入身分證字號並刷 NFC 晶片卡確認；若使用無 NFC 寫入功能之 iPhone，可委託現場志工或其他跑者手機代為感應回報。
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">棄賽跑者身分證字號 *</label>
+              <input id="selfDnfId" type="text" maxlength="10" placeholder="A123456789" class="w-full px-3 py-2.5 border rounded-xl text-sm mono uppercase font-bold" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">棄賽原因 / 位置備註（選填）</label>
+              <input id="selfDnfNote" type="text" placeholder="例：CP2 抽筋退賽（由志工代辦）" class="w-full px-3 py-2.5 border rounded-xl text-sm" />
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnSelfNfcDnf" class="flex-1 min-w-[200px] py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm shadow">📡 感應晶片確認棄賽 (DNF)</button>
+            <button type="button" id="btnSelfManualDnf" class="py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow">🤝 無 NFC 代辦確認棄賽</button>
+          </div>
+          <div id="selfDnfResult" class="hidden p-4 rounded-xl border-2 text-sm"></div>
+        </div>
+      </div>
+
+      <!-- 作業人員登入區（需帳密） -->
+      <div id="opInlineLoginCard" class="hidden bg-white rounded-2xl border-2 border-indigo-300 shadow-sm p-5 space-y-4 text-xs">
+        <div class="border-b pb-2.5">
+          <h3 class="text-base font-black text-slate-900">🔐 作業人員登入（依站點權限作業）</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">點選本活動站點組別 → 輸入作業員帳號與密碼進入執勤畫面</p>
+        </div>
+        <form id="opInlineLoginForm" autocomplete="off" class="space-y-4">
+          <div class="space-y-1.5">
+            <label class="block font-black text-sm text-slate-800">2. 點選本活動作業站點</label>
+            <div id="opInlineStationGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border">
+            <div>
+              <label class="block font-bold mb-1 text-slate-700">3. 登錄帳號</label>
+              <input id="opInlineUser" type="text" autocomplete="off" placeholder="點選站點自動帶入或輸入帳號" class="w-full px-3 py-2 border rounded-lg text-sm mono bg-white font-bold" />
+            </div>
+            <div>
+              <label class="block font-bold mb-1 text-slate-700">登錄密碼</label>
+              <input id="opInlinePass" type="password" autocomplete="new-password" placeholder="輸入作業密碼" class="w-full px-3 py-2 border rounded-lg text-sm bg-white" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="opInlinePickedHint" class="text-[11px] font-bold text-indigo-700">請先選擇作業站點</span>
+            <button type="submit" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm shadow">📡 進入作業人員感應畫面</button>
+          </div>
+        </form>
+      </div>
     </div>
 
     <div id="opDutyWorkspace" class="space-y-4">
@@ -640,12 +742,10 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-            <button id="btnNfcWriteNtag" class="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">✍️ 寫入 NTAG</button>
-            <button id="btnNfcVerifyWrite" class="p-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold">✅ 回讀驗證</button>
-            <button id="btnNfcBindUid" class="p-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold">🔗 綁定 UID</button>
-            <button id="btnNfcReadLegacy" class="p-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">♻️ 共用舊卡</button>
-            <button id="btnNfcReadInspect" class="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold">🔍 讀卡查看</button>
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <button id="btnNfcWriteNtag" class="nfc-action-btn p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition">✍️ 寫入 NTAG</button>
+            <button id="btnNfcVerifyWrite" class="nfc-action-btn p-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold transition">✅ 回讀驗證</button>
+            <button id="btnNfcBindUid" class="nfc-action-btn p-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold transition">🔗 綁定 UID</button>
           </div>
 
           <details class="rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs">
@@ -656,8 +756,6 @@
             <div class="px-3.5 pb-3 pt-1 flex flex-wrap gap-1.5">
               <button id="btnSimWriteNtag" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">模擬寫入</button>
               <button id="btnSimBindUid" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">模擬綁 UID</button>
-              <button id="btnSimReadLegacy" class="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white font-bold">模擬舊卡</button>
-              <button id="btnSimReadInspect" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-amber-300 font-bold">模擬讀卡</button>
               <button id="btnSimInvalidCard" class="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold">模擬異常卡</button>
             </div>
           </details>
@@ -888,7 +986,7 @@
         <div><label class="font-bold">姓名 *</label><input id="epName" required class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
         <div><label class="font-bold">組別</label><select id="epCatId" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5"></select></div>
         <div><label class="font-bold">號碼布</label><input id="epBib" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono uppercase" /></div>
-        <div><label class="font-bold">身分證 / 護照（留空不改）</label><input id="epIdCard" placeholder="留空維持原號" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono uppercase" /></div>
+        <div><label class="font-bold">身分證字號（明文編輯）</label><input id="epIdCard" maxlength="10" placeholder="10 碼英數字" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono uppercase" /></div>
         <div><label class="font-bold">性別</label><select id="epGender" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5"><option value="M">男</option><option value="F">女</option></select></div>
         <div><label class="font-bold">出生日期</label><input id="epBirthday" type="date" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
         <div><label class="font-bold">國籍</label><input id="epNat" maxlength="3" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono uppercase" /></div>
@@ -953,10 +1051,21 @@
           </button>
           <button type="button" id="btnNewEvPayPayuni" disabled class="p-3 rounded-xl border-2 border-slate-200 bg-slate-100 text-slate-400 text-left opacity-60 cursor-not-allowed">
             <div class="font-black text-sm text-slate-500">💳 線上金流</div>
-            <div class="text-[11px] text-slate-400 mt-0.5">🔒 尚未開通</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">🔒 未開放</div>
           </button>
         </div>
         <input type="hidden" id="newEvPayMode" value="MANUAL_ATM" />
+      </div>
+
+      <!-- 銀行轉帳指定匯款帳號（銀行轉帳必填） -->
+      <div id="newEvBankFields" class="p-3 rounded-xl bg-amber-50/70 border border-amber-300 space-y-2">
+        <div class="font-black text-amber-950">🏦 指定匯款帳號（銀行轉帳必填）*</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div><label class="font-bold">銀行代碼</label><input id="newEvBankCode" placeholder="004" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono" /></div>
+          <div><label class="font-bold">銀行名稱</label><input id="newEvBankName" placeholder="台灣銀行" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
+          <div class="col-span-2"><label class="font-bold">匯款帳號 *</label><input id="newEvBankAccount" required placeholder="請輸入指定收款帳號" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono font-bold" /></div>
+          <div class="col-span-2 sm:col-span-4"><label class="font-bold">收款戶名</label><input id="newEvBankAccountName" placeholder="社團法人台灣超級馬拉松運動協會" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -964,8 +1073,16 @@
           <label class="font-bold">活動名稱 *</label>
           <input id="newEvNameZh" required placeholder="例：2026 TUR 冬季 100K 挑戰賽" class="w-full px-3 py-2 border rounded-lg mt-0.5" />
         </div>
+        <div>
+          <label class="font-bold text-slate-800">📅 報名開始時間（年/月/日）*</label>
+          <input id="newEvRegStart" type="date" required value="2026-12-01" class="w-full px-3 py-2 border rounded-lg mt-0.5 mono font-bold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-800">📅 報名截止時間（年/月/日）*</label>
+          <input id="newEvRegEnd" type="date" required value="2026-12-15" class="w-full px-3 py-2 border rounded-lg mt-0.5 mono font-bold" />
+        </div>
         <div class="sm:col-span-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300">
-          <label class="font-black text-amber-950 block">🏁 起跑時間 *</label>
+          <label class="font-black text-amber-950 block">🏁 活動比賽日期與起跑時間（須晚於報名截止日）*</label>
           <input id="newEvRaceStart" type="datetime-local" step="1" required value="2026-12-20T05:00:00" class="w-full px-3 py-2 border border-amber-400 rounded-lg mt-1 bg-white mono font-bold" />
         </div>
         <div class="sm:col-span-2">
@@ -974,18 +1091,18 @@
         </div>
       </div>
 
-      <!-- 距離賽參數 -->
+      <!-- 距離賽參數（支援小數點後三位） -->
       <div id="newEvDistanceFields" class="p-3 rounded-xl bg-sky-50/70 border border-sky-200 grid grid-cols-3 gap-2">
-        <div><label class="font-bold">預設組別</label><input id="newEvDistCatName" value="50K 超馬組" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
-        <div><label class="font-bold">距離 (km)</label><input id="newEvDistKm" type="number" step="0.1" value="50" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono" /></div>
-        <div><label class="font-bold">限時 (時)</label><input id="newEvDistHrs" type="number" value="8" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono" /></div>
+        <div><label class="font-bold">預設組別</label><input id="newEvDistCatName" value="42.195K 全馬組" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
+        <div><label class="font-bold">距離 (km，至小數3位)</label><input id="newEvDistKm" type="number" step="0.001" min="0.001" value="42.195" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono" /></div>
+        <div><label class="font-bold">限時 (時)</label><input id="newEvDistHrs" type="number" step="0.5" min="0.5" value="8" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono" /></div>
       </div>
 
-      <!-- 繞圈賽參數 -->
-      <div id="newEvLapFields" class="hidden p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 grid grid-cols-3 gap-2">
-        <div><label class="font-bold">預設組別</label><input id="newEvLapCatName" value="12H 繞圈組" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
-        <div><label class="font-bold">單圈 (km)</label><input id="newEvLapKm" type="number" step="0.05" value="1.0" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono" /></div>
-        <div><label class="font-bold">限時 (時)</label><input id="newEvLapHrs" type="number" value="12" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono" /></div>
+      <!-- 繞圈賽參數（距離免填，以比賽時長計算） -->
+      <div id="newEvLapFields" class="hidden p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 grid grid-cols-2 gap-2">
+        <div><label class="font-bold">預設組別</label><input id="newEvLapCatName" value="12H 繞圈計時組" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
+        <div><label class="font-bold">比賽時長 (小時 hours) *</label><input id="newEvLapHrs" type="number" step="0.5" min="1" value="12" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono font-bold" /></div>
+        <input id="newEvLapKm" type="hidden" value="1.0" />
       </div>
 
       <!-- 八百壯士 -->
@@ -994,20 +1111,20 @@
         <span>🏅 歸類為「八百壯士」組別</span>
       </label>
 
-      <!-- 早鳥價 -->
+      <!-- 早鳥價（未勾選時隱藏並禁止填寫） -->
       <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2">
         <label class="flex items-center gap-2 cursor-pointer font-black text-emerald-950">
-          <input id="newEvEarlyBird" type="checkbox" checked class="accent-emerald-600" />
-          <span>🐤 啟用早鳥價</span>
+          <input id="newEvEarlyBird" type="checkbox" class="accent-emerald-600" />
+          <span>🐤 啟用早鳥價（勾選後早鳥金額與截止日皆為必填）</span>
         </label>
-        <div id="newEvEarlyBirdFields" class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-emerald-200">
+        <div id="newEvEarlyBirdFields" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-emerald-200">
           <div>
-            <label class="font-bold text-emerald-950">早鳥截止 *</label>
-            <input id="newEvEarlyBirdEnd" type="datetime-local" step="1" value="2026-12-10T23:59:59" class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 mono font-bold" />
+            <label class="font-bold text-emerald-950">早鳥截止日（須介於報名起訖內）*</label>
+            <input id="newEvEarlyBirdEnd" type="date" disabled value="2026-12-10" class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 mono font-bold" />
           </div>
           <div>
-            <label class="font-bold text-emerald-950">預設早鳥價 (NT$)</label>
-            <input id="newEvEarlyBirdFee" type="number" min="0" value="1500" class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 mono font-bold" />
+            <label class="font-bold text-emerald-950">早鳥金額 (NT$) *</label>
+            <input id="newEvEarlyBirdFee" type="number" min="1" disabled value="" placeholder="請輸入早鳥金額" class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 mono font-bold" />
           </div>
         </div>
       </div>
@@ -1061,11 +1178,103 @@
   </div>
 </div>
 
-<script src="config.js?v=6.2"></script>
-<script src="js/tur-logo.js?v=6.2"></script>
-<script src="js/tur-core.js?v=6.2"></script>
-<script src="js/tur-scores.js?v=6.2"></script>
-<script src="js/tur-zones.js?v=6.2"></script>
-<script src="js/tur-app.js?v=6.2"></script>
+<!-- 會員登入 / 註冊 / 個人中心 Modal -->
+<div id="memberModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto text-xs">
+    <div class="flex items-center justify-between border-b pb-2.5">
+      <div class="flex items-center gap-2.5">
+        <span class="text-xl">👤</span>
+        <h3 class="font-black text-base text-slate-900">跑者會員中心（一鍵帶入報名）</h3>
+      </div>
+      <button type="button" id="btnCloseMemberModal" class="text-slate-400 hover:text-slate-800 text-lg">✕</button>
+    </div>
+
+    <div id="memberModalTabs" class="grid grid-cols-2 gap-2">
+      <button type="button" id="btnMemberTabLogin" class="py-2 rounded-xl bg-emerald-600 text-white font-black">🔐 會員登入</button>
+      <button type="button" id="btnMemberTabRegister" class="py-2 rounded-xl bg-slate-100 text-slate-700 font-bold">✨ 註冊新會員</button>
+    </div>
+
+    <!-- 會員登入表單 -->
+    <form id="memberLoginForm" autocomplete="off" class="space-y-3">
+      <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950">
+        登入後進入任何活動報名頁，系統將<b>自動帶入個資並鎖定唯讀</b>，大幅縮短填表時間。
+      </div>
+      <div>
+        <label class="block font-bold mb-1">身分證字號（10 碼）*</label>
+        <input id="memLoginId" type="text" maxlength="10" placeholder="A123456789" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono font-bold" />
+      </div>
+      <div>
+        <label class="block font-bold mb-1">會員密碼 *</label>
+        <input id="memLoginPass" type="password" autocomplete="new-password" placeholder="請輸入註冊時設定之密碼" class="w-full px-3 py-2 border rounded-lg text-sm" />
+      </div>
+      <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">✅ 登入會員</button>
+    </form>
+
+    <!-- 註冊 / 編輯會員表單 -->
+    <form id="memberProfileForm" autocomplete="off" class="hidden space-y-3">
+      <div id="memberSnapshotNotice" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold">
+        📌 參賽資料快照原則：修改會員中心個資僅套用於未來新報名，不會變動您先前已報名賽事之紀錄。
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label class="block font-bold mb-1">真實姓名 *</label>
+          <input id="memName" type="text" required placeholder="請輸入真實姓名" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+        <div>
+          <label class="block font-bold mb-1">身分證字號（強制 10 碼）*</label>
+          <input id="memIdCard" type="text" maxlength="10" required placeholder="A123456789" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono font-bold" />
+        </div>
+        <div>
+          <label class="block font-bold mb-1">性別 *</label>
+          <select id="memGender" required class="w-full px-3 py-2 border rounded-lg text-sm">
+            <option value="">請選擇</option>
+            <option value="M">男</option>
+            <option value="F">女</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-bold mb-1">出生年月日（下拉選取）*</label>
+          <div class="flex gap-1">
+            <select id="memBirthYear" class="flex-1 px-1.5 py-2 border rounded-lg text-xs mono bg-white"></select>
+            <select id="memBirthMonth" class="w-16 px-1.5 py-2 border rounded-lg text-xs mono bg-white"></select>
+            <select id="memBirthDay" class="w-16 px-1.5 py-2 border rounded-lg text-xs mono bg-white"></select>
+            <input id="memBirthday" type="hidden" value="" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-bold mb-1">手機電話 *</label>
+          <input id="memPhone" type="tel" maxlength="10" required placeholder="0912345678" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
+        </div>
+        <div>
+          <label class="block font-bold mb-1">Email *</label>
+          <input id="memEmail" type="email" required placeholder="runner@example.com" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+        <div>
+          <label class="block font-bold mb-1">緊急聯絡人 *</label>
+          <input id="memEmergName" type="text" required placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+        <div>
+          <label class="block font-bold mb-1">緊急聯絡電話 *</label>
+          <input id="memEmergPhone" type="tel" maxlength="10" required placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block font-bold mb-1" id="memPassLabel">設定會員密碼 *</label>
+          <input id="memPass" type="password" autocomplete="new-password" placeholder="至少 4 碼（編輯時留空維持原密碼）" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+      </div>
+      <div class="flex flex-wrap justify-between items-center gap-2 pt-2 border-t">
+        <button type="button" id="btnMemberLogout" class="hidden px-3.5 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold">🚪 登出會員</button>
+        <button type="submit" id="btnMemberSave" class="ml-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">💾 完成註冊並登入</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="config.js?v=6.3"></script>
+<script src="js/tur-logo.js?v=6.3"></script>
+<script src="js/tur-core.js?v=6.3"></script>
+<script src="js/tur-scores.js?v=6.3"></script>
+<script src="js/tur-zones.js?v=6.3"></script>
+<script src="js/tur-app.js?v=6.3"></script>
 </body>
 </html>

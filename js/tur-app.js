@@ -66,10 +66,11 @@
 
   const State = {
     events: [], categories: [], stations: [], participants: [], timingLogs: [],
-    historyResults: [], users: [], globalConfig: [], syncQueue: [],
+    historyResults: [], members: [], users: [], globalConfig: [], syncQueue: [],
     gasUrl: initGasUrl,
     syncMode: initSyncMode, // 'offline' (📴 單機離線) | 'cloud' (🌐 雲端連線)
     currentUser: { username: 'public', displayName: '民眾 / 跑者', role: 'public', allowedStation: '' },
+    currentMember: null,
     activePillar: 'portal', // 'portal' | 'register' | 'scores' | 'timing' | 'admin'
     activeView: 'portal-home',
     scoreSubTab: 'live', // 'live' | 'history' | 'warriors' | 'cert'
@@ -83,11 +84,14 @@
     multiLastReceipt: null,
     z1EventId: '',
     z1ViewMode: 'lobby', // 'lobby' (活動卡片列表) | 'detail' (點入單一活動細部)
+    z1ActiveTab: 'setup',
     z1LobbyOwnerFilter: 'all',
     loginAdminTab: 'super_admin', // 'super_admin' | 'organizer'
     z2EventId: '',
     opEventId: '',
     opLockedStation: '',
+    timingEntryMode: 'self', // 'self' (選手自助) | 'staff' (作業人員登入)
+    selfServiceTab: 'write', // 'write' | 'query' | 'dnf'
     groupCart: [],
     lookupSession: null,
     selectedWriterPid: null,
@@ -103,16 +107,58 @@
     return found && found.configValue !== '' ? found.configValue : fallback;
   }
 
+  function isActiveDuplicateIdCard(eventId, idCard, excludePid = '') {
+    const targetId = String(idCard || '').trim().toUpperCase();
+    if (!eventId || !targetId) return false;
+    return State.participants.some((p) =>
+      p.eventId === eventId &&
+      p.participantId !== excludePid &&
+      String(p.idCard || '').trim().toUpperCase() === targetId &&
+      String(p.payStatus || '').toUpperCase() !== 'CANCELLED'
+    );
+  }
+
   function rebuildIndices(scopeEventId = '') {
     State.idxById.clear(); State.idxByBib.clear(); State.idxByUid.clear(); State.idxByIdCard.clear();
     const targetEv = scopeEventId || State.opEventId || State.regEventId || State.z1EventId;
     for (const p of State.participants) {
       State.idxById.set(p.participantId, p);
       if (targetEv && p.eventId !== targetEv) continue;
+      if (String(p.payStatus || '').toUpperCase() === 'CANCELLED') continue;
       if (p.bibNumber) State.idxByBib.set(String(p.bibNumber).toUpperCase(), p);
       if (p.chipUid) State.idxByUid.set(String(p.chipUid).toUpperCase(), p);
       if (p.idCard) State.idxByIdCard.set(String(p.idCard).toUpperCase(), p);
     }
+  }
+
+  function saveNavState() {
+    try {
+      const payload = {
+        activeView: State.activeView,
+        scoreSubTab: State.scoreSubTab,
+        hostSubTab: State.hostSubTab,
+        hostReconEventId: State.hostReconEventId,
+        regEventId: State.regEventId,
+        regMode: State.regMode,
+        z1EventId: State.z1EventId,
+        z1ViewMode: State.z1ViewMode,
+        z1ActiveTab: State.z1ActiveTab,
+        z2EventId: State.z2EventId,
+        opEventId: State.opEventId,
+        timingEntryMode: State.timingEntryMode,
+        selfServiceTab: State.selfServiceTab
+      };
+      localStorage.setItem('TUR_NAV_STATE', JSON.stringify(payload));
+      const hashParts = [State.activeView];
+      if (State.activeView === 'scores') hashParts.push(State.scoreSubTab || 'live');
+      else if (State.activeView === 'public-register' && State.regEventId) hashParts.push(State.regEventId);
+      else if (State.activeView === 'zone1' && State.z1ViewMode === 'detail' && State.z1EventId) hashParts.push(State.z1EventId, State.z1ActiveTab || 'setup');
+      else if (State.activeView === 'host-ops') hashParts.push(State.hostSubTab || 'create');
+      const nextHash = State.activeView === 'portal-home' ? '' : `#${hashParts.join('/')}`;
+      if (location.hash !== nextHash) {
+        history.replaceState(null, '', nextHash || (location.pathname + location.search));
+      }
+    } catch (_) {}
   }
 
   /* --------------------------------------------------------------------------
@@ -299,13 +345,17 @@
   }
 
   async function applyCloudBootstrap(d) {
-    const keys = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'users', 'globalConfig'];
+    const keys = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig'];
     for (const k of keys) {
       if (Array.isArray(d[k]) && (k !== 'users' || d[k].length)) {
         const rows = k === 'events' ? d[k].map((e) => C.normalizeEventData({ ...e })) : d[k];
         State[k] = rows;
         await C.TurDB.clearAndFill(k, rows);
       }
+    }
+    if (State.currentMember) {
+      const refMem = State.members.find((m) => m.memberId === State.currentMember.memberId);
+      if (refMem) State.currentMember = refMem;
     }
     const cloudInited = (State.globalConfig || []).some((g) => g.configKey === 'platformInitialized' && String(g.configValue) === '1');
     if (cloudInited || (Array.isArray(d.events) && d.events.length === 0)) {
@@ -377,14 +427,17 @@
     }
   }
 
-  // 步驟 4B（進階單向）：📤 強制推送本機設定至雲端（推送全 8 張資料表覆寫雲端）
+  // 步驟 4B（進階單向）：📤 強制推送本機設定至雲端（推送全 9 張資料表覆寫雲端）
   async function syncForcePushAllToCloud() {
     if (State.currentUser?.role !== 'super_admin') return toast('⛔ 僅最高管理員可執行強制推送至雲端', 'error');
     if (!State.gasUrl) return toast('尚未設定 GAS 網址（/exec）', 'warn');
     if (!navigator.onLine) return toast('目前無網路連線，無法推送至雲端', 'warn');
+    const pw = prompt(`🔐 二次密碼驗證（步驟 1/2）：\n執行「強制推送本機覆寫雲端」前，請輸入最高管理員（${State.currentUser.username}）密碼：`);
+    if (pw === null) return toast('已取消強制推送', 'info');
+    if (String(pw).trim() !== String(State.currentUser.passwordHash || '')) return toast('❌ 二次密碼驗證失敗，已中止操作', 'error');
     const word = prompt(
-      `⚠️ 高風險單向覆寫操作！即將把「本機全部 8 張資料表」強制覆寫上傳至雲端 Google 試算表：\n` +
-      `• GlobalConfig (${State.globalConfig.length})、Users (${State.users.length})\n` +
+      `⚠️ 高風險單向覆寫操作（步驟 2/2）！即將把「本機全部 9 張資料表」強制覆寫上傳至雲端 Google 試算表：\n` +
+      `• GlobalConfig (${State.globalConfig.length})、Users (${State.users.length})、Members (${(State.members || []).length})\n` +
       `• Events (${State.events.length})、Categories (${State.categories.length})、Stations (${State.stations.length})\n` +
       `• Participants (${State.participants.length})、TimingLogs (${State.timingLogs.length})、HistoryResults (${State.historyResults.length})\n\n` +
       `適用於剛用 JSON 還原備份後要整機覆蓋雲端。確定執行請輸入大寫 PUSH：`
@@ -394,6 +447,7 @@
     const pairs = [
       ['GlobalConfig', State.globalConfig],
       ['Users', State.users],
+      ['Members', State.members || []],
       ['Events', State.events],
       ['Categories', State.categories],
       ['Stations', State.stations],
@@ -403,7 +457,7 @@
     ];
     let okCnt = 0;
     let totalRows = 0;
-    toast('📤 正在強制推送本機全 8 張資料表至雲端試算表...', 'info');
+    toast('📤 正在強制推送本機全 9 張資料表至雲端試算表...', 'info');
     try {
       for (const [sheetName, rows] of pairs) {
         const res = await C.gasPost(State.gasUrl, {
@@ -419,9 +473,9 @@
       State.syncQueue = [];
       await C.TurDB.clear('syncQueue');
       updateNetworkBadge();
-      toast(`📤 強制推送完成！已覆寫雲端全部 ${okCnt}/8 張表（共 ${totalRows} 列）`, 'success');
+      toast(`📤 強制推送完成！已覆寫雲端全部 ${okCnt}/${pairs.length} 張表（共 ${totalRows} 列）`, 'success');
     } catch (err) {
-      toast(`強制推送中斷（已完成 ${okCnt}/8 表）：${err.message}`, 'error');
+      toast(`強制推送中斷（已完成 ${okCnt}/${pairs.length} 表）：${err.message}`, 'error');
     }
   }
 
@@ -480,30 +534,31 @@
     return count;
   }
 
-  // 方式 B：全組重整連號（雙重防呆：1. 已有晶片 UID 禁止重整 2. 二次確認提醒）
+  // 方式 B：全組重新連號（已寫晶片 UID 者防呆鎖定原號碼布，其餘已繳費選手連續重排）
   async function reassignAllBibsForEvent(eventId) {
     const ev = State.events.find((e) => e.eventId === eventId);
     if (!ev) return { ok: false };
     const evParts = State.participants.filter((p) => p.eventId === eventId);
-    const chipped = evParts.filter((p) => Boolean(String(p.chipUid || '').trim()));
-    if (chipped.length > 0) {
-      toast(`🔒 防呆攔截：本場已有 ${chipped.length} 位選手寫入晶片 UID，禁止執行「全組重整連號」！請改用「🏷️ 補缺配號」。`, 'error');
-      return { ok: false, reason: 'chip_locked' };
-    }
     const paidParts = evParts.filter((p) => String(p.payStatus).toUpperCase() === 'PAID');
     if (!paidParts.length) {
       toast('本場尚無已繳費選手可配號', 'warn');
       return { ok: false };
     }
+    const lockedChipParts = paidParts.filter((p) => Boolean(String(p.chipUid || '').trim()) && Boolean(String(p.bibNumber || '').trim()));
+    const movableParts = paidParts.filter((p) => !(Boolean(String(p.chipUid || '').trim()) && Boolean(String(p.bibNumber || '').trim())));
+    if (!movableParts.length) {
+      toast(`🔒 所有已繳費選手（${lockedChipParts.length} 人）均已寫入晶片 UID，號碼布全部防呆鎖定！`, 'warn');
+      return { ok: false, reason: 'all_chip_locked' };
+    }
     if (!confirm(
-      `⚠️ 確定要執行「🔢 全組重整連號」嗎？\n\n` +
-      `• 對象：共 ${paidParts.length} 位已繳費選手（未繳費／已取消不配號）\n` +
-      `• 規則：依各組起始號從頭連續編排，同團報成員排在一起，100% 無空號\n` +
-      `• 注意：原有已配發號碼布可能會異動！請確認「尚未印製號碼布」且「尚未寄發最終報到通知」。`
+      `⚠️ 確定要執行「🔢 全組重新連號」嗎？\n\n` +
+      `• 已繳費總計：${paidParts.length} 人\n` +
+      `• 已寫晶片防呆鎖定：${lockedChipParts.length} 人（原號碼布將嚴格保留不變動）\n` +
+      `• 將重新連號：${movableParts.length} 人（自動跳過已寫卡號碼布，連續編排不撞號）`
     )) return { ok: false };
 
     const cats = State.categories.filter((c) => c.eventId === eventId);
-    const used = new Set();
+    const used = new Set(lockedChipParts.map((p) => String(p.bibNumber).toUpperCase()));
     let count = 0;
 
     for (const cat of cats) {
@@ -511,7 +566,7 @@
       const startStr = String(cat.bibStartNum || '001');
       const width = Math.max(3, startStr.length);
       let num = parseInt(startStr, 10) || 1;
-      const catPaid = paidParts
+      const catMovable = movableParts
         .filter((p) => p.catId === cat.catId)
         .sort((a, b) => {
           const ga = String(a.groupCode || 'ZZZZ');
@@ -519,7 +574,7 @@
           if (ga !== gb) return ga.localeCompare(gb);
           return String(a.createdAt || a.participantId).localeCompare(String(b.createdAt || b.participantId));
         });
-      for (const p of catPaid) {
+      for (const p of catMovable) {
         let bib = `${prefix}${String(num).padStart(width, '0')}`;
         while (used.has(bib)) { num++; bib = `${prefix}${String(num).padStart(width, '0')}`; }
         used.add(bib);
@@ -534,8 +589,8 @@
     }
     rebuildIndices(eventId);
     renderAll();
-    toast(`🔢 全組重整連號完成！共重整 ${count} 位已繳費選手號碼布（100% 連續無空號）`, 'success');
-    return { ok: true, count };
+    toast(`🔢 全組重新連號完成！已重排 ${count} 位未寫卡選手${lockedChipParts.length ? `（已鎖定保留 ${lockedChipParts.length} 位已寫晶片選手號碼布）` : ''}`, 'success');
+    return { ok: true, count, lockedCount: lockedChipParts.length };
   }
 
   // 最終配號確認與鎖定：自動截止報名 (closed) + bibConfirmed = true → 開放晶片計時與即時賽事
@@ -626,101 +681,41 @@
     if (!box) return;
     const u = State.currentUser;
     const isAdminOrOrg = u && (u.role === 'super_admin' || u.role === 'organizer');
-    const openCnt = State.events.filter((e) => e.status === 'open' || e.status === 'auto').length;
-    const chipReadyCnt = getChipReadyEvents().length;
-    const finCnt = State.events.filter((e) => e.status === 'finished').length;
-    const activeCnt = chipReadyCnt;
-    const syncTag = State.syncMode === 'offline' ? '📴 單機離線' : (navigator.onLine ? '🌐 雲端連線' : '⚠️ 斷網暫存');
     const adminTag = u.role === 'super_admin'
-      ? `🛡️ 已登入：${u.displayName}`
-      : (u.role === 'organizer' ? `👤 已登入：${u.displayName}` : '🔒 需承辦人／管理員登入');
+      ? `🛡️ ${u.displayName}`
+      : (u.role === 'organizer' ? `👤 ${u.displayName}` : '');
 
     box.innerHTML = `
-      <div class="max-w-5xl mx-auto space-y-4 py-1 sm:py-2">
-        <div class="bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white rounded-2xl p-4 sm:p-5 shadow-lg border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-3.5">
-            <div class="bg-white rounded-xl px-3 py-1.5 shadow shrink-0">
-              <img src="assets/tur-logo.jpg" alt="TUR Taiwan Ultra Runners" class="h-9 sm:h-10 w-auto object-contain" />
+      <div class="max-w-3xl mx-auto space-y-4 sm:space-y-6 py-2 sm:py-6">
+        <div class="bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white rounded-2xl px-4 py-3.5 sm:px-6 sm:py-4 shadow-lg border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="bg-white rounded-xl px-2.5 py-1 shadow shrink-0">
+              <img src="assets/tur-logo.jpg" alt="TUR Taiwan Ultra Runners" class="h-8 sm:h-10 w-auto object-contain" />
             </div>
-            <div>
-              <h1 class="text-lg sm:text-xl font-black tracking-wide">跑管家｜賽事管理系統</h1>
-              <p class="text-xs text-slate-300 mt-0.5">請點選下方四大功能區塊進入作業；處理完成後，按左上角「← 回首頁」即可切換其他區塊。</p>
-            </div>
+            <h1 class="text-lg sm:text-2xl font-black tracking-wide">跑管家</h1>
           </div>
-          ${isAdminOrOrg ? `<span class="px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs font-black">${C.escapeHtml(adminTag)}</span>` : ''}
+          ${isAdminOrOrg ? `<span class="px-3 py-1 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs font-black">${C.escapeHtml(adminTag)}</span>` : ''}
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
-          <!-- 區塊一：報名 -->
-          <button type="button" data-enter-pillar="register" class="group text-left bg-white hover:bg-sky-50/60 rounded-2xl border-2 border-slate-200 hover:border-sky-500 p-4 sm:p-5 shadow-sm hover:shadow-lg transition flex flex-col justify-between gap-3">
-            <div class="space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="w-10 h-10 rounded-xl bg-sky-600 text-white text-xl flex items-center justify-center shadow group-hover:scale-105 transition">📝</span>
-                <span class="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900 text-xs font-black mono">開放報名 ${openCnt} 場</span>
-              </div>
-              <div>
-                <div class="text-lg font-black text-slate-900 group-hover:text-sky-800">一、報名</div>
-                <p class="text-xs text-slate-600 mt-1 leading-relaxed">選場次個人／團體報名、同主辦人多場聯合報名、主辦建立活動與核帳對帳、報名查詢修改。</p>
-              </div>
-            </div>
-            <div class="flex items-center justify-between pt-2.5 border-t border-slate-100 text-xs font-black text-sky-700">
-              <span>選場次 · 聯報 · 主辦作業</span>
-              <span class="group-hover:translate-x-1 transition">進入作業 →</span>
-            </div>
+        <div class="grid grid-cols-2 gap-3 sm:gap-5">
+          <button type="button" data-enter-pillar="register" class="group bg-white hover:bg-sky-50/70 rounded-2xl border-2 border-slate-200 hover:border-sky-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[138px] sm:min-h-[180px]">
+            <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-sky-600 text-white text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">📝</span>
+            <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-sky-800">活動報名</span>
           </button>
 
-          <!-- 區塊二：成績查詢 -->
-          <button type="button" data-enter-pillar="scores" class="group text-left bg-white hover:bg-amber-50/60 rounded-2xl border-2 border-slate-200 hover:border-amber-500 p-4 sm:p-5 shadow-sm hover:shadow-lg transition flex flex-col justify-between gap-3">
-            <div class="space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 text-xl flex items-center justify-center shadow group-hover:scale-105 transition">🏆</span>
-                <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-black mono">進行中 ${activeCnt} · 已結案 ${finCnt}</span>
-              </div>
-              <div>
-                <div class="text-lg font-black text-slate-900 group-hover:text-amber-800">二、成績查詢</div>
-                <p class="text-xs text-slate-600 mt-1 leading-relaxed">即時賽事分組進度／站點通過／成績排名、歷年年度／個人／場次查詢、八百壯士英雄榜與完賽證書。</p>
-              </div>
-            </div>
-            <div class="flex items-center justify-between pt-2.5 border-t border-slate-100 text-xs font-black text-amber-700">
-              <span>即時 · 歷年 · 八百壯士 · 證書</span>
-              <span class="group-hover:translate-x-1 transition">進入查詢 →</span>
-            </div>
+          <button type="button" data-enter-pillar="scores" class="group bg-white hover:bg-amber-50/70 rounded-2xl border-2 border-slate-200 hover:border-amber-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[138px] sm:min-h-[180px]">
+            <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-amber-500 text-slate-950 text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">🏆</span>
+            <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-amber-800">成績查詢</span>
           </button>
 
-          <!-- 區塊三：晶片計時 -->
-          <button type="button" data-enter-pillar="timing" class="group text-left bg-white hover:bg-emerald-50/60 rounded-2xl border-2 border-slate-200 hover:border-emerald-500 p-4 sm:p-5 shadow-sm hover:shadow-lg transition flex flex-col justify-between gap-3">
-            <div class="space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="w-10 h-10 rounded-xl bg-emerald-600 text-white text-xl flex items-center justify-center shadow group-hover:scale-105 transition">📡</span>
-                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-black">${syncTag}</span>
-              </div>
-              <div>
-                <div class="text-lg font-black text-slate-900 group-hover:text-emerald-800">三、晶片計時</div>
-                <p class="text-xs text-slate-600 mt-1 leading-relaxed">現場作業員三步驟登錄（選活動 → 選組別 → 帳密進入），執行 NFC 發卡寫入、站點感應與手動補登。</p>
-              </div>
-            </div>
-            <div class="flex items-center justify-between pt-2.5 border-t border-slate-100 text-xs font-black text-emerald-700">
-              <span>三步驟登錄 · 離線感應作業</span>
-              <span class="group-hover:translate-x-1 transition">進入作業 →</span>
-            </div>
+          <button type="button" data-enter-pillar="timing" class="group bg-white hover:bg-emerald-50/70 rounded-2xl border-2 border-slate-200 hover:border-emerald-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[138px] sm:min-h-[180px]">
+            <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-emerald-600 text-white text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">📡</span>
+            <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-emerald-800">晶片計時</span>
           </button>
 
-          <!-- 區塊四：後台管理 -->
-          <button type="button" data-enter-pillar="admin" class="group text-left bg-white hover:bg-indigo-50/60 rounded-2xl border-2 border-slate-200 hover:border-indigo-500 p-4 sm:p-5 shadow-sm hover:shadow-lg transition flex flex-col justify-between gap-3">
-            <div class="space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="w-10 h-10 rounded-xl bg-indigo-600 text-white text-xl flex items-center justify-center shadow group-hover:scale-105 transition">⚙️</span>
-                <span class="px-2.5 py-0.5 rounded-full ${isAdminOrOrg ? 'bg-indigo-100 text-indigo-900' : 'bg-slate-100 text-slate-700'} text-xs font-black">${C.escapeHtml(adminTag)}</span>
-              </div>
-              <div>
-                <div class="text-lg font-black text-slate-900 group-hover:text-indigo-800">四、後台管理</div>
-                <p class="text-xs text-slate-600 mt-1 leading-relaxed">賽事作業區（活動／手動名單／起跑站點／作業員）、已結案報表與批次證書、樹狀帳號、歷年匯入與資料庫同步。</p>
-              </div>
-            </div>
-            <div class="flex items-center justify-between pt-2.5 border-t border-slate-100 text-xs font-black text-indigo-700">
-              <span>五大管理專區 · 備份與同步</span>
-              <span class="group-hover:translate-x-1 transition">進入管理 →</span>
-            </div>
+          <button type="button" data-enter-pillar="admin" class="group bg-white hover:bg-indigo-50/70 rounded-2xl border-2 border-slate-200 hover:border-indigo-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[138px] sm:min-h-[180px]">
+            <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-indigo-600 text-white text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">⚙️</span>
+            <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-indigo-800">後台管理</span>
           </button>
         </div>
       </div>`;
@@ -749,9 +744,14 @@
     const isAdminOrOrg = u.role === 'super_admin' || u.role === 'organizer';
     $('#btnOpenLogin').classList.toggle('hidden', isStaff);
     $('#btnLogout').classList.toggle('hidden', !isStaff);
+    const memBtn = $('#btnOpenMemberModal');
+    if (memBtn) {
+      memBtn.classList.toggle('hidden', isStaff);
+      memBtn.textContent = State.currentMember ? `👤 ${State.currentMember.name}` : '👤 會員';
+    }
 
     const roleLabels = {
-      public: '🏃 民眾 / 跑者',
+      public: State.currentMember ? `👤 會員：${State.currentMember.name}` : '🏃 民眾 / 跑者',
       operator: `📡 作業員：${u.displayName} [${State.opLockedStation}]`,
       organizer: `👤 承辦人：${u.displayName}`,
       super_admin: `🛡️ 最高管理員：${u.displayName}`
@@ -765,10 +765,10 @@
     const mainNavBar = $('#mainNavBar');
     const pillarTitleEl = $('#activePillarTitle');
     const pillarTitles = {
-      register: '📝 一、報名',
-      scores: '🏆 二、成績查詢',
-      timing: '📡 三、晶片計時',
-      admin: '⚙️ 四、後台管理'
+      register: '📝 活動報名',
+      scores: '🏆 成績查詢',
+      timing: '📡 晶片計時',
+      admin: '⚙️ 後台管理'
     };
 
     if (pillar === 'portal') {
@@ -859,6 +859,7 @@
     }
 
     State.activeView = viewId;
+    saveNavState();
     $$('.app-view').forEach((v) => v.classList.add('hidden'));
     const target = $(`#view-${viewId}`);
     if (target) target.classList.remove('hidden');
@@ -955,9 +956,11 @@
 
   function renderHostCreateEventTable(container, u) {
     const payuniOn = Boolean(C.PAYUNi_FEATURE_ENABLED);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const defaultRegStart = todayStr;
+    const defaultRegEnd = '2026-12-15';
     const defaultStart = '2026-12-20T05:00:00';
-    const defaultRegEnd = '2026-12-15T23:59:59';
-    const defaultEbEnd = '2026-12-05T23:59:59';
+    const defaultEbEnd = '2026-12-10';
 
     container.innerHTML = `
       <form id="hostCreateEventForm" class="space-y-4 text-xs">
@@ -965,7 +968,7 @@
         <div class="rounded-xl border overflow-hidden">
           <div class="bg-slate-900 text-white px-3.5 py-2 font-black flex items-center justify-between">
             <span>📋 表 1｜活動基本資料欄位表</span>
-            <span class="text-[11px] text-amber-300 font-bold">承辦人可直接開放報名</span>
+            <span class="text-[11px] text-amber-300 font-bold">含時間鏈與早鳥防呆驗證</span>
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
@@ -981,36 +984,47 @@
                   <td class="p-2"><input id="hcLocation" placeholder="例：新北市淡水河濱公園" class="w-full px-2.5 py-1.5 border rounded-lg" /></td>
                 </tr>
                 <tr>
-                  <th class="p-2.5 bg-slate-50 font-bold">起跑日期時間 *</th>
-                  <td class="p-2"><input id="hcRaceStart" type="datetime-local" step="1" required value="${defaultStart}" class="w-full px-2.5 py-1.5 border border-amber-400 bg-amber-50/40 rounded-lg mono font-bold" /></td>
-                  <th class="p-2.5 bg-slate-50 font-bold">報名截止時間</th>
-                  <td class="p-2"><input id="hcRegEnd" type="datetime-local" step="1" value="${defaultRegEnd}" class="w-full px-2.5 py-1.5 border rounded-lg mono" /></td>
+                  <th class="p-2.5 bg-slate-50 font-bold">報名開始時間 *</th>
+                  <td class="p-2"><input id="hcRegStart" type="date" required value="${defaultRegStart}" class="w-full px-2.5 py-1.5 border rounded-lg mono font-bold" /></td>
+                  <th class="p-2.5 bg-slate-50 font-bold">報名截止時間 *</th>
+                  <td class="p-2"><input id="hcRegEnd" type="date" required value="${defaultRegEnd}" class="w-full px-2.5 py-1.5 border rounded-lg mono font-bold" /></td>
                 </tr>
                 <tr>
+                  <th class="p-2.5 bg-slate-50 font-bold">比賽日期與起跑 *</th>
+                  <td class="p-2"><input id="hcRaceStart" type="datetime-local" step="1" required value="${defaultStart}" class="w-full px-2.5 py-1.5 border border-amber-400 bg-amber-50/40 rounded-lg mono font-bold" /></td>
                   <th class="p-2.5 bg-slate-50 font-bold">賽制類型 *</th>
                   <td class="p-2">
                     <select id="hcRaceType" class="w-full px-2.5 py-1.5 border rounded-lg font-bold bg-white">
-                      <option value="distance">🏃 一般距離賽（起點 → 檢查站 CP → 終點）</option>
-                      <option value="lap_timed">🔁 計時繞圈賽（主會場拱門重複計圈）</option>
+                      <option value="distance">🏃 一般距離賽（支援小數點後三位）</option>
+                      <option value="lap_timed">🔁 繞圈計時賽（距離免填，以小時計算）</option>
                     </select>
                   </td>
-                  <th class="p-2.5 bg-slate-50 font-bold">單圈距離(km)</th>
-                  <td class="p-2"><input id="hcLapKm" type="number" step="0.05" min="0.1" value="1.0" class="w-full px-2.5 py-1.5 border rounded-lg mono" placeholder="繞圈賽適用" /></td>
                 </tr>
                 <tr>
                   <th class="p-2.5 bg-slate-50 font-bold">收款方式</th>
                   <td class="p-2">
                     <select id="hcPayMode" class="w-full px-2.5 py-1.5 border rounded-lg font-bold bg-white">
-                      <option value="MANUAL_ATM">🏦 銀行轉帳（人工核對後五碼）</option>
-                      ${payuniOn ? '<option value="ONLINE_PAYUNi">⚡ 線上金流 PAYUNi（自動銷帳配號）</option>' : ''}
+                      <option value="MANUAL_ATM">🏦 銀行轉帳（匯款尾五碼必填）</option>
+                      <option value="ONLINE_PAYUNi" ${payuniOn ? '' : 'disabled'}>💳 線上金流（${payuniOn ? 'PAYUNi' : '未開放'}）</option>
                     </select>
                   </td>
                   <th class="p-2.5 bg-slate-50 font-bold">開放狀態</th>
                   <td class="p-2">
                     <select id="hcStatus" class="w-full px-2.5 py-1.5 border border-emerald-400 bg-emerald-50 rounded-lg font-black text-emerald-900">
-                      <option value="open" selected>🟢 立即開放報名（送出即上架）</option>
+                      <option value="open" selected>🟢 立即開放報名（依起訖日管制）</option>
                       <option value="draft">📝 草稿籌備（暫不公開）</option>
                     </select>
+                  </td>
+                </tr>
+                <tr>
+                  <th class="p-2.5 bg-amber-50 font-bold text-amber-950">🏦 指定匯款帳號 *</th>
+                  <td class="p-2" colspan="3">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <input id="hcBankCode" value="${C.escapeHtml(getConfigVal('bankCode', '004'))}" placeholder="銀行代碼" class="px-2 py-1.5 border rounded-lg mono" />
+                      <input id="hcBankName" value="${C.escapeHtml(getConfigVal('bankName', '台灣銀行'))}" placeholder="銀行名稱" class="px-2 py-1.5 border rounded-lg" />
+                      <input id="hcBankAccount" required value="${C.escapeHtml(getConfigVal('bankAccount', ''))}" placeholder="必填：指定匯款帳號" class="px-2 py-1.5 border border-amber-400 bg-amber-50/40 rounded-lg mono font-bold" />
+                      <input id="hcBankAccountName" value="${C.escapeHtml(getConfigVal('bankAccountName', ''))}" placeholder="收款戶名" class="px-2 py-1.5 border rounded-lg" />
+                    </div>
                   </td>
                 </tr>
                 <tr>
@@ -1020,9 +1034,9 @@
                   <td class="p-2">
                     <div class="flex flex-wrap items-center gap-2">
                       <label class="inline-flex items-center gap-1 font-bold text-emerald-900 cursor-pointer">
-                        <input id="hcEarlyBird" type="checkbox" checked class="accent-emerald-600" /><span>🐤 啟用</span>
+                        <input id="hcEarlyBird" type="checkbox" class="accent-emerald-600" /><span>🐤 啟用早鳥價</span>
                       </label>
-                      <input id="hcEarlyBirdEnd" type="datetime-local" step="1" value="${defaultEbEnd}" class="flex-1 min-w-[170px] px-2 py-1 border rounded-lg mono" />
+                      <input id="hcEarlyBirdEnd" type="date" disabled value="${defaultEbEnd}" class="hidden flex-1 min-w-[150px] px-2 py-1 border border-emerald-400 rounded-lg mono" />
                     </div>
                   </td>
                 </tr>
@@ -1042,10 +1056,10 @@
               <thead class="bg-slate-100 text-[11px]">
                 <tr>
                   <th class="p-2">組別名稱 *</th>
-                  <th class="p-2 w-20">距離(km)</th>
-                  <th class="p-2 w-20">限時(時)</th>
+                  <th class="p-2 w-24 hc-dist-col">距離(km, 3位小數)</th>
+                  <th class="p-2 w-24">比賽時長(小時)</th>
                   <th class="p-2 w-24">一般費(NT$)</th>
-                  <th class="p-2 w-24">早鳥費(NT$)</th>
+                  <th class="p-2 w-24 hc-eb-col hidden">早鳥費(NT$)*</th>
                   <th class="p-2 w-16">字首</th>
                   <th class="p-2 w-20">名額</th>
                   <th class="p-2 w-24 text-center">🏅 八百壯士</th>
@@ -1083,7 +1097,7 @@
                 </tr>
                 <tr>
                   <td class="p-2 text-center"><input id="hcAddonLodging" type="checkbox" class="accent-indigo-600" /></td>
-                  <td class="p-2 font-bold">住宿預訂價</td>
+                  <td class="p-2 font-bold">住宿預訂價（勾選加購時前台自動顯示住宿房型備註）</td>
                   <td class="p-2"><input id="hcAddonLodgingPrice" type="number" min="0" value="1500" class="w-full px-2 py-1 border rounded mono" /></td>
                 </tr>
                 <tr>
@@ -1104,13 +1118,17 @@
     const drawCatRows = () => {
       const tb = $('#hcCatRows');
       if (!tb) return;
+      const isLap = $('#hcRaceType')?.value === 'lap_timed';
+      const ebOn = Boolean($('#hcEarlyBird')?.checked);
+      $$('.hc-dist-col').forEach((el) => el.classList.toggle('hidden', isLap));
+      $$('.hc-eb-col').forEach((el) => el.classList.toggle('hidden', !ebOn));
       tb.innerHTML = hostCreateCats.map((c, idx) => `
         <tr>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="name" value="${C.escapeHtml(c.name)}" required class="w-full px-2 py-1 border rounded font-bold" /></td>
-          <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="distanceKm" type="number" step="0.1" value="${c.distanceKm}" class="w-full px-2 py-1 border rounded mono" /></td>
-          <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="timeLimitHours" type="number" step="0.5" value="${c.timeLimitHours}" class="w-full px-2 py-1 border rounded mono" /></td>
+          <td class="p-1.5 ${isLap ? 'hidden' : ''}"><input data-hc-cat="${idx}" data-hc-f="distanceKm" type="number" step="0.001" min="0.001" value="${c.distanceKm}" class="w-full px-2 py-1 border rounded mono" /></td>
+          <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="timeLimitHours" type="number" step="0.5" min="0.5" value="${c.timeLimitHours}" class="w-full px-2 py-1 border rounded mono" /></td>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="fee" type="number" min="0" value="${c.fee}" class="w-full px-2 py-1 border rounded mono" /></td>
-          <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="earlyBirdFee" type="number" min="0" value="${c.earlyBirdFee}" class="w-full px-2 py-1 border rounded mono" /></td>
+          <td class="p-1.5 ${ebOn ? '' : 'hidden'}"><input data-hc-cat="${idx}" data-hc-f="earlyBirdFee" type="number" min="1" ${ebOn ? '' : 'disabled'} value="${ebOn ? (c.earlyBirdFee || '') : ''}" placeholder="必填" class="w-full px-2 py-1 border border-emerald-400 rounded mono" /></td>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="bibPrefix" value="${C.escapeHtml(c.bibPrefix)}" maxlength="3" class="w-full px-2 py-1 border rounded mono uppercase" /></td>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="quota" type="number" min="1" value="${c.quota}" class="w-full px-2 py-1 border rounded mono" /></td>
           <td class="p-1.5 text-center"><input data-hc-cat="${idx}" data-hc-f="isWarrior800" type="checkbox" ${c.isWarrior800 ? 'checked' : ''} class="accent-rose-600" /></td>
@@ -1130,11 +1148,18 @@
         btn.onclick = () => { hostCreateCats.splice(Number(btn.dataset.hcDelCat), 1); drawCatRows(); };
       });
     };
+    $('#hcEarlyBird').onchange = (e) => {
+      const on = e.target.checked;
+      $('#hcEarlyBirdEnd').classList.toggle('hidden', !on);
+      $('#hcEarlyBirdEnd').disabled = !on;
+      drawCatRows();
+    };
+    $('#hcRaceType').onchange = drawCatRows;
     drawCatRows();
 
     $('#btnHcAddCat').onclick = () => {
       const nextLetter = String.fromCharCode(65 + (hostCreateCats.length % 26));
-      hostCreateCats.push({ name: '21K 體驗組', distanceKm: 21.1, timeLimitHours: 4, fee: 1200, earlyBirdFee: 1000, bibPrefix: nextLetter, quota: 200, isWarrior800: false });
+      hostCreateCats.push({ name: '42.195K 全馬組', distanceKm: 42.195, timeLimitHours: 6, fee: 1200, earlyBirdFee: 1000, bibPrefix: nextLetter, quota: 200, isWarrior800: false });
       drawCatRows();
     };
 
@@ -1143,21 +1168,47 @@
       const nameZh = $('#hcNameZh').value.trim();
       if (!nameZh) return toast('請輸入活動名稱', 'warn');
       const rawStart = ($('#hcRaceStart').value || '').trim();
-      if (!rawStart) return toast('請設定起跑日期時間', 'warn');
-      const raceStartNorm = rawStart.replace('T', ' ') + (rawStart.length === 16 ? ':00' : '');
+      const rawRegStart = ($('#hcRegStart').value || '').trim();
       const rawRegEnd = ($('#hcRegEnd').value || '').trim();
-      const regEndNorm = rawRegEnd ? rawRegEnd.replace('T', ' ') + (rawRegEnd.length === 16 ? ':00' : '') : '2026-12-31 23:59:59';
+      const ebOn = Boolean($('#hcEarlyBird').checked);
+      const rawEbEnd = ebOn ? ($('#hcEarlyBirdEnd').value || '').trim() : '';
+      const chain = C.validateEventDateChain({
+        regStart: rawRegStart, regEnd: rawRegEnd, raceStart: rawStart,
+        earlyBirdEnabled: ebOn, earlyBirdEnd: rawEbEnd
+      });
+      if (!chain.ok) return toast(`🔒 時間鏈防呆：${chain.reason}`, 'error');
+
+      const payMode = (C.PAYUNi_FEATURE_ENABLED && $('#hcPayMode').value === 'ONLINE_PAYUNi') ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
+      const bankAccount = ($('#hcBankAccount')?.value || '').trim();
+      if (payMode === 'MANUAL_ATM' && !bankAccount) {
+        return toast('🏦 銀行轉帳模式必填「指定匯款帳號」', 'error');
+      }
+
+      if (ebOn) {
+        for (const c of hostCreateCats) {
+          const bf = Number(c.fee || 0);
+          const ef = Number(c.earlyBirdFee || 0);
+          if (!ef || ef <= 0 || ef >= bf) {
+            return toast(`🐤 勾選早鳥價時，組別「${c.name}」早鳥金額為必填且須小於原價 NT$${bf}`, 'error');
+          }
+        }
+      }
+
+      const raceStartNorm = rawStart.replace('T', ' ') + (rawStart.length === 16 ? ':00' : '');
       const raceType = $('#hcRaceType').value === 'lap_timed' ? 'lap_timed' : 'distance';
       const isLap = raceType === 'lap_timed';
-      const payMode = (C.PAYUNi_FEATURE_ENABLED && $('#hcPayMode').value === 'ONLINE_PAYUNi') ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
       const status = $('#hcStatus').value === 'draft' ? 'draft' : 'open';
-      const ebOn = Boolean($('#hcEarlyBird').checked);
-      const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd($('#hcEarlyBirdEnd').value || '') : '';
-      if (ebOn && !ebEndNorm) return toast('啟用早鳥價時，請設定早鳥截止時間', 'warn');
+      const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd(rawEbEnd) : '';
 
       const newSchema = C.defaultFormSchema(payMode);
       newSchema.earlyBirdEnabled = ebOn;
       newSchema.earlyBirdEnd = ebEndNorm;
+      newSchema.bankInfo = {
+        bankCode: ($('#hcBankCode')?.value || '').trim(),
+        bankName: ($('#hcBankName')?.value || '').trim(),
+        bankAccount,
+        bankAccountName: ($('#hcBankAccountName')?.value || '').trim()
+      };
       newSchema.addons = [
         { code: 'chip_buy', name: '晶片採購', price: Math.max(0, Number($('#hcAddonChipPrice').value || 0)), enabled: Boolean($('#hcAddonChip').checked) },
         { code: 'lodging', name: '住宿預訂價', price: Math.max(0, Number($('#hcAddonLodgingPrice').value || 0)), enabled: Boolean($('#hcAddonLodging').checked) },
@@ -1166,7 +1217,7 @@
       newSchema.customFields = $('#hcAddonNote').checked ? [{ ...C.DEFAULT_ADDONS_NOTE_FIELD }] : [];
 
       const evId = `TUR-${Date.now().toString().slice(-6)}`;
-      const lapDist = isLap ? Math.max(0.1, Number($('#hcLapKm').value || 1.0)) : 0;
+      const lapDist = isLap ? 1.0 : 0;
       const ev = {
         eventId: evId,
         ownerUsername: u.username,
@@ -1179,8 +1230,8 @@
         lapDistanceKm: lapDist,
         debounceSeconds: 15,
         status,
-        regStart: C.formatDateTime(),
-        regEnd: regEndNorm,
+        regStart: `${chain.regStart} 00:00:00`,
+        regEnd: `${chain.regEnd} 23:59:59`,
         raceStart: raceStartNorm,
         maxQuota: Math.max(10, Number($('#hcMaxQuota').value || 500)),
         bannerUrl: isLap ? 'dyn-track' : 'dyn-road',
@@ -1197,7 +1248,7 @@
           catId: `CAT-${evId}-${idx + 1}`,
           eventId: evId,
           name: c.name || `組別 ${idx + 1}`,
-          distanceKm: isLap ? lapDist : Math.max(0.1, Number(c.distanceKm || 50)),
+          distanceKm: isLap ? 0 : Math.max(0.001, Number(Number(c.distanceKm || 42.195).toFixed(3))),
           timeLimitHours: Math.max(0.5, Number(c.timeLimitHours || 8)),
           fee: baseFee,
           earlyBirdFee: validEb,
@@ -1209,7 +1260,7 @@
         };
       });
 
-      const maxDist = Math.max(...cats.map((c) => Number(c.distanceKm || 50)));
+      const maxDist = Math.max(1, ...cats.map((c) => Number(c.distanceKm || 0)));
       const sts = isLap
         ? [
           { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
@@ -1217,7 +1268,7 @@
         ]
         : [
           { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((maxDist / 2).toFixed(1)), stationType: 'checkpoint', orderIndex: 1 },
+          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((maxDist / 2).toFixed(3)), stationType: 'checkpoint', orderIndex: 1 },
           { stationId: `ST-${evId}-2`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: maxDist, stationType: 'finish', orderIndex: 2 }
         ];
 
@@ -1326,15 +1377,20 @@
             const payBadge = evPayMode === 'ONLINE_PAYUNi'
               ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">💳 線上金流</span>'
               : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">🏦 銀行轉帳</span>';
+            const winSt = C.getEventRegistrationWindowStatus(ev);
+            const winBadge = winSt.open
+              ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black">報名中</span>'
+              : `<span class="px-2 py-0.5 rounded-full bg-rose-500 text-white font-black">${C.escapeHtml(winSt.code === 'not_started' ? '尚未開放' : '報名截止')}</span>`;
+            const regPeriodTxt = (winSt.regStart || winSt.regEnd) ? `${winSt.regStart || '-'} ~ ${winSt.regEnd || '-'}` : '依公告';
             return `
               <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col hover:shadow-md transition">
                 <div class="h-32 p-4 flex flex-col justify-between text-white" style="${C.getBannerStyle(ev.bannerUrl)}">
                   <div class="flex justify-between items-start text-[11px]">
                     <div class="flex flex-wrap gap-1">
-                      <span class="px-2 py-0.5 rounded-full bg-black/45 font-bold">${ev.raceType === 'lap_timed' ? '🔁 繞圈賽' : '🏃 距離賽'}</span>
+                      <span class="px-2 py-0.5 rounded-full bg-black/45 font-bold">${ev.raceType === 'lap_timed' ? '🔁 繞圈計時賽' : '🏃 距離賽'}</span>
                       ${C.isTestSuiteId(ev.eventId) ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">🧪 測試</span>' : ''}
                     </div>
-                    <span class="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black">報名中</span>
+                    ${winBadge}
                   </div>
                   <div>
                     <div class="font-black text-base leading-snug drop-shadow">${C.escapeHtml(ev.nameZh)}</div>
@@ -1344,22 +1400,26 @@
                 <div class="p-4 flex-1 flex flex-col justify-between space-y-3 text-xs">
                   <div class="space-y-1.5">
                     <div class="flex justify-between items-center text-slate-600"><span>繳費方式</span>${payBadge}</div>
-                    <div class="flex justify-between text-slate-600"><span>🏁 起跑</span><b class="mono text-indigo-800">${ev.raceStart ? ev.raceStart.slice(0, 16) : '待公告'}</b></div>
+                    <div class="flex justify-between text-slate-600"><span>📅 報名期間</span><b class="mono text-slate-800">${C.escapeHtml(regPeriodTxt)}</b></div>
+                    <div class="flex justify-between text-slate-600"><span>🏁 比賽日期</span><b class="mono text-indigo-800">${ev.raceStart ? ev.raceStart.slice(0, 16) : '待公告'}</b></div>
                     <div class="flex justify-between text-slate-600"><span>名額</span><b class="mono text-slate-900">${quotaTxt}</b></div>
                     <div class="flex flex-wrap gap-1 pt-1">
-                      ${C.isEarlyBirdActive(ev) ? `<span class="w-full px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-black text-[11px]">🐤 早鳥優惠至 ${C.getEventEarlyBirdConfig(ev).endTime.slice(0, 16)}</span>` : ''}
+                      ${C.isEarlyBirdActive(ev) ? `<span class="w-full px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-black text-[11px]">🐤 早鳥優惠至 ${C.getEventEarlyBirdConfig(ev).endTime.slice(0, 10)}</span>` : ''}
                       ${cats.map((c) => {
                         const pr = C.getEffectiveCategoryPrice(ev, c);
+                        const specTxt = ev.raceType === 'lap_timed' ? `${c.timeLimitHours || 12}H` : `${C.formatDistanceKm(c.distanceKm)}km`;
                         return pr.isEarlyBird
-                          ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">${C.escapeHtml(c.name)} <b>$${pr.fee}</b> <span class="line-through text-slate-400 font-normal">$${pr.regularFee}</span></span>`
-                          : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)} $${pr.fee}</span>`;
+                          ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">${C.escapeHtml(c.name)}(${specTxt}) <b>$${pr.fee}</b> <span class="line-through text-slate-400 font-normal">$${pr.regularFee}</span></span>`
+                          : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}) $${pr.fee}</span>`;
                       }).join('')}
                     </div>
                   </div>
+                  ${winSt.open ? `
                   <div class="grid grid-cols-2 gap-2">
                     <button data-open-reg="${ev.eventId}" data-reg-mode="solo" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">🏃 個人報名</button>
                     <button data-open-reg="${ev.eventId}" data-reg-mode="group" class="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">👥 團體報名</button>
-                  </div>
+                  </div>` : `
+                  <div class="p-2.5 rounded-xl bg-slate-100 text-slate-500 font-bold text-center">🔒 ${C.escapeHtml(winSt.label)}</div>`}
                 </div>
               </div>`;
           }).join('')}
@@ -1575,13 +1635,22 @@
     const enabledAddons = (schema.addons || []).filter((a) => a && a.enabled !== false);
     $('#regAddonsContainer').innerHTML = enabledAddons.map((a) => `
       <label class="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer hover:border-amber-400">
-        <input type="checkbox" class="reg-addon" data-name="${C.escapeHtml(a.name)}" data-price="${a.price}" />
+        <input type="checkbox" class="reg-addon" data-code="${C.escapeHtml(a.code || '')}" data-name="${C.escapeHtml(a.name)}" data-price="${a.price}" />
         <span>${C.escapeHtml(a.name)} <b>+$${a.price}</b></span>
       </label>`).join('') || '<span class="text-slate-400">本場無加購項目</span>';
+    if ($('#regLodgingNoteWrap')) $('#regLodgingNoteWrap').classList.add('hidden');
+    if ($('#regLodgingNote')) $('#regLodgingNote').value = '';
 
-    $('#bankAccountPreview').innerHTML = `銀行：(${getConfigVal('bankCode', '004')}) ${C.escapeHtml(getConfigVal('bankName', '台灣銀行'))}<br>帳號：<b>${C.escapeHtml(getConfigVal('bankAccount', '004-001-234567-8'))}</b><br>戶名：${C.escapeHtml(getConfigVal('bankAccountName', '台灣超馬協會'))}`;
+    const bank = C.getEventBankInfo(ev, State.globalConfig);
+    $('#bankAccountPreview').innerHTML = `銀行：(${C.escapeHtml(bank.bankCode || '004')}) ${C.escapeHtml(bank.bankName || '台灣銀行')}<br>指定帳號：<b>${C.escapeHtml(bank.bankAccount || '請洽主辦單位')}</b><br>戶名：${C.escapeHtml(bank.bankAccountName || '台灣超馬協會')}`;
 
+    renderMemberRegBars();
     setRegMode(State.regMode);
+    if (State.currentMember && (State.regMode === 'solo' || State.groupCart.length === 0)) {
+      applyMemberToRegForm(State.currentMember, 'reg');
+    } else {
+      setMemberLockState('reg', false);
+    }
   }
 
   function getSelectedPayMethod() {
@@ -1638,10 +1707,10 @@
     checks.name = (name.length >= 2 && name.length <= 40 && !/[<>|]/.test(name)) ? '' : '姓名 2~40 字';
 
     let idErr = '';
-    if (!idCard) idErr = '請輸入身分證/護照';
-    else if (nat === 'TWN' && !C.verifyTaiwanIdChecksum(idCard)) idErr = '台灣身分證檢核碼錯誤';
-    else if (nat !== 'TWN' && !/^[A-Z0-9]{6,15}$/.test(idCard)) idErr = '護照限 6~15 碼英數字';
-    if (!idErr && State.participants.some((p) => p.eventId === evId && String(p.idCard).toUpperCase() === idCard && String(p.payStatus).toUpperCase() !== 'CANCELLED')) idErr = '本場已重複報名';
+    if (!idCard) idErr = '請輸入身分證字號（10 碼）';
+    else if (!C.isValidIdCard10(idCard)) idErr = '強制限制 10 碼大寫英數字';
+    else if (nat === 'TWN' && /^[A-Z][1289]\d{8}$/.test(idCard) && !C.verifyTaiwanIdChecksum(idCard)) idErr = '台灣身分證檢核碼錯誤';
+    if (!idErr && isActiveDuplicateIdCard(evId, idCard)) idErr = '本場已重複報名';
     if (!idErr && State.groupCart.some((g) => g.idCard === idCard)) idErr = '已在團報清單內';
     checks.idCard = idErr;
 
@@ -1653,17 +1722,19 @@
     checks.gender = gErr;
 
     $('#regAgeDisplay').textContent = age !== null ? `${age} 歲` : '-- 歲';
-    checks.birthday = age === null ? '請選出生日期' : (age < 10 || age > 80 ? `年齡 ${age} 歲，須 10~80 歲` : '');
+    checks.birthday = age === null ? '請以年/月/日下拉選取生日' : (age < 10 || age > 80 ? `年齡 ${age} 歲，須 10~80 歲` : '');
     checks.phone = /^09\d{8}$/.test(phone) ? '' : '須為 09 開頭 10 碼';
     checks.email = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? '' : 'Email 格式錯誤';
     checks.diet = diet ? '' : '請選擇飲食習慣（必填）';
     checks.emergName = !emergName ? '請填緊急聯絡人' : (emergName === name ? '不可與本人同名' : '');
     checks.emergPhone = !/^0\d{8,9}$/.test(emergPhone) ? '電話格式錯誤' : (emergPhone === phone ? '不可同本人手機' : '');
-    checks.last5 = (payMethod === 'ONLINE_PAYUNi' || isGroupMode || !last5 || /^\d{5}$/.test(last5)) ? '' : '末五碼限 5 位純數字';
+    checks.last5 = (payMethod === 'ONLINE_PAYUNi' || isGroupMode) ? '' : (/^\d{5}$/.test(last5) ? '' : '銀行轉帳必填 5 位數字匯款尾五碼');
     checks.consent = !consent ? '須勾選同意切結書' : (State.groupCart.length >= 50 ? '團報上限 50 人' : '');
 
-    // 團體模式額外檢核：團體名稱必填
+    // 團體模式額外檢核：團體名稱必填；個人報名跑團名稱為選填
     const grpName = $('#regGroupName').value.trim();
+    const clubName = ($('#regClubName')?.value || '').trim();
+    if ($('#regClubWrap')) $('#regClubWrap').classList.toggle('hidden', isGroupMode);
     const grpErr = isGroupMode && grpName.length < 2 ? '團體報名請填寫團體名稱（至少 2 字）' : '';
     $('#err-regGroupName').textContent = grpErr;
     $('#regGroupName').classList.remove('input-valid', 'input-invalid');
@@ -1672,7 +1743,7 @@
     const map = [
       ['#regCatId', 'cat', '#err-regCatId'], ['#regNationality', 'nat', '#err-regNationality'],
       ['#regName', 'name', '#err-regName'], ['#regIdCard', 'idCard', '#err-regIdCard'],
-      ['#regGender', 'gender', '#err-regGender'], ['#regBirthday', 'birthday', '#err-regBirthday'],
+      ['#regGender', 'gender', '#err-regGender'], ['#regBirthYear', 'birthday', '#err-regBirthday'],
       ['#regPhone', 'phone', '#err-regPhone'], ['#regEmail', 'email', '#err-regEmail'],
       ['#regDiet', 'diet', '#err-regDiet'],
       ['#regEmergName', 'emergName', '#err-regEmergName'], ['#regEmergPhone', 'emergPhone', '#err-regEmergPhone'],
@@ -1680,15 +1751,20 @@
     ];
     map.forEach(([iSel, k, eSel]) => {
       const el = $(iSel);
-      $(eSel).textContent = checks[k];
-      el.classList.remove('input-valid', 'input-invalid');
-      el.classList.add(checks[k] ? 'input-invalid' : 'input-valid');
+      if ($(eSel)) $(eSel).textContent = checks[k];
+      if (el) {
+        el.classList.remove('input-valid', 'input-invalid');
+        el.classList.add(checks[k] ? 'input-invalid' : 'input-valid');
+      }
     });
     $('#err-regConsent').textContent = checks.consent;
 
     const evObj = State.events.find((e) => e.eventId === evId);
     const priceInfo = C.getEffectiveCategoryPrice(evObj, cat);
-    const addons = $$('.reg-addon:checked').map((cb) => ({ name: cb.dataset.name, price: Number(cb.dataset.price) }));
+    const addons = $$('.reg-addon:checked').map((cb) => ({ code: cb.dataset.code || '', name: cb.dataset.name, price: Number(cb.dataset.price) }));
+    const hasLodging = addons.some((a) => a.code === 'lodging' || /住宿/.test(a.name));
+    if ($('#regLodgingNoteWrap')) $('#regLodgingNoteWrap').classList.toggle('hidden', !hasLodging);
+    const lodgingNote = hasLodging ? String($('#regLodgingNote')?.value || '').trim() : '';
     const totalAmount = priceInfo.fee + addons.reduce((s, a) => s + a.price, 0);
     $('#regSingleTotal').textContent = priceInfo.isEarlyBird
       ? `NT$ ${totalAmount.toLocaleString()} (🐤 早鳥省 $${(priceInfo.regularFee - priceInfo.fee).toLocaleString()})`
@@ -1698,6 +1774,8 @@
     const evSchema = C.parseJsonSafe(evObj?.formSchemaJson, C.defaultFormSchema());
     const customFieldDefs = Array.isArray(evSchema.customFields) ? evSchema.customFields : [];
     const customValues = {};
+    if (hasLodging && lodgingNote) customValues.lodging_note = lodgingNote;
+    if (priceInfo.isEarlyBird) customValues.isEarlyBird = true;
     let cfHasErr = false;
     customFieldDefs.forEach((f) => {
       let val = '';
@@ -1726,18 +1804,20 @@
 
     const split = C.splitFullName(name);
     const rawRemark = $('#regRemark').value.trim();
-    const finalRemark = priceInfo.isEarlyBird ? ['[早鳥價]', rawRemark].filter(Boolean).join(' ') : rawRemark;
+    const finalRemark = [priceInfo.isEarlyBird ? '[早鳥價]' : '', lodgingNote ? `[住宿：${lodgingNote}]` : '', rawRemark].filter(Boolean).join(' ');
     const isValid = Object.values(checks).every((e) => e === '') && !grpErr;
+    const addonsSummaryList = addons.map((a) => (a.code === 'lodging' || /住宿/.test(a.name)) && lodgingNote ? `${a.name}（${lodgingNote}）` : a.name);
     return {
       isValid,
       runner: {
         participantId: `TUR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(10000 + Math.random() * 90000)}`,
-        eventId: evId, catId, bibNumber: '', groupCode: '', groupName: isGroupMode ? grpName : '',
+        eventId: evId, catId, bibNumber: '', groupCode: '', groupName: isGroupMode ? grpName : clubName,
         groupRole: isGroupMode ? (State.groupCart.length === 0 ? 'leader' : 'member') : '',
         name, lastName: split.lastName, firstName: split.firstName, idCard, gender, birthday, age, nationality: nat,
         phone, email, city: String(customValues.address || '').trim(), emergencyName: emergName, emergencyPhone: emergPhone, diet, remark: finalRemark,
-        totalAmount, addonsDetail: JSON.stringify(addons.map((a) => a.name)),
+        totalAmount, addonsDetail: JSON.stringify(addonsSummaryList),
         customFieldsJson: JSON.stringify(customValues),
+        memberId: (State.currentMember && (!isGroupMode || State.groupCart.length === 0)) ? State.currentMember.memberId : '',
         payMethod, remittanceLast5: payMethod === 'MANUAL_ATM' ? last5 : '',
         merTradeNo: payMethod === 'ONLINE_PAYUNi' ? `PU${Date.now()}` : '',
         payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
@@ -1796,7 +1876,7 @@
 
   function getOpenMultiOrganizers() {
     const openEvs = State.events
-      .filter((e) => e.status === 'open' || e.status === 'auto')
+      .filter((e) => C.getEventRegistrationWindowStatus(e).open)
       .sort((a, b) => String(a.regStart || '').localeCompare(String(b.regStart || '')));
     const map = new Map();
     openEvs.forEach((ev) => {
@@ -1817,7 +1897,7 @@
 
   function getOpenEventsByOwnerAndPayMode(ownerKey) {
     const openEvs = State.events
-      .filter((e) => (e.status === 'open' || e.status === 'auto') && getEventOwnerKey(e) === String(ownerKey || ''))
+      .filter((e) => C.getEventRegistrationWindowStatus(e).open && getEventOwnerKey(e) === String(ownerKey || ''))
       .sort((a, b) => String(a.regStart || '').localeCompare(String(b.regStart || '')));
     return {
       MANUAL_ATM: openEvs.filter((e) => C.getEventPaymentMode(e) === 'MANUAL_ATM'),
@@ -1826,6 +1906,9 @@
   }
 
   function renderPublicMultiRegister() {
+    renderMemberRegBars();
+    if (State.currentMember) applyMemberToRegForm(State.currentMember, 'm');
+    else setMemberLockState('m', false);
     const organizers = getOpenMultiOrganizers();
     if (!organizers.length) {
       $('#multiPayModeBar').innerHTML = '<div class="text-sm text-slate-500 text-center py-4">目前暫無開放報名的賽事。</div>';
@@ -2184,9 +2267,9 @@
     checks.name = (name.length >= 2 && name.length <= 40 && !/[<>|\d]/.test(name)) ? '' : '姓名 2~40 字且不可含數字';
 
     let idErr = '';
-    if (!idCard) idErr = '請輸入身分證/護照';
-    else if (nat === 'TWN' && !C.verifyTaiwanIdChecksum(idCard)) idErr = '台灣身分證檢核碼錯誤';
-    else if (nat !== 'TWN' && !/^[A-Z0-9]{6,15}$/.test(idCard)) idErr = '護照限 6~15 碼英數字';
+    if (!idCard) idErr = '請輸入身分證字號（10 碼）';
+    else if (!C.isValidIdCard10(idCard)) idErr = '強制限制 10 碼大寫英數字';
+    else if (nat === 'TWN' && /^[A-Z][1289]\d{8}$/.test(idCard) && !C.verifyTaiwanIdChecksum(idCard)) idErr = '台灣身分證檢核碼錯誤';
 
     let gErr = !gender ? '請選擇性別' : '';
     if (!gErr && nat === 'TWN' && /^[A-Z][1289]/.test(idCard)) {
@@ -2195,13 +2278,13 @@
     }
     checks.gender = gErr;
 
-    checks.birthday = age === null ? '請選出生日期' : (age < 10 || age > 80 ? `年齡 ${age} 歲，須 10~80 歲` : '');
+    checks.birthday = age === null ? '請以年/月/日下拉選取生日' : (age < 10 || age > 80 ? `年齡 ${age} 歲，須 10~80 歲` : '');
     checks.phone = /^09\d{8}$/.test(phone) ? '' : '須為 09 開頭 10 碼';
     checks.email = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? '' : 'Email 格式錯誤';
     checks.diet = diet ? '' : '請選擇飲食習慣（必填）';
     checks.emergName = !emergName ? '請填緊急聯絡人' : (emergName === name ? '不可與本人同名' : '');
     checks.emergPhone = !/^0\d{8,9}$/.test(emergPhone) ? '電話格式錯誤' : (emergPhone === phone ? '不可同本人手機' : '');
-    checks.last5 = (isPayuni || !last5 || /^\d{5}$/.test(last5)) ? '' : '末五碼限 5 位純數字';
+    checks.last5 = isPayuni ? '' : (/^\d{5}$/.test(last5) ? '' : '銀行轉帳必填 5 位數字匯款尾五碼');
     checks.consent = consent ? '' : '須勾選同意參賽切結書';
 
     const errs = [];
@@ -2248,7 +2331,7 @@
     const mFieldMap = [
       ['#mNationality', 'nat', '#err-mNationality'], ['#mName', 'name', '#err-mName'],
       ['#mIdCard', 'idCard', '#err-mIdCard'], ['#mGender', 'gender', '#err-mGender'],
-      ['#mBirthday', 'birthday', '#err-mBirthday'], ['#mPhone', 'phone', '#err-mPhone'],
+      ['#mBirthYear', 'birthday', '#err-mBirthday'], ['#mPhone', 'phone', '#err-mPhone'],
       ['#mEmail', 'email', '#err-mEmail'], ['#mDiet', 'diet', '#err-mDiet'],
       ['#mEmergName', 'emergName', '#err-mEmergName'], ['#mEmergPhone', 'emergPhone', '#err-mEmergPhone'],
       ['#mLast5', 'last5', '#err-mLast5']
@@ -2413,9 +2496,16 @@
   async function _commitRunnersInner(runners) {
     const evId = runners[0].eventId;
     const evObj = State.events.find((e) => e.eventId === evId);
-    if (!evObj || (evObj.status !== 'open' && evObj.status !== 'auto')) {
-      toast('🔒 階段 1 報名管制：本活動目前未開放報名（已截止或已結案）', 'error');
+    const winSt = C.getEventRegistrationWindowStatus(evObj);
+    if (!evObj || !winSt.open) {
+      toast(`🔒 階段 1 報名管制：${winSt.label || '本活動目前未開放報名'}`, 'error');
       return;
+    }
+    for (const r of runners) {
+      if (isActiveDuplicateIdCard(evId, r.idCard)) {
+        toast(`🔒 重複報名防呆：身分證 ${C.maskIdCard(r.idCard)} 已於本活動有效報名，不可重複送出`, 'error');
+        return;
+      }
     }
     const curActiveCnt = State.participants.filter((p) => p.eventId === evId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
     if (Number(evObj.maxQuota) > 0 && curActiveCnt + runners.length > Number(evObj.maxQuota)) {
@@ -2438,7 +2528,7 @@
       }
     }
 
-    const isGroup = State.regMode === 'group' || runners.length > 1 || Boolean(runners[0].groupName);
+    const isGroup = State.regMode === 'group' || runners.length > 1;
     const grpCode = isGroup ? `GRP26-${Math.floor(1000 + Math.random() * 8999)}` : '';
     const unifiedLast5 = isGroup
       ? String($('#groupUnifiedLast5')?.value || runners[0].remittanceLast5 || '').trim()
@@ -2512,8 +2602,413 @@
   }
 
   /* --------------------------------------------------------------------------
-   * View D: 三、晶片計時（三步驟登錄 ＋ 晶片感應作業）
+   * 出生年月日下拉選單元件（年/月/日，禁止自由文字輸入）
    * -------------------------------------------------------------------------- */
+  function initDobDropdowns(ySel, mSel, dSel, hiddenSel, onChange) {
+    const yEl = $(ySel), mEl = $(mSel), dEl = $(dSel), hEl = $(hiddenSel);
+    if (!yEl || !mEl || !dEl || !hEl) return;
+    const curYear = new Date().getFullYear();
+    yEl.innerHTML = '<option value="">年</option>' + Array.from({ length: curYear - 1930 + 1 }, (_, i) => {
+      const y = curYear - i;
+      return `<option value="${y}">${y} 年</option>`;
+    }).join('');
+    mEl.innerHTML = '<option value="">月</option>' + Array.from({ length: 12 }, (_, i) => {
+      const m = C.pad2(i + 1);
+      return `<option value="${m}">${i + 1} 月</option>`;
+    }).join('');
+
+    const rebuildDays = () => {
+      const y = Number(yEl.value || 2000);
+      const m = Number(mEl.value || 1);
+      const maxDay = new Date(y, m, 0).getDate();
+      const prevD = dEl.value;
+      dEl.innerHTML = '<option value="">日</option>' + Array.from({ length: maxDay }, (_, i) => {
+        const d = C.pad2(i + 1);
+        return `<option value="${d}">${i + 1} 日</option>`;
+      }).join('');
+      if (prevD && Number(prevD) <= maxDay) dEl.value = prevD;
+    };
+    const syncVal = () => {
+      hEl.value = (yEl.value && mEl.value && dEl.value) ? `${yEl.value}-${mEl.value}-${dEl.value}` : '';
+      if (typeof onChange === 'function') onChange(hEl.value);
+    };
+    rebuildDays();
+    yEl.onchange = () => { rebuildDays(); syncVal(); };
+    mEl.onchange = () => { rebuildDays(); syncVal(); };
+    dEl.onchange = () => { syncVal(); };
+  }
+
+  function setDobDropdowns(prefix, dateStr) {
+    const yEl = $(`#${prefix}BirthYear`), mEl = $(`#${prefix}BirthMonth`), dEl = $(`#${prefix}BirthDay`), hEl = $(`#${prefix}Birthday`);
+    if (!yEl || !mEl || !dEl || !hEl) return;
+    const norm = C.normalizeExcelDate(dateStr);
+    const m = String(norm || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) {
+      yEl.value = ''; mEl.value = ''; dEl.value = ''; hEl.value = '';
+      return;
+    }
+    yEl.value = m[1];
+    mEl.value = m[2];
+    const maxDay = new Date(Number(m[1]), Number(m[2]), 0).getDate();
+    dEl.innerHTML = '<option value="">日</option>' + Array.from({ length: maxDay }, (_, i) => {
+      const d = C.pad2(i + 1);
+      return `<option value="${d}">${i + 1} 日</option>`;
+    }).join('');
+    dEl.value = m[3];
+    hEl.value = `${m[1]}-${m[2]}-${m[3]}`;
+  }
+
+  /* --------------------------------------------------------------------------
+   * 模組二：會員管理與一鍵帶入（雙軌報名 ＋ 參賽資料快照原則）
+   * -------------------------------------------------------------------------- */
+  function setMemberLockState(prefix, locked) {
+    const textIds = [`#${prefix}Name`, `#${prefix}IdCard`, `#${prefix}Phone`, `#${prefix}Email`, `#${prefix}EmergName`, `#${prefix}EmergPhone`];
+    const selIds = [`#${prefix}Gender`, `#${prefix}BirthYear`, `#${prefix}BirthMonth`, `#${prefix}BirthDay`];
+    textIds.forEach((s) => {
+      const el = $(s);
+      if (!el) return;
+      el.readOnly = locked;
+      el.classList.toggle('bg-emerald-50/70', locked);
+      el.classList.toggle('text-slate-700', locked);
+    });
+    selIds.forEach((s) => {
+      const el = $(s);
+      if (!el) return;
+      el.disabled = locked;
+      el.classList.toggle('bg-emerald-50/70', locked);
+    });
+  }
+
+  function applyMemberToRegForm(mem, prefix = 'reg') {
+    if (!mem) {
+      setMemberLockState(prefix, false);
+      return;
+    }
+    const setV = (id, val) => { const el = $(`#${prefix}${id}`); if (el) el.value = val || ''; };
+    setV('Name', mem.name);
+    setV('IdCard', String(mem.idCard || '').toUpperCase());
+    setV('Gender', mem.gender);
+    setDobDropdowns(prefix, mem.birthday);
+    setV('Phone', mem.phone);
+    setV('Email', mem.email);
+    setV('EmergName', mem.emergencyName);
+    setV('EmergPhone', mem.emergencyPhone);
+    setMemberLockState(prefix, true);
+    if (prefix === 'reg') validateRegForm();
+    else renderMultiSummaryAndValidate();
+  }
+
+  function renderMemberRegBars() {
+    const mem = State.currentMember;
+    const html = mem
+      ? `
+        <div class="flex flex-wrap items-center gap-2 text-emerald-950">
+          <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-black">✅ 會員已登入</span>
+          <span class="font-black">${C.escapeHtml(mem.name)}</span>
+          <span class="text-emerald-800">（已自動一鍵帶入個資並鎖定唯讀；送出後建立獨立賽事快照）</span>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-mem-action="autofill" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">⚡ 重新帶入</button>
+          <button type="button" data-mem-action="profile" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-400 text-emerald-900 font-bold">✏️ 會員中心</button>
+          <button type="button" data-mem-action="logout" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 font-bold">登出</button>
+        </div>`
+      : `
+        <div class="text-slate-700">
+          <b class="text-emerald-900">👤 雙軌報名：</b>會員登入可<b>一鍵帶入個資並鎖定唯讀</b>；非會員亦可免登入直接填寫下方表單。
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-mem-action="login" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">🔐 會員登入帶入</button>
+          <button type="button" data-mem-action="register" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-400 text-emerald-900 font-bold">✨ 註冊會員</button>
+        </div>`;
+    ['#regMemberBar', '#multiMemberBar'].forEach((sel) => {
+      const box = $(sel);
+      if (!box) return;
+      box.innerHTML = html;
+      box.querySelectorAll('[data-mem-action]').forEach((btn) => {
+        btn.onclick = () => {
+          const act = btn.dataset.memAction;
+          if (act === 'login') openMemberModal('login');
+          else if (act === 'register') openMemberModal('register');
+          else if (act === 'profile') openMemberModal('profile');
+          else if (act === 'autofill') {
+            applyMemberToRegForm(State.currentMember, sel === '#multiMemberBar' ? 'm' : 'reg');
+            toast('⚡ 已一鍵帶入會員個資並鎖定唯讀', 'success');
+          } else if (act === 'logout') {
+            logoutMember();
+          }
+        };
+      });
+    });
+  }
+
+  function openMemberModal(mode = 'login') {
+    const modal = $('#memberModal');
+    if (!modal) return;
+    const mem = State.currentMember;
+    const isProfile = mode === 'profile' || Boolean(mem);
+    const isReg = !isProfile && mode === 'register';
+    $('#memberModalTabs').classList.toggle('hidden', isProfile);
+    $('#memberLoginForm').classList.toggle('hidden', isProfile || isReg);
+    $('#memberProfileForm').classList.toggle('hidden', !isProfile && !isReg);
+    $('#memberSnapshotNotice').classList.toggle('hidden', !isProfile);
+    $('#btnMemberLogout').classList.toggle('hidden', !isProfile);
+
+    if (!isProfile) {
+      $('#btnMemberTabLogin').className = `py-2 rounded-xl font-black ${!isReg ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}`;
+      $('#btnMemberTabRegister').className = `py-2 rounded-xl font-black ${isReg ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}`;
+    }
+
+    if (isProfile && mem) {
+      $('#memName').value = mem.name || '';
+      $('#memIdCard').value = String(mem.idCard || '').toUpperCase();
+      $('#memIdCard').readOnly = true;
+      $('#memGender').value = mem.gender || '';
+      setDobDropdowns('mem', mem.birthday || '');
+      $('#memPhone').value = mem.phone || '';
+      $('#memEmail').value = mem.email || '';
+      $('#memEmergName').value = mem.emergencyName || '';
+      $('#memEmergPhone').value = mem.emergencyPhone || '';
+      $('#memPass').value = '';
+      $('#memPassLabel').textContent = '修改密碼（留空維持原密碼）';
+      $('#btnMemberSave').textContent = '💾 儲存會員資料（不影響已報賽事）';
+    } else if (isReg) {
+      $('#memberProfileForm').reset();
+      $('#memIdCard').readOnly = false;
+      setDobDropdowns('mem', '');
+      $('#memPassLabel').textContent = '設定會員密碼 *';
+      $('#btnMemberSave').textContent = '💾 完成註冊並登入';
+    } else {
+      $('#memLoginId').value = '';
+      $('#memLoginPass').value = '';
+    }
+    modal.classList.remove('hidden');
+  }
+
+  function logoutMember() {
+    State.currentMember = null;
+    try { sessionStorage.removeItem('TUR_MEMBER_SESSION'); } catch (_) {}
+    setMemberLockState('reg', false);
+    setMemberLockState('m', false);
+    if ($('#memberModal')) $('#memberModal').classList.add('hidden');
+    renderNavAndHeader();
+    renderMemberRegBars();
+    toast('🚪 已登出會員帳號，表單已恢復手動填寫模式', 'info');
+  }
+
+  /* --------------------------------------------------------------------------
+   * View D: 晶片計時（雙軌入口：選手自助作業 / 作業人員登入 ＋ 晶片感應作業）
+   * -------------------------------------------------------------------------- */
+  function setTimingEntryMode(mode) {
+    State.timingEntryMode = mode === 'staff' ? 'staff' : 'self';
+    const isSelf = State.timingEntryMode === 'self';
+    if ($('#btnTimingModeSelf')) {
+      $('#btnTimingModeSelf').className = isSelf
+        ? 'p-3.5 rounded-2xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 text-left shadow-sm transition'
+        : 'p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-emerald-400 text-slate-800 text-left transition';
+    }
+    if ($('#btnTimingModeStaff')) {
+      $('#btnTimingModeStaff').className = !isSelf
+        ? 'p-3.5 rounded-2xl border-2 border-indigo-500 bg-indigo-50 text-indigo-950 text-left shadow-sm transition'
+        : 'p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-slate-800 text-left transition';
+    }
+    if ($('#timingSelfServicePanel')) $('#timingSelfServicePanel').classList.toggle('hidden', !isSelf);
+    if ($('#opInlineLoginCard')) $('#opInlineLoginCard').classList.toggle('hidden', isSelf);
+    saveNavState();
+  }
+
+  function setSelfServiceTab(tab) {
+    State.selfServiceTab = ['write', 'query', 'dnf'].includes(tab) ? tab : 'write';
+    $$('[data-self-tab]').forEach((b) => {
+      const act = b.dataset.selfTab === State.selfServiceTab;
+      b.className = `py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm transition ${act ? 'bg-emerald-600 text-white shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
+    });
+    if ($('#selfTabWrite')) $('#selfTabWrite').classList.toggle('hidden', State.selfServiceTab !== 'write');
+    if ($('#selfTabQuery')) $('#selfTabQuery').classList.toggle('hidden', State.selfServiceTab !== 'query');
+    if ($('#selfTabDnf')) $('#selfTabDnf').classList.toggle('hidden', State.selfServiceTab !== 'dnf');
+    saveNavState();
+  }
+
+  async function runSelfWriteAndCheckin(sim = false) {
+    const evId = $('#opInlineEventSelect')?.value || '';
+    const box = $('#selfWriteResult');
+    if (!evId) return toast('請先選擇場次', 'warn');
+    const name = ($('#selfWriteName')?.value || '').trim();
+    const idCard = ($('#selfWriteId')?.value || '').trim().toUpperCase();
+    if (!name || !idCard) return toast('請輸入姓名與身分證字號', 'warn');
+    if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
+
+    const target = State.participants.find((p) =>
+      p.eventId === evId &&
+      String(p.payStatus || '').toUpperCase() === 'PAID' &&
+      String(p.idCard || '').trim().toUpperCase() === idCard &&
+      String(p.name || '').trim() === name
+    );
+    if (!target) {
+      Feedback.error();
+      if (box) {
+        box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center';
+        box.textContent = '❌ 資料不符，請洽承辦單位。';
+        box.classList.remove('hidden');
+      }
+      return toast('資料不符，請洽承辦單位', 'error');
+    }
+
+    let uidVal = target.chipUid || '';
+    try {
+      if (sim) {
+        const res = await C.NFC.mockWriteChip({ name: target.name, idNumber: target.idCard });
+        uidVal = uidVal || res.nfcUid;
+      } else {
+        if (!('NDEFReader' in window)) return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬感應測試', 'warn');
+        toast('📡 請開啟手機 NFC 並將空白晶片卡緊貼背面感應區…', 'info');
+        await C.NFC.writeChip({ name: target.name, idNumber: target.idCard });
+        uidVal = uidVal || `SELF-NFC-${Date.now().toString(36).toUpperCase()}`;
+      }
+    } catch (err) {
+      Feedback.error();
+      return toast(`NFC 寫入失敗：${err.message}`, 'error');
+    }
+
+    target.chipUid = uidVal;
+    target.checkinStatus = 'checked_in';
+    await C.TurDB.put('participants', target);
+    await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' });
+    const hasChk = State.timingLogs.some((l) => l.eventId === evId && l.bibNumber === target.bibNumber && l.stationCode === 'CHECKIN' && l.isValid !== false);
+    if (!hasChk && target.bibNumber) {
+      const chkLog = {
+        logId: `LOG-${Date.now()}-${target.bibNumber}-SELFCHK`, eventId: evId, stationCode: 'CHECKIN',
+        bibNumber: target.bibNumber, idCardHash: await C.sha256Hex(target.idCard || ''),
+        sensedTime: C.formatDateTime(), lapCount: 0, operator: 'self_service',
+        source: sim ? 'self_sim' : 'self_nfc', isValid: true, note: '選手自助寫卡報到'
+      };
+      State.timingLogs.push(chkLog);
+      await C.TurDB.put('timingLogs', chkLog);
+      await enqueueSync('addTimingLog', chkLog, false);
+    }
+    rebuildIndices(evId);
+    Feedback.success();
+    const cat = State.categories.find((c) => c.catId === target.catId);
+    if (box) {
+      box.className = 'p-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 space-y-1';
+      box.innerHTML = `
+        <div class="font-black text-base text-emerald-800">✅ 資料正確，已完成自助報到！</div>
+        <div class="text-xs">選手姓名：<b>${C.escapeHtml(target.name)}</b></div>
+        <div class="text-xs">參賽組別：<b>${C.escapeHtml(cat?.name || '-')}</b></div>
+        <div class="text-xs mono">號碼布編號：<b class="text-lg text-indigo-700">${C.escapeHtml(target.bibNumber || '待配號')}</b></div>
+        <div class="text-[11px] text-emerald-700 mono">晶片已寫入並上傳資料庫（UID: ${C.escapeHtml(target.chipUid)}）</div>`;
+      box.classList.remove('hidden');
+    }
+    toast(`✅ 資料正確，已完成自助報到（${target.bibNumber} ${target.name}）`, 'success');
+  }
+
+  async function runSelfQueryChip(sim = false) {
+    const evId = $('#opInlineEventSelect')?.value || '';
+    const box = $('#selfQueryResult');
+    if (!evId) return toast('請先選擇場次', 'warn');
+    let matched = null;
+    let rawUid = '';
+    if (sim) {
+      matched = State.participants.find((p) => p.eventId === evId && String(p.payStatus).toUpperCase() === 'PAID' && p.chipUid)
+        || State.participants.find((p) => p.eventId === evId && String(p.payStatus).toUpperCase() === 'PAID');
+      rawUid = matched?.chipUid || 'SIM-NFC-QUERY';
+    } else {
+      if (!('NDEFReader' in window)) return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬讀卡查詢', 'warn');
+      try {
+        toast('📡 請將晶片卡貼近手機背面感應區…', 'info');
+        const tag = await C.NFC.readSingleTag();
+        rawUid = tag.nfcUid || '';
+        const idPart = String(tag.parsed?.idNumber || '').trim().toUpperCase();
+        matched = State.participants.find((p) =>
+          p.eventId === evId && String(p.payStatus).toUpperCase() === 'PAID' &&
+          ((idPart && String(p.idCard || '').toUpperCase() === idPart) || (rawUid && String(p.chipUid || '').toUpperCase() === rawUid))
+        );
+      } catch (err) {
+        Feedback.error();
+        return toast(`讀取晶片失敗：${err.message}`, 'error');
+      }
+    }
+    if (!box) return;
+    if (!matched) {
+      Feedback.error();
+      box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center';
+      box.textContent = '❌ 查無本場次對應晶片資料，請確認卡片或洽承辦單位。';
+    } else {
+      Feedback.success();
+      const cat = State.categories.find((c) => c.catId === matched.catId);
+      const chkTxt = matched.checkinStatus === 'checked_in' ? '✅ 已報到' : '⏳ 未報到';
+      const raceTxt = matched.raceStatus === 'dnf' ? '🛑 已棄賽 (DNF)' : (matched.raceStatus === 'finished' ? '🏁 已完賽' : '🏃 正常');
+      box.className = 'p-4 rounded-xl border-2 border-sky-500 bg-sky-50 text-sky-950 space-y-1';
+      box.innerHTML = `
+        <div class="font-black text-base text-sky-900">✅ 晶片驗證成功：本人參賽卡片</div>
+        <div class="text-xs">姓名：<b>${C.escapeHtml(matched.name)}</b>（身分證：${C.escapeHtml(C.maskIdCard(matched.idCard))}）</div>
+        <div class="text-xs">組別：<b>${C.escapeHtml(cat?.name || '-')}</b> ｜ 號碼布：<b class="mono text-indigo-700">${C.escapeHtml(matched.bibNumber || '-')}</b></div>
+        <div class="text-xs">目前狀態：<b>${chkTxt}</b> ｜ 賽道狀態：<b>${raceTxt}</b></div>`;
+    }
+    box.classList.remove('hidden');
+  }
+
+  async function runSelfDnf(useNfc = true) {
+    const evId = $('#opInlineEventSelect')?.value || '';
+    const box = $('#selfDnfResult');
+    if (!evId) return toast('請先選擇場次', 'warn');
+    const idCard = ($('#selfDnfId')?.value || '').trim().toUpperCase();
+    const note = ($('#selfDnfNote')?.value || '').trim();
+    if (!C.isValidIdCard10(idCard)) return toast('請輸入正確 10 碼身分證字號', 'error');
+
+    const target = State.participants.find((p) =>
+      p.eventId === evId &&
+      String(p.payStatus || '').toUpperCase() === 'PAID' &&
+      String(p.idCard || '').trim().toUpperCase() === idCard
+    );
+    if (!target) {
+      Feedback.error();
+      if (box) {
+        box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center';
+        box.textContent = '❌ 查無此身分證字號之本場次參賽紀錄。';
+        box.classList.remove('hidden');
+      }
+      return toast('查無本場參賽紀錄', 'error');
+    }
+
+    if (useNfc) {
+      if (!('NDEFReader' in window)) {
+        return toast('此手機不支援 Web NFC，請改按「🤝 無 NFC 代辦確認棄賽」或委託志工手機感應', 'warn');
+      }
+      try {
+        toast('📡 請將棄賽選手晶片卡貼近手機感應確認…', 'info');
+        const tag = await C.NFC.readSingleTag();
+        const tagId = String(tag.parsed?.idNumber || '').trim().toUpperCase();
+        const uidMatch = tag.nfcUid && target.chipUid && tag.nfcUid === target.chipUid;
+        if (tagId && tagId !== idCard && !uidMatch) {
+          Feedback.error();
+          return toast('❌ 感應的晶片與輸入之身分證字號不符，已攔截棄賽操作！', 'error');
+        }
+      } catch (err) {
+        Feedback.error();
+        return toast(`NFC 感應失敗：${err.message}`, 'error');
+      }
+    } else {
+      if (!confirm(`🛑 確認代辦回報棄賽 (DNF)？\n\n選手：${target.name}（號碼布 ${target.bibNumber || '-'}）\n回報後系統將即刻標示為 DNF（棄賽）並上傳通知大會。`)) return;
+    }
+
+    target.raceStatus = 'dnf';
+    const dnfRemark = `[自助棄賽 DNF ${C.formatDateTime().slice(11)}${note ? '：' + note : ''}]`;
+    target.remark = [target.remark, dnfRemark].filter(Boolean).join(' ');
+    await C.TurDB.put('participants', target);
+    await enqueueSync('updateParticipant', { participantId: target.participantId, raceStatus: 'dnf', remark: target.remark });
+    rebuildIndices(evId);
+    Feedback.warn();
+    if (box) {
+      box.className = 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 space-y-1';
+      box.innerHTML = `
+        <div class="font-black text-base text-rose-700">🛑 已完成賽道棄賽回報（DNF）</div>
+        <div class="text-xs">選手：<b>${C.escapeHtml(target.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(target.bibNumber || '-')}</b>）</div>
+        <div class="text-xs">系統已即刻更新賽道管制狀態為 <b>DNF（棄賽）</b>，請安全返回會場或於最近補給站等候接駁。</div>`;
+      box.classList.remove('hidden');
+    }
+    toast(`🛑 ${target.bibNumber || ''} ${target.name} 已標示為 DNF（棄賽）`, 'warn');
+  }
+
   function renderOpInlineStationGrid() {
     const evSel = $('#opInlineEventSelect');
     const grid = $('#opInlineStationGrid');
@@ -2567,9 +3062,9 @@
 
   function renderOperatorStation() {
     const isOp = State.currentUser?.role === 'operator';
-    const loginCard = $('#opInlineLoginCard');
+    const gateway = $('#timingEntryGateway');
     const dutyBox = $('#opDutyWorkspace');
-    if (loginCard) loginCard.classList.toggle('hidden', isOp);
+    if (gateway) gateway.classList.toggle('hidden', isOp);
     if (dutyBox) dutyBox.classList.toggle('hidden', !isOp);
     updateNetworkBadge();
 
@@ -2578,11 +3073,14 @@
       const unconfirmedCnt = State.events.filter((e) => e.status !== 'finished' && !C.isEventBibConfirmed(e)).length;
       const sel = $('#opInlineEventSelect');
       if (sel) {
-        const prev = sel.value;
+        const prev = sel.value || State.opEventId;
         sel.innerHTML = chipEvs.map((e) => `<option value="${e.eventId}">✅ ${C.escapeHtml(e.nameZh)} (${e.raceType === 'lap_timed' ? '繞圈賽' : '距離賽'})</option>`).join('')
           || '<option value="">目前無「已完成最終配號確認」之進行中活動</option>';
         if (prev && chipEvs.some((e) => e.eventId === prev)) sel.value = prev;
+        State.opEventId = sel.value || '';
       }
+      setTimingEntryMode(State.timingEntryMode || 'self');
+      setSelfServiceTab(State.selfServiceTab || 'write');
       const hintEl = $('#opInlinePickedHint');
       if (hintEl && !chipEvs.length) {
         hintEl.textContent = unconfirmedCnt > 0
@@ -2801,16 +3299,24 @@
     $('#writerLogBox').prepend(d);
   }
 
+  function setActiveWriterBtn(mode) {
+    const btnMap = { write: '#btnNfcWriteNtag', verify: '#btnNfcVerifyWrite', uid: '#btnNfcBindUid' };
+    $$('.nfc-action-btn').forEach((b) => b.classList.remove('nfc-btn-active'));
+    const target = btnMap[mode] ? $(btnMap[mode]) : null;
+    if (target) target.classList.add('nfc-btn-active');
+  }
+
   async function runChipWrite(mode, sim = false) {
+    setActiveWriterBtn(mode);
     const ev = State.events.find((e) => e.eventId === State.opEventId);
-    if (mode !== 'inspect' && ev && ev.status === 'finished') {
+    if (ev && ev.status === 'finished') {
       Feedback.error();
       return toast('🔒 階段 5 結案鎖定：本活動已結案，禁止寫入或異動晶片！', 'error');
     }
     const p = State.idxById.get(State.selectedWriterPid);
     const autoChk = Boolean($('#writerAutoCheckin')?.checked);
-    if (mode !== 'legacy' && mode !== 'inspect' && !p) return toast('請先從左側場次名單帶入一位選手', 'warn');
-    if (mode !== 'legacy' && mode !== 'inspect' && p && (String(p.payStatus).toUpperCase() !== 'PAID' || !p.bibNumber)) {
+    if (!p) return toast('請先從左側場次名單帶入一位選手', 'warn');
+    if (String(p.payStatus).toUpperCase() !== 'PAID' || !p.bibNumber) {
       Feedback.error();
       appendWriterLog(`🔴 [階段 2 繳費防呆攔截] ${p.name} 尚未繳費(PAID)或未配發號碼布，禁止發卡寫入晶片！`);
       return toast('🔒 階段 2 防呆管制：未繳費或未配號選手禁止寫入晶片！', 'error');
@@ -2840,32 +3346,7 @@
       renderOperatorStation();
     };
 
-    if (mode === 'inspect') {
-      if (sim) {
-        const target = (p && p.eventId === State.opEventId) ? p : State.participants.find((x) => x.eventId === State.opEventId && x.chipUid) || State.participants.find((x) => x.eventId === State.opEventId && x.payStatus === 'PAID');
-        if (!target) return toast('本場次尚無可模擬讀取之選手晶片', 'warn');
-        State.selectedWriterPid = target.participantId;
-        C.NFC.sound.beepSuccess();
-        showChipInspectResult(target, target.chipUid || 'SIM-UID-READ', `${target.name}|${target.idCard}`);
-        appendWriterLog(`🔍 [模擬讀取查看] ${target.bibNumber} ${target.name}｜UID=${target.chipUid || '未綁'}｜報到=${target.checkinStatus}`);
-        renderWriterSelected(); renderWriterList();
-        return;
-      }
-      try {
-        appendWriterLog('🔍 請將晶片貼近手機背面感應區進行讀取查看…');
-        const tag = await C.NFC.readSingleTag((step) => appendWriterLog(step));
-        const idPart = String(tag.parsed?.idNumber || '').toUpperCase();
-        const m = (idPart && State.idxByIdCard.get(idPart)) || (tag.nfcUid && State.idxByUid.get(tag.nfcUid));
-        if (m) { C.NFC.sound.beepSuccess(); State.selectedWriterPid = m.participantId; renderWriterSelected(); renderWriterList(); }
-        else C.NFC.sound.beepError();
-        showChipInspectResult(m, tag.nfcUid, tag.raw);
-        appendWriterLog(`🔍 [讀取查看] UID=${tag.nfcUid || '-'} NDEF="${C.maskNdefPayload(tag.raw)}" -> ${m ? `${m.bibNumber} ${m.name}` : '非本場卡片'}`);
-      } catch (err) { C.NFC.sound.beepError(); appendWriterLog(`🔴 讀取失敗：${err.message}`); toast(err.message, 'error'); }
-      return;
-    }
-
     if (mode === 'verify') {
-      if (!p) return toast('請先帶入選手再進行回讀驗證', 'warn');
       try {
         appendWriterLog(`✅ [回讀驗證] 請將剛寫入的晶片貼近背面（核對 ${p.name}）…`);
         const tag = await C.NFC.readSingleTag((step) => appendWriterLog(step));
@@ -2914,29 +3395,6 @@
           appendWriterLog(`🔗 UID 綁定成功：${tag.nfcUid}${autoChk ? '｜已同步報到' : ''}`);
           showChipInspectResult(p, tag.nfcUid, `${p.name}|${p.idCard}`);
         } catch (err) { C.NFC.sound.beepError(); appendWriterLog(`🔴 UID 綁定失敗：${err.message}`); toast(err.message, 'error'); }
-      }
-    } else if (mode === 'legacy') {
-      const sample = State.participants.find((x) => x.eventId === State.opEventId && String(x.payStatus).toUpperCase() === 'PAID');
-      if (sim && sample) {
-        C.NFC.sound.beepSuccess();
-        State.selectedWriterPid = sample.participantId;
-        if (autoChk) await applyPostWrite(sample, sample.chipUid);
-        renderWriterSelected();
-        showChipInspectResult(sample, sample.chipUid || 'LEGACY-CARD', `${sample.name}|${sample.idCard}`);
-        appendWriterLog(`♻️ [模擬舊晶片共用核准] 讀到 ${sample.name}|${C.maskIdCard(sample.idCard)} -> 本場已繳費 (${sample.bibNumber})${autoChk ? '｜已同步報到' : ''}`);
-      } else if (!sim) {
-        try {
-          appendWriterLog('♻️ 請貼近跑者既有共用晶片進行核准…');
-          const tag = await C.NFC.readSingleTag((step) => appendWriterLog(step));
-          const idPart = String(tag.parsed?.idNumber || '').toUpperCase();
-          const m = (idPart && State.idxByIdCard.get(idPart)) || (tag.nfcUid && State.idxByUid.get(tag.nfcUid));
-          if (m) {
-            C.NFC.sound.beepSuccess(); State.selectedWriterPid = m.participantId;
-            if (autoChk) await applyPostWrite(m, m.chipUid || tag.nfcUid);
-            showChipInspectResult(m, tag.nfcUid, tag.raw);
-            appendWriterLog(`♻️ 舊卡核准：${m.name} (${m.bibNumber})${autoChk ? '｜已同步報到' : ''}`);
-          } else { C.NFC.sound.beepError(); showChipInspectResult(null, tag.nfcUid, tag.raw); appendWriterLog(`🔴 非本場晶片攔截：${C.maskNdefPayload(tag.raw) || tag.nfcUid}`); }
-        } catch (err) { C.NFC.sound.beepError(); appendWriterLog(`🔴 舊卡讀取失敗：${err.message}`); toast(err.message, 'error'); }
       }
     }
   }
@@ -3000,6 +3458,12 @@
       Feedback.warn();
       banner.className = 'p-5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
       banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🟡 階段 4 防重覆衝線：此選手已完賽，保留首次衝線成績</div><div class="text-2xl font-black mono mt-1">${p.bibNumber} ${C.escapeHtml(p.name)}</div>`;
+      return;
+    }
+    if (String(p.raceStatus || '').toLowerCase() === 'dnf') {
+      Feedback.error();
+      banner.className = 'p-5 rounded-xl bg-orange-100 border-2 border-orange-500 text-center';
+      banner.innerHTML = `<div class="text-xs font-bold text-orange-800">🛑 此選手已回報棄賽（DNF）</div><div class="text-2xl font-black mono mt-1">${p.bibNumber} ${C.escapeHtml(p.name)}</div>`;
       return;
     }
     if (nowMs - (State.lastScanMap.get(key) || 0) < cooldownMs) {
@@ -3218,8 +3682,111 @@
     if ($('#btnGoHostOpsFromHome')) $('#btnGoHostOpsFromHome').onclick = () => switchView('host-ops');
     if ($('#btnGoScoresFromHome')) $('#btnGoScoresFromHome').onclick = () => switchView('scores');
 
-    // 三、晶片計時頁籤內建三步驟登錄表單
-    if ($('#opInlineEventSelect')) $('#opInlineEventSelect').onchange = renderOpInlineStationGrid;
+    // 會員登入 / 註冊 / 會員中心 Modal 綁定
+    initDobDropdowns('#regBirthYear', '#regBirthMonth', '#regBirthDay', '#regBirthday', validateRegForm);
+    initDobDropdowns('#mBirthYear', '#mBirthMonth', '#mBirthDay', '#mBirthday', renderMultiSummaryAndValidate);
+    initDobDropdowns('#memBirthYear', '#memBirthMonth', '#memBirthDay', '#memBirthday');
+
+    if ($('#btnOpenMemberModal')) $('#btnOpenMemberModal').onclick = () => openMemberModal(State.currentMember ? 'profile' : 'login');
+    if ($('#btnCloseMemberModal')) $('#btnCloseMemberModal').onclick = () => $('#memberModal').classList.add('hidden');
+    if ($('#btnMemberTabLogin')) $('#btnMemberTabLogin').onclick = () => openMemberModal('login');
+    if ($('#btnMemberTabRegister')) $('#btnMemberTabRegister').onclick = () => openMemberModal('register');
+    if ($('#btnMemberLogout')) $('#btnMemberLogout').onclick = logoutMember;
+
+    if ($('#memberLoginForm')) {
+      $('#memberLoginForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const idCard = ($('#memLoginId')?.value || '').trim().toUpperCase();
+        const pw = ($('#memLoginPass')?.value || '').trim();
+        if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
+        const pwHash = await C.sha256Hex(pw);
+        const found = (State.members || []).find((m) =>
+          String(m.idCard || '').trim().toUpperCase() === idCard &&
+          (String(m.passwordHash) === pw || String(m.passwordHash) === pwHash)
+        );
+        if (!found) return toast('身分證字號或會員密碼錯誤', 'error');
+        State.currentMember = found;
+        try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: found.memberId })); } catch (_) {}
+        $('#memberModal').classList.add('hidden');
+        renderNavAndHeader();
+        renderMemberRegBars();
+        if (State.activeView === 'public-register') applyMemberToRegForm(found, 'reg');
+        else if (State.activeView === 'public-multi') applyMemberToRegForm(found, 'm');
+        toast(`✅ 歡迎回來，${found.name}！已啟用一鍵帶入報名`, 'success');
+      };
+    }
+
+    if ($('#memberProfileForm')) {
+      $('#memberProfileForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const name = ($('#memName')?.value || '').trim();
+        const idCard = ($('#memIdCard')?.value || '').trim().toUpperCase();
+        const gender = ($('#memGender')?.value || '').trim();
+        const birthday = ($('#memBirthday')?.value || '').trim();
+        const phone = ($('#memPhone')?.value || '').trim();
+        const email = ($('#memEmail')?.value || '').trim();
+        const emergName = ($('#memEmergName')?.value || '').trim();
+        const emergPhone = ($('#memEmergPhone')?.value || '').trim();
+        const rawPw = ($('#memPass')?.value || '').trim();
+        if (name.length < 2) return toast('請輸入真實姓名', 'error');
+        if (!C.isValidIdCard10(idCard)) return toast('身分證字號強制限制 10 碼大寫英數字', 'error');
+        if (!gender) return toast('請選擇性別', 'error');
+        if (!birthday) return toast('請以年/月/日下拉選取出生年月日', 'error');
+        if (!/^09\d{8}$/.test(phone)) return toast('手機號碼須為 09 開頭 10 碼', 'error');
+        if (!emergName || emergName === name) return toast('請填寫緊急聯絡人（不可同本人）', 'error');
+        if (!/^0\d{8,9}$/.test(emergPhone) || emergPhone === phone) return toast('請填寫有效緊急聯絡電話（不可同本人）', 'error');
+
+        const isEdit = Boolean(State.currentMember);
+        if (!isEdit && rawPw.length < 4) return toast('請設定至少 4 碼會員密碼', 'error');
+        if (!isEdit && State.members.some((m) => String(m.idCard || '').toUpperCase() === idCard)) {
+          return toast('此身分證字號已註冊過會員，請直接切換至「會員登入」', 'warn');
+        }
+        const nowStr = C.formatDateTime();
+        const pwHash = rawPw ? await C.sha256Hex(rawPw) : State.currentMember.passwordHash;
+        const memberRec = isEdit
+          ? {
+            ...State.currentMember,
+            name, gender, birthday, phone, email, emergencyName: emergName, emergencyPhone: emergPhone,
+            passwordHash: pwHash, updatedAt: nowStr
+          }
+          : {
+            memberId: `MEM-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+            name, idCard, gender, birthday, phone, email, nationality: 'TWN', diet: '葷',
+            emergencyName: emergName, emergencyPhone: emergPhone,
+            passwordHash: pwHash, createdAt: nowStr, updatedAt: nowStr
+          };
+
+        const idx = State.members.findIndex((m) => m.memberId === memberRec.memberId);
+        if (idx >= 0) State.members[idx] = memberRec;
+        else State.members.push(memberRec);
+        await C.TurDB.put('members', memberRec);
+        await enqueueSync('saveMember', { member: memberRec });
+        State.currentMember = memberRec;
+        try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: memberRec.memberId })); } catch (_) {}
+        $('#memberModal').classList.add('hidden');
+        renderNavAndHeader();
+        renderMemberRegBars();
+        if (State.activeView === 'public-register') applyMemberToRegForm(memberRec, 'reg');
+        else if (State.activeView === 'public-multi') applyMemberToRegForm(memberRec, 'm');
+        toast(isEdit ? '✅ 已更新會員中心個資（已報名歷史賽事快照不受影響）' : `🎉 歡迎加入會員，${memberRec.name}！`, 'success');
+      };
+    }
+
+    // 雙軌晶片計時入口：選手自助作業 vs 作業人員登入
+    if ($('#btnTimingModeSelf')) $('#btnTimingModeSelf').onclick = () => setTimingEntryMode('self');
+    if ($('#btnTimingModeStaff')) $('#btnTimingModeStaff').onclick = () => setTimingEntryMode('staff');
+    $$('[data-self-tab]').forEach((b) => { b.onclick = () => setSelfServiceTab(b.dataset.selfTab); });
+    if ($('#btnSelfNfcWrite')) $('#btnSelfNfcWrite').onclick = () => runSelfWriteAndCheckin(false);
+    if ($('#btnSelfSimWrite')) $('#btnSelfSimWrite').onclick = () => runSelfWriteAndCheckin(true);
+    if ($('#btnSelfNfcQuery')) $('#btnSelfNfcQuery').onclick = () => runSelfQueryChip(false);
+    if ($('#btnSelfSimQuery')) $('#btnSelfSimQuery').onclick = () => runSelfQueryChip(true);
+    if ($('#btnSelfNfcDnf')) $('#btnSelfNfcDnf').onclick = () => runSelfDnf(true);
+    if ($('#btnSelfManualDnf')) $('#btnSelfManualDnf').onclick = () => runSelfDnf(false);
+    if ($('#opInlineEventSelect')) $('#opInlineEventSelect').onchange = () => {
+      State.opEventId = $('#opInlineEventSelect').value || '';
+      saveNavState();
+      renderOpInlineStationGrid();
+    };
     if ($('#opInlineLoginForm')) {
       $('#opInlineLoginForm').onsubmit = (e) => {
         e.preventDefault();
@@ -3335,6 +3902,7 @@
       if (!isLeader && State.groupCart[0]?.email) res.runner.email = State.groupCart[0].email;
       State.groupCart.push(res.runner);
       renderGroupCart();
+      setMemberLockState('reg', false);
       $('#regName').value = ''; $('#regIdCard').value = ''; $('#regPhone').value = '';
       validateRegForm();
       toast(isLeader
@@ -3353,15 +3921,16 @@
       const res = validateRegForm();
       if (!res.isValid) return toast('尚有必填欄位未填寫或格式有誤，請檢查紅框提示', 'error');
       await commitRunners([res.runner]);
-      $('#regName').value = ''; $('#regIdCard').value = ''; $('#regConsent').checked = false;
+      if (!State.currentMember) { $('#regName').value = ''; $('#regIdCard').value = ''; }
+      $('#regConsent').checked = false;
       validateRegForm();
     };
     $('#btnSubmitGroup').onclick = async () => {
       if (State.groupCart.length < 2) return toast('團體報名至少須 2 位成員（第 1 位團長 ＋ 至少 1 位組員），單人請改用個人報名', 'warn');
       const payMethod = getSelectedPayMethod();
       const uLast5 = String($('#groupUnifiedLast5')?.value || '').trim();
-      if (payMethod === 'MANUAL_ATM' && uLast5 && !/^\d{5}$/.test(uLast5)) {
-        return toast('整團統一匯款末五碼限 5 位純數字（亦可留空，匯款後由團長登入補填）', 'error');
+      if (payMethod === 'MANUAL_ATM' && !/^\d{5}$/.test(uLast5)) {
+        return toast('🏦 銀行轉帳必填「整團匯款末五碼」（5 位純數字）', 'error');
       }
       await commitRunners([...State.groupCart]);
       State.groupCart = [];
@@ -3733,11 +4302,14 @@
     $('#btnZ1BackToLobby').onclick = () => {
       if (C.NFC?.isScanning) C.NFC.stopScanning();
       State.z1ViewMode = 'lobby';
+      saveNavState();
       Z.renderZone1(AppBridge);
     };
-    $('#z1EventSelect').onchange = (e) => { State.z1EventId = e.target.value; State.z1ViewMode = 'detail'; Z.renderZone1(AppBridge); };
+    $('#z1EventSelect').onchange = (e) => { State.z1EventId = e.target.value; State.z1ViewMode = 'detail'; saveNavState(); Z.renderZone1(AppBridge); };
     $$('[data-z1tab]').forEach((b) => {
       b.onclick = () => {
+        State.z1ActiveTab = b.dataset.z1tab;
+        saveNavState();
         $$('[data-z1tab]').forEach((x) => x.classList.remove('active'));
         b.classList.add('active');
         $$('.z1-panel').forEach((p) => p.classList.add('hidden'));
@@ -3758,6 +4330,7 @@
       const isPayuni = Boolean(C.PAYUNi_FEATURE_ENABLED && pm === 'ONLINE_PAYUNi');
       $('#newEvPayMode').value = isPayuni ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
       $('#btnNewEvPayManual').className = `p-3 rounded-xl border-2 text-left transition ${!isPayuni ? 'border-amber-500 bg-amber-50' : 'border-slate-200 bg-white hover:border-amber-400'}`;
+      if ($('#newEvBankFields')) $('#newEvBankFields').classList.toggle('hidden', isPayuni);
       if (!C.PAYUNi_FEATURE_ENABLED) {
         $('#btnNewEvPayPayuni').disabled = true;
         $('#btnNewEvPayPayuni').className = 'p-3 rounded-xl border-2 border-slate-200 bg-slate-100 text-slate-400 text-left opacity-60 cursor-not-allowed';
@@ -3766,21 +4339,30 @@
         $('#btnNewEvPayPayuni').className = `p-3 rounded-xl border-2 text-left transition ${isPayuni ? 'border-emerald-600 bg-emerald-50' : 'border-slate-200 bg-white hover:border-emerald-400'}`;
       }
     };
+    const syncNewEvEarlyBirdUI = (checked) => {
+      $('#newEvEarlyBirdFields').classList.toggle('hidden', !checked);
+      if ($('#newEvEarlyBirdEnd')) $('#newEvEarlyBirdEnd').disabled = !checked;
+      if ($('#newEvEarlyBirdFee')) $('#newEvEarlyBirdFee').disabled = !checked;
+    };
     $('#btnNewEvDistance').onclick = () => setNewEventRaceType('distance');
     $('#btnNewEvLap').onclick = () => setNewEventRaceType('lap_timed');
     $('#btnNewEvPayManual').onclick = () => setNewEventPayMode('MANUAL_ATM');
     $('#btnNewEvPayPayuni').onclick = () => {
-      if (!C.PAYUNi_FEATURE_ENABLED) return toast('🔒 目前尚未開通線上金流，預設鎖定實體銀行轉帳', 'warn');
+      if (!C.PAYUNi_FEATURE_ENABLED) return toast('🔒 線上金流尚未開放，預設使用銀行轉帳', 'warn');
       setNewEventPayMode('ONLINE_PAYUNi');
     };
-    $('#newEvEarlyBird').onchange = (e) => $('#newEvEarlyBirdFields').classList.toggle('hidden', !e.target.checked);
+    $('#newEvEarlyBird').onchange = (e) => syncNewEvEarlyBirdUI(e.target.checked);
     $('#btnCloseNewEvent').onclick = () => $('#newEventModal').classList.add('hidden');
     $('#btnCancelNewEvent').onclick = () => $('#newEventModal').classList.add('hidden');
     $('#btnZ1NewEvent').onclick = () => {
       $('#newEvNameZh').value = '';
       $('#newEvCatWarrior800').checked = false;
-      $('#newEvEarlyBird').checked = true;
-      $('#newEvEarlyBirdFields').classList.remove('hidden');
+      $('#newEvEarlyBird').checked = false;
+      syncNewEvEarlyBirdUI(false);
+      if ($('#newEvBankCode')) $('#newEvBankCode').value = getConfigVal('bankCode', '004');
+      if ($('#newEvBankName')) $('#newEvBankName').value = getConfigVal('bankName', '台灣銀行');
+      if ($('#newEvBankAccount')) $('#newEvBankAccount').value = getConfigVal('bankAccount', '');
+      if ($('#newEvBankAccountName')) $('#newEvBankAccountName').value = getConfigVal('bankAccountName', '');
       $('#newEvAddonChip').checked = false;
       $('#newEvAddonChipPrice').value = '';
       $('#newEvAddonLodging').checked = false;
@@ -3800,15 +4382,39 @@
       const raceType = $('#newEvRaceType').value === 'lap_timed' ? 'lap_timed' : 'distance';
       const payMode = (C.PAYUNi_FEATURE_ENABLED && $('#newEvPayMode').value === 'ONLINE_PAYUNi') ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
       const rawStart = ($('#newEvRaceStart')?.value || '').trim();
-      if (!rawStart) return toast('請設定活動起跑日期與時間', 'warn');
+      const rawRegStart = ($('#newEvRegStart')?.value || '').trim();
+      const rawRegEnd = ($('#newEvRegEnd')?.value || '').trim();
+      const ebOn = Boolean($('#newEvEarlyBird')?.checked);
+      const rawEbEnd = ebOn ? ($('#newEvEarlyBirdEnd')?.value || '').trim() : '';
+
+      const chain = C.validateEventDateChain({
+        regStart: rawRegStart, regEnd: rawRegEnd, raceStart: rawStart,
+        earlyBirdEnabled: ebOn, earlyBirdEnd: rawEbEnd
+      });
+      if (!chain.ok) return toast(`🔒 時間鏈防呆：${chain.reason}`, 'error');
+
+      const bankAccount = ($('#newEvBankAccount')?.value || '').trim();
+      if (payMode === 'MANUAL_ATM' && !bankAccount) {
+        return toast('🏦 銀行轉帳模式必填「指定匯款帳號」', 'error');
+      }
+
       const raceStartNorm = rawStart.replace('T', ' ') + (rawStart.length === 16 ? ':00' : '');
       const isLap = raceType === 'lap_timed';
-      const ebOn = Boolean($('#newEvEarlyBird')?.checked);
-      const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd($('#newEvEarlyBirdEnd')?.value || '') : '';
-      if (ebOn && !ebEndNorm) return toast('啟用早鳥優惠價時，請設定早鳥截止日期與時間', 'warn');
+      const baseFee = isLap ? 2200 : 1800;
+      const rawEbFee = ebOn ? Math.max(0, Number($('#newEvEarlyBirdFee')?.value || 0)) : 0;
+      if (ebOn && (!rawEbFee || rawEbFee <= 0 || rawEbFee >= baseFee)) {
+        return toast(`🐤 啟用早鳥價時，早鳥金額為必填且須小於一般費用 NT$${baseFee}`, 'error');
+      }
+      const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd(rawEbEnd) : '';
       const newSchema = C.defaultFormSchema(payMode);
       newSchema.earlyBirdEnabled = ebOn;
       newSchema.earlyBirdEnd = ebEndNorm;
+      newSchema.bankInfo = {
+        bankCode: ($('#newEvBankCode')?.value || '').trim(),
+        bankName: ($('#newEvBankName')?.value || '').trim(),
+        bankAccount,
+        bankAccountName: ($('#newEvBankAccountName')?.value || '').trim()
+      };
       newSchema.addons = [
         { code: 'chip_buy', name: '晶片採購', price: Math.max(0, Number($('#newEvAddonChipPrice')?.value || 0)), enabled: Boolean($('#newEvAddonChip')?.checked) },
         { code: 'lodging', name: '住宿預訂價', price: Math.max(0, Number($('#newEvAddonLodgingPrice')?.value || 0)), enabled: Boolean($('#newEvAddonLodging')?.checked) },
@@ -3816,25 +4422,24 @@
       ];
       newSchema.customFields = $('#newEvAddonNote')?.checked ? [{ ...C.DEFAULT_ADDONS_NOTE_FIELD }] : [];
       const evId = `TUR-${Date.now().toString().slice(-6)}`;
-      const lapDist = isLap ? Math.max(0.1, Number($('#newEvLapKm').value || 1.0)) : 0;
+      const lapDist = isLap ? 1.0 : 0;
       const ev = {
         eventId: evId, ownerUsername: State.currentUser.username, nameZh, nameEn: C.zhToEnEventName(nameZh),
         organizerZh: $('#newEvOrganizer').value.trim() || 'TUR 台灣超馬協會', organizerEn: 'TUR',
         location: '', raceType,
         lapDistanceKm: lapDist, debounceSeconds: 15, status: 'open',
-        regStart: C.formatDateTime(), regEnd: '2026-12-31 23:59:59', raceStart: raceStartNorm, maxQuota: 500,
+        regStart: `${chain.regStart} 00:00:00`, regEnd: `${chain.regEnd} 23:59:59`, raceStart: raceStartNorm, maxQuota: 500,
         bannerUrl: isLap ? 'dyn-track' : 'dyn-road',
         brochureText: '',
         formSchemaJson: JSON.stringify(newSchema), certConfigJson: JSON.stringify(C.defaultCertConfig())
       };
       const isW800Cat = Boolean($('#newEvCatWarrior800')?.checked);
-      const baseFee = isLap ? 2200 : 1800;
-      const rawEbFee = ebOn ? Math.max(0, Number($('#newEvEarlyBirdFee')?.value || 0)) : 0;
-      const validEbFee = (rawEbFee > 0 && rawEbFee < baseFee) ? rawEbFee : 0;
+      const validEbFee = (ebOn && rawEbFee > 0 && rawEbFee < baseFee) ? rawEbFee : 0;
+      const distKmInput = Math.max(0.001, Number(Number($('#newEvDistKm').value || 42.195).toFixed(3)));
       const cat = isLap
-        ? { catId: `CAT-${evId}`, eventId: evId, name: $('#newEvLapCatName').value.trim() || '12H 繞圈組', distanceKm: lapDist, timeLimitHours: Number($('#newEvLapHrs').value || 12), fee: baseFee, earlyBirdFee: validEbFee, bibPrefix: 'L', bibStartNum: '001', quota: 300, customRaceStart: '', isWarrior800: isW800Cat }
-        : { catId: `CAT-${evId}`, eventId: evId, name: $('#newEvDistCatName').value.trim() || '50K 超馬組', distanceKm: Number($('#newEvDistKm').value || 50), timeLimitHours: Number($('#newEvDistHrs').value || 8), fee: baseFee, earlyBirdFee: validEbFee, bibPrefix: 'A', bibStartNum: '001', quota: 300, customRaceStart: '', isWarrior800: isW800Cat };
-      const distKm = Number(cat.distanceKm || 50);
+        ? { catId: `CAT-${evId}`, eventId: evId, name: $('#newEvLapCatName').value.trim() || '12H 繞圈計時組', distanceKm: 0, timeLimitHours: Math.max(0.5, Number($('#newEvLapHrs').value || 12)), fee: baseFee, earlyBirdFee: validEbFee, bibPrefix: 'L', bibStartNum: '001', quota: 300, customRaceStart: '', isWarrior800: isW800Cat }
+        : { catId: `CAT-${evId}`, eventId: evId, name: $('#newEvDistCatName').value.trim() || '42.195K 全馬組', distanceKm: distKmInput, timeLimitHours: Math.max(0.5, Number($('#newEvDistHrs').value || 8)), fee: baseFee, earlyBirdFee: validEbFee, bibPrefix: 'A', bibStartNum: '001', quota: 300, customRaceStart: '', isWarrior800: isW800Cat };
+      const distKm = Number(cat.distanceKm || 42.195);
       const sts = isLap
         ? [
           { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
@@ -3842,7 +4447,7 @@
         ]
         : [
           { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((distKm / 2).toFixed(1)), stationType: 'checkpoint', orderIndex: 1 },
+          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((distKm / 2).toFixed(3)), stationType: 'checkpoint', orderIndex: 1 },
           { stationId: `ST-${evId}-2`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: distKm, stationType: 'finish', orderIndex: 2 }
         ];
       State.events.push(ev); State.categories.push(cat); State.stations.push(...sts);
@@ -3884,13 +4489,9 @@
     $('#btnNfcWriteNtag').onclick = () => runChipWrite('write', false);
     if ($('#btnNfcVerifyWrite')) $('#btnNfcVerifyWrite').onclick = () => runChipWrite('verify', false);
     $('#btnNfcBindUid').onclick = () => runChipWrite('uid', false);
-    $('#btnNfcReadLegacy').onclick = () => runChipWrite('legacy', false);
-    $('#btnNfcReadInspect').onclick = () => runChipWrite('inspect', false);
-    $('#btnSimWriteNtag').onclick = () => runChipWrite('write', true);
-    $('#btnSimBindUid').onclick = () => runChipWrite('uid', true);
-    $('#btnSimReadLegacy').onclick = () => runChipWrite('legacy', true);
-    $('#btnSimReadInspect').onclick = () => runChipWrite('inspect', true);
-    $('#btnSimInvalidCard').onclick = () => { Feedback.error(); showChipInspectResult(null, 'INVALID-CARD', 'UNKNOWN'); appendWriterLog('🔴 [模擬異常卡] 非本場晶片已攔截！'); };
+    if ($('#btnSimWriteNtag')) $('#btnSimWriteNtag').onclick = () => runChipWrite('write', true);
+    if ($('#btnSimBindUid')) $('#btnSimBindUid').onclick = () => runChipWrite('uid', true);
+    if ($('#btnSimInvalidCard')) $('#btnSimInvalidCard').onclick = () => { Feedback.error(); showChipInspectResult(null, 'INVALID-CARD', 'UNKNOWN'); appendWriterLog('🔴 [模擬異常卡] 非本場晶片已攔截！'); };
 
     $('#manualScanForm').onsubmit = async (e) => {
       e.preventDefault();
@@ -3921,6 +4522,7 @@
         C.NFC.stopScanning();
         State.nfcScanning = false;
         $('#btnToggleNfcScan').textContent = '📡 啟動 NFC';
+        $('#btnToggleNfcScan').classList.remove('nfc-btn-active');
         return;
       }
       try {
@@ -3933,9 +4535,11 @@
         );
         State.nfcScanning = true;
         $('#btnToggleNfcScan').textContent = '🟢 NFC 感應中（點擊停止）';
+        $('#btnToggleNfcScan').classList.add('nfc-btn-active');
         toast('📡 已啟動實體 NFC 感應', 'success');
       } catch (err) {
         State.nfcScanning = false;
+        $('#btnToggleNfcScan').classList.remove('nfc-btn-active');
         toast(err.message, 'warn');
       }
     };
@@ -3970,7 +4574,7 @@
     State, toast, enqueueSync, syncPushNow, syncPullFromGas, syncBidirectional,
     syncPullOnlyFromCloud, syncForcePushAllToCloud, setSyncMode, buildConfigJsContent,
     updateNetworkBadge, autoAssignBibsForEvent, reassignAllBibsForEvent, confirmFinalBibsForEvent, unlockBibConfirmation,
-    rebuildIndices, renderAll, switchView, openLoginModal
+    rebuildIndices, renderAll, switchView, openLoginModal, saveNavState, isActiveDuplicateIdCard
   };
 
   /* --------------------------------------------------------------------------
@@ -3978,9 +4582,9 @@
    * -------------------------------------------------------------------------- */
   async function init() {
     await C.TurDB.open();
-    const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'users', 'globalConfig', 'syncQueue'];
+    const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'syncQueue'];
     const loaded = await Promise.all(stores.map((s) => C.TurDB.getAll(s)));
-    stores.forEach((s, i) => { State[s] = loaded[i]; });
+    stores.forEach((s, i) => { State[s] = loaded[i] || []; });
     State.events = (State.events || []).map((e) => C.normalizeEventData({ ...e }));
 
     const oldSeedIds = new Set(['TUR-20260001', 'TUR-20260002', 'TUR-20260003', 'TUR-20260004', 'TUR-20260005', 'TUR-FIN-001', 'TUR-FIN-002', 'TUR-FIN-003', 'TUR-F24-001']);
@@ -3989,7 +4593,6 @@
       (State.globalConfig || []).some((g) => g.configKey === 'platformInitialized' && String(g.configValue) === '1');
 
     if (isCleanInitialized) {
-      // 已主動清空重建：維持乾淨 0 場狀態，絕不自動回填舊示範資料，僅保底確保基礎管理帳號存在
       if (!State.users.length) {
         State.users = C.buildCleanBaseUsers();
         await C.TurDB.clearAndFill('users', State.users);
@@ -4004,7 +4607,7 @@
       }
     }
 
-    // 僅允許同一分頁 sessionStorage 還原工作階段（關閉分頁即自動登出）
+    // 還原工作人員 sessionStorage
     try {
       const savedSess = JSON.parse(sessionStorage.getItem('TUR_V3_SESSION') || 'null');
       if (savedSess && savedSess.username) {
@@ -4022,15 +4625,73 @@
       }
     } catch (_) {}
 
+    // 還原會員 sessionStorage
+    try {
+      const savedMem = JSON.parse(sessionStorage.getItem('TUR_MEMBER_SESSION') || 'null');
+      if (savedMem && savedMem.memberId) {
+        const foundMem = State.members.find((m) => m.memberId === savedMem.memberId);
+        if (foundMem) State.currentMember = foundMem;
+      }
+    } catch (_) {}
+
+    // 網頁重整狀態保存（State Preservation）：先還原 LocalStorage 保存狀態，再套用 URL Hash
+    const restoreSavedNavState = () => {
+      if (State.currentUser?.role === 'operator') return;
+      try {
+        const saved = JSON.parse(localStorage.getItem('TUR_NAV_STATE') || 'null');
+        if (!saved || !saved.activeView) return;
+        const role = State.currentUser?.role || 'public';
+        const allowedPublic = ['portal-home', 'public-home', 'public-register', 'public-multi', 'public-lookup', 'scores', 'operator-station'];
+        const allowedOrg = [...allowedPublic, 'host-ops', 'zone1', 'zone2', 'zone5'];
+        const allowedSuper = [...allowedOrg, 'zone3', 'zone4'];
+        const allowList = role === 'super_admin' ? allowedSuper : (role === 'organizer' ? allowedOrg : allowedPublic);
+        if (saved.scoreSubTab) State.scoreSubTab = saved.scoreSubTab;
+        if (saved.hostSubTab) State.hostSubTab = saved.hostSubTab;
+        if (saved.hostReconEventId) State.hostReconEventId = saved.hostReconEventId;
+        if (saved.regEventId && State.events.some((e) => e.eventId === saved.regEventId)) State.regEventId = saved.regEventId;
+        if (saved.regMode) State.regMode = saved.regMode;
+        if (saved.z1EventId && State.events.some((e) => e.eventId === saved.z1EventId)) State.z1EventId = saved.z1EventId;
+        if (saved.z1ViewMode) State.z1ViewMode = saved.z1ViewMode;
+        if (saved.z1ActiveTab) State.z1ActiveTab = saved.z1ActiveTab;
+        if (saved.z2EventId && State.events.some((e) => e.eventId === saved.z2EventId)) State.z2EventId = saved.z2EventId;
+        if (saved.opEventId) State.opEventId = saved.opEventId;
+        if (saved.timingEntryMode) State.timingEntryMode = saved.timingEntryMode;
+        if (saved.selfServiceTab) State.selfServiceTab = saved.selfServiceTab;
+        if (allowList.includes(saved.activeView)) {
+          State.activeView = saved.activeView;
+        }
+      } catch (_) {}
+    };
+    restoreSavedNavState();
+
     const applyHashRoute = () => {
-      const h = String(location.hash || '').replace(/^#/, '').toLowerCase();
-      if (h === 'lookup') State.activeView = 'public-lookup';
-      else if (h === 'scores' || h.startsWith('scores/')) {
-        const sub = h.split('/')[1] || 'live';
+      const rawH = String(location.hash || '').replace(/^#/, '');
+      if (!rawH) return;
+      const parts = rawH.split('/');
+      const head = parts[0].toLowerCase();
+      if (head === 'lookup' || head === 'public-lookup') State.activeView = 'public-lookup';
+      else if (head === 'public-home') State.activeView = 'public-home';
+      else if (head === 'public-multi') State.activeView = 'public-multi';
+      else if (head === 'public-register') {
+        if (parts[1] && State.events.some((e) => e.eventId === parts[1])) State.regEventId = parts[1];
+        State.activeView = 'public-register';
+      } else if (head === 'scores') {
+        const sub = (parts[1] || 'live').toLowerCase();
         State.scoreSubTab = ['live', 'history', 'warriors', 'cert'].includes(sub) ? sub : 'live';
         State.activeView = 'scores';
-      } else if (h === 'timing') State.activeView = 'operator-station';
-      else if (h === 'host') State.activeView = 'host-ops';
+      } else if (head === 'timing' || head === 'operator-station') {
+        State.activeView = 'operator-station';
+      } else if (head === 'host' || head === 'host-ops') {
+        if (parts[1]) State.hostSubTab = parts[1];
+        State.activeView = 'host-ops';
+      } else if (['zone1', 'zone2', 'zone3', 'zone4', 'zone5'].includes(head) && State.currentUser?.role !== 'public') {
+        if (head === 'zone1' && parts[1] && State.events.some((e) => e.eventId === parts[1])) {
+          State.z1EventId = parts[1];
+          State.z1ViewMode = 'detail';
+          if (parts[2]) State.z1ActiveTab = parts[2];
+        }
+        State.activeView = head;
+      }
     };
     applyHashRoute();
     window.addEventListener('hashchange', () => { applyHashRoute(); switchView(State.activeView); });
@@ -4039,10 +4700,14 @@
     bindEvents();
     updatePayMethodUI();
     switchView(State.activeView);
+    // 若還原至專區 1 細部管理之指定子頁籤，自動切換至原編輯頁籤
+    if (State.activeView === 'zone1' && State.z1ViewMode === 'detail' && State.z1ActiveTab) {
+      const tabBtn = $(`[data-z1tab="${State.z1ActiveTab}"]`);
+      if (tabBtn) tabBtn.click();
+    }
 
-    // 註冊 PWA Service Worker（僅在 http/https 下啟用，不干擾本機 file:// 開啟）
     if ('serviceWorker' in navigator && /^https?:/i.test(location.protocol)) {
-      navigator.serviceWorker.register('./sw.js?v=6.2').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=6.3').catch(() => {});
     }
 
     // 僅在 🌐 雲端連線模式且連網已綁定 GAS 時，背景自動同步雲端最新資料（單機離線模式絕不自動請求）
