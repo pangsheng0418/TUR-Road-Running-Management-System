@@ -1919,18 +1919,32 @@
         await C.TurDB.remove('participants', pid);
         const staleQids = [];
         for (const q of (App.State.syncQueue || [])) {
-          if (q.action === 'updateParticipant' && q.payload?.participantId === pid) staleQids.push(q.qid);
-          if (q.action === 'registerRunner' && Array.isArray(q.payload?.runners) && q.payload.runners.length === 1 && q.payload.runners[0]?.participantId === pid) staleQids.push(q.qid);
+          if (q.action === 'updateParticipant' && q.payload?.participantId === pid) {
+            staleQids.push(q.qid);
+          } else if (q.action === 'registerRunner' && Array.isArray(q.payload?.runners)) {
+            const remaining = q.payload.runners.filter((r) => r && r.participantId !== pid);
+            if (remaining.length === 0) {
+              staleQids.push(q.qid);
+            } else if (remaining.length !== q.payload.runners.length) {
+              q.payload.runners = remaining;
+              await C.TurDB.put('syncQueue', q);
+            }
+          }
         }
         for (const qid of staleQids) {
           await C.TurDB.remove('syncQueue', qid);
           App.State.syncQueue = App.State.syncQueue.filter((x) => x.qid !== qid);
         }
-        await App.enqueueSync('deleteParticipant', { participantId: pid });
+        await App.enqueueSync('deleteParticipant', { participantId: pid }, true);
+        let cloudNote = '';
+        if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine && App.syncPushNow) {
+          const syncRes = await App.syncPushNow(true);
+          cloudNote = syncRes && syncRes.ok ? '（☁️ 雲端試算表已同步刪除）' : '（⚠️ 雲端待同步刪除）';
+        }
         z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
         App.rebuildIndices(ev.eventId);
         App.renderAll();
-        App.toast(`🗑️ 已刪除選手 ${target.name}（已自有效唯一鍵池移除，可重新報名）`, 'warn');
+        App.toast(`🗑️ 已刪除選手 ${target.name}，已自有效唯一鍵池移除並可重新報名${cloudNote}`, 'warn');
       };
     });
     $('#btnZ1BatchPaid').onclick = () => {

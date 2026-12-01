@@ -1433,6 +1433,10 @@
         State.groupCart = [];
         rebuildIndices(State.regEventId);
         switchView('public-register');
+        // 連網雲端模式下進入報名表自動靜默同步最新名單，確保管理者於他機刪除後立即釋出唯一鍵
+        if (isCloudSyncEnabled() && State.syncQueue.length === 0) {
+          syncBidirectional(true);
+        }
       };
     });
   }
@@ -1707,10 +1711,12 @@
     checks.name = (name.length >= 2 && name.length <= 40 && !/[<>|]/.test(name)) ? '' : '姓名 2~40 字';
 
     let idErr = '';
+    const isDupActive = Boolean(idCard && isActiveDuplicateIdCard(evId, idCard));
+    const isMemberAlreadyReg = Boolean(isDupActive && State.currentMember && String(State.currentMember.idCard || '').trim().toUpperCase() === idCard);
     if (!idCard) idErr = '請輸入身分證字號（10 碼）';
     else if (!C.isValidIdCard10(idCard)) idErr = '強制限制 10 碼大寫英數字';
     else if (nat === 'TWN' && /^[A-Z][1289]\d{8}$/.test(idCard) && !C.verifyTaiwanIdChecksum(idCard)) idErr = '台灣身分證檢核碼錯誤';
-    if (!idErr && isActiveDuplicateIdCard(evId, idCard)) idErr = '本場已重複報名';
+    if (!idErr && isDupActive) idErr = isMemberAlreadyReg ? '✅ 本會員已完成此場次報名（請至「查詢與修改」檢視）' : '本場已重複報名';
     if (!idErr && State.groupCart.some((g) => g.idCard === idCard)) idErr = '已在團報清單內';
     checks.idCard = idErr;
 
@@ -1751,13 +1757,36 @@
     ];
     map.forEach(([iSel, k, eSel]) => {
       const el = $(iSel);
-      if ($(eSel)) $(eSel).textContent = checks[k];
+      const errEl = $(eSel);
+      if (errEl) {
+        errEl.textContent = checks[k];
+        if (k === 'idCard') {
+          errEl.className = isMemberAlreadyReg
+            ? 'text-[11px] text-emerald-700 font-bold mt-0.5 min-h-[14px]'
+            : 'text-[11px] text-rose-600 mt-0.5 min-h-[14px]';
+        }
+      }
       if (el) {
         el.classList.remove('input-valid', 'input-invalid');
-        el.classList.add(checks[k] ? 'input-invalid' : 'input-valid');
+        el.classList.add(checks[k] && !(k === 'idCard' && isMemberAlreadyReg) ? 'input-invalid' : 'input-valid');
       }
     });
     $('#err-regConsent').textContent = checks.consent;
+
+    // 只要偵測為重複報名，硬鎖定送出與加入團報鈕，杜絕「顯示重複卻仍可存檔」
+    const dupBlocked = isDupActive || State.groupCart.some((g) => g.idCard === idCard);
+    const btnSingle = $('#btnSubmitSingle');
+    if (btnSingle) {
+      btnSingle.disabled = dupBlocked;
+      btnSingle.classList.toggle('opacity-50', dupBlocked);
+      btnSingle.classList.toggle('cursor-not-allowed', dupBlocked);
+    }
+    const btnAddGrp = $('#btnAddToGroup');
+    if (btnAddGrp) {
+      btnAddGrp.disabled = dupBlocked;
+      btnAddGrp.classList.toggle('opacity-50', dupBlocked);
+      btnAddGrp.classList.toggle('cursor-not-allowed', dupBlocked);
+    }
 
     const evObj = State.events.find((e) => e.eventId === evId);
     const priceInfo = C.getEffectiveCategoryPrice(evObj, cat);
@@ -2484,10 +2513,10 @@
 
   let singleSubmitting = false;
   async function commitRunners(runners) {
-    if (singleSubmitting) return;
+    if (singleSubmitting) return false;
     singleSubmitting = true;
     try {
-      await _commitRunnersInner(runners);
+      return await _commitRunnersInner(runners);
     } finally {
       singleSubmitting = false;
     }
@@ -2499,18 +2528,18 @@
     const winSt = C.getEventRegistrationWindowStatus(evObj);
     if (!evObj || !winSt.open) {
       toast(`🔒 階段 1 報名管制：${winSt.label || '本活動目前未開放報名'}`, 'error');
-      return;
+      return false;
     }
     for (const r of runners) {
       if (isActiveDuplicateIdCard(evId, r.idCard)) {
         toast(`🔒 重複報名防呆：身分證 ${C.maskIdCard(r.idCard)} 已於本活動有效報名，不可重複送出`, 'error');
-        return;
+        return false;
       }
     }
     const curActiveCnt = State.participants.filter((p) => p.eventId === evId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
     if (Number(evObj.maxQuota) > 0 && curActiveCnt + runners.length > Number(evObj.maxQuota)) {
       toast(`🔒 階段 1 名額管制：本場總限額 ${evObj.maxQuota} 人，目前剩餘名額不足！`, 'error');
-      return;
+      return false;
     }
     const batchByCat = new Map();
     for (const r of runners) {
@@ -2523,7 +2552,7 @@
         const usedCat = State.participants.filter((p) => p.eventId === evId && p.catId === cid && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
         if (usedCat + addCnt > catQ) {
           toast(`🔒 階段 1 分組名額管制：「${catObj?.name || cid}」限額 ${catQ} 人，剩餘名額不足！`, 'error');
-          return;
+          return false;
         }
       }
     }
@@ -2567,7 +2596,6 @@
       await C.TurDB.put('participants', r);
     }
     rebuildIndices(evId);
-    renderPublicRegister();
 
     // 放入佇列並立即等待寫入 Google 試算表，讓使用者立刻看到雲端同步成功或明確錯誤原因
     const item = { qid: `Q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, action: 'registerRunner', payload: { runners }, createdAt: Date.now() };
@@ -2581,6 +2609,18 @@
       const syncRes = await syncPushNow(true);
       if (syncRes.ok) {
         cloudNote = '｜☁️ 已即時寫入 Google 試算表！';
+      } else if (/重複報名/.test(String(syncRes.error || ''))) {
+        // 雲端回報重複報名時，立即回滾本機樂觀寫入，絕不殘留重複資料
+        const newIds = new Set(runners.map((x) => x.participantId));
+        State.participants = State.participants.filter((p) => !newIds.has(p.participantId));
+        for (const id of newIds) await C.TurDB.remove('participants', id);
+        State.syncQueue = State.syncQueue.filter((q) => q.qid !== item.qid);
+        await C.TurDB.remove('syncQueue', item.qid);
+        updateQueueBadge();
+        rebuildIndices(evId);
+        renderPublicRegister();
+        toast(`🔒 ${syncRes.error}`, 'error');
+        return false;
       } else {
         cloudNote = `｜⚠️ 雲端寫入失敗（已暫存佇列）：${syncRes.error}`;
         toastType = 'warn';
@@ -2588,6 +2628,15 @@
     } else if (State.gasUrl && !navigator.onLine) {
       cloudNote = '｜📴 離線暫存，連網後自動寫入雲端';
     }
+
+    // 先清空非會員剛送出的個資欄位再重繪，避免送出成功瞬間閃現紅字「本場已重複報名」
+    if (!isGroup && !State.currentMember) {
+      if ($('#regName')) $('#regName').value = '';
+      if ($('#regIdCard')) $('#regIdCard').value = '';
+      if ($('#regLast5')) $('#regLast5').value = '';
+    }
+    if ($('#regConsent')) $('#regConsent').checked = false;
+    renderPublicRegister();
 
     const grpGrandTotal = runners.reduce((s, r) => s + Number(r.totalAmount || 0), 0);
     if (assignedBibs.length) {
@@ -2599,6 +2648,7 @@
         ? `👑 團報完成！團報碼 ${grpCode}（團長 ${runners[0].name}｜共 ${runners.length} 人｜統一匯款 NT$${grpGrandTotal.toLocaleString()}）｜✉️ 已僅寄發確認信給團長${cloudNote}`
         : `📝 報名成功！序號 ${runners[0].participantId}｜✉️ 已自動寄發報名確認信（含反向查改說明）${cloudNote}`, toastType);
     }
+    return true;
   }
 
   /* --------------------------------------------------------------------------
@@ -3920,10 +3970,14 @@
       }
       const res = validateRegForm();
       if (!res.isValid) return toast('尚有必填欄位未填寫或格式有誤，請檢查紅框提示', 'error');
-      await commitRunners([res.runner]);
-      if (!State.currentMember) { $('#regName').value = ''; $('#regIdCard').value = ''; }
-      $('#regConsent').checked = false;
-      validateRegForm();
+      const ok = await commitRunners([res.runner]);
+      if (ok && !State.currentMember) {
+        $('#regName').value = '';
+        $('#regIdCard').value = '';
+        if ($('#regLast5')) $('#regLast5').value = '';
+        $('#regConsent').checked = false;
+        validateRegForm();
+      }
     };
     $('#btnSubmitGroup').onclick = async () => {
       if (State.groupCart.length < 2) return toast('團體報名至少須 2 位成員（第 1 位團長 ＋ 至少 1 位組員），單人請改用個人報名', 'warn');
