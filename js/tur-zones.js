@@ -502,7 +502,7 @@
             </div>
             <p class="text-[11px] text-slate-500">
               ${isSuper
-                ? '最高權責管理員可檢視全平台所有活動，點入任一活動可檢視並修訂全部細部資料。'
+                ? '管理員可檢視全平台所有活動，點入任一活動可檢視並修訂全部細部資料。'
                 : `承辦人（${C.escapeHtml(u.displayName || u.username)}）僅顯示本人名下活動；點入即可自訂管制點配置／名稱與晶片作業員帳密。`}
             </p>
           </div>
@@ -567,7 +567,7 @@
                     </div>
                     <div class="grid grid-cols-2 gap-2 pt-2 border-t">
                       <button type="button" data-lobby-enter="${ev.eventId}" data-lobby-tab="setup" class="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">⚙️ 進入細部管理 →</button>
-                      <button type="button" data-lobby-enter="${ev.eventId}" data-lobby-tab="ops" class="py-2 px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">📍 站點與作業員</button>
+                      <button type="button" data-lobby-enter="${ev.eventId}" data-lobby-tab="ops" class="py-2 px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">🔑 作業員帳號設定</button>
                     </div>
                   </div>
                 </div>`;
@@ -632,7 +632,7 @@
     if (!u || (u.role !== 'super_admin' && u.role !== 'organizer')) {
       if (lobby) {
         lobby.classList.remove('hidden');
-        lobby.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：僅限最高權責管理員與承辦人存取。</div>';
+        lobby.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：僅限管理員與承辦人存取。</div>';
       }
       if (detail) detail.classList.add('hidden');
       return;
@@ -676,6 +676,7 @@
     const g = C.evaluateEventStageGates({
       event: ev, categories: App.State.categories, stations: App.State.stations,
       participants: App.State.participants, timingLogs: App.State.timingLogs,
+      users: App.State.users,
       syncQueue: App.State.syncQueue, hasCloudGas: Boolean(App.State.gasUrl)
     });
     const stStyles = {
@@ -874,8 +875,37 @@
           </div>
 
           <div class="space-y-1.5 pt-2 border-t">
-            <label class="font-bold block">📜 活動簡章（選填）</label>
-            <textarea id="z1Brochure" rows="3" placeholder="留空則前台不顯示" class="w-full px-2.5 py-2 border rounded-lg text-xs leading-relaxed">${C.escapeHtml(C.sanitizeBrochureText(ev.brochureText))}</textarea>
+            <label class="font-bold block">📜 簡章內容編輯（支援富文本樣式，選填）</label>
+            <div class="rounded-xl border border-slate-300 overflow-hidden bg-white">
+              <div id="z1BrochureToolbar" class="flex flex-wrap items-center gap-1 p-1.5 bg-slate-100 border-b border-slate-200 text-[11px]">
+                <select id="z1RtSize" title="字級大小" class="px-1.5 py-1 border rounded bg-white font-bold text-slate-700">
+                  <option value="">字級</option>
+                  <option value="2">小字</option>
+                  <option value="3">標準</option>
+                  <option value="4">較大</option>
+                  <option value="5">大標題</option>
+                  <option value="6">特大</option>
+                </select>
+                <button type="button" data-rt-cmd="bold" title="粗體" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 font-black">B</button>
+                <button type="button" data-rt-cmd="underline" title="底線" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 underline font-bold">U</button>
+                <button type="button" data-rt-cmd="italic" title="斜體" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 italic font-bold">I</button>
+                <span class="w-px h-4 bg-slate-300 mx-0.5"></span>
+                <button type="button" data-rt-color="#0f172a" title="黑色文字" class="w-5 h-5 rounded-full border border-slate-400" style="background:#0f172a;"></button>
+                <button type="button" data-rt-color="#dc2626" title="紅色強調" class="w-5 h-5 rounded-full border border-slate-400" style="background:#dc2626;"></button>
+                <button type="button" data-rt-color="#2563eb" title="藍色強調" class="w-5 h-5 rounded-full border border-slate-400" style="background:#2563eb;"></button>
+                <button type="button" data-rt-color="#15803d" title="綠色強調" class="w-5 h-5 rounded-full border border-slate-400" style="background:#15803d;"></button>
+                <button type="button" data-rt-color="#d97706" title="橘金強調" class="w-5 h-5 rounded-full border border-slate-400" style="background:#d97706;"></button>
+                <label title="自訂文字顏色" class="inline-flex items-center px-1.5 py-0.5 rounded bg-white border cursor-pointer hover:bg-slate-200">
+                  <span>🎨</span>
+                  <input id="z1RtColorPicker" type="color" value="#dc2626" class="w-4 h-4 border-0 p-0 bg-transparent cursor-pointer ml-0.5" />
+                </label>
+                <span class="w-px h-4 bg-slate-300 mx-0.5"></span>
+                <button type="button" data-rt-cmd="insertUnorderedList" title="項目符號條列" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 font-bold">• 條列</button>
+                <button type="button" data-rt-cmd="insertOrderedList" title="編號條列" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 font-bold">1. 編號</button>
+                <button type="button" data-rt-cmd="removeFormat" title="清除格式" class="px-2 py-1 rounded bg-white border hover:bg-rose-50 text-slate-600 font-bold ml-auto">清除格式</button>
+              </div>
+              <div id="z1BrochureEditor" contenteditable="true" data-placeholder="請輸入活動簡章內容（留空則前台不顯示）…" class="brochure-rich min-h-[120px] max-h-[280px] overflow-y-auto p-3 text-xs leading-relaxed text-slate-800 focus:outline-none">${C.renderBrochureHtml(ev.brochureText)}</div>
+            </div>
           </div>
 
           <div class="space-y-2 pt-2 border-t">
@@ -1213,7 +1243,10 @@
       if (App.State.currentUser?.role === 'super_admin' && $('#z1OwnerUser')?.value) {
         ev.ownerUsername = $('#z1OwnerUser').value.trim();
       }
-      ev.brochureText = $('#z1Brochure').value.trim();
+      const edEl = $('#z1BrochureEditor');
+      const rawBrochureHtml = edEl ? edEl.innerHTML : ($('#z1Brochure')?.value || '');
+      const hasVisibleText = edEl ? Boolean((edEl.textContent || '').trim()) : Boolean(String(rawBrochureHtml).trim());
+      ev.brochureText = hasVisibleText ? C.sanitizeBrochureHtml(rawBrochureHtml) : '';
       const certCfg = C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig());
       certCfg.raceDirectorName = ($('#z1Director')?.value || '').trim();
       ev.certConfigJson = JSON.stringify(certCfg);
@@ -1222,6 +1255,40 @@
       App.renderAll();
       App.toast('✅ 活動時間鏈、匯款帳號、早鳥時段與設定已儲存', 'success');
     };
+    // 綁定富文本簡章編輯器工具列
+    const rtEd = $('#z1BrochureEditor');
+    if (rtEd) {
+      $$('#z1BrochureToolbar [data-rt-cmd]').forEach((btn) => {
+        btn.onmousedown = (e) => e.preventDefault();
+        btn.onclick = () => {
+          rtEd.focus();
+          document.execCommand(btn.dataset.rtCmd, false, null);
+        };
+      });
+      $$('#z1BrochureToolbar [data-rt-color]').forEach((btn) => {
+        btn.onmousedown = (e) => e.preventDefault();
+        btn.onclick = () => {
+          rtEd.focus();
+          document.execCommand('foreColor', false, btn.dataset.rtColor);
+        };
+      });
+      const rtSizeSel = $('#z1RtSize');
+      if (rtSizeSel) {
+        rtSizeSel.onchange = () => {
+          if (!rtSizeSel.value) return;
+          rtEd.focus();
+          document.execCommand('fontSize', false, rtSizeSel.value);
+          rtSizeSel.value = '';
+        };
+      }
+      const rtColorPicker = $('#z1RtColorPicker');
+      if (rtColorPicker) {
+        rtColorPicker.oninput = () => {
+          rtEd.focus();
+          document.execCommand('foreColor', false, rtColorPicker.value);
+        };
+      }
+    }
     const resetCatEditor = () => {
       $('#z1CatEditId').value = '';
       $('#z1CatName').value = '';
@@ -1608,7 +1675,6 @@
       <div class="bg-white p-3 rounded-xl border shadow-sm space-y-2.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap gap-1.5">
-            <button id="btnZ1BatchPaid" ${bibInfo.confirmed || isFinishedEv ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-bold ${bibInfo.confirmed || isFinishedEv ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 text-white'}">✅ 批次入帳</button>
             ${!bibInfo.confirmed && !isFinishedEv ? groupsUnpaid.map((gc) => `<button data-group-paid="${gc}" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black">👥 入帳 ${gc}</button>`).join('') : ''}
           </div>
           <div class="flex flex-wrap gap-1.5">
@@ -1616,7 +1682,7 @@
             <button id="btnZ1ExportPaidCsv" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold border border-emerald-300">📄 CSV</button>
             <button id="btnZ1ExportXlsx" class="px-3 py-1.5 rounded-lg bg-sky-600 text-white font-bold">📊 全場 Excel</button>
             <button id="btnZ1ExportChipCsv" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">📡 晶片 CSV</button>
-            <button id="btnZ1ToggleExtCsv" ${bibInfo.confirmed || isFinishedEv ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-black border ${bibInfo.confirmed || isFinishedEv ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-300'}">📥 匯入名單</button>
+            <button id="btnZ1ToggleExtCsv" ${bibInfo.confirmed || isFinishedEv ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-black border ${bibInfo.confirmed || isFinishedEv ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-300'}">📥 匯入外部已繳費名單</button>
           </div>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
@@ -1625,8 +1691,8 @@
         </div>
       </div>
 
-      <!-- 外部名單匯入 -->
-      <div id="z1ExtImportBox" class="hidden bg-indigo-50/90 p-4 rounded-2xl border-2 border-indigo-300 space-y-3 text-xs">
+      <!-- 匯入外部已繳費名單（緊湊輸入對應區 ＋ 大幅放寬下方說明與預覽區） -->
+      <div id="z1ExtImportBox" class="hidden bg-indigo-50/90 p-4 rounded-2xl border-2 border-indigo-300 space-y-4 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 pb-2.5">
           <div class="font-black text-sm text-indigo-950">📥 匯入外部已繳費名單</div>
           <div class="flex flex-wrap gap-1.5">
@@ -1635,59 +1701,63 @@
           </div>
         </div>
 
-        <details class="bg-white rounded-xl border border-indigo-200 overflow-hidden">
-          <summary class="px-3 py-2 bg-indigo-950 text-white font-bold cursor-pointer flex items-center justify-between">
-            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-300">▶</span><span>📋 欄位順序說明（1～4 必填）</span></span>
-            <span class="text-[11px] text-amber-300">展開查看</span>
+        <!-- 精簡對應與來源輸入列（縮小對應欄寬度，釋放下方空間） -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+          <div class="lg:col-span-4 bg-white p-3 rounded-xl border border-indigo-200 space-y-2 flex flex-col justify-between">
+            <div class="space-y-1.5">
+              <label class="font-bold block text-indigo-950">上傳 Excel / CSV（標準 11 欄）</label>
+              <input id="z1ExtCsvFile" type="file" accept=".xlsx,.xls,.csv,.txt" class="w-full text-[11px]" />
+            </div>
+            <div class="space-y-1 pt-2 border-t border-slate-100">
+              <div class="text-[11px] font-bold text-indigo-800">📌 匯入報到狀態一律預設「未報到」</div>
+              <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="z1ExtAutoBib" type="checkbox" checked /> 自動補配號碼布</label>
+              <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="z1ExtMergeDup" type="checkbox" checked /> 重複身分證合併更新</label>
+            </div>
+            <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+              <button type="button" id="btnZ1PreviewExtImport" class="flex-1 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black">🔍 預檢名單</button>
+              <button type="button" id="btnZ1RunExtImport" class="flex-1 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow">✅ 確認匯入</button>
+            </div>
+          </div>
+
+          <div class="lg:col-span-8 bg-white p-3 rounded-xl border border-indigo-200 flex flex-col">
+            <label class="font-bold text-indigo-950 block mb-1">或直接貼上外部已繳費名單（CSV / Tab 分隔，生日自動轉 YYYY-MM-DD）：</label>
+            <textarea id="z1ExtCsvText" rows="5" placeholder="姓名,身分證,性別,組別,號碼布,國籍,生日,手機,Email,晶片UID,跑團" class="w-full flex-1 p-2.5 border rounded-xl mono text-xs bg-slate-50/50 focus:bg-white"></textarea>
+          </div>
+        </div>
+
+        <!-- 大幅放寬下方預覽區域 -->
+        <div id="z1ExtPreviewBox" class="hidden bg-white rounded-xl border-2 border-indigo-300 p-4 space-y-2.5 shadow-sm"></div>
+
+        <!-- 大幅放寬下方欄位說明區域 -->
+        <details open class="bg-white rounded-xl border border-indigo-200 overflow-hidden">
+          <summary class="px-4 py-2.5 bg-indigo-950 text-white font-bold cursor-pointer flex items-center justify-between">
+            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-300">▶</span><span>📋 匯入欄位對照與格式說明（前 4 欄必填）</span></span>
+            <span class="text-[11px] text-amber-300">收合 / 展開</span>
           </summary>
           <div class="overflow-x-auto">
-            <table class="w-full text-[11px] text-left">
+            <table class="w-full text-xs text-left">
               <thead class="bg-slate-100 border-b">
                 <tr>
-                  <th class="p-1.5 text-center w-12">序</th>
-                  <th class="p-1.5">欄位</th>
-                  <th class="p-1.5 w-16">必填</th>
-                  <th class="p-1.5">範例</th>
-                  <th class="p-1.5">說明</th>
+                  <th class="p-2.5 text-center w-14">序</th>
+                  <th class="p-2.5 whitespace-nowrap">欄位名稱</th>
+                  <th class="p-2.5 w-20 whitespace-nowrap">必填</th>
+                  <th class="p-2.5 whitespace-nowrap">範例值</th>
+                  <th class="p-2.5 min-w-[280px]">格式與轉譯說明</th>
                 </tr>
               </thead>
               <tbody class="divide-y">
                 ${(C.EXTERNAL_IMPORT_SPEC || []).map((s, idx) => `
                   <tr class="${s.required ? 'bg-rose-50/40' : ''}">
-                    <td class="p-1.5 text-center mono font-black text-indigo-700">${s.order || idx + 1}</td>
-                    <td class="p-1.5 font-bold">${C.escapeHtml(s.label)}</td>
-                    <td class="p-1.5">${s.required ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">必填*</span>' : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">選填</span>'}</td>
-                    <td class="p-1.5 mono text-slate-700">${C.escapeHtml(s.example || '(留空)')}</td>
-                    <td class="p-1.5 text-slate-600">${C.escapeHtml(s.desc || '')}</td>
+                    <td class="p-2 text-center mono font-black text-indigo-700">${s.order || idx + 1}</td>
+                    <td class="p-2 font-bold whitespace-nowrap">${C.escapeHtml(s.label)}</td>
+                    <td class="p-2 whitespace-nowrap">${s.required ? '<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">必填*</span>' : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600">選填</span>'}</td>
+                    <td class="p-2 mono text-slate-700 whitespace-nowrap">${C.escapeHtml(s.example || '(留空)')}</td>
+                    <td class="p-2 text-slate-600 leading-relaxed">${C.escapeHtml(s.desc || '')}</td>
                   </tr>`).join('')}
               </tbody>
             </table>
           </div>
         </details>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-white p-3 rounded-xl border border-indigo-200">
-          <div>
-            <label class="font-bold block mb-1">1. 上傳 Excel / CSV（標準 11 欄，生日自動轉 YYYY-MM-DD）</label>
-            <input id="z1ExtCsvFile" type="file" accept=".xlsx,.xls,.csv,.txt" class="w-full text-[11px]" />
-          </div>
-          <div class="space-y-1.5 pt-1">
-            <div class="text-[11px] font-bold text-indigo-800">📌 匯入報到狀態一律預設為「未報到」</div>
-            <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="z1ExtAutoBib" type="checkbox" checked /> 自動補配號碼布</label>
-            <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="z1ExtMergeDup" type="checkbox" checked /> 重複身分證合併更新</label>
-          </div>
-        </div>
-
-        <div>
-          <label class="font-bold text-indigo-950 block mb-1">或直接貼上名單：</label>
-          <textarea id="z1ExtCsvText" rows="3" placeholder="姓名,身分證,性別,組別,號碼布,國籍,生日,手機,Email,晶片UID,跑團" class="w-full p-2.5 border rounded-xl mono text-xs bg-white"></textarea>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" id="btnZ1PreviewExtImport" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black">🔍 1. 預檢名單</button>
-          <button type="button" id="btnZ1RunExtImport" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow">✅ 2. 確認匯入</button>
-        </div>
-
-        <div id="z1ExtPreviewBox" class="hidden bg-white rounded-xl border border-indigo-200 p-3 space-y-2"></div>
       </div>
 
       ${(() => {
@@ -1778,12 +1848,23 @@
           </div>`;
       })()}
 
-      <div class="bg-white rounded-xl border shadow-sm overflow-x-auto">
+      <div class="bg-white rounded-xl border shadow-sm overflow-hidden">
+        <!-- 繳費明細列表上方操作列：置頂「批次確認入帳」鍵 -->
+        <div class="px-3.5 py-2.5 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-black text-slate-800">📋 繳費明細列表</span>
+            <span class="text-slate-500 mono">共 ${sorted.length} 筆（待核帳 ${unpaid.length} 筆）</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnZ1BatchPaid" ${bibInfo.confirmed || isFinishedEv ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-lg font-black shadow-sm transition ${bibInfo.confirmed || isFinishedEv ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}">✅ 批次確認入帳</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
         <table class="w-full text-xs text-left">
           <thead class="bg-slate-100 border-b">
             <tr>
               <th class="p-2"><input type="checkbox" id="z1CheckAll" /></th>
-              <th class="p-2">狀態 / 管道</th><th class="p-2">號碼布</th><th class="p-2">姓名 / 國籍 / 團報碼</th>
+              <th class="p-2">區分</th><th class="p-2">號碼布</th><th class="p-2">姓名</th>
               <th class="p-2">組別</th><th class="p-2">金額</th><th class="p-2">末五碼 / 金流單號</th><th class="p-2">操作</th>
             </tr>
           </thead>
@@ -1812,10 +1893,9 @@
                   <td class="p-2">
                     <div class="font-bold flex flex-wrap items-center gap-1">
                       <span>${C.escapeHtml(p.name)}</span>
-                      <span class="px-1 rounded bg-sky-100 text-sky-800 text-[10px]">${p.nationality || 'TWN'}</span>
                       ${grpRole === 'leader' ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black">👑 團長</span>' : (grpRole === 'member' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">👥 組員</span>' : '')}
                     </div>
-                    ${p.groupCode || p.groupName ? `<div class="text-[10px] text-slate-500 mono">${p.groupName ? C.escapeHtml(p.groupName) : ''}${p.groupCode ? ` · <b class="text-amber-700">${p.groupCode}</b>` : ''}</div>` : ''}
+                    ${p.groupName ? `<div class="text-[10px] text-slate-500">${C.escapeHtml(p.groupName)}</div>` : ''}
                   </td>
                   <td class="p-2">${C.escapeHtml(catMap.get(p.catId) || p.catId)}</td>
                   <td class="p-2 mono font-bold">
@@ -1845,6 +1925,7 @@
             }).join('') || '<tr><td colspan="8" class="p-6 text-center text-slate-400">尚無符合條件之已報名選手</td></tr>'}
           </tbody>
         </table>
+        </div>
       </div>`;
 
     $('#z1ReconSearch').oninput = (e) => {
@@ -2040,22 +2121,31 @@
             <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800">❌ 缺必要欄 ${sm.invalid}</span>
           </div>
         </div>
-        <div class="max-h-52 overflow-y-auto border rounded-lg">
-          <table class="w-full text-[11px] text-left">
-            <thead class="bg-slate-100 sticky top-0">
-              <tr><th class="p-1.5">列</th><th class="p-1.5">檢核狀態</th><th class="p-1.5">姓名</th><th class="p-1.5">性別</th><th class="p-1.5">生日</th><th class="p-1.5">對應組別</th><th class="p-1.5">號碼布</th><th class="p-1.5">備註/警示</th></tr>
+        <div class="max-h-[420px] overflow-auto border rounded-xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-100 sticky top-0 z-10 border-b">
+              <tr>
+                <th class="p-2.5 whitespace-nowrap">列</th>
+                <th class="p-2.5 whitespace-nowrap">檢核狀態</th>
+                <th class="p-2.5 whitespace-nowrap">姓名</th>
+                <th class="p-2.5 whitespace-nowrap">性別</th>
+                <th class="p-2.5 whitespace-nowrap">生日</th>
+                <th class="p-2.5 whitespace-nowrap">對應組別</th>
+                <th class="p-2.5 whitespace-nowrap">號碼布</th>
+                <th class="p-2.5 min-w-[240px]">備註 / 警示明細</th>
+              </tr>
             </thead>
             <tbody class="divide-y">
               ${extParsedResult.items.map((it) => `
                 <tr class="${it.status === 'invalid' ? 'bg-rose-50' : (it.status === 'duplicate' ? 'bg-amber-50' : '')}">
-                  <td class="p-1.5 mono text-slate-400">#${it.rowNum}</td>
-                  <td class="p-1.5 font-bold whitespace-nowrap">${it.status === 'ready' ? '<span class="text-emerald-700">✅ 可新增</span>' : (it.status === 'duplicate' ? '<span class="text-amber-800">🔄 重複</span>' : '<span class="text-rose-700">❌ 異常</span>')}</td>
-                  <td class="p-1.5 font-bold">${C.escapeHtml(it.data.name || '-')}</td>
-                  <td class="p-1.5 mono">${C.escapeHtml(it.data.gender || '-')}</td>
-                  <td class="p-1.5 mono">${C.escapeHtml(it.data.birthday || '-')}</td>
-                  <td class="p-1.5">${C.escapeHtml(it.data.categoryName)}</td>
-                  <td class="p-1.5 mono">${it.data.bibNumber || '<span class="text-indigo-600">(自動配號)</span>'}</td>
-                  <td class="p-1.5 text-[10px] ${it.errors.length ? 'text-rose-700 font-bold' : (it.warnings.length ? 'text-amber-800 font-bold' : 'text-slate-500')}">${C.escapeHtml([...it.errors, ...it.warnings].join('；') || 'OK')}</td>
+                  <td class="p-2 mono text-slate-400 whitespace-nowrap">#${it.rowNum}</td>
+                  <td class="p-2 font-bold whitespace-nowrap">${it.status === 'ready' ? '<span class="text-emerald-700">✅ 可新增</span>' : (it.status === 'duplicate' ? '<span class="text-amber-800">🔄 重複</span>' : '<span class="text-rose-700">❌ 異常</span>')}</td>
+                  <td class="p-2 font-bold whitespace-nowrap">${C.escapeHtml(it.data.name || '-')}</td>
+                  <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(it.data.gender || '-')}</td>
+                  <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(it.data.birthday || '-')}</td>
+                  <td class="p-2 whitespace-nowrap">${C.escapeHtml(it.data.categoryName)}</td>
+                  <td class="p-2 mono whitespace-nowrap">${it.data.bibNumber || '<span class="text-indigo-600">(自動配號)</span>'}</td>
+                  <td class="p-2 text-[11px] leading-relaxed ${it.errors.length ? 'text-rose-700 font-bold' : (it.warnings.length ? 'text-amber-800 font-bold' : 'text-slate-500')}">${C.escapeHtml([...it.errors, ...it.warnings].join('；') || 'OK')}</td>
                 </tr>`).join('')}
             </tbody>
           </table>
@@ -2130,7 +2220,7 @@
           name: d.name, lastName: split.lastName, firstName: split.firstName,
           idCard: d.idCard, gender: d.gender, birthday: d.birthday, age: C.calcAge(d.birthday) || 35,
           nationality: d.nationality || 'TWN', phone: d.phone, email: d.email, city: '',
-          emergencyName: '', emergencyPhone: '', diet: '葷',
+          emergencyName: '', emergencyPhone: '', diet: '葷食',
           remark: d.remark || '外部名單匯入',
           totalAmount: d.fee, addonsDetail: '[]', customFieldsJson: '{}',
           payMethod: 'EXTERNAL_IMPORT', remittanceLast5: '', merTradeNo: '',
@@ -2170,8 +2260,13 @@
     $('#epPhone').value = p.phone || '';
     $('#epEmail').value = p.email || '';
     $('#epCity').value = p.city || '';
-    $('#epDiet').value = p.diet || '葷';
+    $('#epDiet').value = C.normalizeDietValue(p.diet) || '葷食';
     $('#epGroupName').value = p.groupName || '';
+    if ($('#epGroupCode')) $('#epGroupCode').value = p.groupCode || '';
+    if ($('#epAddonsDetail')) {
+      const adArr = C.parseJsonSafe(p.addonsDetail, []);
+      $('#epAddonsDetail').value = Array.isArray(adArr) && adArr.length ? adArr.join('、') : '';
+    }
     $('#epEmergName').value = p.emergencyName || '';
     $('#epEmergPhone').value = p.emergencyPhone || '';
     $('#epChipUid').value = p.chipUid || '';
@@ -2204,7 +2299,7 @@
       const lockBanner = isPayuniPaid
         ? `<div class="mb-2.5 p-2.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[11px] flex flex-wrap items-center justify-between gap-2">
             <span>🔒 <b>線上金流已入帳保護</b>：金額與入帳狀態已鎖定（ATM 轉帳於未鎖定前均可自由調整）。</span>
-            ${isSuper ? '<label class="flex items-center gap-1 font-black cursor-pointer text-rose-800"><input type="checkbox" id="epAdminUnlockFee" /> 🔓 最高管理員緊急解鎖</label>' : ''}
+            ${isSuper ? '<label class="flex items-center gap-1 font-black cursor-pointer text-rose-800"><input type="checkbox" id="epAdminUnlockFee" /> 🔓 管理員緊急解鎖</label>' : ''}
           </div>`
         : '';
       if (!cfDefs.length && !isPayuniPaid) {
@@ -2551,10 +2646,10 @@
     const totalLapsAll = lbRows.reduce((s, r) => s + Number(r.lapCount || 0), 0);
 
     const subMeta = [
-      { id: 'write', icon: '✍️', title: '1. 寫卡讀取', badge: `${chippedCnt}/${paid.length}` },
-      { id: 'checkin', icon: '📋', title: '2. 報到管制', badge: `${checkedCnt}/${paid.length}` },
-      { id: 'start', icon: '🔫', title: '3. 起跑與站點', badge: ev.raceStart ? '已開跑' : '未鳴槍' },
-      { id: 'track', icon: '📡', title: '4. 賽道管制', badge: isLap ? `${totalLapsAll} 圈` : `${finishedCnt} 完賽` }
+      { id: 'write', icon: '✍️', title: '寫卡讀取', badge: `${chippedCnt}/${paid.length}` },
+      { id: 'checkin', icon: '📋', title: '報到管制', badge: `${checkedCnt}/${paid.length}` },
+      { id: 'start', icon: '🏁', title: '起跑與站點', badge: ev.raceStart ? '已設定' : '待設定' },
+      { id: 'track', icon: '📡', title: '賽道管制', badge: isLap ? `${totalLapsAll} 圈` : `${finishedCnt} 完賽` }
     ];
 
     box.innerHTML = `
@@ -3014,42 +3109,80 @@
     });
   }
 
-  /* ---- 子分頁 3：🔫 起跑與站點（統一鳴槍＋分組個別起跑微調＋站點配置） ---- */
+  /* ---- 子分頁：🏁 起跑與站點（站點帳號整備防呆＋套用設定起跑時間與微調同步＋站點配置） ---- */
   function renderZ1ChipSubStart(App, ev, body) {
     const cats = App.State.categories.filter((c) => c.eventId === ev.eventId);
     const isLap = ev.raceType === 'lap_timed';
     const gate = C.evaluateEventStageGates({
       event: ev, categories: App.State.categories, stations: App.State.stations,
       participants: App.State.participants, timingLogs: App.State.timingLogs,
+      users: App.State.users,
       syncQueue: App.State.syncQueue, hasCloudGas: Boolean(App.State.gasUrl)
     });
+    const stReadyList = gate.stationReadiness || [];
+    const allStBound = Boolean(gate.metrics?.allStationsBound);
 
     body.innerHTML = `
-      <div class="p-3.5 rounded-xl border-2 ${gate.gunWarnings.length ? 'bg-amber-50 border-amber-300' : 'bg-emerald-50 border-emerald-300'} text-xs space-y-2">
+      <!-- 晶片整備卡關卡防呆看板：各計時站點須綁定並建立現場作業人員帳號始亮綠燈通過 -->
+      <div class="p-4 rounded-2xl border-2 ${allStBound && !gate.gunWarnings.length ? 'bg-emerald-50 border-emerald-400' : 'bg-amber-50 border-amber-300'} text-xs space-y-3 shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="font-black ${gate.gunWarnings.length ? 'text-amber-950' : 'text-emerald-950'}">
-            ${gate.gunWarnings.length ? `⚠️ 開跑前提醒（${gate.gunWarnings.length} 項）` : '✅ 賽前檢核通過'}
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-black text-sm ${allStBound && !gate.gunWarnings.length ? 'text-emerald-950' : 'text-amber-950'}">
+              ${allStBound && !gate.gunWarnings.length
+                ? `🟢 晶片整備完成／通過（${stReadyList.length}/${stReadyList.length} 站皆已綁定作業人員帳號）`
+                : `⚠️ 晶片整備關卡檢核（已綁定帳號 ${gate.metrics?.readyStations || 0} / ${stReadyList.length} 站）`}
+            </span>
           </div>
-          ${gate.metrics.paidNoBibCount > 0 ? '<button type="button" id="btnZ1GunFixBib" class="px-3 py-1 rounded-lg bg-slate-900 text-white font-bold">🏷️ 補配號碼布</button>' : ''}
+          <div class="flex flex-wrap gap-1.5">
+            ${!allStBound ? '<button type="button" id="btnZ1JumpToOpsAccount" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">🔑 前往作業員帳號設定</button>' : ''}
+            ${gate.metrics.paidNoBibCount > 0 ? '<button type="button" id="btnZ1GunFixBib" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold">🏷️ 補配號碼布</button>' : ''}
+          </div>
         </div>
-        ${gate.gunWarnings.length ? `<ul class="list-disc list-inside text-amber-900 space-y-0.5">${gate.gunWarnings.map((w) => `<li>${C.escapeHtml(w)}</li>`).join('')}</ul>` : ''}
+
+        <!-- 各計時站點整備狀態卡 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          ${stReadyList.map((st) => `
+            <div class="p-2.5 rounded-xl border-2 flex flex-col justify-between gap-1.5 ${st.ready ? 'bg-emerald-50/90 border-emerald-400 text-emerald-950' : 'bg-rose-50/90 border-rose-300 text-rose-950'}">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-black mono text-xs">${C.escapeHtml(st.stationCode)} · ${C.escapeHtml(st.name)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${st.ready ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">
+                  ${st.ready ? '🟢 整備完成' : '🔴 缺作業帳號'}
+                </span>
+              </div>
+              <div class="flex items-center justify-between gap-1 text-[11px]">
+                <span class="${st.ready ? 'text-emerald-800 font-bold' : 'text-rose-700 font-bold'} truncate">
+                  ${st.ready ? `帳號：${st.boundOperators.map((o) => C.escapeHtml(o.username)).join(', ')}` : '須建立並綁定現場作業人員帳號'}
+                </span>
+                ${!st.ready ? `<button type="button" data-quick-bind-op="${C.escapeHtml(st.stationCode)}" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-[10px] shrink-0">+ 建立帳號</button>` : ''}
+              </div>
+            </div>`).join('') || '<div class="col-span-full p-3 rounded-xl bg-white border border-dashed text-center text-slate-400">尚未建立任何計時站點，請於右側新增站點並綁定作業人員帳號。</div>'}
+        </div>
+
+        ${gate.gunWarnings.length ? `<ul class="list-disc list-inside text-amber-900 space-y-0.5 pt-1 border-t border-amber-200/80">${gate.gunWarnings.map((w) => `<li>${C.escapeHtml(w)}</li>`).join('')}</ul>` : ''}
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
         <div class="space-y-3">
           <div class="bg-slate-900 text-white p-5 rounded-2xl space-y-3 shadow">
-            <div class="text-amber-400 font-bold">🏁 統一律定起跑時間</div>
-            <div class="text-3xl font-black mono text-amber-300" id="z1GunDisplay">${ev.raceStart || '尚未設定'}</div>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" id="btnZ1GunNow" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 font-black text-sm shadow">🔫 立即統一鳴槍</button>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-amber-400 font-black text-sm">🏁 起跑基準時間控制（套用設定之起跑時間）</div>
+              <span class="px-2 py-0.5 rounded-full bg-slate-800 border border-amber-400/40 text-amber-300 text-[10px] font-bold">同步全場站點</span>
             </div>
-            <div class="pt-2 border-t border-slate-700 flex gap-2">
-              <input id="z1CustomGunTime" value="${ev.raceStart || C.formatDateTime()}" placeholder="YYYY-MM-DD HH:mm:ss" class="flex-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-600 mono text-white" />
-              <button type="button" id="btnZ1ApplyGunTime" class="px-3 py-2 rounded-lg bg-amber-400 text-slate-950 font-black">套用時間</button>
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-700">
+              <div class="text-[11px] text-slate-400">目前套用之起跑基準</div>
+              <div class="text-2xl sm:text-3xl font-black mono text-amber-300 mt-0.5" id="z1GunDisplay">${ev.raceStart || '尚未設定'}</div>
+            </div>
+            <div class="space-y-2 pt-1">
+              <label class="block text-[11px] font-bold text-slate-300">預設帶入活動設定之起跑時間（可依現場實際發令微調並同步全場站點）：</label>
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input id="z1CustomGunTime" value="${C.escapeHtml(ev.raceStart || C.formatDateTime())}" placeholder="YYYY-MM-DD HH:mm:ss" class="flex-1 px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-600 focus:border-amber-400 mono text-white font-bold" />
+                <button type="button" id="btnZ1ApplyGunTime" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow whitespace-nowrap">✅ 套用設定之起跑時間</button>
+              </div>
+              <div class="text-[11px] text-slate-400">套用後將立即更新本機與雲端起跑時間，並將所有已繳費未起跑選手同步切換為「進行中 (on_track)」。</div>
             </div>
           </div>
 
-          <!-- 分組個別起跑時間微調（比照晶片計時系統） -->
+          <!-- 分組個別起跑時間微調 -->
           <details class="bg-white rounded-xl border shadow-sm overflow-hidden">
             <summary class="px-4 py-3 cursor-pointer font-black text-slate-800 flex items-center justify-between">
               <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>⏱️ 分組個別起跑時間微調（${cats.length} 組）</span></span>
@@ -3067,14 +3200,13 @@
                     <div class="flex flex-wrap items-center justify-between gap-1">
                       <span class="font-black text-slate-900">${C.escapeHtml(c.name)}</span>
                       <span class="mono text-[11px] ${c.customRaceStart ? 'text-indigo-700 font-bold' : 'text-slate-500'}">
-                        ${c.customRaceStart ? `自訂：${c.customRaceStart}` : `跟隨統一 (${ev.raceStart || '未設'})`}${cutoffStr}
+                        ${c.customRaceStart ? `自訂：${c.customRaceStart}` : `跟隨統一基準 (${ev.raceStart || '未設'})`}${cutoffStr}
                       </span>
                     </div>
                     <div class="flex flex-wrap gap-1.5">
-                      <button type="button" data-cat-gun-now="${c.catId}" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold">🔫 分組鳴槍</button>
                       <input type="text" data-cat-gun-inp="${c.catId}" value="${C.escapeHtml(c.customRaceStart || ev.raceStart || '')}" placeholder="YYYY-MM-DD HH:mm:ss" class="flex-1 min-w-[155px] px-2 py-1 border rounded-lg bg-white mono" />
-                      <button type="button" data-cat-gun-set="${c.catId}" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-bold">套用</button>
-                      ${c.customRaceStart ? `<button type="button" data-cat-gun-clr="${c.catId}" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold">重設</button>` : ''}
+                      <button type="button" data-cat-gun-set="${c.catId}" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">套用同步</button>
+                      ${c.customRaceStart ? `<button type="button" data-cat-gun-clr="${c.catId}" class="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold">重設</button>` : ''}
                     </div>
                   </div>`;
               }).join('')}
@@ -3085,6 +3217,25 @@
         <div id="z1ChipStationsHost"></div>
       </div>`;
 
+    const jumpToOpsForStation = (stationCode = '') => {
+      const opsBtn = document.querySelector('[data-z1tab="ops"]');
+      if (opsBtn) opsBtn.click();
+      if (stationCode) {
+        setTimeout(() => {
+          const sel = $('#opNewStation');
+          if (sel) {
+            if ([...sel.options].some((o) => o.value === stationCode)) sel.value = stationCode;
+            sel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          if ($('#opNewName')) $('#opNewName').focus();
+        }, 60);
+      }
+    };
+
+    if ($('#btnZ1JumpToOpsAccount')) $('#btnZ1JumpToOpsAccount').onclick = () => jumpToOpsForStation('');
+    $$('[data-quick-bind-op]').forEach((b) => {
+      b.onclick = () => jumpToOpsForStation(b.dataset.quickBindOp);
+    });
     if ($('#btnZ1GunFixBib')) $('#btnZ1GunFixBib').onclick = () => App.autoAssignBibsForEvent(ev.eventId);
 
     const applyGun = async (timeStr) => {
@@ -3092,15 +3243,18 @@
         return App.toast('起跑時間強制包含完整日期與整數秒：YYYY-MM-DD HH:mm:ss', 'error');
       }
       if (!gate.metrics.hasTimingStation) {
-        return App.toast('🔒 請先於右側建立 FINISH 或 LAP 站點後再鳴槍！', 'error');
+        return App.toast('🔒 請先於右側建立 FINISH 或 LAP 站點後再套用起跑時間！', 'error');
       }
-      if (ev.raceStart && ev.raceStart !== timeStr) {
-        if (!confirm(`⚠️ 本活動已於 ${ev.raceStart} 鳴槍！確定覆蓋起跑時間為 ${timeStr} 嗎？`)) return;
+      if (!allStBound) {
+        const missingTxt = stReadyList.filter((s) => !s.ready).map((s) => `${s.stationCode}(${s.name})`).join('、');
+        if (!confirm(`⚠️ 晶片整備提醒：尚有站點未綁定現場作業人員帳號（${missingTxt}）。\n\n建議先至「作業員帳號設定」完成綁定。確定仍要套用起跑時間 ${timeStr} 並同步全場站點嗎？`)) return;
+      } else if (ev.raceStart && ev.raceStart !== timeStr) {
+        if (!confirm(`⚠️ 確定將起跑基準時間微調更新為 ${timeStr} 並同步至全場站點嗎？`)) return;
       } else if (gate.gunWarnings.length) {
-        if (!confirm(`⚠️ 尚有 ${gate.gunWarnings.length} 項開跑前提醒：\n- ${gate.gunWarnings.join('\n- ')}\n\n確定仍要立即鳴槍開跑？`)) return;
+        if (!confirm(`⚠️ 尚有 ${gate.gunWarnings.length} 項整備提醒：\n- ${gate.gunWarnings.join('\n- ')}\n\n確定套用起跑時間 ${timeStr} 並同步全場站點？`)) return;
       }
       ev.raceStart = timeStr;
-      if (ev.status === 'open' && confirm('鳴槍開跑後，是否一併將本活動切換為「停止報名 (closed)」？')) {
+      if (ev.status === 'open' && confirm('套用起跑時間後，是否一併將本活動切換為「停止報名 (closed)」？')) {
         ev.status = 'closed';
       }
       await C.TurDB.put('events', ev);
@@ -3114,9 +3268,8 @@
       await App.enqueueSync('triggerGunStart', { eventId: ev.eventId, raceStart: timeStr });
       C.NFC.sound.beepGun();
       App.renderAll();
-      App.toast(`🔫 鳴槍時間已寫入：${timeStr}`, 'success');
+      App.toast(`✅ 已套用起跑基準時間並同步全場站點：${timeStr}`, 'success');
     };
-    $('#btnZ1GunNow').onclick = () => applyGun(C.formatDateTime());
     $('#btnZ1ApplyGunTime').onclick = () => applyGun($('#z1CustomGunTime').value.trim());
 
     const saveCatStart = async (catId, timeVal) => {
@@ -3130,9 +3283,8 @@
       await App.enqueueSync('saveCategory', { category: cat });
       if (timeVal) C.NFC.sound.beepGun();
       renderZ1ChipControl(App, ev);
-      App.toast(timeVal ? `✅ 分組「${cat.name}」起跑時間已設為 ${timeVal}` : `↩️ 分組「${cat.name}」已改回跟隨統一鳴槍`, 'success');
+      App.toast(timeVal ? `✅ 分組「${cat.name}」起跑時間已同步為 ${timeVal}` : `↩️ 分組「${cat.name}」已改回跟隨統一基準`, 'success');
     };
-    $$('[data-cat-gun-now]').forEach((b) => { b.onclick = () => saveCatStart(b.dataset.catGunNow, C.formatDateTime()); });
     $$('[data-cat-gun-set]').forEach((b) => {
       b.onclick = () => {
         const inp = document.querySelector(`[data-cat-gun-inp="${b.dataset.catGunSet}"]`);
@@ -3146,6 +3298,8 @@
       z1DirtyTabs.add('setup');
       renderZ1StageGateBar(App, ev);
       renderZ1ChipControl(App, ev);
+    }, {
+      onAssignOp: (stCode) => jumpToOpsForStation(stCode)
     });
   }
 
@@ -3262,6 +3416,64 @@
       <!-- 逐圈明細管理內嵌面板（繞圈賽點擊展開） -->
       <div id="z1TrackLapEditor" class="hidden bg-indigo-50 border-2 border-indigo-400 p-3.5 rounded-xl space-y-2 text-xs"></div>
 
+      <!-- 賽事進度選手卡片摘要（保留選手號碼布編號 ＋ 強制黃框標示最新通過站點） -->
+      <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-black text-slate-800">🏃 賽事進度卡片（號碼布 ＋ 最新通過站點黃框）</div>
+          <span class="text-[11px] text-slate-500">共 ${filtered.length} 位選手（依名次／進度排序）</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-[260px] overflow-y-auto pr-0.5">
+          ${filtered.slice(0, 24).map((r) => {
+            let latestLabel = '未報到';
+            let latestTime = '';
+            let hasPassed = false;
+            if (isLap) {
+              if (r.lapCount > 0) {
+                hasPassed = true;
+                latestLabel = `LAP 第 ${r.lapCount} 圈`;
+                latestTime = r.elapsedSec !== null ? C.formatDuration(r.elapsedSec) : '';
+              } else if (r.checkedIn) {
+                hasPassed = true;
+                latestLabel = 'CHECKIN 已報到';
+                latestTime = r.checkInTime || '';
+              }
+            } else {
+              let bestTimeStr = '';
+              raceStations.forEach((st) => {
+                const sp = r.splits[st.stationCode];
+                if (sp && (!bestTimeStr || String(sp.time || '') >= bestTimeStr)) {
+                  bestTimeStr = String(sp.time || '');
+                  latestLabel = `${st.stationCode} ${st.name}`;
+                  latestTime = sp.time || '';
+                  hasPassed = true;
+                }
+              });
+              if (!hasPassed && r.checkedIn) {
+                hasPassed = true;
+                latestLabel = 'CHECKIN 已報到';
+                latestTime = r.checkInTime || '';
+              }
+            }
+            return `
+              <div class="p-2.5 rounded-xl border bg-slate-50/70 flex flex-col justify-between gap-1.5">
+                <div class="flex items-center justify-between gap-1.5">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] shrink-0">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span>
+                    <span class="font-black text-slate-900 truncate">${C.escapeHtml(r.participant.name)}</span>
+                  </div>
+                  ${statusBadge[r.status] || statusBadge.dns}
+                </div>
+                <div class="flex items-center justify-between gap-1.5 text-[11px]">
+                  <span class="text-slate-500 truncate">${C.escapeHtml(r.category.name)}</span>
+                  <span class="px-2 py-0.5 rounded-lg mono text-[11px] shrink-0 ${hasPassed ? 'station-latest-highlight' : 'bg-white border border-slate-200 text-slate-400'}">
+                    ${C.escapeHtml(latestLabel)}${latestTime ? ` · ${C.escapeHtml(latestTime)}` : ''}
+                  </span>
+                </div>
+              </div>`;
+          }).join('') || '<div class="col-span-full text-center text-slate-400 py-3">尚無符合條件之選手進度卡片</div>'}
+        </div>
+      </div>
+
       <!-- 全賽道跑者管制矩陣總表 -->
       <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -3316,14 +3528,16 @@
               ${isLap ? (filtered.map((r) => `
                 <tr class="hover:bg-slate-50">
                   <td class="p-2 mono font-black text-amber-700 whitespace-nowrap">${r.overallRank} <span class="text-slate-400 font-normal">/ ${r.catRank}</span></td>
-                  <td class="p-2 whitespace-nowrap"><b class="mono">${C.escapeHtml(r.participant.bibNumber)}</b> ${C.escapeHtml(r.participant.name)}</td>
+                  <td class="p-2 whitespace-nowrap"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
                   <td class="p-2 whitespace-nowrap text-slate-600">${C.escapeHtml(r.category.name)}</td>
                   <td class="p-2 mono whitespace-nowrap">
-                    <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border border-dashed ${r.checkedIn ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'border-slate-300 text-slate-400 hover:border-sky-400'}">
+                    <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border ${r.checkedIn && r.lapCount === 0 ? 'station-latest-highlight' : (r.checkedIn ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'border-dashed border-slate-300 text-slate-400 hover:border-sky-400')}">
                       ${r.checkInTime ? `✅ ${r.checkInTime}` : (r.checkedIn ? '✅ 已報到' : '+ 報到')}
                     </button>
                   </td>
-                  <td class="p-2 mono font-black text-indigo-800 whitespace-nowrap">${r.lapCount} 圈${r.overtimeCount ? ` <span class="text-[10px] text-rose-600">(+${r.overtimeCount}超時)</span>` : ''}</td>
+                  <td class="p-2 mono whitespace-nowrap">
+                    <span class="inline-block px-2 py-0.5 rounded font-black ${r.lapCount > 0 ? 'station-latest-highlight' : 'text-indigo-800'}">${r.lapCount} 圈</span>${r.overtimeCount ? ` <span class="text-[10px] text-rose-600">(+${r.overtimeCount}超時)</span>` : ''}
+                  </td>
                   <td class="p-2 mono font-black text-emerald-700 whitespace-nowrap">${C.formatDistanceKm(r.totalDistanceKm)} km</td>
                   <td class="p-2 mono whitespace-nowrap">${r.elapsedSec !== null ? C.formatDuration(r.elapsedSec) : '--'}</td>
                   <td class="p-2 mono text-[11px] whitespace-nowrap">${r.bestLapSec !== null ? C.formatDuration(r.bestLapSec) : '--'} / ${r.avgLapSec !== null ? C.formatDuration(r.avgLapSec) : '--'}</td>
@@ -3339,13 +3553,21 @@
                   </td>
                 </tr>`).join('') || '<tr><td colspan="10" class="p-6 text-center text-slate-400">查無符合條件之選手</td></tr>'
               ) : (filtered.map((r) => {
-                // 找出該選手最新通過之站點，以「黃框加強顯色」標示
+                // 依實際通過時間戳找出該選手最新通過之站點，強制以「黃框加強顯色」標示
                 let latestStCode = '';
-                raceStations.forEach((st) => { if (r.splits[st.stationCode]) latestStCode = st.stationCode; });
+                let latestTimeStr = '';
+                raceStations.forEach((st) => {
+                  const sp = r.splits[st.stationCode];
+                  if (sp && (!latestTimeStr || String(sp.time || '') >= latestTimeStr)) {
+                    latestTimeStr = String(sp.time || '');
+                    latestStCode = st.stationCode;
+                  }
+                });
+                const isCheckinLatest = Boolean(r.checkedIn && !latestStCode);
                 return `
                 <tr class="hover:bg-slate-50 align-top">
                   <td class="p-2 mono font-black text-amber-700 whitespace-nowrap">${r.overallRank} <span class="text-slate-400 font-normal">/ ${r.catRank}</span></td>
-                  <td class="p-2 whitespace-nowrap"><b class="mono">${C.escapeHtml(r.participant.bibNumber)}</b> ${C.escapeHtml(r.participant.name)}</td>
+                  <td class="p-2 whitespace-nowrap"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
                   <td class="p-2 whitespace-nowrap text-slate-600">${C.escapeHtml(r.category.name)}</td>
                   <td class="p-2 whitespace-nowrap">
                     <select data-track-race-status="${r.participant.participantId}" class="px-1.5 py-0.5 border rounded-lg text-[11px] font-bold ${r.status === 'dnf' ? 'bg-rose-100 border-rose-400 text-rose-800' : (r.status === 'finished' ? 'bg-emerald-50 border-emerald-400 text-emerald-800' : 'bg-white')}">
@@ -3356,7 +3578,7 @@
                     </select>
                   </td>
                   <td class="p-2 mono whitespace-nowrap">
-                    <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border border-dashed ${r.checkedIn ? (latestStCode ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'station-latest-highlight') : 'border-slate-300 text-slate-400 hover:border-sky-400'}">
+                    <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border ${isCheckinLatest ? 'station-latest-highlight' : (r.checkedIn ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'border-dashed border-slate-300 text-slate-400 hover:border-sky-400')}">
                       ${r.checkInTime ? `✅ ${r.checkInTime}` : (r.checkedIn ? '✅ 已報到' : '+ 報到')}
                     </button>
                   </td>
@@ -3617,7 +3839,7 @@
       lap: { label: '繞圈主拱門', badge: 'bg-indigo-100 text-indigo-800' }
     };
     const evOps = App.State.users.filter((x) => {
-      if (x.role !== 'operator') return false;
+      if (x.role !== 'operator' || !Number(x.enabled)) return false;
       const opEv = String(x.allowedEventId || 'ALL');
       if (opEv === ev.eventId) return true;
       return opEv === 'ALL' && (!x.parentOrganizer || x.parentOrganizer === (ev.ownerUsername || ''));
@@ -3686,10 +3908,10 @@
                   <b class="text-slate-900">${C.escapeHtml(s.name)}</b>
                   <span class="px-1.5 py-0.5 rounded font-bold text-[10px] ${tm.badge}">${tm.label}</span>
                   <span class="text-slate-500 mono">${Number(s.distanceKm || 0)} km</span>
-                  <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">${opCnt} 名作業員</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${opCnt > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${opCnt > 0 ? `🟢 ${opCnt} 名作業人員` : '🔴 尚未綁定帳號'}</span>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
-                  ${opts.onAssignOp ? `<button type="button" data-assign-op-st="${C.escapeHtml(s.stationCode)}" class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 font-bold text-[11px]">+ 設作業員</button>` : ''}
+                  ${opts.onAssignOp ? `<button type="button" data-assign-op-st="${C.escapeHtml(s.stationCode)}" class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 font-bold text-[11px]">+ 設帳號</button>` : ''}
                   <button type="button" data-move-st="${s.stationId}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-white border hover:bg-slate-100 disabled:opacity-35" title="上移">↑</button>
                   <button type="button" data-move-st="${s.stationId}" data-dir="1" ${idx === sts.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-white border hover:bg-slate-100 disabled:opacity-35" title="下移">↓</button>
                   <button type="button" data-edit-st="${s.stationId}" class="px-2 py-0.5 rounded bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 font-bold text-[11px]">✏️ 修改</button>
@@ -3872,6 +4094,7 @@
     const gate = C.evaluateEventStageGates({
       event: ev, categories: App.State.categories, stations: App.State.stations,
       participants: App.State.participants, timingLogs: App.State.timingLogs,
+      users: App.State.users,
       syncQueue: App.State.syncQueue, hasCloudGas: Boolean(App.State.gasUrl)
     });
     const hasBlockers = gate.closureBlockers.length > 0;
@@ -4058,7 +4281,7 @@
   function renderZ1Ops(App, ev) {
     const u = App.State.currentUser;
     if (!u || (u.role !== 'super_admin' && u.role !== 'organizer')) {
-      $('#z1-ops').innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：現場作業員不可進入權限設定，僅限最高權責管理員與承辦人存取。</div>';
+      $('#z1-ops').innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：作業人員不可進入權限設定，僅限管理員與承辦人存取。</div>';
       return;
     }
     const isSuper = u.role === 'super_admin';
@@ -4123,20 +4346,20 @@
       <div class="bg-white p-4 rounded-xl border shadow-sm space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
           <div class="flex items-center gap-2">
-            <h3 class="font-black text-sm">👷 晶片作業員帳號與密碼</h3>
+            <h3 class="font-black text-sm">🔑 作業員帳號設定</h3>
             <span id="z1OpsCount" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold mono">${scopedUsers.length} 筆</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-[11px] font-bold ${isSuper ? 'text-rose-700' : 'text-sky-700'}">
-              ${isSuper ? '🛡️ 最高管理員：可檢視並修訂此活動作業員帳密' : '👤 承辦人：可查看與設定自己活動的晶片作業員帳密'}
+              ${isSuper ? '🛡️ 管理員：可檢視並修訂此活動作業人員帳號' : '👤 承辦人：可查看與設定自己活動的作業人員帳號'}
             </span>
-            ${isSuper ? '<button type="button" id="btnZ1JumpZone3" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 font-black text-[11px]">🛡️ 最高管理員／承辦人帳密專區 →</button>' : ''}
+            ${isSuper ? '<button type="button" id="btnZ1JumpZone3" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 font-black text-[11px]">🛡️ 管理員／承辦人帳號管理 →</button>' : ''}
           </div>
         </div>
 
         <form id="z1NewOpForm" autocomplete="off" class="p-3 rounded-xl bg-slate-50 border space-y-2">
           <div class="flex items-center justify-between">
-            <div id="z1OpFormTitle" class="font-black text-slate-800">➕ 為「${C.escapeHtml(ev.nameZh)}」新增晶片作業員</div>
+            <div id="z1OpFormTitle" class="font-black text-slate-800">➕ 為「${C.escapeHtml(ev.nameZh)}」新增作業人員帳號</div>
             <button type="button" id="btnZ1CancelOpEdit" class="hidden px-2 py-0.5 rounded bg-white border text-slate-600 font-bold">✕ 取消修改</button>
           </div>
           <input type="hidden" id="opEditOrigUser" value="" />
@@ -4383,7 +4606,7 @@
     const finished = getManagedEvents(App, true);
     const box = $('#view-zone2');
     if (!finished.length) {
-      box.innerHTML = '<div class="bg-white p-8 rounded-2xl border text-center text-slate-400 text-sm">目前尚無已結案活動。請於「專區 1 → 分頁 4」將賽事結案鎖定後即可在此核發正式報表、DUV 與完賽證書。</div>';
+      box.innerHTML = '<div class="bg-white p-8 rounded-2xl border text-center text-slate-400 text-sm">目前尚無已結案活動。請於「賽事作業區 → 成績結案」將賽事結案鎖定後即可在此核發正式報表、DUV 與完賽證書。</div>';
       return;
     }
     if (!finished.some((e) => e.eventId === App.State.z2EventId)) App.State.z2EventId = finished[0].eventId;
@@ -4398,21 +4621,21 @@
     const warriorsCount = certRows.filter((r) => r.isWarrior800).length;
 
     const toggles = [
-      ['showEventName', '1. 活動名稱'],
-      ['showDate', '2. 活動日期'],
-      ['showRunnerName', '3. 選手姓名'],
-      ['showBib', '4. 號碼布'],
-      ['showGender', '5. 性別'],
-      ['showCategory', '6. 組別'],
-      ['showOverallRank', '7. 總名次'],
-      ['showCatRank', '8. 組名次'],
-      ['showPrimaryResult', '9. 完賽時間'],
-      ['showSecondaryResult', '10. 里程/圈數'],
-      ['showPace', '11. 均速'],
-      ['showChipTime', '12. 晶片時間'],
-      ['showGunTime', '13. 大會時間'],
-      ['showCertNo', '14. 證書字號'],
-      ['showRemark', '15. 備註']
+      ['showEventName', '活動名稱'],
+      ['showDate', '活動日期'],
+      ['showRunnerName', '選手姓名'],
+      ['showBib', '號碼布'],
+      ['showGender', '性別'],
+      ['showCategory', '組別'],
+      ['showOverallRank', '總名次'],
+      ['showCatRank', '組名次'],
+      ['showPrimaryResult', '完賽時間'],
+      ['showSecondaryResult', '里程/圈數'],
+      ['showPace', '均速'],
+      ['showChipTime', '晶片時間'],
+      ['showGunTime', '大會時間'],
+      ['showCertNo', '證書字號'],
+      ['showRemark', '備註']
     ];
     const extraToggles = [
       ['showRaceDirector', '賽事總監姓名'],
@@ -4942,7 +5165,7 @@
     const box = $('#view-zone3');
     const curUser = App.State.currentUser;
     if (curUser?.role !== 'super_admin') {
-      box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：僅限最高管理員存取。</div>';
+      box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：僅限管理員存取。</div>';
       return;
     }
 
@@ -4969,9 +5192,9 @@
     App.State.z3Filter = flt;
 
     const tabMeta = {
-      super_admin: { label: '🛡️ 最高權責管理員', addTitle: '➕ 新增最高權責管理員', list: superList, activeCls: 'bg-rose-600 text-white shadow' },
-      organizer: { label: '👤 活動承辦人', addTitle: '➕ 新增活動承辦人', list: orgList, activeCls: 'bg-amber-500 text-slate-950 shadow' },
-      operator: { label: '👷 全平台作業員', addTitle: '➕ 新增晶片作業員', list: opList, activeCls: 'bg-sky-600 text-white shadow' }
+      super_admin: { label: '🛡️ 管理員', addTitle: '➕ 新增管理員', list: superList, activeCls: 'bg-rose-600 text-white shadow' },
+      organizer: { label: '👤 承辦人', addTitle: '➕ 新增承辦人', list: orgList, activeCls: 'bg-amber-500 text-slate-950 shadow' },
+      operator: { label: '👷 作業人員', addTitle: '➕ 新增作業人員', list: opList, activeCls: 'bg-sky-600 text-white shadow' }
     };
     const activeList = tabMeta[tab].list;
     const allOpStations = [...new Set(opList.map((x) => x.allowedStation || 'ALL'))].sort();
@@ -5004,17 +5227,17 @@
             <h2 class="font-black text-base">👥 帳號與權責管制專區</h2>
             <span id="z3UsersCount" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold mono">${activeList.length} 筆</span>
           </div>
-          <span class="text-[11px] font-bold text-rose-700">🛡️ 最高管理員專用：管理最高權責、承辦人及全平台帳密</span>
+          <span class="text-[11px] font-bold text-rose-700">🛡️ 管理員專用：管理管理員、承辦人及全平台作業人員帳密</span>
         </div>
 
         <!-- 樹狀權責歸屬總覽 -->
         <details class="rounded-xl border border-indigo-200 bg-indigo-50/50 overflow-hidden">
           <summary class="px-3.5 py-2 cursor-pointer font-black text-indigo-950 flex items-center justify-between">
-            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-indigo-500">▶</span><span>🌳 樹狀權責歸屬檢視（最高管理員 → 活動承辦人 → 名下活動 → 作業人員）</span></span>
+            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-indigo-500">▶</span><span>🌳 樹狀權責歸屬檢視（管理員 → 承辦人 → 名下活動 → 作業人員）</span></span>
             <span class="text-[11px] font-bold text-indigo-700">展開 / 收合</span>
           </summary>
           <div class="px-4 pb-3 pt-2 border-t border-indigo-200 bg-white space-y-2.5 text-[11px]">
-            <div class="font-black text-rose-800">🛡️ 最高管理員（${superList.map((x) => `${C.escapeHtml(x.displayName)} [${C.escapeHtml(x.username)}]`).join('、') || '無'}）</div>
+            <div class="font-black text-rose-800">🛡️ 管理員（${superList.map((x) => `${C.escapeHtml(x.displayName)} [${C.escapeHtml(x.username)}]`).join('、') || '無'}）</div>
             <div class="pl-4 border-l-2 border-indigo-300 space-y-2">
               ${orgList.map((org) => {
                 const orgEvs = App.State.events.filter((e) => e.ownerUsername === org.username);
@@ -5029,7 +5252,7 @@
                       }).join('') || '<div class="text-slate-400">└─ 尚無名下活動</div>'}
                     </div>
                   </div>`;
-              }).join('') || '<div class="text-slate-400">尚無活動承辦人</div>'}
+              }).join('') || '<div class="text-slate-400">尚無承辦人</div>'}
             </div>
           </div>
         </details>
@@ -5071,8 +5294,8 @@
               <input id="z3Pass" required type="text" autocomplete="off" placeholder="密碼" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
               <input id="z3Name" required placeholder="姓名 / 單位名稱" class="px-2.5 py-1.5 border rounded-lg bg-white" />
               <select id="z3Role" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
-                <option value="super_admin" ${tab === 'super_admin' ? 'selected' : ''}>🛡️ 最高管理員</option>
-                <option value="organizer" ${tab === 'organizer' ? 'selected' : ''}>👤 活動承辦人</option>
+                <option value="super_admin" ${tab === 'super_admin' ? 'selected' : ''}>🛡️ 管理員</option>
+                <option value="organizer" ${tab === 'organizer' ? 'selected' : ''}>👤 承辦人</option>
               </select>
               <button type="submit" id="btnZ3Submit" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-black">+ 新增帳號</button>
             </div>
@@ -5238,7 +5461,7 @@
           if (!target || target.username === curUser.username) return;
           const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && Number(x.enabled)).length;
           if (target.role === 'super_admin' && Number(target.enabled) && enabledSupers <= 1) {
-            return App.toast('🔒 系統至少須保留 1 位啟用中之最高管理員！', 'error');
+            return App.toast('🔒 系統至少須保留 1 位啟用中之管理員！', 'error');
           }
           target.enabled = Number(target.enabled) ? 0 : 1;
           await C.TurDB.put('users', target);
@@ -5295,10 +5518,10 @@
           if (!target || target.username === curUser.username) return;
           const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && Number(x.enabled)).length;
           if (target.role === 'super_admin' && Number(target.enabled) && enabledSupers <= 1) {
-            return App.toast('🔒 系統至少須保留 1 位啟用中之最高管理員，禁止刪除！', 'error');
+            return App.toast('🔒 系統至少須保留 1 位啟用中之管理員，禁止刪除！', 'error');
           }
           const ownEvCnt = App.State.events.filter((e) => e.ownerUsername === target.username).length;
-          const warnTxt = ownEvCnt > 0 ? `\n⚠️ 此帳號名下仍有 ${ownEvCnt} 場活動，建議先至「1. 設定」移轉承辦人或改用停用。` : '';
+          const warnTxt = ownEvCnt > 0 ? `\n⚠️ 此帳號名下仍有 ${ownEvCnt} 場活動，建議先至「活動明細」移轉承辦人或改用停用。` : '';
           if (!confirm(`確定永久刪除帳號「${target.username}（${target.displayName}）」嗎？${warnTxt}`)) return;
           App.State.users = App.State.users.filter((x) => x.username !== target.username);
           await C.TurDB.remove('users', target.username);
@@ -5337,7 +5560,7 @@
         const nextRole = tab === 'operator' ? 'operator' : ($('#z3Role')?.value || target.role);
         if (target.role === 'super_admin' && nextRole !== 'super_admin') {
           const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && Number(x.enabled)).length;
-          if (enabledSupers <= 1) return App.toast('🔒 系統至少須保留 1 位最高管理員！', 'error');
+          if (enabledSupers <= 1) return App.toast('🔒 系統至少須保留 1 位管理員！', 'error');
         }
         target.passwordHash = pw;
         target.displayName = nm;
@@ -5399,7 +5622,7 @@
   function renderZone4(App) {
     const box = $('#view-zone4');
     if (App.State.currentUser?.role !== 'super_admin') {
-      box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：專區 4 僅限最高管理員存取。</div>';
+      box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：歷年活動成績匯入僅限管理員存取。</div>';
       return;
     }
     const isHisW800 = (h) => C.resolveHistoryWarrior800(h);
@@ -5484,16 +5707,16 @@
           <button type="button" id="btnHisSample" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200">✨ 載入 13 欄範例</button>
         </div>
         <textarea id="hisRawInput" rows="4" placeholder="1.活動日期*,2.活動名稱*,3.組別*,4.參賽編號*,5.姓名*,6.身份證字號*,7.完賽時間*,8.完賽里程km,9.圈數,10.總名次,11.組名次,12.完賽狀態*,13.備註" class="w-full p-2.5 border rounded-lg mono bg-slate-50"></textarea>
-        <button type="button" id="btnHisAnalyze" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">🔍 1. 解析 13 欄預覽</button>
+        <button type="button" id="btnHisAnalyze" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">🔍 解析 13 欄預覽</button>
 
         <div id="hisGoldenBox" class="${pendingHistoryPreview.length ? '' : 'hidden'} p-4 rounded-2xl border-4 border-amber-400 bg-amber-50/70 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div class="font-black text-amber-950 text-sm">🛡️ 2. 預覽核對與八百壯士標示（共 ${pendingHistoryPreview.length} 筆｜FINISH 可印證書：${prevFinishCnt} 筆${prevWarnCnt ? `｜⚠️ 格式警示：${prevWarnCnt} 筆` : ''}）</div>
+              <div class="font-black text-amber-950 text-sm">🛡️ 預覽核對與八百壯士標示（共 ${pendingHistoryPreview.length} 筆｜FINISH 可印證書：${prevFinishCnt} 筆${prevWarnCnt ? `｜⚠️ 格式警示：${prevWarnCnt} 筆` : ''}）</div>
               <div class="text-[11px] text-amber-900 mt-0.5">🔒 身分證字號已完成雜湊歸併並於預覽隱匿｜已標示八百壯士：<b class="text-rose-700 mono">${prevW800Cnt} / ${pendingHistoryPreview.length}</b> 人</div>
               ${pendingHisColSummary ? `<div class="text-[11px] text-slate-700 mt-1 mono bg-white/80 px-2 py-1 rounded border border-amber-300">🧭 欄位偵測：${C.escapeHtml(pendingHisColSummary)}</div>` : ''}
             </div>
-            <button type="button" id="btnHisConfirmCommit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">✅ 3. 確認存檔匯入</button>
+            <button type="button" id="btnHisConfirmCommit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">✅ 確認存檔匯入</button>
           </div>
 
           <!-- 依組別快速批次標示工具列 -->
@@ -5999,10 +6222,10 @@
 
     const verifySuperAdminSecondaryPassword = (actionLabel, confirmKeyword, warnDetail) => {
       if (!isSuper) {
-        App.toast('⛔ 此操作僅限最高管理員執行', 'error');
+        App.toast('⛔ 此操作僅限管理員執行', 'error');
         return false;
       }
-      const enteredPw = prompt(`🔐 二次密碼驗證（步驟 1/2）\n\n即將執行高風險操作：「${actionLabel}」\n請重新輸入目前最高管理員（${curUser.username}）登入密碼：`);
+      const enteredPw = prompt(`🔐 二次密碼驗證\n\n即將執行高風險操作：「${actionLabel}」\n請重新輸入目前管理員（${curUser.username}）登入密碼：`);
       if (enteredPw === null) {
         App.toast('已取消操作', 'info');
         return false;
@@ -6011,7 +6234,7 @@
         App.toast('❌ 二次密碼驗證失敗，已中止操作！', 'error');
         return false;
       }
-      const typed = prompt(`⚠️ 最終警語確認（步驟 2/2）\n\n${warnDetail}\n\n此操作不可逆！確定繼續請輸入大寫 ${confirmKeyword}：`);
+      const typed = prompt(`⚠️ 最終警語確認\n\n${warnDetail}\n\n此操作不可逆！確定繼續請輸入大寫 ${confirmKeyword}：`);
       if (typed !== confirmKeyword) {
         App.toast('確認字串不符，已安全中止操作', 'info');
         return false;
@@ -6020,11 +6243,11 @@
     };
 
     box.innerHTML = `
-      <!-- （一）雲端資料庫同步 ＋ 單機離線 ⇄ 雲端連線 -->
+      <!-- 雲端資料庫同步 ＋ 單機離線 ⇄ 雲端連線 -->
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
           <div>
-            <h2 class="font-black text-base">🗄️ 五、資料庫專區 — 雲端同步與分層備份</h2>
+            <h2 class="font-black text-base">🗄️ 資料庫專區 — 雲端同步與分層備份</h2>
             <p class="text-[11px] text-slate-500 mt-0.5">目前模式：<b>${isOfflineMode ? '📴 單機離線（只存本機，不自動上傳）' : '🌐 雲端連線（多機即時共用 Google 試算表）'}</b></p>
           </div>
           <div class="flex items-center gap-1.5">
@@ -6089,7 +6312,7 @@
         <div class="bg-white p-4 rounded-2xl border-2 border-rose-200 shadow-sm space-y-3 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
             <div>
-              <h3 class="font-black text-sm text-rose-950">🔐 全站資料庫備份與高風險維運（最高管理員限定）</h3>
+              <h3 class="font-black text-sm text-rose-950">🔐 全站資料庫備份與高風險維運（管理員限定）</h3>
               <p class="text-[11px] text-slate-500 mt-0.5">全站覆蓋還原與清空全庫皆強制執行「二次密碼驗證 ＋ 警語關鍵字確認」，防止誤刪正式資料。</p>
             </div>
           </div>

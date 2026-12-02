@@ -7,7 +7,18 @@
 (function (global) {
   'use strict';
 
-  // 若要部署至 GitHub Pages / Vercel 讓所有跑者與作業員免設定自動連線，請將 GAS /exec 網址貼於此處：
+  const APP_VERSION = 'v6.3-clean';
+  const DIET_OPTIONS = ['葷食', '全素', '蛋奶素', '五辛素', '鍋邊素'];
+
+  function normalizeDietValue(val) {
+    const s = String(val || '').trim();
+    if (!s) return '';
+    if (s === '葷') return '葷食';
+    if (s === '素') return '全素';
+    return s;
+  }
+
+  // 若要部署至 GitHub Pages / Vercel 讓所有跑者與作業人員免設定自動連線，請將 GAS /exec 網址貼於此處：
   // 目前尚未開通線上金流，預設全面鎖定「實體銀行轉帳（核對末五碼）」防止誤選；未來完成串接後改為 true 即可啟用
   const PAYUNi_FEATURE_ENABLED = false;
 
@@ -183,11 +194,21 @@
     if (val instanceof Date && !isNaN(val.getTime())) {
       return `${pad2(val.getHours())}:${pad2(val.getMinutes())}:${pad2(val.getSeconds())}`;
     }
-    const s = String(val).trim();
+    let s = String(val).trim();
     if (!s) return '';
     if (/^0?\.\d+$/.test(s)) {
       const totalSec = Math.round(Number(s) * 86400);
       return formatDuration(totalSec);
+    }
+    // 剝除 Google Sheets / Excel 帶入之日期前綴（如 1899-12-30 09:48:12、2025-11-15T09:48:12.000Z）
+    const dtPrefix = s.match(/^\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i);
+    if (dtPrefix) {
+      return `${pad2(Number(dtPrefix[1]))}:${pad2(Number(dtPrefix[2]))}:${pad2(Number(dtPrefix[3] || 0))}`;
+    }
+    // 若夾帶日期與時間（空白分隔），僅擷取時間段落
+    const embeddedTime = s.match(/(?:^|\s)(\d{1,3}):(\d{2}):(\d{2})(?:\.\d+)?(?:\s|$)/);
+    if (embeddedTime && /\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}/.test(s)) {
+      return `${pad2(Number(embeddedTime[1]))}:${pad2(Number(embeddedTime[2]))}:${pad2(Number(embeddedTime[3]))}`;
     }
     const m3 = s.match(/^(\d{1,3}):(\d{1,2}):(\d{1,2})(?:\.\d+)?$/);
     if (m3) return `${pad2(Number(m3[1]))}:${pad2(Number(m3[2]))}:${pad2(Number(m3[3]))}`;
@@ -369,17 +390,33 @@
       isDynamic: true,
       svg: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g6" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#18181b"/><stop offset="45%" stop-color="#7f1d1d"/><stop offset="100%" stop-color="#f59e0b"/></linearGradient></defs><rect width="800" height="220" fill="url(#g6)"/><path d="M0 220 Q220 95 440 165 T800 40 L800 220 Z" fill="#f97316" fill-opacity="0.22"/><path d="M0 190 L800 72" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="6"/><text x="520" y="158" font-family="Arial Black,sans-serif" font-size="96" font-weight="900" fill="#fef08a" fill-opacity="0.14">100K</text>${RUNNER_SILHOUETTE}</svg>`)
     },
-    // 原有 10 款精選漸層橫幅
-    { id: 'banner-1', name: '7. 晨曦超馬金藍', css: 'linear-gradient(135deg,#0f172a 0%,#1d4ed8 55%,#f59e0b 100%)' },
-    { id: 'banner-2', name: '8. 夜間繞圈極光', css: 'linear-gradient(135deg,#09090b 0%,#312e81 55%,#06b6d4 100%)' },
-    { id: 'banner-3', name: '9. 八百壯士赤焰', css: 'linear-gradient(135deg,#450a0a 0%,#b91c1c 55%,#f59e0b 100%)' },
-    { id: 'banner-4', name: '10. 山林越野森綠', css: 'linear-gradient(135deg,#052e16 0%,#15803d 60%,#84cc16 100%)' },
-    { id: 'banner-5', name: '11. 東海岸太平洋', css: 'linear-gradient(135deg,#0c4a6e 0%,#0284c7 55%,#2dd4bf 100%)' },
-    { id: 'banner-6', name: '12. 皇室黑金榮耀', css: 'linear-gradient(135deg,#09090b 0%,#27272a 60%,#eab308 100%)' },
-    { id: 'banner-7', name: '13. 櫻花春季路跑', css: 'linear-gradient(135deg,#500724 0%,#be185d 55%,#f9a8d4 100%)' },
-    { id: 'banner-8', name: '14. 高山雲海紫金', css: 'linear-gradient(135deg,#2e1065 0%,#6d28d9 55%,#fbbf24 100%)' },
-    { id: 'banner-9', name: '15. 破曉橘紅極速', css: 'linear-gradient(135deg,#431407 0%,#ea580c 55%,#fde047 100%)' },
-    { id: 'banner-10', name: '16. 鋼鐵城市灰藍', css: 'linear-gradient(135deg,#1e293b 0%,#475569 55%,#38bdf8 100%)' }
+    // 6 張實景主題照片橫幅（越野、路跑、體育場、練跑情境）
+    { id: 'photo-trail', name: '⛰️ 山林越野實景', isDynamic: true, isPhoto: true, img: 'assets/banner-trail.jpg' },
+    { id: 'photo-road', name: '🏃 城市路跑實景', isDynamic: true, isPhoto: true, img: 'assets/banner-road.jpg' },
+    { id: 'photo-stadium', name: '🏟️ 體育場賽道實景', isDynamic: true, isPhoto: true, img: 'assets/banner-stadium.jpg' },
+    { id: 'photo-training', name: '🌅 河濱晨間練跑', isDynamic: true, isPhoto: true, img: 'assets/banner-training.jpg' },
+    { id: 'photo-coast', name: '🌊 濱海公路破風實景', isDynamic: true, isPhoto: true, img: 'assets/banner-coast.jpg' },
+    { id: 'photo-night', name: '🔦 跨夜超馬頭燈實景', isDynamic: true, isPhoto: true, img: 'assets/banner-night.jpg' },
+    // 經典漸層橫幅
+    { id: 'banner-1', name: '晨曦超馬金藍', css: 'linear-gradient(135deg,#0f172a 0%,#1d4ed8 55%,#f59e0b 100%)' },
+    { id: 'banner-2', name: '夜間繞圈極光', css: 'linear-gradient(135deg,#09090b 0%,#312e81 55%,#06b6d4 100%)' },
+    { id: 'banner-3', name: '八百壯士赤焰', css: 'linear-gradient(135deg,#450a0a 0%,#b91c1c 55%,#f59e0b 100%)' },
+    { id: 'banner-4', name: '山林越野森綠', css: 'linear-gradient(135deg,#052e16 0%,#15803d 60%,#84cc16 100%)' },
+    { id: 'banner-5', name: '東海岸太平洋', css: 'linear-gradient(135deg,#0c4a6e 0%,#0284c7 55%,#2dd4bf 100%)' },
+    { id: 'banner-6', name: '皇室黑金榮耀', css: 'linear-gradient(135deg,#09090b 0%,#27272a 60%,#eab308 100%)' },
+    { id: 'banner-7', name: '櫻花春季路跑', css: 'linear-gradient(135deg,#500724 0%,#be185d 55%,#f9a8d4 100%)' },
+    { id: 'banner-8', name: '高山雲海紫金', css: 'linear-gradient(135deg,#2e1065 0%,#6d28d9 55%,#fbbf24 100%)' },
+    { id: 'banner-9', name: '破曉橘紅極速', css: 'linear-gradient(135deg,#431407 0%,#ea580c 55%,#fde047 100%)' },
+    { id: 'banner-10', name: '鋼鐵城市灰藍', css: 'linear-gradient(135deg,#1e293b 0%,#475569 55%,#38bdf8 100%)' }
+  ];
+
+  const HERO_BANNER_SLIDES = [
+    { id: 'hero-trail', tag: '⛰️ 越野挑戰', title: '山林越野・迎向晨曦雲海', subtitle: '穿梭稜線與林道，用雙腳丈量每一座山岳', img: 'assets/banner-trail.jpg', fallbackId: 'dyn-trail' },
+    { id: 'hero-road', tag: '🏃 城市路跑', title: '大道奔馳・突破個人極限', subtitle: '集結全台跑者，共享熱血起跑線與完賽榮耀', img: 'assets/banner-road.jpg', fallbackId: 'dyn-road' },
+    { id: 'hero-stadium', tag: '🏟️ 體育場賽道', title: '田徑繞圈・精準配速計時', subtitle: '12H / 24H 耐力繞圈，每一圈皆為毅力的證明', img: 'assets/banner-stadium.jpg', fallbackId: 'dyn-track' },
+    { id: 'hero-training', tag: '🌅 晨間練跑', title: '河濱團練・日積月累的堅持', subtitle: '從日常累積里程，一步步邁向八百壯士殿堂', img: 'assets/banner-training.jpg', fallbackId: 'dyn-road' },
+    { id: 'hero-coast', tag: '🌊 濱海路跑', title: '迎風破浪・奔馳蔚藍海岸', subtitle: '迎著太平洋海風與金黃日落，寫下最美超馬記憶', img: 'assets/banner-coast.jpg', fallbackId: 'dyn-coast' },
+    { id: 'hero-night', tag: '🔦 跨夜越野', title: '星光頭燈・征服黑夜山徑', subtitle: '夜色中彼此照亮前行，直達破曉終點線', img: 'assets/banner-night.jpg', fallbackId: 'dyn-night' }
   ];
 
   const DEFAULT_BROCHURE_TEMPLATE = '';
@@ -391,6 +428,79 @@
     if (s.startsWith('{') && (/"certMode"|"layoutId"|"paletteId"|"paymentMode"|"addons"|"customFields"/.test(s))) return '';
     if (/^data:image\//i.test(s)) return '';
     return s;
+  }
+
+  function sanitizeBrochureHtml(raw) {
+    const s = sanitizeBrochureText(raw);
+    if (!s) return '';
+    const hasTags = /<\/?[a-z][\s\S]*>/i.test(s);
+    if (!hasTags) {
+      return escapeHtml(s).replace(/\r?\n/g, '<br>');
+    }
+    if (typeof document === 'undefined') {
+      return escapeHtml(s.replace(/<[^>]+>/g, ''));
+    }
+    const tpl = document.createElement('template');
+    tpl.innerHTML = s;
+    const ALLOWED_TAGS = new Set(['P', 'BR', 'DIV', 'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'FONT', 'BLOCKQUOTE', 'HR']);
+    const FONT_SIZE_MAP = { '1': '12px', '2': '13px', '3': '14px', '4': '16px', '5': '18px', '6': '22px', '7': '26px' };
+    const cleanNode = (node) => {
+      if (node.nodeType === 3) return document.createTextNode(node.nodeValue || '');
+      if (node.nodeType !== 1) return document.createDocumentFragment();
+      const tag = node.tagName.toUpperCase();
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED') {
+        return document.createDocumentFragment();
+      }
+      if (!ALLOWED_TAGS.has(tag)) {
+        const frag = document.createDocumentFragment();
+        Array.from(node.childNodes).forEach((ch) => frag.appendChild(cleanNode(ch)));
+        return frag;
+      }
+      const outTag = tag === 'FONT' ? 'span' : tag.toLowerCase();
+      const el = document.createElement(outTag);
+      const safeStyles = [];
+      if (tag === 'FONT') {
+        const col = node.getAttribute('color');
+        const sz = node.getAttribute('size');
+        if (col && /^#[0-9a-f]{3,8}$|^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$|^[a-z]{3,20}$/i.test(col.trim())) {
+          safeStyles.push(`color:${col.trim()}`);
+        }
+        if (sz && FONT_SIZE_MAP[sz.trim()]) {
+          safeStyles.push(`font-size:${FONT_SIZE_MAP[sz.trim()]}`);
+        }
+      }
+      const rawStyle = node.getAttribute('style') || '';
+      if (rawStyle) {
+        rawStyle.split(';').forEach((decl) => {
+          const idx = decl.indexOf(':');
+          if (idx < 0) return;
+          const prop = decl.slice(0, idx).trim().toLowerCase();
+          const val = decl.slice(idx + 1).trim();
+          if (!val || /url\s*\(|expression|javascript:/i.test(val)) return;
+          if (prop === 'color' && (/^#[0-9a-f]{3,8}$/i.test(val) || /^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i.test(val) || /^[a-z]{3,20}$/i.test(val))) {
+            safeStyles.push(`color:${val}`);
+          } else if (prop === 'font-size' && /^(?:\d+(?:\.\d+)?(?:px|rem|em|%)|small|medium|large|x-large|xx-large)$/i.test(val)) {
+            safeStyles.push(`font-size:${val}`);
+          } else if (prop === 'font-weight' && /^(?:bold|bolder|normal|[1-9]00)$/i.test(val)) {
+            safeStyles.push(`font-weight:${val}`);
+          } else if (prop === 'text-decoration' && /^(?:underline|none|line-through)$/i.test(val)) {
+            safeStyles.push(`text-decoration:${val}`);
+          } else if (prop === 'text-align' && /^(?:left|center|right)$/i.test(val)) {
+            safeStyles.push(`text-align:${val}`);
+          }
+        });
+      }
+      if (safeStyles.length) el.setAttribute('style', safeStyles.join(';'));
+      Array.from(node.childNodes).forEach((ch) => el.appendChild(cleanNode(ch)));
+      return el;
+    };
+    const wrapper = document.createElement('div');
+    Array.from(tpl.content.childNodes).forEach((ch) => wrapper.appendChild(cleanNode(ch)));
+    return wrapper.innerHTML.trim();
+  }
+
+  function renderBrochureHtml(raw) {
+    return sanitizeBrochureHtml(raw);
   }
 
   function normalizeEventData(ev) {
@@ -411,12 +521,14 @@
   function getBannerStyle(bannerUrl) {
     if (!bannerUrl) {
       const first = CURATED_BANNERS[0];
+      if (first.img) return `background-image:linear-gradient(180deg,rgba(15,23,42,0.35),rgba(15,23,42,0.68)),url('${first.img}');background-size:cover;background-position:center;`;
       return first.svg ? `background-image:url('${first.svg}');background-size:cover;background-position:center;` : `background:${first.css};`;
     }
-    if (String(bannerUrl).startsWith('data:') || /^https?:\/\//i.test(bannerUrl)) {
-      return `background-image:url('${String(bannerUrl).replace(/'/g, '%27')}');background-size:cover;background-position:center;`;
+    if (String(bannerUrl).startsWith('data:') || /^https?:\/\//i.test(bannerUrl) || /^assets\//i.test(bannerUrl)) {
+      return `background-image:linear-gradient(180deg,rgba(15,23,42,0.3),rgba(15,23,42,0.65)),url('${String(bannerUrl).replace(/'/g, '%27')}');background-size:cover;background-position:center;`;
     }
     const preset = CURATED_BANNERS.find((b) => b.id === bannerUrl) || CURATED_BANNERS[0];
+    if (preset.img) return `background-image:linear-gradient(180deg,rgba(15,23,42,0.35),rgba(15,23,42,0.68)),url('${preset.img}');background-size:cover;background-position:center;`;
     if (preset.svg) return `background-image:url('${preset.svg}');background-size:cover;background-position:center;`;
     return `background:${preset.css};`;
   }
@@ -1455,8 +1567,8 @@
   /* --------------------------------------------------------------------------
    * 6C. 五階段作業管制節點防呆引擎（報名 → 繳費 → 起跑整備 → 賽事進行 → 結案鎖定）
    * -------------------------------------------------------------------------- */
-  function evaluateEventStageGates({ event, categories, stations, participants, timingLogs, syncQueue = [], hasCloudGas = true }) {
-    if (!event) return { currentStage: 1, stages: [], closureBlockers: ['尚未選擇活動'], closureWarnings: [], gunWarnings: [] };
+  function evaluateEventStageGates({ event, categories, stations, participants, timingLogs, users = [], syncQueue = [], hasCloudGas = true }) {
+    if (!event) return { currentStage: 1, stages: [], closureBlockers: ['尚未選擇活動'], closureWarnings: [], gunWarnings: [], stationReadiness: [] };
     const evCats = categories.filter((c) => c.eventId === event.eventId);
     const evStations = stations.filter((s) => s.eventId === event.eventId);
     const evParts = participants.filter((p) => p.eventId === event.eventId);
@@ -1476,6 +1588,35 @@
     const hasGunStart = Boolean(event.raceStart && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(event.raceStart).trim()));
     const pendingSyncCount = Array.isArray(syncQueue) ? syncQueue.length : 0;
 
+    // 站點作業人員帳號綁定檢核（晶片整備卡防呆核心）
+    const evOps = (users || []).filter((x) => {
+      if (x.role !== 'operator' || !Number(x.enabled)) return false;
+      const opEv = String(x.allowedEventId || 'ALL');
+      if (opEv === event.eventId) return true;
+      return opEv === 'ALL' && (!x.parentOrganizer || x.parentOrganizer === (event.ownerUsername || ''));
+    });
+    const stationReadiness = [...evStations]
+      .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex))
+      .map((st) => {
+        const code = String(st.stationCode || '').toUpperCase();
+        const boundOperators = evOps.filter((op) => {
+          const opSt = String(op.allowedStation || '').toUpperCase();
+          return opSt === code || opSt === 'ALL';
+        });
+        return {
+          stationId: st.stationId,
+          stationCode: st.stationCode,
+          name: st.name,
+          stationType: st.stationType,
+          distanceKm: Number(st.distanceKm || 0),
+          boundOperators,
+          boundCount: boundOperators.length,
+          ready: boundOperators.length > 0
+        };
+      });
+    const missingOpStations = stationReadiness.filter((s) => !s.ready);
+    const allStationsBound = stationReadiness.length > 0 && missingOpStations.length === 0;
+
     // Stage 1: 報名設定管制
     const s1Checks = [
       { ok: evCats.length > 0, label: `分組設定 (${evCats.length} 組)` },
@@ -1492,14 +1633,21 @@
     ];
     const s2Status = paidParts.length === 0 ? 'warn' : (paidNoBib.length > 0 || unpaidParts.length > 0 ? 'warn' : 'pass');
 
-    // Stage 3: 賽前整備與開跑鳴槍管制
+    // Stage 3: 晶片整備與站點帳號綁定防呆管制
     const gunWarnings = [];
     if (evCats.length === 0) gunWarnings.push('尚未建立任何分組');
     if (!hasTimingStation) gunWarnings.push(event.raceType === 'lap_timed' ? '缺少 LAP 繞圈站點' : '缺少 FINISH 終點站點');
+    if (stationReadiness.length === 0) {
+      gunWarnings.push('尚未建立任何計時站點');
+    } else if (missingOpStations.length > 0) {
+      gunWarnings.push(`尚有 ${missingOpStations.length} 個站點未綁定現場作業人員帳號：${missingOpStations.map((s) => `${s.stationCode}(${s.name})`).join('、')}`);
+    }
     if (paidParts.length === 0) gunWarnings.push('尚無任何已繳費 (PAID) 選手');
     if (paidNoBib.length > 0) gunWarnings.push(`仍有 ${paidNoBib.length} 位已繳費選手尚未配發號碼布`);
     if (paidNoChip.length > 0) gunWarnings.push(`仍有 ${paidNoChip.length} 位已繳費選手尚未綁定晶片 UID`);
-    const s3Status = hasGunStart ? 'pass' : (gunWarnings.length ? 'warn' : 'ready');
+    const s3Status = (hasTimingStation && allStationsBound && hasGunStart)
+      ? 'pass'
+      : (!hasTimingStation || stationReadiness.length === 0 ? 'block' : 'warn');
 
     // Stage 4: 活動進行中管制
     const s4Status = !hasGunStart ? 'locked' : (event.status === 'finished' ? 'pass' : (evLogs.length > 0 || onTrackParts.length > 0 ? 'active' : 'ready'));
@@ -1507,7 +1655,7 @@
     // Stage 5: 結案鎖定把關
     const closureBlockers = [];
     const closureWarnings = [];
-    if (!hasGunStart) closureBlockers.push('尚未執行鳴槍開跑（缺少完整起跑時間 YYYY-MM-DD HH:mm:ss）');
+    if (!hasGunStart) closureBlockers.push('尚未套用起跑時間（缺少完整起跑時間 YYYY-MM-DD HH:mm:ss）');
     if (pendingSyncCount > 0) {
       if (hasCloudGas) closureBlockers.push(`本機尚有 ${pendingSyncCount} 筆離線待上傳佇列，請先同步至雲端再結案`);
       else closureWarnings.push(`目前為純本機模式，尚有 ${pendingSyncCount} 筆本機待同步佇列（尚未綁定 GAS 網址）`);
@@ -1518,10 +1666,11 @@
     if (paidNoBib.length > 0) closureWarnings.push(`仍有 ${paidNoBib.length} 位已繳費選手尚未配號`);
     const s5Status = event.status === 'finished' ? 'pass' : (closureBlockers.length > 0 ? 'block' : (closureWarnings.length > 0 ? 'warn' : 'ready'));
 
-    const currentStage = event.status === 'finished' ? 5 : (hasGunStart ? 4 : (paidParts.length > 0 ? 3 : (activeParts.length > 0 ? 2 : 1)));
+    const currentStage = event.status === 'finished' ? 5 : (hasGunStart && allStationsBound ? 4 : (paidParts.length > 0 ? 3 : (activeParts.length > 0 ? 2 : 1)));
 
     return {
       currentStage,
+      stationReadiness,
       metrics: {
         activeCount: activeParts.length,
         paidCount: paidParts.length,
@@ -1534,17 +1683,21 @@
         validLogCount: evLogs.length,
         pendingSyncCount,
         hasGunStart,
-        hasTimingStation
+        hasTimingStation,
+        totalStations: stationReadiness.length,
+        readyStations: stationReadiness.length - missingOpStations.length,
+        missingOpStationsCount: missingOpStations.length,
+        allStationsBound
       },
       gunWarnings,
       closureBlockers,
       closureWarnings,
       stages: [
-        { step: 1, key: 'setup', tab: 'setup', subTab: '', title: '1. 活動設定', status: s1Status, detail: `${evCats.length} 組｜${activeParts.length} 人` },
-        { step: 2, key: 'recon', tab: 'recon', subTab: '', title: '2. 對帳配號', status: s2Status, detail: `已繳 ${paidParts.length}｜待繳 ${unpaidParts.length}` },
-        { step: 3, key: 'gun', tab: 'chip', subTab: 'start', title: '3. 晶片整備', status: s3Status, detail: hasGunStart ? `已開跑 ${String(event.raceStart).slice(11)}` : `未開跑｜缺卡 ${paidNoChip.length}` },
-        { step: 4, key: 'inrace', tab: 'chip', subTab: 'track', title: '4. 賽道管制', status: s4Status, detail: `報到 ${checkedInParts.length}｜在途 ${onTrackParts.length}｜完賽 ${finishedParts.length}` },
-        { step: 5, key: 'closure', tab: 'score', subTab: '', title: '5. 結案鎖定', status: s5Status, detail: event.status === 'finished' ? '已歸檔' : (closureBlockers.length ? `阻塞 ${closureBlockers.length}` : (closureWarnings.length ? `提醒 ${closureWarnings.length}` : '可結案')) }
+        { step: 1, key: 'setup', tab: 'setup', subTab: '', title: '活動設定', status: s1Status, detail: `${evCats.length} 組｜${activeParts.length} 人` },
+        { step: 2, key: 'recon', tab: 'recon', subTab: '', title: '對帳配號', status: s2Status, detail: `已繳 ${paidParts.length}｜待繳 ${unpaidParts.length}` },
+        { step: 3, key: 'gun', tab: 'chip', subTab: 'start', title: '晶片整備', status: s3Status, detail: !allStationsBound ? `缺帳號 ${missingOpStations.length}/${stationReadiness.length} 站` : (hasGunStart ? `已整備 ${stationReadiness.length} 站｜${String(event.raceStart).slice(11)}` : `全站已綁定｜待套用起跑`) },
+        { step: 4, key: 'inrace', tab: 'chip', subTab: 'track', title: '賽道管制', status: s4Status, detail: `報到 ${checkedInParts.length}｜在途 ${onTrackParts.length}｜完賽 ${finishedParts.length}` },
+        { step: 5, key: 'closure', tab: 'score', subTab: '', title: '結案鎖定', status: s5Status, detail: event.status === 'finished' ? '已歸檔' : (closureBlockers.length ? `阻塞 ${closureBlockers.length}` : (closureWarnings.length ? `提醒 ${closureWarnings.length}` : '可結案')) }
       ]
     };
   }
@@ -2904,9 +3057,9 @@
     });
 
     const users = [
-      { username: 'superadmin', passwordHash: '1234', displayName: '最高管理員 Super Admin', role: 'super_admin', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
-      { username: 'org_north', passwordHash: '1234', displayName: '北區賽事承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
-      { username: 'org_south', passwordHash: '1234', displayName: '南區賽事承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'superadmin', passwordHash: '1234', displayName: '管理員', role: 'super_admin', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'org_north', passwordHash: '1234', displayName: '北區承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'org_south', passwordHash: '1234', displayName: '南區承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
       { username: 'writer01', passwordHash: '1234', displayName: '晶片寫入發卡組 01', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'TUR-2026-50K', allowedStation: 'WRITER', enabled: 1 },
       { username: 'checkin01', passwordHash: '1234', displayName: '報到檢錄組 01', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'TUR-2026-50K', allowedStation: 'CHECKIN', enabled: 1 },
       { username: 'cp1', passwordHash: '1234', displayName: 'CP1 檢查站', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'TUR-2026-50K', allowedStation: 'CP1', enabled: 1 },
@@ -3282,9 +3435,9 @@
 
   function buildCleanBaseUsers() {
     return [
-      { username: 'superadmin', passwordHash: '1234', displayName: '最高管理員 Super Admin', role: 'super_admin', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
-      { username: 'org_north', passwordHash: '1234', displayName: '北區賽事承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
-      { username: 'org_south', passwordHash: '1234', displayName: '南區賽事承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'superadmin', passwordHash: '1234', displayName: '管理員', role: 'super_admin', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'org_north', passwordHash: '1234', displayName: '北區承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'org_south', passwordHash: '1234', displayName: '南區承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
       { username: 'writer01', passwordHash: '1234', displayName: '晶片寫入發卡組 01', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'WRITER', enabled: 1 },
       { username: 'checkin01', passwordHash: '1234', displayName: '報到檢錄組 01', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'CHECKIN', enabled: 1 },
       { username: 'cp1', passwordHash: '1234', displayName: 'CP1 檢查站', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'CP1', enabled: 1 },
@@ -3962,6 +4115,9 @@
   })();
 
   global.TurCore = {
+    APP_VERSION,
+    DIET_OPTIONS,
+    normalizeDietValue,
     DEFAULT_GAS_URL,
     PAYUNi_FEATURE_ENABLED,
     NFC: TurNFC,
@@ -3970,8 +4126,8 @@
     formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername,
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
-    CURATED_BANNERS, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
-    getBannerStyle, sanitizeBrochureText, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,
+    CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
+    getBannerStyle, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,

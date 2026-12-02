@@ -34,8 +34,17 @@
     .nav-pill.active, .nav-pill.active:hover, .nav-pill.active:focus { background-color: #0f172a !important; color: #ffffff !important; }
     .sub-pill.active, .sub-pill.active:hover { background-color: #f59e0b !important; color: #0f172a !important; font-weight: 800; }
     .nfc-btn-active { outline: 3px solid #f59e0b !important; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.35), 0 10px 20px -5px rgba(15, 23, 42, 0.25) !important; transform: scale(1.02); }
-    .station-latest-highlight { border: 3px solid #f59e0b !important; background-color: #fef3c7 !important; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3); color: #92400e !important; font-weight: 900 !important; }
-    .station-latest-highlight-dark { border: 2px solid #facc15 !important; background-color: rgba(250, 204, 21, 0.2) !important; box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35); color: #fef08a !important; font-weight: 900 !important; }
+    .station-latest-highlight { border: 3px solid #f59e0b !important; background-color: #fef3c7 !important; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.35); color: #92400e !important; font-weight: 900 !important; }
+    .station-latest-highlight-dark { border: 3px solid #facc15 !important; background-color: rgba(250, 204, 21, 0.24) !important; box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.38); color: #fef08a !important; font-weight: 900 !important; }
+    .brochure-rich ul { list-style: disc; padding-left: 1.4rem; margin: 0.35rem 0; }
+    .brochure-rich ol { list-style: decimal; padding-left: 1.4rem; margin: 0.35rem 0; }
+    .brochure-rich li { margin: 0.15rem 0; }
+    .brochure-rich p, .brochure-rich div { margin: 0.2rem 0; }
+    .brochure-rich h3 { font-size: 1.125rem; font-weight: 800; margin: 0.45rem 0 0.2rem; }
+    .brochure-rich h4 { font-size: 1rem; font-weight: 700; margin: 0.35rem 0 0.15rem; }
+    .brochure-rich:empty::before { content: attr(data-placeholder); color: #94a3b8; pointer-events: none; }
+    .hero-slide { position: absolute; inset: 0; opacity: 0; transition: opacity 0.7s ease-in-out; pointer-events: none; }
+    .hero-slide.active { opacity: 1; pointer-events: auto; }
     details > summary { list-style: none; }
     details > summary::-webkit-details-marker { display: none; }
     details > summary .acc-arrow { transition: transform 0.15s ease; }
@@ -60,8 +69,8 @@
 <!-- 頂部治理導覽列 -->
 <header class="sticky top-0 z-40 bg-slate-950 text-white shadow-lg">
   <div class="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-    <button type="button" id="btnLogoHome" class="flex items-center gap-3 text-left hover:opacity-90 transition cursor-pointer" title="返回四大區塊首頁">
-      <div class="bg-white rounded-xl px-2.5 py-1 shadow flex items-center justify-center shrink-0">
+    <button type="button" id="btnLogoHome" class="flex items-center gap-3 text-left hover:opacity-90 transition cursor-pointer" title="返回首頁大廳">
+      <div id="headerLogoWrap" class="bg-white rounded-xl px-2.5 py-1 shadow flex items-center justify-center shrink-0">
         <img src="assets/tur-logo.jpg" alt="TUR Taiwan Ultra Runners" class="h-7 sm:h-8 w-auto object-contain" />
       </div>
       <div>
@@ -123,19 +132,11 @@
   <section id="view-portal-home" class="app-view space-y-5"></section>
 
   <!-- ==================== 視圖 A：前台公開報名首頁 (/) ==================== -->
-  <section id="view-public-home" class="app-view hidden space-y-5">
-    <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 shadow">
-      <div class="flex flex-wrap items-center gap-3.5">
-        <div class="bg-white rounded-2xl px-3.5 py-2 shadow-lg shrink-0">
-          <img src="assets/tur-logo.jpg" alt="TUR Taiwan Ultra Runners" class="h-10 sm:h-11 w-auto object-contain" />
-        </div>
-        <h1 class="text-xl sm:text-2xl font-black">開放報名賽事</h1>
-      </div>
-      <div class="flex flex-wrap gap-2 text-sm">
-        <button id="btnGoMultiFromHome" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black shadow">🛒 聯合報名</button>
-        <button id="btnGoLookupFromHome" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 font-bold">🔍 查詢與修改</button>
-        <button type="button" id="btnGoHostOpsFromHome" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black shadow">🛠️ 主辦作業</button>
-        <button type="button" id="btnGoScoresFromHome" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black">🏆 成績 / 證書</button>
+  <section id="view-public-home" class="app-view hidden space-y-4">
+    <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow">
+      <h1 class="text-lg sm:text-xl font-black tracking-wide">🏁 開放報名賽事</h1>
+      <div class="flex flex-wrap gap-2 text-xs sm:text-sm">
+        <button id="btnGoLookupFromHome" class="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 font-bold">🔍 查詢與修改</button>
       </div>
     </div>
     <div id="publicEventGroups" class="space-y-6"></div>
@@ -161,7 +162,7 @@
         <span class="flex items-center gap-2"><span class="acc-arrow inline-block text-slate-400">▶</span><span>📜 活動簡章</span></span>
         <span class="text-xs font-semibold text-sky-700">展開</span>
       </summary>
-      <div id="regBrochureContent" class="p-4 border-t text-sm text-slate-700 leading-relaxed whitespace-pre-line"></div>
+      <div id="regBrochureContent" class="p-4 border-t text-sm text-slate-700 leading-relaxed brochure-rich"></div>
     </details>
 
     <!-- 會員一鍵帶入 / 免登入雙軌提示列 -->
@@ -194,16 +195,16 @@
             </div>
           </div>
 
-          <!-- 1. 報名組別 -->
+          <!-- 報名組別 -->
           <div class="p-3 rounded-xl bg-slate-50 border">
-            <label class="block text-xs font-bold text-slate-700 mb-1">1. 報名組別 <span class="text-rose-600 font-black">*</span></label>
+            <label class="block text-xs font-bold text-slate-700 mb-1">報名組別 <span class="text-rose-600 font-black">*</span></label>
             <select id="regCatId" class="w-full px-3 py-2 border rounded-lg text-sm bg-white"></select>
             <p id="err-regCatId" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
           </div>
 
           <div id="regBasicFieldsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div data-reg-field="nationality">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">2. </span>國籍 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>國籍 <span class="text-rose-600 font-black">*</span></label>
               <div class="flex gap-1.5">
                 <select id="regNationality" class="flex-1 px-3 py-2 border rounded-lg text-sm">
                   <option value="TWN" selected>TWN - 台灣</option><option value="JPN">JPN - 日本</option>
@@ -217,17 +218,17 @@
               <p id="err-regNationality" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="name">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">3. </span>姓名 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>姓名 <span class="text-rose-600 font-black">*</span></label>
               <input id="regName" type="text" placeholder="真實姓名" class="w-full px-3 py-2 border rounded-lg text-sm" />
               <p id="err-regName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="idCard">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">4. </span>身分證字號（10 碼英數字） <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>身分證字號（10 碼英數字） <span class="text-rose-600 font-black">*</span></label>
               <input id="regIdCard" type="text" maxlength="10" placeholder="A123456789（強制 10 碼）" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono" />
               <p id="err-regIdCard" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="gender">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">5. </span>性別 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>性別 <span class="text-rose-600 font-black">*</span></label>
               <select id="regGender" class="w-full px-3 py-2 border rounded-lg text-sm">
                 <option value="">請選擇</option>
                 <option value="M">男</option>
@@ -236,7 +237,7 @@
               <p id="err-regGender" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="birthday">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">6. </span>出生年月日（下拉選取） <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>出生年月日（下拉選取） <span class="text-rose-600 font-black">*</span></label>
               <div class="flex flex-wrap gap-1.5 items-center">
                 <select id="regBirthYear" class="flex-1 min-w-[82px] px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
                 <select id="regBirthMonth" class="w-20 px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
@@ -247,39 +248,42 @@
               <p id="err-regBirthday" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="phone">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">7. </span>手機 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>手機 <span class="text-rose-600 font-black">*</span></label>
               <input id="regPhone" type="tel" maxlength="10" placeholder="0912345678" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
               <p id="err-regPhone" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="email">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">8. </span>Email <span class="text-rose-600 font-black">*</span> <span id="regEmailHint" class="text-[10px] font-bold text-amber-700"></span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>Email <span class="text-rose-600 font-black">*</span> <span id="regEmailHint" class="text-[10px] font-bold text-amber-700"></span></label>
               <input id="regEmail" type="email" placeholder="runner@example.com" class="w-full px-3 py-2 border rounded-lg text-sm" />
               <p id="err-regEmail" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="diet">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">9. </span>飲食 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>飲食習慣 <span class="text-rose-600 font-black">*</span></label>
               <select id="regDiet" class="w-full px-3 py-2 border rounded-lg text-sm">
                 <option value="">請選擇</option>
-                <option value="葷">葷食</option>
-                <option value="素">素食</option>
+                <option value="葷食">葷食</option>
+                <option value="全素">全素</option>
+                <option value="蛋奶素">蛋奶素</option>
+                <option value="五辛素">五辛素</option>
+                <option value="鍋邊素">鍋邊素</option>
               </select>
               <p id="err-regDiet" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div id="regClubWrap" data-reg-field="club">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">10. </span>跑團名稱 <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-bold">個人選填</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>跑團名稱 <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-bold">個人選填</span></label>
               <input id="regClubName" type="text" placeholder="選填（例：台北超馬團）" class="w-full px-3 py-2 border rounded-lg text-sm" />
             </div>
             <div data-reg-field="remark">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">11. </span>備註 <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-bold">選填</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>備註 <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-bold">選填</span></label>
               <input id="regRemark" type="text" placeholder="選填" class="w-full px-3 py-2 border rounded-lg text-sm" />
             </div>
             <div data-reg-field="emergName">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">12. </span>緊急聯絡人 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>緊急聯絡人 <span class="text-rose-600 font-black">*</span></label>
               <input id="regEmergName" type="text" placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm" />
               <p id="err-regEmergName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="emergPhone">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num">13. </span>緊急聯絡電話 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>緊急聯絡電話 <span class="text-rose-600 font-black">*</span></label>
               <input id="regEmergPhone" type="tel" maxlength="10" placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
               <p id="err-regEmergPhone" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
@@ -295,9 +299,18 @@
           <div class="p-3 bg-slate-50 rounded-xl border space-y-2.5">
             <div class="text-xs font-bold text-slate-700">加購服務（選填）</div>
             <div id="regAddonsContainer" class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs"></div>
-            <div id="regLodgingNoteWrap" class="hidden p-2.5 rounded-lg bg-amber-50 border border-amber-300 space-y-1">
-              <label class="block text-xs font-bold text-amber-950">🏨 住宿加購說明（房型、床數或同住人補充，選填）</label>
-              <input id="regLodgingNote" type="text" placeholder="例：雙人房 1 間（含 1 晚住宿）" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg text-xs bg-white" />
+            <div id="regLodgingNoteWrap" class="hidden p-3 rounded-xl bg-amber-50 border-2 border-amber-300 space-y-2">
+              <div class="text-xs font-black text-amber-950">🏨 加購住宿費設定（金額自動併入報名總額）</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label class="block text-[11px] font-bold text-amber-950 mb-1">住宿總金額 (NT$) *</label>
+                  <input id="regLodgingAmount" type="number" min="0" step="1" placeholder="請輸入住宿總金額" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg text-xs mono font-black bg-white" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-[11px] font-bold text-amber-950 mb-1">房型明細備註（如：單人房 1 間、雙人房 1 間）</label>
+                  <input id="regLodgingNote" type="text" placeholder="例：單人房 1 間、雙人房 1 間（含同住人說明）" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg text-xs bg-white" />
+                </div>
+              </div>
             </div>
           </div>
 
@@ -403,12 +416,12 @@
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
       <div class="lg:col-span-2 space-y-4">
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
-          <h2 class="font-black text-base text-slate-900 border-b pb-2">1. 勾選活動與組別</h2>
+          <h2 class="font-black text-base text-slate-900 border-b pb-2">勾選活動與組別</h2>
           <div id="multiEventsList" class="space-y-3"></div>
         </div>
 
         <form id="multiRegForm" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3" novalidate>
-          <h2 class="font-black text-base text-slate-900 border-b pb-2">2. 選手資料</h2>
+          <h2 class="font-black text-base text-slate-900 border-b pb-2">選手資料</h2>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
@@ -468,11 +481,14 @@
               <p id="err-mEmail" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">飲食 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block font-semibold text-slate-700 mb-1">飲食習慣 <span class="text-rose-600 font-black">*</span></label>
               <select id="mDiet" class="w-full px-3 py-2 border rounded-lg text-sm">
                 <option value="">請選擇</option>
-                <option value="葷">葷食</option>
-                <option value="素">素食</option>
+                <option value="葷食">葷食</option>
+                <option value="全素">全素</option>
+                <option value="蛋奶素">蛋奶素</option>
+                <option value="五辛素">五辛素</option>
+                <option value="鍋邊素">鍋邊素</option>
               </select>
               <p id="err-mDiet" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
@@ -572,7 +588,7 @@
           <span id="opInlineSyncBadge" class="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800">🌐 雲端連線</span>
         </div>
         <div class="space-y-1">
-          <label class="block font-black text-sm text-slate-800">1. 請先選擇場次</label>
+          <label class="block font-black text-sm text-slate-800">請先選擇場次</label>
           <select id="opInlineEventSelect" class="w-full px-3 py-2.5 border-2 border-slate-300 rounded-xl text-sm font-bold bg-slate-50"></select>
         </div>
         <div class="grid grid-cols-2 gap-2.5 pt-1">
@@ -660,12 +676,12 @@
         </div>
         <form id="opInlineLoginForm" autocomplete="off" class="space-y-4">
           <div class="space-y-1.5">
-            <label class="block font-black text-sm text-slate-800">2. 點選本活動作業站點</label>
+            <label class="block font-black text-sm text-slate-800">點選本活動作業站點</label>
             <div id="opInlineStationGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border">
             <div>
-              <label class="block font-bold mb-1 text-slate-700">3. 登錄帳號</label>
+              <label class="block font-bold mb-1 text-slate-700">登錄帳號</label>
               <input id="opInlineUser" type="text" autocomplete="off" placeholder="點選站點自動帶入或輸入帳號" class="w-full px-3 py-2 border rounded-lg text-sm mono bg-white font-bold" />
             </div>
             <div>
@@ -870,11 +886,11 @@
           <button id="btnZ1NewEvent" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">+ 新活動</button>
         </div>
         <div class="flex flex-wrap gap-1.5 text-xs sm:text-sm">
-          <button data-z1tab="setup" class="sub-pill active px-3 py-1.5 rounded-lg bg-slate-100">1. 活動明細</button>
-          <button data-z1tab="recon" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">2. 名單（手動匯入／對帳）</button>
-          <button data-z1tab="chip" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">3. 起跑與站點（晶片管制）</button>
-          <button data-z1tab="ops" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">4. 作業員</button>
-          <button data-z1tab="score" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">5. 成績結案</button>
+          <button data-z1tab="setup" class="sub-pill active px-3 py-1.5 rounded-lg bg-slate-100">活動明細</button>
+          <button data-z1tab="recon" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">名單（手動匯入／對帳）</button>
+          <button data-z1tab="chip" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">起跑與站點（晶片管制）</button>
+          <button data-z1tab="ops" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">作業員帳號設定</button>
+          <button data-z1tab="score" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">成績結案</button>
         </div>
       </div>
 
@@ -920,15 +936,15 @@
     </div>
 
     <div class="grid grid-cols-3 gap-1.5 text-xs">
-      <button type="button" id="loginModeSuper" class="py-2 px-2 rounded-xl bg-slate-900 text-amber-300 font-black">🛡️ 最高管理員</button>
-      <button type="button" id="loginModeOrg" class="py-2 px-2 rounded-xl bg-slate-100 text-slate-700 font-bold">👤 活動承辦人</button>
-      <button type="button" id="loginModeOp" class="py-2 px-2 rounded-xl bg-slate-100 text-slate-700 font-bold">📡 現場作業員</button>
+      <button type="button" id="loginModeSuper" class="py-2 px-2 rounded-xl bg-slate-900 text-amber-300 font-black">🛡️ 管理員</button>
+      <button type="button" id="loginModeOrg" class="py-2 px-2 rounded-xl bg-slate-100 text-slate-700 font-bold">👤 承辦人</button>
+      <button type="button" id="loginModeOp" class="py-2 px-2 rounded-xl bg-slate-100 text-slate-700 font-bold">📡 作業人員</button>
     </div>
 
-    <!-- 模式 1：最高管理員 / 活動承辦人 -->
+    <!-- 模式：管理員 / 承辦人 -->
     <form id="adminLoginForm" autocomplete="off" class="space-y-3 text-xs">
       <div id="adminLoginRoleHint" class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold">
-        🛡️ 最高權責管理員：檢視全平台所有活動細部，並於專區管制管理員與承辦人帳密
+        🛡️ 管理員：檢視全平台所有活動細部，並於專區管理帳號權限
       </div>
       <div>
         <label class="block font-bold mb-1">帳號</label>
@@ -938,21 +954,21 @@
         <label class="block font-bold mb-1">密碼</label>
         <input id="loginPass" type="password" autocomplete="new-password" value="" placeholder="輸入密碼" class="w-full px-3 py-2 border rounded-lg text-sm" />
       </div>
-      <button type="submit" id="btnAdminLoginSubmit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm">🛡️ 登入最高管理員後台</button>
+      <button type="submit" id="btnAdminLoginSubmit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm">🛡️ 登入管理員後台</button>
     </form>
 
-    <!-- 模式 2：現場作業員 -->
+    <!-- 模式：作業人員 -->
     <form id="opLoginForm" autocomplete="off" class="hidden space-y-3 text-xs">
       <div>
-        <label class="block font-bold mb-1">1. 執勤活動</label>
+        <label class="block font-bold mb-1">執勤活動</label>
         <select id="opLoginEventSelect" class="w-full px-3 py-2 border rounded-lg text-sm font-semibold"></select>
       </div>
       <div>
-        <label class="block font-bold mb-1">2. 選擇站點</label>
+        <label class="block font-bold mb-1">選擇站點</label>
         <div id="opStationCardGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
       </div>
       <div>
-        <label class="block font-bold mb-1">3. 站點密碼（<span id="opPickedAccountHint" class="text-indigo-600">請先選站點</span>）</label>
+        <label class="block font-bold mb-1">站點密碼（<span id="opPickedAccountHint" class="text-indigo-600">請先選站點</span>）</label>
         <input id="opLoginPass" type="password" autocomplete="new-password" value="" placeholder="輸入密碼" class="w-full px-3 py-2 border rounded-lg text-sm" />
       </div>
       <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm">進入站點</button>
@@ -962,9 +978,9 @@
       <summary class="cursor-pointer font-bold text-slate-700">📖 測試帳號參考</summary>
       <div class="mt-1.5 space-y-0.5 mono">
         <div>• 管理員：<b>superadmin</b> / <b>1234</b></div>
-        <div>• 北區承辦：<b>org_north</b> / <b>1234</b></div>
-        <div>• 南區承辦：<b>org_south</b> / <b>1234</b></div>
-        <div>• 作業員：<b>writer01</b>、<b>checkin01</b>、<b>cp1</b>、<b>finish01</b>、<b>lap01</b> / <b>1234</b></div>
+        <div>• 北區承辦人：<b>org_north</b> / <b>1234</b></div>
+        <div>• 南區承辦人：<b>org_south</b> / <b>1234</b></div>
+        <div>• 作業人員：<b>writer01</b>、<b>checkin01</b>、<b>cp1</b>、<b>finish01</b>、<b>lap01</b> / <b>1234</b></div>
       </div>
     </details>
   </div>
@@ -993,8 +1009,9 @@
         <div><label class="font-bold">手機</label><input id="epPhone" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono" /></div>
         <div><label class="font-bold">Email</label><input id="epEmail" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
         <div><label class="font-bold">住址</label><input id="epCity" value="" autocomplete="off" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
-        <div><label class="font-bold">飲食</label><select id="epDiet" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5"><option value="葷">葷食</option><option value="素">素食</option></select></div>
+        <div><label class="font-bold">飲食習慣</label><select id="epDiet" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5"><option value="葷食">葷食</option><option value="全素">全素</option><option value="蛋奶素">蛋奶素</option><option value="五辛素">五辛素</option><option value="鍋邊素">鍋邊素</option></select></div>
         <div><label class="font-bold">跑團</label><input id="epGroupName" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
+        <div><label class="font-bold">團報碼</label><input id="epGroupCode" readonly placeholder="非團報" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono bg-amber-50/70 text-amber-900 font-bold" /></div>
         <div><label class="font-bold">緊急聯絡人</label><input id="epEmergName" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
         <div><label class="font-bold">緊急電話</label><input id="epEmergPhone" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono" /></div>
         <div><label class="font-bold">晶片 UID</label><input id="epChipUid" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono uppercase" /></div>
@@ -1008,6 +1025,7 @@
             <option value="CANCELLED">已取消</option>
           </select>
         </div>
+        <div class="col-span-2 sm:col-span-3"><label class="font-bold">加購 / 住宿明細</label><input id="epAddonsDetail" readonly placeholder="無加購" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 bg-slate-50 text-slate-700" /></div>
         <div class="col-span-2 sm:col-span-3"><label class="font-bold">備註</label><input id="epRemark" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
       </div>
       <div id="epCustomFieldsBox" class="hidden p-3 rounded-xl bg-indigo-50/70 border border-indigo-200"></div>
@@ -1028,7 +1046,7 @@
     </div>
     <form id="newEventForm" class="space-y-3.5 text-xs">
       <div class="space-y-1.5">
-        <div class="font-bold text-slate-800">1. 賽制類型 *</div>
+        <div class="font-bold text-slate-800">賽制類型 *</div>
         <div class="grid grid-cols-2 gap-2.5">
           <button type="button" id="btnNewEvDistance" class="p-3 rounded-xl border-2 border-sky-600 bg-sky-50 text-left transition">
             <div class="font-black text-sm text-sky-950">🏃 距離賽</div>
@@ -1043,7 +1061,7 @@
       </div>
 
       <div class="space-y-1.5">
-        <div class="font-bold text-slate-800">2. 繳費方式 *</div>
+        <div class="font-bold text-slate-800">繳費方式 *</div>
         <div class="grid grid-cols-2 gap-2.5">
           <button type="button" id="btnNewEvPayManual" class="p-3 rounded-xl border-2 border-amber-500 bg-amber-50 text-left transition">
             <div class="font-black text-sm text-amber-950">🏦 銀行轉帳 ✓</div>
@@ -1258,6 +1276,16 @@
           <input id="memEmergPhone" type="tel" maxlength="10" required placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
         </div>
         <div class="sm:col-span-2">
+          <label class="block font-bold mb-1">飲食習慣 *</label>
+          <select id="memDiet" required class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+            <option value="葷食">葷食</option>
+            <option value="全素">全素</option>
+            <option value="蛋奶素">蛋奶素</option>
+            <option value="五辛素">五辛素</option>
+            <option value="鍋邊素">鍋邊素</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
           <label class="block font-bold mb-1" id="memPassLabel">設定會員密碼 *</label>
           <input id="memPass" type="password" autocomplete="new-password" placeholder="至少 4 碼（編輯時留空維持原密碼）" class="w-full px-3 py-2 border rounded-lg text-sm" />
         </div>
@@ -1270,11 +1298,30 @@
   </div>
 </div>
 
-<script src="config.js?v=6.3"></script>
-<script src="js/tur-logo.js?v=6.3"></script>
-<script src="js/tur-core.js?v=6.3.6"></script>
-<script src="js/tur-scores.js?v=6.3.6"></script>
-<script src="js/tur-zones.js?v=6.3.7"></script>
-<script src="js/tur-app.js?v=6.3.6"></script>
+<!-- 活動簡章預覽 Modal -->
+<div id="brochureViewModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+    <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="text-[11px] text-amber-300 font-bold">📖 活動簡章內容</div>
+        <h3 id="brochureModalTitle" class="font-black text-base truncate">-</h3>
+      </div>
+      <button type="button" id="btnCloseBrochureModal" class="text-slate-300 hover:text-white text-lg px-2 py-1 rounded-lg hover:bg-white/10">✕</button>
+    </div>
+    <div id="brochureModalMeta" class="px-5 py-2.5 bg-slate-50 border-b text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1"></div>
+    <div id="brochureModalBody" class="p-5 overflow-y-auto text-sm text-slate-800 leading-relaxed brochure-rich flex-1"></div>
+    <div class="px-5 py-3 bg-slate-50 border-t flex items-center justify-end gap-2">
+      <button type="button" id="btnCloseBrochureModalFooter" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs">關閉</button>
+      <button type="button" id="btnBrochureGoReg" class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs shadow">🏃 立即前往報名</button>
+    </div>
+  </div>
+</div>
+
+<script src="config.js?v=6.3-clean"></script>
+<script src="js/tur-logo.js?v=6.3-clean"></script>
+<script src="js/tur-core.js?v=6.3-clean"></script>
+<script src="js/tur-scores.js?v=6.3-clean"></script>
+<script src="js/tur-zones.js?v=6.3-clean"></script>
+<script src="js/tur-app.js?v=6.3-clean"></script>
 </body>
 </html>

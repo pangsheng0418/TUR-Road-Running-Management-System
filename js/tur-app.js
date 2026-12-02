@@ -148,16 +148,9 @@
         timingEntryMode: State.timingEntryMode,
         selfServiceTab: State.selfServiceTab
       };
-      localStorage.setItem('TUR_NAV_STATE', JSON.stringify(payload));
-      const hashParts = [State.activeView];
-      if (State.activeView === 'scores') hashParts.push(State.scoreSubTab || 'live');
-      else if (State.activeView === 'public-register' && State.regEventId) hashParts.push(State.regEventId);
-      else if (State.activeView === 'zone1' && State.z1ViewMode === 'detail' && State.z1EventId) hashParts.push(State.z1EventId, State.z1ActiveTab || 'setup');
-      else if (State.activeView === 'host-ops') hashParts.push(State.hostSubTab || 'create');
-      const nextHash = State.activeView === 'portal-home' ? '' : `#${hashParts.join('/')}`;
-      if (location.hash !== nextHash) {
-        history.replaceState(null, '', nextHash || (location.pathname + location.search));
-      }
+      // 僅以 sessionStorage 保存同分頁重整狀態；關閉分頁／瀏覽器重開即回首頁大廳
+      sessionStorage.setItem('TUR_NAV_STATE', JSON.stringify(payload));
+      localStorage.removeItem('TUR_NAV_STATE');
     } catch (_) {}
   }
 
@@ -181,7 +174,7 @@
       if (next === 'offline') {
         toast('📴 已切換至「單機離線」模式：所有異動只存本機，不自動上傳雲端', 'warn');
       } else if (!State.gasUrl) {
-        toast('🌐 已切換至「雲端連線」，但尚未設定 GAS 網址（請至「四、後台管理 → 五、資料庫專區」設定）', 'warn');
+        toast('🌐 已切換至「雲端連線」，但尚未設定 GAS 網址（請至「後台管理 → 資料庫專區」設定）', 'warn');
       } else if (!navigator.onLine) {
         toast('🌐 已切換至「雲端連線」（目前裝置斷網，待恢復網路後再按「☁️ 同步」雙向同步）', 'warn');
       } else if (State.syncQueue.length > 0) {
@@ -376,7 +369,7 @@
       if (!confirm('目前為 📴 單機離線模式。\n是否切換至 🌐 雲端連線，並立即執行「🔄 雙向同步（先上傳本機異動，再下載雲端最新資料）」？')) return;
       setSyncMode('cloud', true);
     }
-    if (!State.gasUrl) { if (!silent) toast('尚未設定 GAS 網址（/exec），請先至「四、後台管理 → 五、資料庫專區」設定', 'warn'); return; }
+    if (!State.gasUrl) { if (!silent) toast('尚未設定 GAS 網址（/exec），請先至「後台管理 → 資料庫專區」設定', 'warn'); return; }
     if (!navigator.onLine) { if (!silent) toast('目前裝置無網路連線，請待恢復網路後再同步', 'warn'); return; }
     try {
       let pushed = 0;
@@ -429,10 +422,10 @@
 
   // 步驟 4B（進階單向）：📤 強制推送本機設定至雲端（推送全 9 張資料表覆寫雲端）
   async function syncForcePushAllToCloud() {
-    if (State.currentUser?.role !== 'super_admin') return toast('⛔ 僅最高管理員可執行強制推送至雲端', 'error');
+    if (State.currentUser?.role !== 'super_admin') return toast('⛔ 僅管理員可執行強制推送至雲端', 'error');
     if (!State.gasUrl) return toast('尚未設定 GAS 網址（/exec）', 'warn');
     if (!navigator.onLine) return toast('目前無網路連線，無法推送至雲端', 'warn');
-    const pw = prompt(`🔐 二次密碼驗證（步驟 1/2）：\n執行「強制推送本機覆寫雲端」前，請輸入最高管理員（${State.currentUser.username}）密碼：`);
+    const pw = prompt(`🔐 二次密碼驗證：\n執行「強制推送本機覆寫雲端」前，請輸入管理員（${State.currentUser.username}）密碼：`);
     if (pw === null) return toast('已取消強制推送', 'info');
     if (String(pw).trim() !== String(State.currentUser.passwordHash || '')) return toast('❌ 二次密碼驗證失敗，已中止操作', 'error');
     const word = prompt(
@@ -609,8 +602,8 @@
       (unpaidParts.length ? `• 尚有未繳費：${unpaidParts.length} 人（將不會出現在即時賽事與晶片名單）\n` : '') +
       `• 確認後系統將：\n` +
       `  1. 自動將活動改為「已截止報名」並鎖定選手改組\n` +
-      `  2. 正式開放「📡 三、晶片計時」選取本活動進行寫卡與感應\n` +
-      `  3. 正式於「🏆 二、成績查詢 → 即時賽事」公開顯示本場正式出賽名單`;
+      `  • 正式開放「📡 晶片計時」選取本活動進行寫卡與感應\n` +
+      `  • 正式於「🏆 成績查詢 → 即時成績」公開顯示本場正式出賽名單`;
     if (!confirm(msg)) return;
 
     if (missingBib > 0) {
@@ -665,9 +658,19 @@
     return 'admin';
   }
 
+  let heroBannerTimer = null;
+  let heroBannerIdx = 0;
+
+  function stopHeroCarousel() {
+    if (heroBannerTimer) {
+      clearInterval(heroBannerTimer);
+      heroBannerTimer = null;
+    }
+  }
+
   function goPortalHome() {
     if (State.currentUser?.role === 'operator') {
-      toast('🔒 目前為現場作業員執勤中，請先按右上角「🚪 登出」結束執勤再返回首頁', 'warn');
+      toast('🔒 目前為作業人員執勤中，請先按右上角「🚪 登出」結束執勤再返回首頁', 'warn');
       return;
     }
     if (location.hash) {
@@ -677,48 +680,106 @@
   }
 
   function renderPortalHome() {
+    stopHeroCarousel();
     const box = $('#view-portal-home');
     if (!box) return;
     const u = State.currentUser;
     const isAdminOrOrg = u && (u.role === 'super_admin' || u.role === 'organizer');
     const adminTag = u.role === 'super_admin'
-      ? `🛡️ ${u.displayName}`
-      : (u.role === 'organizer' ? `👤 ${u.displayName}` : '');
+      ? `🛡️ 管理員：${u.displayName}`
+      : (u.role === 'organizer' ? `👤 承辦人：${u.displayName}` : '');
+    const slides = C.HERO_BANNER_SLIDES || [];
+    if (heroBannerIdx >= slides.length) heroBannerIdx = 0;
 
     box.innerHTML = `
-      <div class="max-w-3xl mx-auto space-y-4 sm:space-y-6 py-2 sm:py-6">
-        <div class="bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white rounded-2xl px-4 py-3.5 sm:px-6 sm:py-4 shadow-lg border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
-            <div class="bg-white rounded-xl px-2.5 py-1 shadow shrink-0">
-              <img src="assets/tur-logo.jpg" alt="TUR Taiwan Ultra Runners" class="h-8 sm:h-10 w-auto object-contain" />
+      <div class="max-w-4xl mx-auto space-y-4 sm:space-y-6 py-1 sm:py-4">
+        <!-- 頂部 6 張動態主題輪播活動橫幅（越野、路跑、體育場、練跑） -->
+        <div id="portalHeroCarousel" class="relative rounded-2xl overflow-hidden shadow-xl border border-slate-800 h-48 sm:h-64 bg-slate-950 select-none">
+          ${slides.map((sl, i) => `
+            <div class="hero-slide ${i === heroBannerIdx ? 'active' : ''}" data-hero-slide="${i}">
+              <img src="${C.escapeHtml(sl.img)}" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
+              <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/45"></div>
+              <div class="absolute inset-x-0 bottom-0 p-4 sm:p-6 text-white flex flex-col justify-end">
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black shadow">${C.escapeHtml(sl.tag)}</span>
+                  <span class="text-[11px] text-white/80 mono">${i + 1} / ${slides.length}</span>
+                </div>
+                <div class="text-lg sm:text-2xl font-black tracking-wide drop-shadow">${C.escapeHtml(sl.title)}</div>
+                <div class="text-xs sm:text-sm text-slate-200/95 drop-shadow mt-0.5">${C.escapeHtml(sl.subtitle)}</div>
+              </div>
+            </div>`).join('')}
+
+          <div class="absolute top-3 left-3 sm:top-4 sm:left-4 z-10 flex items-center gap-2.5">
+            <div class="bg-white/95 backdrop-blur rounded-xl px-2.5 py-1 shadow">
+              <img src="assets/tur-logo.jpg" alt="TUR Taiwan Ultra Runners" class="h-7 sm:h-9 w-auto object-contain" />
             </div>
-            <h1 class="text-lg sm:text-2xl font-black tracking-wide">跑管家</h1>
+            <span class="px-2.5 py-1 rounded-xl bg-slate-950/65 backdrop-blur text-white text-sm sm:text-base font-black tracking-wide border border-white/15">跑管家</span>
           </div>
-          ${isAdminOrOrg ? `<span class="px-3 py-1 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs font-black">${C.escapeHtml(adminTag)}</span>` : ''}
+
+          ${isAdminOrOrg ? `<span class="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 px-3 py-1 rounded-xl bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-xs font-black">${C.escapeHtml(adminTag)}</span>` : ''}
+
+          <button type="button" id="btnHeroPrev" aria-label="上一張" class="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-950/55 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
+          <button type="button" id="btnHeroNext" aria-label="下一張" class="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-950/55 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">›</button>
+
+          <div class="absolute bottom-3 right-4 z-10 flex items-center gap-1.5">
+            ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="h-2 rounded-full transition-all ${i === heroBannerIdx ? 'w-6 bg-amber-400' : 'w-2 bg-white/50 hover:bg-white/80'}"></button>`).join('')}
+          </div>
         </div>
 
         <div class="grid grid-cols-2 gap-3 sm:gap-5">
-          <button type="button" data-enter-pillar="register" class="group bg-white hover:bg-sky-50/70 rounded-2xl border-2 border-slate-200 hover:border-sky-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[138px] sm:min-h-[180px]">
+          <button type="button" data-enter-pillar="register" class="group bg-white hover:bg-sky-50/70 rounded-2xl border-2 border-slate-200 hover:border-sky-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[132px] sm:min-h-[168px]">
             <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-sky-600 text-white text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">📝</span>
             <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-sky-800">活動報名</span>
           </button>
 
-          <button type="button" data-enter-pillar="scores" class="group bg-white hover:bg-amber-50/70 rounded-2xl border-2 border-slate-200 hover:border-amber-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[138px] sm:min-h-[180px]">
+          <button type="button" data-enter-pillar="scores" class="group bg-white hover:bg-amber-50/70 rounded-2xl border-2 border-slate-200 hover:border-amber-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[132px] sm:min-h-[168px]">
             <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-amber-500 text-slate-950 text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">🏆</span>
             <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-amber-800">成績查詢</span>
           </button>
 
-          <button type="button" data-enter-pillar="timing" class="group bg-white hover:bg-emerald-50/70 rounded-2xl border-2 border-slate-200 hover:border-emerald-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[138px] sm:min-h-[180px]">
+          <button type="button" data-enter-pillar="timing" class="group bg-white hover:bg-emerald-50/70 rounded-2xl border-2 border-slate-200 hover:border-emerald-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[132px] sm:min-h-[168px]">
             <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-emerald-600 text-white text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">📡</span>
             <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-emerald-800">晶片計時</span>
           </button>
 
-          <button type="button" data-enter-pillar="admin" class="group bg-white hover:bg-indigo-50/70 rounded-2xl border-2 border-slate-200 hover:border-indigo-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[138px] sm:min-h-[180px]">
+          <button type="button" data-enter-pillar="admin" class="group bg-white hover:bg-indigo-50/70 rounded-2xl border-2 border-slate-200 hover:border-indigo-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[132px] sm:min-h-[168px]">
             <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-indigo-600 text-white text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">⚙️</span>
             <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-indigo-800">後台管理</span>
           </button>
         </div>
+
+        <!-- 常態系統版本代號 -->
+        <div class="pt-2 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+          <span>TUR 跑管家賽事管理系統</span>
+          <span>·</span>
+          <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600 font-bold mono">${C.escapeHtml(C.APP_VERSION || 'v6.3-clean')}</span>
+        </div>
       </div>`;
+
+    const setHeroSlide = (nextIdx) => {
+      if (!slides.length) return;
+      heroBannerIdx = ((nextIdx % slides.length) + slides.length) % slides.length;
+      $$('[data-hero-slide]').forEach((el) => {
+        el.classList.toggle('active', Number(el.dataset.heroSlide) === heroBannerIdx);
+      });
+      $$('[data-hero-dot]').forEach((dot) => {
+        const active = Number(dot.dataset.heroDot) === heroBannerIdx;
+        dot.className = `h-2 rounded-full transition-all ${active ? 'w-6 bg-amber-400' : 'w-2 bg-white/50 hover:bg-white/80'}`;
+      });
+    };
+
+    const restartHeroTimer = () => {
+      stopHeroCarousel();
+      if (slides.length > 1) {
+        heroBannerTimer = setInterval(() => setHeroSlide(heroBannerIdx + 1), 5000);
+      }
+    };
+    if ($('#btnHeroPrev')) $('#btnHeroPrev').onclick = () => { setHeroSlide(heroBannerIdx - 1); restartHeroTimer(); };
+    if ($('#btnHeroNext')) $('#btnHeroNext').onclick = () => { setHeroSlide(heroBannerIdx + 1); restartHeroTimer(); };
+    $$('[data-hero-dot]').forEach((dot) => {
+      dot.onclick = () => { setHeroSlide(Number(dot.dataset.heroDot)); restartHeroTimer(); };
+    });
+    restartHeroTimer();
 
     $$('[data-enter-pillar]').forEach((btn) => {
       btn.onclick = () => {
@@ -752,14 +813,18 @@
 
     const roleLabels = {
       public: State.currentMember ? `👤 會員：${State.currentMember.name}` : '🏃 民眾 / 跑者',
-      operator: `📡 作業員：${u.displayName} [${State.opLockedStation}]`,
+      operator: `📡 作業人員：${u.displayName} [${State.opLockedStation}]`,
       organizer: `👤 承辦人：${u.displayName}`,
-      super_admin: `🛡️ 最高管理員：${u.displayName}`
+      super_admin: `🛡️ 管理員：${u.displayName}`
     };
     $('#roleStatusBadge').textContent = roleLabels[u.role] || roleLabels.public;
 
     const pillar = getPillarForView(State.activeView);
     State.activePillar = pillar;
+
+    // 進入「活動報名」專區時隱藏頂部 TUR Logo，釋出垂直空間給活動卡片
+    const headerLogoWrap = $('#headerLogoWrap');
+    if (headerLogoWrap) headerLogoWrap.classList.toggle('hidden', pillar === 'register');
 
     const focusBar = $('#sectionFocusBar');
     const mainNavBar = $('#mainNavBar');
@@ -785,34 +850,33 @@
     let pills = [];
     if (pillar === 'register') {
       pills = [
-        ['public-home', '🏁 （一）選場次報名'],
-        ['public-multi', '🛒 （二）聯合報名'],
-        ['host-ops', '🛠️ （三）主辦作業（建立活動／核帳）'],
+        ['public-home', '🏁 選場次報名'],
+        ['public-multi', '🛒 聯合報名'],
         ['public-lookup', '🔍 報名查詢與修改']
       ];
     } else if (pillar === 'scores') {
       pills = [
-        ['scores:live', '📊 （一）即時賽事'],
-        ['scores:history', '📚 （二）歷年成績'],
-        ['scores:warriors', '🏅 （三）八百壯士'],
-        ['scores:cert', '🏆 （四）完賽證書']
+        ['scores:live', '📊 即時成績'],
+        ['scores:history', '📚 歷年成績'],
+        ['scores:warriors', '🏅 八百壯士'],
+        ['scores:cert', '🏆 完賽證書']
       ];
     } else if (pillar === 'timing') {
       pills = []; // 晶片計時採極簡單頁專注，無需次級頁籤
     } else if (pillar === 'admin') {
       if (u.role === 'super_admin') {
         pills = [
-          ['zone1', '🏟️ 一、賽事作業區'],
-          ['zone2', '📦 二、已結案區'],
-          ['zone3', '👥 三、帳號管理'],
-          ['zone4', '📚 四、歷年活動成績匯入'],
-          ['zone5', '🗄️ 五、資料庫專區']
+          ['zone1', '🏟️ 賽事作業區'],
+          ['zone2', '📦 已結案區'],
+          ['zone3', '👥 帳號管理'],
+          ['zone4', '📚 歷年活動成績匯入'],
+          ['zone5', '🗄️ 資料庫專區']
         ];
       } else if (u.role === 'organizer') {
         pills = [
-          ['zone1', '🏟️ 一、賽事作業區'],
-          ['zone2', '📦 二、已結案區'],
-          ['zone5', '🗄️ 五、資料庫同步']
+          ['zone1', '🏟️ 賽事作業區'],
+          ['zone2', '📦 已結案區'],
+          ['zone5', '🗄️ 資料庫同步']
         ];
       }
     }
@@ -847,17 +911,18 @@
     const role = State.currentUser?.role || 'public';
 
     if (role === 'operator' && ['zone1', 'zone2', 'zone3', 'zone4', 'zone5', 'host-ops', 'portal-home'].includes(viewId)) {
-      toast('⛔ 權限不足：現場作業員執勤中無法切換至其他畫面，請先登出', 'error');
+      toast('⛔ 權限不足：作業人員執勤中無法切換至其他畫面，請先登出', 'error');
       viewId = 'operator-station';
     } else if (role === 'public' && ['zone1', 'zone2', 'zone3', 'zone4', 'zone5'].includes(viewId)) {
-      toast('🔒 請先登入最高管理員或活動承辦人帳號', 'warn');
+      toast('🔒 請先登入管理員或承辦人帳號', 'warn');
       openLoginModal('organizer');
       return;
     } else if (role === 'organizer' && (viewId === 'zone3' || viewId === 'zone4')) {
-      toast('⛔ 權限不足：此專區僅限最高權責管理員存取', 'error');
+      toast('⛔ 權限不足：此專區僅限管理員存取', 'error');
       viewId = 'zone1';
     }
 
+    if (viewId !== 'portal-home') stopHeroCarousel();
     State.activeView = viewId;
     saveNavState();
     $$('.app-view').forEach((v) => v.classList.add('hidden'));
@@ -910,10 +975,10 @@
         <div class="max-w-xl mx-auto bg-white rounded-2xl border-2 border-sky-200 p-6 text-center space-y-4 shadow-sm">
           <div class="text-3xl">🛠️</div>
           <h2 class="text-lg font-black text-slate-900">主辦作業（建立活動 ／ 核帳）</h2>
-          <p class="text-xs text-slate-600">此區提供活動承辦人與最高管理員建立新活動並即時開放報名，以及核對報名匯款明細。</p>
+          <p class="text-xs text-slate-600">此區提供承辦人與管理員建立新活動並即時開放報名，以及核對報名匯款明細。</p>
           <div class="flex flex-wrap justify-center gap-2">
             <button type="button" id="btnHostPromptOrgLogin" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs shadow">👤 承辦人登入</button>
-            <button type="button" id="btnHostPromptSuperLogin" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-xs shadow">🛡️ 最高管理員登入</button>
+            <button type="button" id="btnHostPromptSuperLogin" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-xs shadow">🛡️ 管理員登入</button>
           </div>
         </div>`;
       $('#btnHostPromptOrgLogin').onclick = () => openLoginModal('organizer');
@@ -932,13 +997,13 @@
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
           <div>
-            <h2 class="font-black text-base text-slate-900">🛠️ 一、報名 →（三）主辦作業</h2>
-            <p class="text-[11px] text-slate-500 mt-0.5">登入身分：<b>${C.escapeHtml(u.displayName || u.username)}</b>（${isSuper ? '最高管理員' : '活動承辦人'}）｜建立活動即可直接開放報名，並於核帳區一鍵對帳配號</p>
+            <h2 class="font-black text-base text-slate-900">🛠️ 主辦作業</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">登入身分：<b>${C.escapeHtml(u.displayName || u.username)}</b>（${isSuper ? '管理員' : '承辦人'}）｜建立活動即可直接開放報名，並於核帳區一鍵對帳配號</p>
           </div>
           <div class="flex gap-1.5">
-            <button type="button" data-host-sub="create" class="px-4 py-2 rounded-xl font-black transition ${sub === 'create' ? 'bg-slate-900 text-amber-300 shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">１．建立活動（欄位表）</button>
+            <button type="button" data-host-sub="create" class="px-4 py-2 rounded-xl font-black transition ${sub === 'create' ? 'bg-slate-900 text-amber-300 shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">建立活動（欄位表）</button>
             <button type="button" data-host-sub="recon" class="px-4 py-2 rounded-xl font-black transition flex items-center gap-1.5 ${sub === 'recon' ? 'bg-emerald-600 text-white shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
-              <span>２．核帳（明細對帳）</span>
+              <span>核帳（明細對帳）</span>
               ${totalPendingUnpaid > 0 ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] mono ${sub === 'recon' ? 'bg-white text-rose-700' : 'bg-rose-600 text-white'}">${totalPendingUnpaid}</span>` : ''}
             </button>
           </div>
@@ -967,7 +1032,7 @@
         <!-- 表格 1：活動基本欄位表格 -->
         <div class="rounded-xl border overflow-hidden">
           <div class="bg-slate-900 text-white px-3.5 py-2 font-black flex items-center justify-between">
-            <span>📋 表 1｜活動基本資料欄位表</span>
+            <span>📋 活動基本資料欄位表</span>
             <span class="text-[11px] text-amber-300 font-bold">含時間鏈與早鳥防呆驗證</span>
           </div>
           <div class="overflow-x-auto">
@@ -1048,7 +1113,7 @@
         <!-- 表格 2：組別與報名費用表 -->
         <div class="rounded-xl border overflow-hidden">
           <div class="bg-sky-900 text-white px-3.5 py-2 font-black flex items-center justify-between">
-            <span>🏷️ 表 2｜賽事組別與費用明細表</span>
+            <span>🏷️ 賽事組別與費用明細表</span>
             <button type="button" id="btnHcAddCat" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px]">+ 新增組別列</button>
           </div>
           <div class="overflow-x-auto">
@@ -1074,7 +1139,7 @@
         <!-- 表格 3：加購項目設定表 -->
         <div class="rounded-xl border overflow-hidden">
           <div class="bg-indigo-900 text-white px-3.5 py-2 font-black flex items-center justify-between">
-            <span>🛍️ 表 3｜加購項目設定表（選填）</span>
+            <span>🛍️ 加購項目設定表（選填）</span>
             <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-200 cursor-pointer">
               <input id="hcAddonNote" type="checkbox" class="accent-amber-400" />
               <span>📝 附「加購項目補充說明／備註」欄</span>
@@ -1296,7 +1361,7 @@
 
   function renderHostReconView(container, managed, isSuper) {
     if (!managed.length) {
-      container.innerHTML = '<div class="p-8 text-center text-slate-400 border border-dashed rounded-xl">目前尚無進行中活動，請先切換至「１．建立活動」新增賽事。</div>';
+      container.innerHTML = '<div class="p-8 text-center text-slate-400 border border-dashed rounded-xl">目前尚無進行中活動，請先切換至「建立活動」新增賽事。</div>';
       return;
     }
     if (!managed.some((e) => e.eventId === State.hostReconEventId)) {
@@ -1306,7 +1371,7 @@
 
     container.innerHTML = `
       <div class="space-y-3">
-        <div class="font-black text-slate-800">步驟 1｜點選要核帳對帳的活動（${managed.length} 場）</div>
+        <div class="font-black text-slate-800">點選要核帳對帳的活動（${managed.length} 場）</div>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           ${managed.map((ev) => {
             const parts = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED');
@@ -1414,17 +1479,51 @@
                       }).join('')}
                     </div>
                   </div>
-                  ${winSt.open ? `
-                  <div class="grid grid-cols-2 gap-2">
-                    <button data-open-reg="${ev.eventId}" data-reg-mode="solo" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">🏃 個人報名</button>
-                    <button data-open-reg="${ev.eventId}" data-reg-mode="group" class="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">👥 團體報名</button>
-                  </div>` : `
-                  <div class="p-2.5 rounded-xl bg-slate-100 text-slate-500 font-bold text-center">🔒 ${C.escapeHtml(winSt.label)}</div>`}
+                  <div class="space-y-2">
+                    <button type="button" data-open-brochure="${ev.eventId}" class="w-full py-2 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-bold text-xs flex items-center justify-center gap-1.5 transition">📖 查看簡章內容</button>
+                    ${winSt.open ? `
+                    <div class="grid grid-cols-2 gap-2">
+                      <button data-open-reg="${ev.eventId}" data-reg-mode="solo" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">🏃 個人報名</button>
+                      <button data-open-reg="${ev.eventId}" data-reg-mode="group" class="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">👥 團體報名</button>
+                    </div>` : `
+                    <div class="p-2.5 rounded-xl bg-slate-100 text-slate-500 font-bold text-center">🔒 ${C.escapeHtml(winSt.label)}</div>`}
+                  </div>
                 </div>
               </div>`;
           }).join('')}
         </div>
       </div>`).join('');
+
+    const openBrochureModal = (evId) => {
+      const ev = State.events.find((e) => e.eventId === evId);
+      const modal = $('#brochureViewModal');
+      if (!ev || !modal) return;
+      $('#brochureModalTitle').textContent = ev.nameZh || '活動簡章';
+      const winSt = C.getEventRegistrationWindowStatus(ev);
+      $('#brochureModalMeta').innerHTML = `
+        <span>🏁 起跑：<b>${C.escapeHtml(ev.raceStart || '待公告')}</b></span>
+        <span>📍 地點：<b>${C.escapeHtml(ev.location || '依簡章公告')}</b></span>
+        <span>🏢 主辦：<b>${C.escapeHtml(ev.organizerZh || 'TUR')}</b></span>`;
+      const html = C.renderBrochureHtml(ev.brochureText);
+      $('#brochureModalBody').innerHTML = html || '<div class="py-8 text-center text-slate-400">主辦單位尚未編輯詳細簡章內容，請洽主辦單位或參閱場次資訊。</div>';
+      const goBtn = $('#btnBrochureGoReg');
+      if (goBtn) {
+        goBtn.classList.toggle('hidden', !winSt.open);
+        goBtn.onclick = () => {
+          modal.classList.add('hidden');
+          State.regEventId = ev.eventId;
+          State.regMode = 'solo';
+          State.groupCart = [];
+          rebuildIndices(State.regEventId);
+          switchView('public-register');
+        };
+      }
+      modal.classList.remove('hidden');
+    };
+
+    $$('[data-open-brochure]').forEach((b) => {
+      b.onclick = () => openBrochureModal(b.dataset.openBrochure);
+    });
 
     $$('[data-open-reg]').forEach((b) => {
       b.onclick = () => {
@@ -1528,9 +1627,9 @@
     $('#regBannerHero').setAttribute('style', C.getBannerStyle(ev.bannerUrl));
     $('#regEventTitle').textContent = ev.nameZh;
     $('#regEventMeta').textContent = [ev.nameEn || '', `🏁 起跑：${ev.raceStart || '待公告'}`, `主辦：${ev.organizerZh || 'TUR'}`].filter(Boolean).join(' · ');
-    const brochureTxt = C.sanitizeBrochureText(ev.brochureText);
-    if ($('#regBrochureBox')) $('#regBrochureBox').classList.toggle('hidden', !brochureTxt);
-    $('#regBrochureContent').textContent = brochureTxt;
+    const brochureHtml = C.renderBrochureHtml(ev.brochureText);
+    if ($('#regBrochureBox')) $('#regBrochureBox').classList.toggle('hidden', !brochureHtml);
+    $('#regBrochureContent').innerHTML = brochureHtml;
 
     // 明確顯示本活動屬於「一般距離賽」或「計時繞圈賽」與賽制計分說明
     const wf = C.getRaceTypeWorkflow(ev, State.stations, State.categories);
@@ -1617,15 +1716,15 @@
         cfNodes.set(`cf:${f.key}`, wrap);
       });
 
-      // 嚴格依承辦人設定之 fieldOrder 排序預設欄位與自訂欄位，並自動重新編號（2. 3. 4. ...）
+      // 嚴格依承辦人設定之 fieldOrder 排序預設欄位與自訂欄位（全面去編號，純留欄位名稱）
       const ordered = C.getEffectiveRegFieldOrder(schema);
-      ordered.forEach((item, idx) => {
+      ordered.forEach((item) => {
         const node = item.isCustom
           ? cfNodes.get(item.id)
           : grid.querySelector(`:scope > [data-reg-field="${item.id}"]`);
         if (node) {
           const numEl = node.querySelector('.reg-field-num');
-          if (numEl) numEl.textContent = `${idx + 2}. `;
+          if (numEl) numEl.textContent = '';
           grid.appendChild(node);
         }
       });
@@ -1637,12 +1736,16 @@
     }
 
     const enabledAddons = (schema.addons || []).filter((a) => a && a.enabled !== false);
-    $('#regAddonsContainer').innerHTML = enabledAddons.map((a) => `
-      <label class="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer hover:border-amber-400">
-        <input type="checkbox" class="reg-addon" data-code="${C.escapeHtml(a.code || '')}" data-name="${C.escapeHtml(a.name)}" data-price="${a.price}" />
-        <span>${C.escapeHtml(a.name)} <b>+$${a.price}</b></span>
-      </label>`).join('') || '<span class="text-slate-400">本場無加購項目</span>';
+    $('#regAddonsContainer').innerHTML = enabledAddons.map((a) => {
+      const isLodg = a.code === 'lodging' || /住宿/.test(a.name);
+      return `
+        <label class="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer hover:border-amber-400">
+          <input type="checkbox" class="reg-addon" data-code="${C.escapeHtml(a.code || '')}" data-name="${C.escapeHtml(a.name)}" data-price="${a.price}" />
+          <span>${C.escapeHtml(a.name)} ${isLodg ? `<b class="text-amber-700">${Number(a.price) > 0 ? `(預設 $${a.price}，可自填)` : '(自填金額)'}</b>` : `<b>+$${a.price}</b>`}</span>
+        </label>`;
+    }).join('') || '<span class="text-slate-400">本場無加購項目</span>';
     if ($('#regLodgingNoteWrap')) $('#regLodgingNoteWrap').classList.add('hidden');
+    if ($('#regLodgingAmount')) $('#regLodgingAmount').value = '';
     if ($('#regLodgingNote')) $('#regLodgingNote').value = '';
 
     const bank = C.getEventBankInfo(ev, State.globalConfig);
@@ -1790,10 +1893,21 @@
 
     const evObj = State.events.find((e) => e.eventId === evId);
     const priceInfo = C.getEffectiveCategoryPrice(evObj, cat);
-    const addons = $$('.reg-addon:checked').map((cb) => ({ code: cb.dataset.code || '', name: cb.dataset.name, price: Number(cb.dataset.price) }));
-    const hasLodging = addons.some((a) => a.code === 'lodging' || /住宿/.test(a.name));
-    if ($('#regLodgingNoteWrap')) $('#regLodgingNoteWrap').classList.toggle('hidden', !hasLodging);
+    const rawAddons = $$('.reg-addon:checked').map((cb) => ({ code: cb.dataset.code || '', name: cb.dataset.name, price: Number(cb.dataset.price || 0) }));
+    const lodgingAddon = rawAddons.find((a) => a.code === 'lodging' || /住宿/.test(a.name));
+    const hasLodging = Boolean(lodgingAddon);
+    const lodgWrap = $('#regLodgingNoteWrap');
+    const lodgAmtInp = $('#regLodgingAmount');
+    if (lodgWrap) {
+      const wasHidden = lodgWrap.classList.contains('hidden');
+      lodgWrap.classList.toggle('hidden', !hasLodging);
+      if (hasLodging && wasHidden && lodgAmtInp && lodgAmtInp.value === '' && lodgingAddon.price > 0) {
+        lodgAmtInp.value = String(lodgingAddon.price);
+      }
+    }
+    const lodgingAmount = hasLodging ? Math.max(0, Math.round(Number(lodgAmtInp?.value || 0))) : 0;
     const lodgingNote = hasLodging ? String($('#regLodgingNote')?.value || '').trim() : '';
+    const addons = rawAddons.map((a) => (a.code === 'lodging' || /住宿/.test(a.name)) ? { ...a, price: lodgingAmount } : a);
     const totalAmount = priceInfo.fee + addons.reduce((s, a) => s + a.price, 0);
     $('#regSingleTotal').textContent = priceInfo.isEarlyBird
       ? `NT$ ${totalAmount.toLocaleString()} (🐤 早鳥省 $${(priceInfo.regularFee - priceInfo.fee).toLocaleString()})`
@@ -1803,7 +1917,10 @@
     const evSchema = C.parseJsonSafe(evObj?.formSchemaJson, C.defaultFormSchema());
     const customFieldDefs = Array.isArray(evSchema.customFields) ? evSchema.customFields : [];
     const customValues = {};
-    if (hasLodging && lodgingNote) customValues.lodging_note = lodgingNote;
+    if (hasLodging) {
+      customValues.lodging_amount = lodgingAmount;
+      if (lodgingNote) customValues.lodging_note = lodgingNote;
+    }
     if (priceInfo.isEarlyBird) customValues.isEarlyBird = true;
     let cfHasErr = false;
     customFieldDefs.forEach((f) => {
@@ -1833,9 +1950,15 @@
 
     const split = C.splitFullName(name);
     const rawRemark = $('#regRemark').value.trim();
-    const finalRemark = [priceInfo.isEarlyBird ? '[早鳥價]' : '', lodgingNote ? `[住宿：${lodgingNote}]` : '', rawRemark].filter(Boolean).join(' ');
+    const lodgingTag = hasLodging ? `[住宿 NT$${lodgingAmount}${lodgingNote ? `：${lodgingNote}` : ''}]` : '';
+    const finalRemark = [priceInfo.isEarlyBird ? '[早鳥價]' : '', lodgingTag, rawRemark].filter(Boolean).join(' ');
     const isValid = Object.values(checks).every((e) => e === '') && !grpErr;
-    const addonsSummaryList = addons.map((a) => (a.code === 'lodging' || /住宿/.test(a.name)) && lodgingNote ? `${a.name}（${lodgingNote}）` : a.name);
+    const addonsSummaryList = addons.map((a) => {
+      if (a.code === 'lodging' || /住宿/.test(a.name)) {
+        return `${a.name} NT$${lodgingAmount}${lodgingNote ? `（${lodgingNote}）` : ''}`;
+      }
+      return a.name;
+    });
     return {
       isValid,
       runner: {
@@ -2038,6 +2161,8 @@
             selected: false,
             catId: cats[0]?.catId || '',
             addons: [],
+            lodgingAmount: '',
+            lodgingNote: '',
             customFields: {}
           };
         }
@@ -2047,7 +2172,13 @@
         const pickedPr = C.getEffectiveCategoryPrice(ev, pickedCat);
         const evAddonSum = (st.addons || []).reduce((s, nm) => {
           const def = addons.find((a) => a.name === nm);
-          return s + (def ? Number(def.price || 0) : 0);
+          if (!def) return s;
+          const isLodg = def.code === 'lodging' || /住宿/.test(def.name);
+          if (isLodg) {
+            const customAmt = st.lodgingAmount !== '' && st.lodgingAmount !== undefined ? Number(st.lodgingAmount) : Number(def.price || 0);
+            return s + Math.max(0, Math.round(isFinite(customAmt) ? customAmt : 0));
+          }
+          return s + Number(def.price || 0);
         }, 0);
         const evSub = pickedPr.fee + evAddonSum;
         const regCnt = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
@@ -2089,20 +2220,36 @@
                 </select>
               </div>
 
-              ${st.selected && addons.length ? `
-                <div>
-                  <div class="font-bold text-slate-700 mb-1">本場可加購服務（選填）</div>
-                  <div class="flex flex-wrap gap-2">
-                    ${addons.map((a) => {
-                      const chk = (st.addons || []).includes(a.name);
-                      return `
-                        <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border bg-white cursor-pointer hover:border-amber-400">
-                          <input type="checkbox" data-m-addon-ev="${ev.eventId}" data-m-addon-name="${C.escapeHtml(a.name)}" ${chk ? 'checked' : ''} class="accent-amber-500" />
-                          <span>${C.escapeHtml(a.name)} <b>+$${a.price}</b></span>
-                        </label>`;
-                    }).join('')}
-                  </div>
-                </div>` : ''}
+              ${st.selected && addons.length ? (() => {
+                const pickedLodgDef = addons.find((a) => (a.code === 'lodging' || /住宿/.test(a.name)) && (st.addons || []).includes(a.name));
+                const lodgAmtVal = st.lodgingAmount !== '' && st.lodgingAmount !== undefined ? st.lodgingAmount : (pickedLodgDef ? pickedLodgDef.price : '');
+                return `
+                  <div class="space-y-2">
+                    <div class="font-bold text-slate-700">本場可加購服務（選填）</div>
+                    <div class="flex flex-wrap gap-2">
+                      ${addons.map((a) => {
+                        const chk = (st.addons || []).includes(a.name);
+                        const isLodg = a.code === 'lodging' || /住宿/.test(a.name);
+                        return `
+                          <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border bg-white cursor-pointer hover:border-amber-400">
+                            <input type="checkbox" data-m-addon-ev="${ev.eventId}" data-m-addon-name="${C.escapeHtml(a.name)}" ${chk ? 'checked' : ''} class="accent-amber-500" />
+                            <span>${C.escapeHtml(a.name)} ${isLodg ? `<b class="text-amber-700">(自訂金額)</b>` : `<b>+$${a.price}</b>`}</span>
+                          </label>`;
+                      }).join('')}
+                    </div>
+                    ${pickedLodgDef ? `
+                      <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label class="block text-[11px] font-bold text-amber-950 mb-0.5">🏨 住宿總金額 (NT$)</label>
+                          <input type="number" min="0" step="1" data-m-lodg-amt="${ev.eventId}" value="${C.escapeHtml(String(lodgAmtVal ?? ''))}" placeholder="輸入住宿總額" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mono font-bold" />
+                        </div>
+                        <div class="sm:col-span-2">
+                          <label class="block text-[11px] font-bold text-amber-950 mb-0.5">房型明細備註（如：單人房 1 間、雙人房 1 間）</label>
+                          <input type="text" data-m-lodg-note="${ev.eventId}" value="${C.escapeHtml(st.lodgingNote || '')}" placeholder="例：單人房 1 間、雙人房 1 間" class="w-full px-2 py-1.5 border border-amber-300 rounded-lg bg-white" />
+                        </div>
+                      </div>` : ''}
+                  </div>`;
+              })() : ''}
 
               ${st.selected && customFields.length ? `
                 <div class="p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200 space-y-2">
@@ -2160,6 +2307,20 @@
         if (cb.checked && !st.addons.includes(nm)) st.addons.push(nm);
         else if (!cb.checked) st.addons = st.addons.filter((x) => x !== nm);
         renderPublicMultiRegister();
+      };
+    });
+    $$('[data-m-lodg-amt]').forEach((inp) => {
+      inp.oninput = () => {
+        const eid = inp.dataset.mLodgAmt;
+        if (State.multiSelected[eid]) State.multiSelected[eid].lodgingAmount = inp.value;
+        renderMultiSummaryAndValidate();
+      };
+    });
+    $$('[data-m-lodg-note]').forEach((inp) => {
+      inp.oninput = () => {
+        const eid = inp.dataset.mLodgNote;
+        if (State.multiSelected[eid]) State.multiSelected[eid].lodgingNote = inp.value;
+        renderMultiSummaryAndValidate();
       };
     });
     $$('[data-m-cf-ev]').forEach((inp) => {
@@ -2245,10 +2406,27 @@
       const schema = C.parseJsonSafe(ev.formSchemaJson, C.defaultFormSchema());
       const addonDefs = (Array.isArray(schema.addons) ? schema.addons : []).filter((a) => a && a.enabled !== false);
       const cfDefs = Array.isArray(schema.customFields) ? schema.customFields : [];
-      const addonObjs = (st.addons || []).map((nm) => addonDefs.find((a) => a.name === nm)).filter(Boolean);
+      const addonObjs = (st.addons || []).map((nm) => {
+        const def = addonDefs.find((a) => a.name === nm);
+        if (!def) return null;
+        const isLodg = def.code === 'lodging' || /住宿/.test(def.name);
+        if (isLodg) {
+          const customAmt = st.lodgingAmount !== '' && st.lodgingAmount !== undefined ? Number(st.lodgingAmount) : Number(def.price || 0);
+          const amt = Math.max(0, Math.round(isFinite(customAmt) ? customAmt : 0));
+          const note = String(st.lodgingNote || '').trim();
+          return { ...def, price: amt, lodgingNote: note, displayName: `${def.name} NT$${amt}${note ? `（${note}）` : ''}` };
+        }
+        return { ...def, displayName: def.name };
+      }).filter(Boolean);
       const pr = C.getEffectiveCategoryPrice(ev, cat);
       const subtotal = pr.fee + addonObjs.reduce((s, a) => s + Number(a.price || 0), 0);
-      picked.push({ ev, cat, priceInfo: pr, addonObjs, cfDefs, customFields: st.customFields || {}, subtotal });
+      const mergedCf = { ...(st.customFields || {}) };
+      const lodgItem = addonObjs.find((a) => a.code === 'lodging' || /住宿/.test(a.name));
+      if (lodgItem) {
+        mergedCf.lodging_amount = lodgItem.price;
+        if (lodgItem.lodgingNote) mergedCf.lodging_note = lodgItem.lodgingNote;
+      }
+      picked.push({ ev, cat, priceInfo: pr, addonObjs, cfDefs, customFields: mergedCf, subtotal });
     });
 
     const grandTotal = picked.reduce((s, x) => s + x.subtotal, 0);
@@ -2263,7 +2441,7 @@
           <div class="min-w-0">
             <div class="font-bold text-slate-900 truncate">${i + 1}. ${C.escapeHtml(it.ev.nameZh)}</div>
             <div class="text-[11px] text-slate-600">${C.escapeHtml(it.cat.name)}${C.isCategoryWarrior800(it.cat) ? ' 🏅' : ''}</div>
-            ${it.addonObjs.length ? `<div class="text-[10px] text-amber-800">+ ${it.addonObjs.map((a) => C.escapeHtml(a.name)).join('、')}</div>` : ''}
+            ${it.addonObjs.length ? `<div class="text-[10px] text-amber-800">+ ${it.addonObjs.map((a) => C.escapeHtml(a.displayName || a.name)).join('、')}</div>` : ''}
           </div>
           <div class="mono font-black text-emerald-700 shrink-0">NT$ ${it.subtotal.toLocaleString()}</div>
         </div>`).join('') +
@@ -2437,7 +2615,9 @@
 
       const bundleTag = isBundle ? `[合併單 ${bundleCode}｜共${picked.length}場 總額NT$${grandTotal}]` : '';
       const ebTag = it.priceInfo?.isEarlyBird ? '[早鳥價]' : '';
-      const finalRemark = [bundleTag, ebTag, profile.remark].filter(Boolean).join(' ');
+      const lodgObj = (it.addonObjs || []).find((a) => a.code === 'lodging' || /住宿/.test(a.name));
+      const lodgTag = lodgObj ? `[住宿 NT$${lodgObj.price}${lodgObj.lodgingNote ? `：${lodgObj.lodgingNote}` : ''}]` : '';
+      const finalRemark = [bundleTag, ebTag, lodgTag, profile.remark].filter(Boolean).join(' ');
       const pid = `TUR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(10000 + Math.random() * 90000)}`;
       const rec = {
         participantId: pid,
@@ -2462,7 +2642,7 @@
         diet: profile.diet,
         remark: finalRemark,
         totalAmount: it.subtotal,
-        addonsDetail: JSON.stringify(it.addonObjs.map((a) => a.name)),
+        addonsDetail: JSON.stringify(it.addonObjs.map((a) => a.displayName || a.name)),
         customFieldsJson: JSON.stringify(it.customFields || {}),
         payMethod,
         remittanceLast5: isPayuni ? '' : profile.last5,
@@ -2741,6 +2921,7 @@
     setDobDropdowns(prefix, mem.birthday);
     setV('Phone', mem.phone);
     setV('Email', mem.email);
+    setV('Diet', C.normalizeDietValue(mem.diet) || '葷食');
     setV('EmergName', mem.emergencyName);
     setV('EmergPhone', mem.emergencyPhone);
     setMemberLockState(prefix, true);
@@ -2816,6 +2997,7 @@
       setDobDropdowns('mem', mem.birthday || '');
       $('#memPhone').value = mem.phone || '';
       $('#memEmail').value = mem.email || '';
+      if ($('#memDiet')) $('#memDiet').value = C.normalizeDietValue(mem.diet) || '葷食';
       $('#memEmergName').value = mem.emergencyName || '';
       $('#memEmergPhone').value = mem.emergencyPhone || '';
       $('#memPass').value = '';
@@ -2823,6 +3005,7 @@
       $('#btnMemberSave').textContent = '💾 儲存會員資料（不影響已報賽事）';
     } else if (isReg) {
       $('#memberProfileForm').reset();
+      if ($('#memDiet')) $('#memDiet').value = '葷食';
       $('#memIdCard').readOnly = false;
       setDobDropdowns('mem', '');
       $('#memPassLabel').textContent = '設定會員密碼 *';
@@ -3081,7 +3264,7 @@
       if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = '請點選本活動作業組別';
     }
     if (!ops.length) {
-      grid.innerHTML = '<div class="col-span-full p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center">本活動尚未設定作業組別帳號，請承辦人至「四、後台管理 → 賽事作業區 → 作業員」新增</div>';
+      grid.innerHTML = '<div class="col-span-full p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center">本活動尚未設定作業人員帳號，請承辦人至「後台管理 → 賽事作業區 → 作業員帳號設定」新增</div>';
       return;
     }
     grid.innerHTML = ops.map((op) => {
@@ -3525,6 +3708,8 @@
     State.lastScanMap.set(key, nowMs);
 
     let senseMs = nowMs;
+    const pCat = State.categories.find((c) => c.catId === p.catId);
+    const effectiveRaceStart = (pCat && pCat.customRaceStart) ? pCat.customRaceStart : ev.raceStart;
     if (opts.customTime) {
       const ct = String(opts.customTime).trim();
       if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(ct)) {
@@ -3532,10 +3717,10 @@
       }
       const parsedCt = C.parseDateTime(ct);
       if (!parsedCt) return toast('無效的補登時間', 'error');
-      if (stCode !== 'CHECKIN' && ev.raceStart) {
-        const sDt = C.parseDateTime(ev.raceStart);
+      if (stCode !== 'CHECKIN' && effectiveRaceStart) {
+        const sDt = C.parseDateTime(effectiveRaceStart);
         if (sDt && parsedCt.getTime() < sDt.getTime()) {
-          return toast(`🔒 防呆攔截：補登時間 (${ct}) 不可早於鳴槍起跑時間 (${ev.raceStart})！`, 'error');
+          return toast(`🔒 防呆攔截：補登時間 (${ct}) 不可早於起跑時間 (${effectiveRaceStart})！`, 'error');
         }
       }
       senseMs = parsedCt.getTime();
@@ -3550,9 +3735,9 @@
       await enqueueSync('updateParticipant', { participantId: p.participantId, checkinStatus: 'checked_in' });
       note = reasonPrefix + '報到檢錄完成（不計入成績與圈數）';
     } else if (stCode === 'LAP') {
-      const cat = State.categories.find((c) => c.catId === p.catId);
+      const cat = pCat;
       lapCount = State.timingLogs.filter((l) => l.eventId === ev.eventId && l.bibNumber === p.bibNumber && l.stationCode === 'LAP' && l.isValid !== false).length + 1;
-      const startDt = C.parseDateTime(ev.raceStart);
+      const startDt = C.parseDateTime(effectiveRaceStart);
       if (startDt && cat && Number(cat.timeLimitHours) > 0 && ((senseMs - startDt.getTime()) / 1000) > Number(cat.timeLimitHours) * 3600) {
         isValid = false;
         note = reasonPrefix + `⚠️ 超時圈（留存紀錄但不計有效里程）`;
@@ -3568,7 +3753,7 @@
       p.raceStatus = 'finished';
       await C.TurDB.put('participants', p);
       await enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'finished' });
-      const startDt = C.parseDateTime(ev.raceStart);
+      const startDt = C.parseDateTime(effectiveRaceStart);
       const sec = startDt ? Math.round((senseMs - startDt.getTime()) / 1000) + Number(p.penaltySeconds || 0) : null;
       note = reasonPrefix + `🏁 衝線完賽！整數秒成績 ${C.formatDuration(sec)}`;
     } else {
@@ -3641,7 +3826,7 @@
       $('#opPickedAccountHint').textContent = '請先點選站點';
     }
     if (!ops.length) {
-      $('#opStationCardGrid').innerHTML = '<div class="col-span-full p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center">本活動尚未設定晶片作業員，請承辦人登入後點入活動至「5. 站點與作業員」建立站點帳密</div>';
+      $('#opStationCardGrid').innerHTML = '<div class="col-span-full p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center">本活動尚未設定作業人員，請承辦人登入後點入活動至「作業員帳號設定」建立站點帳密</div>';
       return;
     }
     $('#opStationCardGrid').innerHTML = ops.map((op) => {
@@ -3731,6 +3916,11 @@
 
     if ($('#btnGoHostOpsFromHome')) $('#btnGoHostOpsFromHome').onclick = () => switchView('host-ops');
     if ($('#btnGoScoresFromHome')) $('#btnGoScoresFromHome').onclick = () => switchView('scores');
+    if ($('#btnCloseBrochureModal')) $('#btnCloseBrochureModal').onclick = () => $('#brochureViewModal').classList.add('hidden');
+    if ($('#btnCloseBrochureModalFooter')) $('#btnCloseBrochureModalFooter').onclick = () => $('#brochureViewModal').classList.add('hidden');
+    if ($('#brochureViewModal')) $('#brochureViewModal').onclick = (e) => {
+      if (e.target === $('#brochureViewModal')) $('#brochureViewModal').classList.add('hidden');
+    };
 
     // 會員登入 / 註冊 / 會員中心 Modal 綁定
     initDobDropdowns('#regBirthYear', '#regBirthMonth', '#regBirthDay', '#regBirthday', validateRegForm);
@@ -3775,6 +3965,7 @@
         const birthday = ($('#memBirthday')?.value || '').trim();
         const phone = ($('#memPhone')?.value || '').trim();
         const email = ($('#memEmail')?.value || '').trim();
+        const diet = C.normalizeDietValue($('#memDiet')?.value || '葷食') || '葷食';
         const emergName = ($('#memEmergName')?.value || '').trim();
         const emergPhone = ($('#memEmergPhone')?.value || '').trim();
         const rawPw = ($('#memPass')?.value || '').trim();
@@ -3796,12 +3987,12 @@
         const memberRec = isEdit
           ? {
             ...State.currentMember,
-            name, gender, birthday, phone, email, emergencyName: emergName, emergencyPhone: emergPhone,
+            name, gender, birthday, phone, email, diet, emergencyName: emergName, emergencyPhone: emergPhone,
             passwordHash: pwHash, updatedAt: nowStr
           }
           : {
             memberId: `MEM-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-            name, idCard, gender, birthday, phone, email, nationality: 'TWN', diet: '葷',
+            name, idCard, gender, birthday, phone, email, nationality: 'TWN', diet,
             emergencyName: emergName, emergencyPhone: emergPhone,
             passwordHash: pwHash, createdAt: nowStr, updatedAt: nowStr
           };
@@ -3870,12 +4061,12 @@
       if (hint && submitBtn) {
         if (isSuper) {
           hint.className = 'p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold';
-          hint.textContent = '🛡️ 最高權責管理員：檢視全平台所有活動細部，並於專區管制管理員與承辦人帳密';
+          hint.textContent = '🛡️ 管理員：檢視全平台所有活動細部，並於專區管理帳號權限';
           submitBtn.className = 'w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm';
-          submitBtn.textContent = '🛡️ 登入最高管理員後台';
+          submitBtn.textContent = '🛡️ 登入管理員後台';
         } else if (isOrg) {
           hint.className = 'p-2.5 rounded-xl bg-sky-50 border border-sky-300 text-sky-950 font-bold';
-          hint.textContent = '👤 活動承辦人：僅顯示本人名下活動，點入自行配置管制點站名與晶片作業員帳密';
+          hint.textContent = '👤 承辦人：僅顯示本人名下活動，點入配置管制點站名與作業人員帳號';
           submitBtn.className = 'w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm';
           submitBtn.textContent = '👤 登入承辦人活動專區';
         }
@@ -3894,7 +4085,7 @@
       const u = State.users.find((x) => x.username === un && String(x.passwordHash) === pw && Number(x.enabled) && (x.role === 'super_admin' || x.role === 'organizer'));
       if (!u) return toast('帳號或密碼錯誤，或帳號已停用', 'error');
       if (u.role !== State.loginAdminTab) {
-        const expectedLabel = u.role === 'super_admin' ? '🛡️ 最高管理員' : '👤 活動承辦人';
+        const expectedLabel = u.role === 'super_admin' ? '🛡️ 管理員' : '👤 承辦人';
         setLoginTab(u.role);
         return toast(`此帳號身分為「${expectedLabel}」，已為您自動切至對應分頁，請再按一次登入確認！`, 'warn');
       }
@@ -3903,7 +4094,7 @@
 
     $('#opLoginForm').onsubmit = (e) => {
       e.preventDefault();
-      if (!State.pickedOpUser) return toast('請先於步驟 2 點選執勤站點卡片', 'warn');
+      if (!State.pickedOpUser) return toast('請先點選執勤站點卡片', 'warn');
       const selEvId = $('#opLoginEventSelect').value;
       if (State.pickedOpUser.allowedEventId !== 'ALL' && State.pickedOpUser.allowedEventId !== selEvId) {
         return toast('🔒 此站點帳號不屬於目前選擇的活動，請重新點選', 'error');
@@ -3914,7 +4105,7 @@
     };
 
     // Public Navigation & Form
-    $('#btnGoMultiFromHome').onclick = () => switchView('public-multi');
+    if ($('#btnGoMultiFromHome')) $('#btnGoMultiFromHome').onclick = () => switchView('public-multi');
     $('#btnBackFromMulti').onclick = () => switchView('public-home');
     $('#mNationality').onchange = () => { $('#mNationalityCustom').classList.toggle('hidden', $('#mNationality').value !== 'OTHER'); renderMultiSummaryAndValidate(); };
     $('#mIdCard').addEventListener('input', () => {
@@ -3954,6 +4145,8 @@
       renderGroupCart();
       setMemberLockState('reg', false);
       $('#regName').value = ''; $('#regIdCard').value = ''; $('#regPhone').value = '';
+      if ($('#regLodgingAmount')) $('#regLodgingAmount').value = '';
+      if ($('#regLodgingNote')) $('#regLodgingNote').value = '';
       validateRegForm();
       toast(isLeader
         ? `👑 已加入團長「${res.runner.name}」（第 1 位），請繼續填寫組員資料`
@@ -4140,23 +4333,41 @@
                   : `<input id="lkLast5" ${feeLocked ? 'disabled' : ''} value="${C.escapeHtml(p.remittanceLast5 || '')}" maxlength="5" placeholder="5 碼純數字" class="w-full px-2.5 py-2 border rounded-lg mono mt-0.5 ${feeLocked ? 'bg-slate-200/70 cursor-not-allowed' : 'bg-white'}" />`)}
             </div>
           </div>
-          ${addonDefs.length ? `
-            <div>
-              <label class="font-bold block mb-1">加購服務 ${feeLocked ? '🔒（已鎖定）' : '（勾選即重算應繳金額）'}</label>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                ${addonDefs.map((a) => {
-                  const chk = Array.isArray(curAddons) && curAddons.includes(a.name);
-                  return `
-                    <label class="flex items-center gap-2 p-2 rounded-lg border ${feeLocked ? 'bg-slate-200/60 opacity-75 cursor-not-allowed' : 'bg-white cursor-pointer hover:border-amber-400'}">
-                      <input type="checkbox" class="lk-addon" data-name="${C.escapeHtml(a.name)}" data-price="${a.price}" ${chk ? 'checked' : ''} ${feeLocked ? 'disabled' : ''} />
-                      <span>${C.escapeHtml(a.name)} <b>+$${a.price}</b></span>
-                    </label>`;
-                }).join('')}
-              </div>
-            </div>` : ''}
+          ${addonDefs.length ? (() => {
+            const lodgDef = addonDefs.find((a) => a.code === 'lodging' || /住宿/.test(a.name));
+            const hasLodgSaved = Boolean(lodgDef && Array.isArray(curAddons) && curAddons.some((x) => x === lodgDef.name || String(x).startsWith(lodgDef.name)));
+            const savedLodgAmt = curCf.lodging_amount !== undefined ? curCf.lodging_amount : (lodgDef ? lodgDef.price : 0);
+            const savedLodgNote = curCf.lodging_note || '';
+            return `
+              <div class="space-y-2">
+                <label class="font-bold block">加購服務 ${feeLocked ? '🔒（已鎖定）' : '（勾選即重算應繳金額）'}</label>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  ${addonDefs.map((a) => {
+                    const isLodg = a.code === 'lodging' || /住宿/.test(a.name);
+                    const chk = Array.isArray(curAddons) && curAddons.some((x) => x === a.name || String(x).startsWith(a.name));
+                    return `
+                      <label class="flex items-center gap-2 p-2 rounded-lg border ${feeLocked ? 'bg-slate-200/60 opacity-75 cursor-not-allowed' : 'bg-white cursor-pointer hover:border-amber-400'}">
+                        <input type="checkbox" class="lk-addon" data-code="${C.escapeHtml(a.code || '')}" data-name="${C.escapeHtml(a.name)}" data-price="${a.price}" ${chk ? 'checked' : ''} ${feeLocked ? 'disabled' : ''} />
+                        <span>${C.escapeHtml(a.name)} ${isLodg ? `<b class="text-amber-700">(自填金額)</b>` : `<b>+$${a.price}</b>`}</span>
+                      </label>`;
+                  }).join('')}
+                </div>
+                ${lodgDef ? `
+                  <div id="lkLodgingWrap" class="${hasLodgSaved ? '' : 'hidden'} p-2.5 rounded-xl bg-amber-50 border border-amber-300 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label class="block text-[11px] font-bold text-amber-950 mb-0.5">🏨 住宿總金額 (NT$)</label>
+                      <input id="lkLodgingAmount" type="number" min="0" step="1" ${feeLocked ? 'disabled' : ''} value="${C.escapeHtml(String(savedLodgAmt ?? ''))}" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg mono font-bold ${feeLocked ? 'bg-slate-200/70' : 'bg-white'}" />
+                    </div>
+                    <div class="sm:col-span-2">
+                      <label class="block text-[11px] font-bold text-amber-950 mb-0.5">房型明細備註</label>
+                      <input id="lkLodgingNote" type="text" ${feeLocked ? 'disabled' : ''} value="${C.escapeHtml(savedLodgNote)}" placeholder="例：單人房 1 間、雙人房 1 間" class="w-full px-2 py-1.5 border border-amber-300 rounded-lg ${feeLocked ? 'bg-slate-200/70' : 'bg-white'}" />
+                    </div>
+                  </div>` : ''}
+              </div>`;
+          })() : ''}
         </div>
 
-        <!-- 區塊 2：聯絡資料 -->
+        <!-- 聯絡資料 -->
         <div class="p-3.5 rounded-xl border bg-white space-y-2.5 text-xs">
           <div class="font-black text-slate-900">✏️ 聯絡資料（${C.escapeHtml(p.name)}）</div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -4165,10 +4376,9 @@
             <div><label class="font-bold">住址</label><input id="lkCity" ${editLocked ? 'disabled' : ''} value="${C.escapeHtml(p.city || '')}" autocomplete="off" class="w-full px-2.5 py-2 border rounded-lg mt-0.5 ${editLocked ? 'bg-slate-100' : ''}" /></div>
             <div><label class="font-bold">緊急聯絡人</label><input id="lkEmergName" ${editLocked ? 'disabled' : ''} value="${C.escapeHtml(p.emergencyName || '')}" class="w-full px-2.5 py-2 border rounded-lg mt-0.5 ${editLocked ? 'bg-slate-100' : ''}" /></div>
             <div><label class="font-bold">緊急聯絡電話</label><input id="lkEmergPhone" ${editLocked ? 'disabled' : ''} value="${C.escapeHtml(p.emergencyPhone || '')}" maxlength="10" class="w-full px-2.5 py-2 border rounded-lg mono mt-0.5 ${editLocked ? 'bg-slate-100' : ''}" /></div>
-            <div><label class="font-bold">飲食</label>
+            <div><label class="font-bold">飲食習慣</label>
               <select id="lkDiet" ${editLocked ? 'disabled' : ''} class="w-full px-2.5 py-2 border rounded-lg mt-0.5 ${editLocked ? 'bg-slate-100' : ''}">
-                <option value="葷" ${p.diet === '葷' ? 'selected' : ''}>葷食</option>
-                <option value="素" ${p.diet === '素' ? 'selected' : ''}>素食</option>
+                ${(C.DIET_OPTIONS || ['葷食', '全素', '蛋奶素', '五辛素', '鍋邊素']).map((d) => `<option value="${d}" ${C.normalizeDietValue(p.diet) === d ? 'selected' : ''}>${d}</option>`).join('')}
               </select>
             </div>
             <div class="sm:col-span-3"><label class="font-bold">備註</label><input id="lkRemark" ${editLocked ? 'disabled' : ''} value="${C.escapeHtml(p.remark || '')}" class="w-full px-2.5 py-2 border rounded-lg mt-0.5 ${editLocked ? 'bg-slate-100' : ''}" /></div>
@@ -4231,16 +4441,15 @@
         if (feeLocked) return Number(p.totalAmount || 0);
         const selCatId = document.getElementById('lkCat').value;
         const nc = cats.find((c) => c.catId === selCatId);
-        const curAddonsSorted = [...(Array.isArray(curAddons) ? curAddons : [])].sort().join('|');
-        const nextAddonsSorted = $$('.lk-addon:checked').map((cb) => cb.dataset.name).sort().join('|');
-        // 選項 A：若未更換組別且未改加購，保留原報名鎖定之早鳥價！若更換組別則依修改當下時間重算
-        if (selCatId === p.catId && curAddonsSorted === nextAddonsSorted) {
-          document.getElementById('lkTotalDisplay').textContent = hasGroup
-            ? `本員小計：NT$ ${Number(p.totalAmount || 0).toLocaleString()}（整團 NT$ ${groupGrandTotal.toLocaleString()}）`
-            : `本場應繳：NT$ ${Number(p.totalAmount || 0).toLocaleString()}`;
-          return Number(p.totalAmount || 0);
-        }
-        const addonSum = $$('.lk-addon:checked').reduce((s, cb) => s + Number(cb.dataset.price || 0), 0);
+        const checkedAddons = $$('.lk-addon:checked');
+        const hasLodg = checkedAddons.some((cb) => cb.dataset.code === 'lodging' || /住宿/.test(cb.dataset.name || ''));
+        const lkLodgWrap = document.getElementById('lkLodgingWrap');
+        if (lkLodgWrap) lkLodgWrap.classList.toggle('hidden', !hasLodg);
+        const lodgAmtVal = hasLodg ? Math.max(0, Math.round(Number(document.getElementById('lkLodgingAmount')?.value || 0))) : 0;
+        const addonSum = checkedAddons.reduce((s, cb) => {
+          const isLodg = cb.dataset.code === 'lodging' || /住宿/.test(cb.dataset.name || '');
+          return s + (isLodg ? lodgAmtVal : Number(cb.dataset.price || 0));
+        }, 0);
         const pr = C.getEffectiveCategoryPrice(ev, nc);
         const total = pr.fee + addonSum;
         document.getElementById('lkTotalDisplay').textContent = hasGroup
@@ -4251,6 +4460,8 @@
       if (!feeLocked) {
         document.getElementById('lkCat').onchange = recalcLookupTotal;
         $$('.lk-addon').forEach((cb) => { cb.onchange = recalcLookupTotal; });
+        const lkLodgAmtInp = document.getElementById('lkLodgingAmount');
+        if (lkLodgAmtInp) lkLodgAmtInp.oninput = recalcLookupTotal;
       }
 
       const saveBtn = document.getElementById('btnSaveLookup');
@@ -4304,7 +4515,22 @@
               const cleanedRem = String(patch.remark || '').replace(/\[早鳥價\]\s*/g, '').trim();
               patch.remark = nextPr.isEarlyBird ? ['[早鳥價]', cleanedRem].filter(Boolean).join(' ') : cleanedRem;
             }
-            const addons = $$('.lk-addon:checked').map((cb) => cb.dataset.name);
+            const lkLodgAmt = Math.max(0, Math.round(Number(document.getElementById('lkLodgingAmount')?.value || 0)));
+            const lkLodgNote = String(document.getElementById('lkLodgingNote')?.value || '').trim();
+            const addons = $$('.lk-addon:checked').map((cb) => {
+              const isLodg = cb.dataset.code === 'lodging' || /住宿/.test(cb.dataset.name || '');
+              return isLodg ? `${cb.dataset.name} NT$${lkLodgAmt}${lkLodgNote ? `（${lkLodgNote}）` : ''}` : cb.dataset.name;
+            });
+            const hasLkLodg = $$('.lk-addon:checked').some((cb) => cb.dataset.code === 'lodging' || /住宿/.test(cb.dataset.name || ''));
+            const nextCfMerged = C.parseJsonSafe(patch.customFieldsJson || p.customFieldsJson, { ...curCf });
+            if (hasLkLodg) {
+              nextCfMerged.lodging_amount = lkLodgAmt;
+              nextCfMerged.lodging_note = lkLodgNote;
+            } else {
+              delete nextCfMerged.lodging_amount;
+              delete nextCfMerged.lodging_note;
+            }
+            patch.customFieldsJson = JSON.stringify(nextCfMerged);
             patch.catId = nextCatId;
             patch.addonsDetail = JSON.stringify(addons);
             patch.totalAmount = recalcLookupTotal();
@@ -4688,11 +4914,12 @@
       }
     } catch (_) {}
 
-    // 網頁重整狀態保存（State Preservation）：先還原 LocalStorage 保存狀態，再套用 URL Hash
+    // 清除舊版跨工作階段導航快取；僅於同分頁重整時由 sessionStorage 還原，關閉瀏覽器/分頁重開一律回首頁大廳
+    try { localStorage.removeItem('TUR_NAV_STATE'); } catch (_) {}
     const restoreSavedNavState = () => {
       if (State.currentUser?.role === 'operator') return;
       try {
-        const saved = JSON.parse(localStorage.getItem('TUR_NAV_STATE') || 'null');
+        const saved = JSON.parse(sessionStorage.getItem('TUR_NAV_STATE') || 'null');
         if (!saved || !saved.activeView) return;
         const role = State.currentUser?.role || 'public';
         const allowedPublic = ['portal-home', 'public-home', 'public-register', 'public-multi', 'public-lookup', 'scores', 'operator-station'];
@@ -4761,7 +4988,7 @@
     }
 
     if ('serviceWorker' in navigator && /^https?:/i.test(location.protocol)) {
-      navigator.serviceWorker.register('./sw.js?v=6.3').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=6.3-clean').catch(() => {});
     }
 
     // 僅在 🌐 雲端連線模式且連網已綁定 GAS 時，背景自動同步雲端最新資料（單機離線模式絕不自動請求）
