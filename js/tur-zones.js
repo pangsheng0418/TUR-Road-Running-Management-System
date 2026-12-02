@@ -1244,8 +1244,8 @@
         ev.ownerUsername = $('#z1OwnerUser').value.trim();
       }
       const edEl = $('#z1BrochureEditor');
-      const rawBrochureHtml = edEl ? edEl.innerHTML : ($('#z1Brochure')?.value || '');
-      const hasVisibleText = edEl ? Boolean((edEl.textContent || '').trim()) : Boolean(String(rawBrochureHtml).trim());
+      const rawBrochureHtml = edEl ? edEl.innerHTML : '';
+      const hasVisibleText = edEl ? Boolean((edEl.textContent || '').trim()) : false;
       ev.brochureText = hasVisibleText ? C.sanitizeBrochureHtml(rawBrochureHtml) : '';
       const certCfg = C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig());
       certCfg.raceDirectorName = ($('#z1Director')?.value || '').trim();
@@ -3839,7 +3839,7 @@
       lap: { label: '繞圈主拱門', badge: 'bg-indigo-100 text-indigo-800' }
     };
     const evOps = App.State.users.filter((x) => {
-      if (x.role !== 'operator' || !Number(x.enabled)) return false;
+      if (x.role !== 'operator' || !C.isUserEnabled(x)) return false;
       const opEv = String(x.allowedEventId || 'ALL');
       if (opEv === ev.eventId) return true;
       return opEv === 'ALL' && (!x.parentOrganizer || x.parentOrganizer === (ev.ownerUsername || ''));
@@ -4466,7 +4466,7 @@
           return false;
         }
         if (flt.station !== 'all' && String(op.allowedStation || 'ALL') !== flt.station) return false;
-        if (flt.status !== 'all' && String(Number(op.enabled) ? 1 : 0) !== flt.status) return false;
+        if (flt.status !== 'all' && String(C.isUserEnabled(op) ? 1 : 0) !== flt.status) return false;
         if (!q) return true;
         const evNm = evNameMap.get(op.allowedEventId) || '';
         const stLbl = getStationLabel(op.allowedEventId, op.allowedStation);
@@ -4493,7 +4493,7 @@
             </td>
             <td class="p-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold">${C.escapeHtml(stLbl)}</span></td>
             <td class="p-2 whitespace-nowrap">
-              <button data-toggle-op="${C.escapeHtml(op.username)}" class="px-2 py-0.5 rounded font-bold ${Number(op.enabled) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'}">${Number(op.enabled) ? '啟用中' : '已停用'}</button>
+              <button data-toggle-op="${C.escapeHtml(op.username)}" class="px-2 py-0.5 rounded font-bold ${C.isUserEnabled(op) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'}">${C.isUserEnabled(op) ? '啟用中' : '已停用'}</button>
             </td>
             <td class="p-2 whitespace-nowrap">
               <div class="flex items-center gap-1">
@@ -4508,7 +4508,7 @@
         b.onclick = async () => {
           const target = App.State.users.find((x) => x.username === b.dataset.toggleOp && x.role === 'operator');
           if (!target) return;
-          target.enabled = Number(target.enabled) ? 0 : 1;
+          target.enabled = C.isUserEnabled(target) ? 0 : 1;
           await C.TurDB.put('users', target);
           await App.enqueueSync('saveUser', { user: target });
           renderRows();
@@ -5124,23 +5124,27 @@
     };
 
     $('#btnZ2BatchZip').onclick = async () => {
-      if (!certRows.length) return App.toast('🔒 本活動無符合「已結案完賽有成績」之選手，無法批次匯出證書', 'warning');
+      if (!certRows.length) return App.toast('🔒 本活動無符合「已結案完賽有成績」之選手，無法批次匯出證書', 'warn');
       if (!global.JSZip) { App.toast('⏳ 正在載入壓縮套件...', 'info'); await C.ensureExternalLib('jszip'); }
       if (!global.JSZip) return App.toast('JSZip 未載入', 'error');
       const zip = new global.JSZip();
       const tmp = document.createElement('canvas');
-      for (const r of certRows) {
-        C.renderCertificateCanvas(tmp, r, cfg, { certMode: 'official', customBgImg: z2CustomBgImg });
-        const b64 = tmp.toDataURL('image/png').split(',')[1];
-        zip.file(`${r.participant.bibNumber}_${r.participant.name}.png`, b64, { base64: true });
+      try {
+        for (const r of certRows) {
+          C.renderCertificateCanvas(tmp, r, cfg, { certMode: 'official', customBgImg: z2CustomBgImg });
+          const b64 = tmp.toDataURL('image/png').split(',')[1];
+          zip.file(`${r.participant.bibNumber}_${r.participant.name}.png`, b64, { base64: true });
+        }
+        const blob = await zip.generateAsync({ type: 'blob' });
+        downloadBlob(`${ev.nameZh}_官方完賽證書.zip`, blob);
+        App.toast(`📦 離線批次匯出完成！共 ${certRows.length} 張完賽證書 (.zip)`, 'success');
+      } catch (err) {
+        App.toast('⚠️ 批次匯出 ZIP 失敗（自訂底圖可能受跨網域 CORS 限制），請改用本機上傳底圖後再試', 'error');
       }
-      const blob = await zip.generateAsync({ type: 'blob' });
-      downloadBlob(`${ev.nameZh}_官方完賽證書.zip`, blob);
-      App.toast(`📦 離線批次匯出完成！共 ${certRows.length} 張完賽證書 (.zip)`, 'success');
     };
 
     $('#btnZ2BatchPdf').onclick = async () => {
-      if (!certRows.length) return App.toast('🔒 本活動無符合「已結案完賽有成績」之選手，無法匯出證書 PDF', 'warning');
+      if (!certRows.length) return App.toast('🔒 本活動無符合「已結案完賽有成績」之選手，無法匯出證書 PDF', 'warn');
       if (!global.jspdf?.jsPDF) { App.toast('⏳ 正在載入 PDF 套件...', 'info'); await C.ensureExternalLib('jspdf'); }
       if (!global.jspdf?.jsPDF) return App.toast('jsPDF 未載入', 'error');
       const orient = cfg.orientation === 'portrait' ? 'portrait' : 'landscape';
@@ -5148,13 +5152,17 @@
       const tmp = document.createElement('canvas');
       const pw = orient === 'portrait' ? 210 : 297;
       const ph = orient === 'portrait' ? 297 : 210;
-      certRows.forEach((r, i) => {
-        if (i > 0) pdf.addPage();
-        C.renderCertificateCanvas(tmp, r, cfg, { certMode: 'official', customBgImg: z2CustomBgImg });
-        pdf.addImage(tmp.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pw, ph);
-      });
-      pdf.save(`${ev.nameZh}_全組完賽證書.pdf`);
-      App.toast(`📄 已匯出多頁合併版完賽 PDF（${certRows.length} 頁）`, 'success');
+      try {
+        certRows.forEach((r, i) => {
+          if (i > 0) pdf.addPage();
+          C.renderCertificateCanvas(tmp, r, cfg, { certMode: 'official', customBgImg: z2CustomBgImg });
+          pdf.addImage(tmp.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pw, ph);
+        });
+        pdf.save(`${ev.nameZh}_全組完賽證書.pdf`);
+        App.toast(`📄 已匯出多頁合併版完賽 PDF（${certRows.length} 頁）`, 'success');
+      } catch (err) {
+        App.toast('⚠️ 批次匯出 PDF 失敗（自訂底圖可能受跨網域 CORS 限制），請改用本機上傳底圖後再試', 'error');
+      }
     };
   }
 
@@ -5392,7 +5400,7 @@
           if (flt.eventId !== 'all' && String(u.allowedEventId || 'ALL') !== flt.eventId) return false;
           if (flt.station !== 'all' && String(u.allowedStation || 'ALL') !== flt.station) return false;
         }
-        if (flt.status !== 'all' && String(Number(u.enabled) ? 1 : 0) !== flt.status) return false;
+        if (flt.status !== 'all' && String(C.isUserEnabled(u) ? 1 : 0) !== flt.status) return false;
         if (!q) return true;
         const evNm = evNameMap.get(u.allowedEventId) || '';
         const stLbl = getStLabel(u.allowedEventId, u.allowedStation);
@@ -5417,7 +5425,7 @@
                 ${evId !== 'ALL' ? `<div class="text-[10px] mono text-slate-400">${C.escapeHtml(evId)}</div>` : ''}
               </td>
               <td class="p-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold">${C.escapeHtml(getStLabel(evId, u.allowedStation))}</span></td>
-              <td class="p-2 whitespace-nowrap"><button data-z3-toggle="${C.escapeHtml(u.username)}" class="px-2 py-0.5 rounded font-bold ${Number(u.enabled) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'}">${Number(u.enabled) ? '啟用中' : '已停用'}</button></td>
+              <td class="p-2 whitespace-nowrap"><button data-z3-toggle="${C.escapeHtml(u.username)}" class="px-2 py-0.5 rounded font-bold ${C.isUserEnabled(u) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'}">${C.isUserEnabled(u) ? '啟用中' : '已停用'}</button></td>
               <td class="p-2 whitespace-nowrap">
                 <div class="flex items-center gap-1">
                   <button type="button" data-z3-edit="${C.escapeHtml(u.username)}" class="px-2 py-0.5 rounded bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 font-bold">✏️ 修改</button>
@@ -5443,7 +5451,7 @@
               <td class="p-2 whitespace-nowrap font-semibold">${C.escapeHtml(u.displayName)}</td>
               <td class="p-2">${evPills}</td>
               <td class="p-2 whitespace-nowrap">
-                <button data-z3-toggle="${C.escapeHtml(u.username)}" ${isSelf ? 'disabled' : ''} class="px-2 py-0.5 rounded font-bold ${Number(u.enabled) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'} ${isSelf ? 'opacity-50 cursor-not-allowed' : ''}">${Number(u.enabled) ? '啟用中' : '已停用'}</button>
+                <button data-z3-toggle="${C.escapeHtml(u.username)}" ${isSelf ? 'disabled' : ''} class="px-2 py-0.5 rounded font-bold ${C.isUserEnabled(u) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'} ${isSelf ? 'opacity-50 cursor-not-allowed' : ''}">${C.isUserEnabled(u) ? '啟用中' : '已停用'}</button>
               </td>
               <td class="p-2 whitespace-nowrap">
                 <div class="flex items-center gap-1">
@@ -5459,11 +5467,11 @@
         b.onclick = async () => {
           const target = App.State.users.find((x) => x.username === b.dataset.z3Toggle);
           if (!target || target.username === curUser.username) return;
-          const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && Number(x.enabled)).length;
-          if (target.role === 'super_admin' && Number(target.enabled) && enabledSupers <= 1) {
+          const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && C.isUserEnabled(x)).length;
+          if (target.role === 'super_admin' && C.isUserEnabled(target) && enabledSupers <= 1) {
             return App.toast('🔒 系統至少須保留 1 位啟用中之管理員！', 'error');
           }
-          target.enabled = Number(target.enabled) ? 0 : 1;
+          target.enabled = C.isUserEnabled(target) ? 0 : 1;
           await C.TurDB.put('users', target);
           await App.enqueueSync('saveUser', { user: target });
           renderZ3Rows();
@@ -5516,8 +5524,8 @@
         b.onclick = async () => {
           const target = App.State.users.find((x) => x.username === b.dataset.z3Del);
           if (!target || target.username === curUser.username) return;
-          const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && Number(x.enabled)).length;
-          if (target.role === 'super_admin' && Number(target.enabled) && enabledSupers <= 1) {
+          const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && C.isUserEnabled(x)).length;
+          if (target.role === 'super_admin' && C.isUserEnabled(target) && enabledSupers <= 1) {
             return App.toast('🔒 系統至少須保留 1 位啟用中之管理員，禁止刪除！', 'error');
           }
           const ownEvCnt = App.State.events.filter((e) => e.ownerUsername === target.username).length;
@@ -5559,7 +5567,7 @@
         if (!target) return App.toast('找不到要修改的帳號', 'error');
         const nextRole = tab === 'operator' ? 'operator' : ($('#z3Role')?.value || target.role);
         if (target.role === 'super_admin' && nextRole !== 'super_admin') {
-          const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && Number(x.enabled)).length;
+          const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && C.isUserEnabled(x)).length;
           if (enabledSupers <= 1) return App.toast('🔒 系統至少須保留 1 位管理員！', 'error');
         }
         target.passwordHash = pw;
@@ -6472,19 +6480,32 @@
       $$('[data-pick-sheet]').forEach((b) => { b.onclick = () => { directSheetName = b.dataset.pickSheet; renderZone5(App); }; });
 
       $('#btnZ5DirectBatchSave').onclick = async () => {
-        const numCols = new Set(['distanceKm', 'timeLimitHours', 'fee', 'earlyBirdFee', 'quota', 'maxQuota', 'totalAmount', 'enabled']);
+        const numCols = new Set(['distanceKm', 'timeLimitHours', 'fee', 'earlyBirdFee', 'quota', 'maxQuota', 'totalAmount']);
         const boolCols = new Set(['isWarrior800']);
+        // 先於複本驗證，避免編輯 Users 時不小心把所有 super_admin 停用造成鎖死
+        const draftRows = activeTbl.arr.map((row) => ({ ...row }));
         $$('[data-grid-r]').forEach((inp) => {
           const r = Number(inp.dataset.gridR);
           const col = inp.dataset.gridC;
-          if (!activeTbl.arr[r]) return;
+          if (!draftRows[r]) return;
           let v = inp.value;
-          if (numCols.has(col)) v = Number(v || 0);
+          if (col === 'enabled') v = C.isUserEnabled(v) ? 1 : 0;
+          else if (numCols.has(col)) v = Number(v || 0);
           else if (boolCols.has(col)) v = String(v).trim().toLowerCase() === 'true' || v === '1';
-          activeTbl.arr[r][col] = v;
+          draftRows[r][col] = v;
         });
+        if (directSheetName === 'Users') {
+          const normalized = draftRows.map((u) => C.normalizeUserRecord(u));
+          const activeSupers = normalized.filter((u) => u.role === 'super_admin' && C.isUserEnabled(u));
+          if (!activeSupers.length) {
+            return App.toast('🔒 系統至少須保留 1 位啟用中之管理員 (super_admin)，禁止將所有管理員停用！', 'error');
+          }
+          draftRows.splice(0, draftRows.length, ...normalized);
+        }
+        draftRows.forEach((row, i) => { activeTbl.arr[i] = row; });
         await C.TurDB.clearAndFill(activeTbl.store, activeTbl.arr);
-        if (App.State.gasUrl && navigator.onLine) {
+        const canCloudPush = App.State.syncMode === 'cloud' && Boolean(App.State.gasUrl) && navigator.onLine;
+        if (canCloudPush) {
           try {
             const res = await C.gasPost(App.State.gasUrl, {
               action: 'adminBatchUpdateSheet', sheetName: directSheetName, rows: activeTbl.arr, mode: 'replace'
@@ -6497,7 +6518,7 @@
           }
         } else {
           await App.enqueueSync('adminBatchUpdateSheet', { sheetName: directSheetName, rows: activeTbl.arr, mode: 'replace' });
-          App.toast(`💾 本機 ${directSheetName} 已更新（${activeTbl.arr.length} 列），連網設定 GAS 後自動 BatchUpdate 至雲端`, 'success');
+          App.toast(`💾 本機 ${directSheetName} 已更新（${activeTbl.arr.length} 列）${App.State.syncMode === 'offline' ? '（離線模式，不自動上傳雲端）' : '，連網後將自動同步至雲端'}`, 'success');
         }
         invalidateZ1Cache();
         App.rebuildIndices();
@@ -6536,20 +6557,44 @@
           for (const st of stores) {
             if (!Array.isArray(data[st])) continue;
             if (mode === 'overwrite') {
-              App.State[st] = data[st];
-              await C.TurDB.clearAndFill(st, data[st]);
+              let nextList = data[st];
+              if (st === 'users') {
+                nextList = nextList.map((u) => C.normalizeUserRecord(u)).filter((u) => u.username);
+                const hasActiveSuper = nextList.some((u) => u.role === 'super_admin' && C.isUserEnabled(u));
+                if (!hasActiveSuper) {
+                  const baseSuper = C.buildCleanBaseUsers().find((u) => u.role === 'super_admin');
+                  if (baseSuper) nextList.unshift(baseSuper);
+                }
+              }
+              App.State[st] = nextList;
+              await C.TurDB.clearAndFill(st, nextList);
             } else {
               const kf = C.TurDB.KEY_PATHS[st];
               const map = new Map((App.State[st] || []).map((x) => [String(x[kf]), x]));
-              data[st].forEach((x) => { if (x && x[kf]) map.set(String(x[kf]), x); });
-              App.State[st] = [...map.values()];
+              data[st].forEach((x) => {
+                if (!x || !x[kf]) return;
+                const rec = st === 'users' ? C.normalizeUserRecord(x) : x;
+                map.set(String(rec[kf]), rec);
+              });
+              const merged = [...map.values()];
+              if (st === 'users' && !merged.some((u) => u.role === 'super_admin' && C.isUserEnabled(u))) {
+                const baseSuper = C.buildCleanBaseUsers().find((u) => u.role === 'super_admin');
+                if (baseSuper) merged.unshift(baseSuper);
+              }
+              App.State[st] = merged;
               await C.TurDB.clearAndFill(st, App.State[st]);
             }
           }
+          // 還原後清除殘留同步佇列，避免舊待傳變更覆蓋還原結果
+          App.State.syncQueue = [];
+          await C.TurDB.clear('syncQueue');
           invalidateZ1Cache();
           App.rebuildIndices();
           App.renderAll();
-          App.toast(`✅ 已完成「${mode === 'merge' ? '全站合併還原（去重累加）' : '全站覆蓋還原（整機回溯）'}」`, 'success');
+          const cloudHint = App.State.syncMode === 'cloud'
+            ? '（目前為雲端模式：如需同步覆蓋雲端請點「📤 強制推送本機設定至雲端」，或先切離線檢視）'
+            : '';
+          App.toast(`✅ 已完成「${mode === 'merge' ? '全站合併還原（去重累加）' : '全站覆蓋還原（整機回溯）'}」${cloudHint}`, 'success');
         } catch (err) {
           App.toast(`還原失敗：${err.message}`, 'error');
         }
@@ -6559,7 +6604,7 @@
       $('#z5RestoreOverwrite').onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; handleRestore(f, 'overwrite'); };
 
       $('#btnZ5ClearAll').onclick = async () => {
-        const hasCloud = Boolean(App.State.gasUrl && navigator.onLine);
+        const hasCloud = Boolean(App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine);
         const ok = verifySuperAdminSecondaryPassword(
           '清空全站活動並重建預設帳號',
           'RESET',

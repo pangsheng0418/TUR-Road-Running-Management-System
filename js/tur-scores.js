@@ -36,6 +36,7 @@
     selectedRow: null,
     selectedIsExternalCert: false,
     photoImg: null,
+    photoObjectUrl: '',
     customBgImg: null,
     photoFrame: 'rounded',
     photoZoom: 1,
@@ -541,10 +542,7 @@
         b.onclick = () => {
           const picked = rows.find((x) => x.participant.participantId === b.dataset.scGoCert);
           if (picked) {
-            S.selectedRow = picked;
-            S.selectedIsExternalCert = false;
-            App.State.scoreSubTab = 'cert';
-            App.renderAll();
+            openCertFromRecord(App, picked, `EV::${ev.eventId}`);
           }
         };
       });
@@ -803,11 +801,13 @@
 
       const rMap = new Map();
       filtered.forEach((w) => {
-        if (!rMap.has(w.name)) rMap.set(w.name, []);
-        rMap.get(w.name).push(w);
+        const key = String(w.runnerKey || w.idCardHash || w.name || '').trim();
+        if (!key) return;
+        if (!rMap.has(key)) rMap.set(key, []);
+        rMap.get(key).push(w);
       });
-      const heroes = [...rMap.entries()].map(([name, recs]) => ({
-        name,
+      const heroes = [...rMap.values()].map((recs) => ({
+        name: recs[0]?.name || '',
         stars: recs.length,
         totalKm: Number(recs.reduce((s, r) => s + Number(r.distanceKm || 0), 0).toFixed(1)),
         years: [...new Set(recs.map((r) => r.year))].sort().join(' / '),
@@ -817,7 +817,7 @@
       const sumKm = Number(filtered.reduce((s, r) => s + Number(r.distanceKm || 0), 0).toFixed(1));
       const sumEl = $('#scWarSummary');
       if (sumEl) {
-        sumEl.textContent = `${S.warHallYear === 'all' ? '全部年度' : `${S.warHallYear} 年度`} · ${heroes.length} 位壯士（${filtered.length} 人次）｜累計 ${sumKm.toLocaleString()} km`;
+        sumEl.textContent = `${S.warHallYear === 'all' ? '全部年度' : `${S.warHallYear} 年度`} · ${heroes.length} 位壯士（${filtered.length} 人次）｜累計 ${C.formatDistanceKm(sumKm)} km`;
       }
 
       const listEl = $('#scWarList');
@@ -831,7 +831,7 @@
               <span class="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 font-black text-[11px] whitespace-nowrap">${'★'.repeat(Math.min(5, sr.stars))} ${sr.stars} 場</span>
             </div>
             <div class="flex items-center gap-2.5 mono shrink-0">
-              <span class="text-amber-300 font-black text-sm">${sr.totalKm.toLocaleString()} km</span>
+              <span class="text-amber-300 font-black text-sm">${C.formatDistanceKm(sr.totalKm)} km</span>
               <span class="px-2.5 py-1 rounded-lg bg-slate-800 group-open:bg-amber-400 group-open:text-slate-950 text-amber-300 border border-amber-400/40 font-black text-[11px] flex items-center gap-1 transition">
                 <span>明細</span>
                 <span class="acc-arrow inline-block text-[10px]">▶</span>
@@ -1009,6 +1009,8 @@
     }
     const ev = S.selectedRow?.event || activeSrc.event;
     if (!S.overrideLayout) loadCertConfigForEvent(ev);
+    const evCertCfg = C.parseJsonSafe(ev?.certConfigJson, C.defaultCertConfig());
+    const lockStylePreset = Boolean(evCertCfg.customBgDataUrl) || Boolean(evCertCfg.useFreeLayout);
 
     const isCustom = S.certMode === 'custom_runner';
 
@@ -1049,10 +1051,10 @@
               <option value="landscape" ${S.overrideOrient === 'landscape' ? 'selected' : ''}>A4 橫式</option>
               <option value="portrait" ${S.overrideOrient === 'portrait' ? 'selected' : ''}>A4 直式</option>
             </select>
-            <select id="scLayout" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white">
+            <select id="scLayout" ${lockStylePreset ? 'disabled title="本活動使用自訂底圖／自由排版，樣式由主辦鎖定"' : ''} class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white ${lockStylePreset ? 'opacity-45 cursor-not-allowed' : ''}">
               ${C.CERT_LAYOUTS.map((l) => `<option value="${l.id}" ${l.id === S.overrideLayout ? 'selected' : ''}>${l.name}</option>`).join('')}
             </select>
-            <select id="scPalette" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white">
+            <select id="scPalette" ${lockStylePreset ? 'disabled title="本活動使用自訂底圖／自由排版，色盤由主辦鎖定"' : ''} class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white ${lockStylePreset ? 'opacity-45 cursor-not-allowed' : ''}">
               ${C.CERT_PALETTES.map((p) => `<option value="${p.id}" ${p.id === S.overridePalette ? 'selected' : ''}>${p.name}</option>`).join('')}
             </select>
             <select id="scFont" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white">
@@ -1141,9 +1143,24 @@
     $('#scFont').onchange = (e) => { S.overrideFont = e.target.value; drawCertNow(ev); };
     $('#scPhotoFile').onchange = (e) => {
       const f = e.target.files?.[0]; if (!f) return;
-      const im = new Image(); im.onload = () => { S.photoImg = im; S.photoOffsetX = 0; S.photoOffsetY = 0; drawCertNow(ev); }; im.src = URL.createObjectURL(f);
+      if (S.photoObjectUrl) {
+        try { URL.revokeObjectURL(S.photoObjectUrl); } catch (_) { /* ignore */ }
+      }
+      const nextUrl = URL.createObjectURL(f);
+      S.photoObjectUrl = nextUrl;
+      const im = new Image();
+      im.onload = () => { S.photoImg = im; S.photoOffsetX = 0; S.photoOffsetY = 0; drawCertNow(ev); };
+      im.src = nextUrl;
     };
-    $('#btnScClrPhoto').onclick = () => { S.photoImg = null; $('#scPhotoFile').value = ''; drawCertNow(ev); };
+    $('#btnScClrPhoto').onclick = () => {
+      if (S.photoObjectUrl) {
+        try { URL.revokeObjectURL(S.photoObjectUrl); } catch (_) { /* ignore */ }
+        S.photoObjectUrl = '';
+      }
+      S.photoImg = null;
+      $('#scPhotoFile').value = '';
+      drawCertNow(ev);
+    };
     $('#scZoom').oninput = (e) => { S.photoZoom = Number(e.target.value); $('#scZoomTxt').textContent = `${S.photoZoom.toFixed(1)}x`; drawCertNow(ev); };
     C.bindFastInput($('#scQuote'), (e) => { S.quote = e.target.value.slice(0, 40); drawCertNow(ev); }, 120);
 
@@ -1163,10 +1180,15 @@
     $('#btnScDlPng').onclick = () => {
       const chk = C.isCertEligible(S.selectedRow?.event || ev, S.selectedRow);
       if (!chk.ok) return App.toast(`🔒 ${chk.reason}`, 'warn');
-      const a = document.createElement('a');
-      a.download = `TUR_Cert_${S.selectedRow?.participant?.bibNumber || S.selectedRow?.participant?.name || 'FINISHER'}.png`;
-      a.href = cv.toDataURL('image/png', 1.0);
-      a.click();
+      try {
+        const dataUrl = cv.toDataURL('image/png', 1.0);
+        const a = document.createElement('a');
+        a.download = `TUR_Cert_${S.selectedRow?.participant?.bibNumber || S.selectedRow?.participant?.name || 'FINISHER'}.png`;
+        a.href = dataUrl;
+        a.click();
+      } catch (err) {
+        App.toast('⚠️ 無法直接匯出 PNG（自訂底圖可能受跨網域 CORS 限制），請聯絡主辦上傳本機底圖或改用列印', 'error');
+      }
     };
     $('#btnScDlPdf').onclick = async () => {
       const chk = C.isCertEligible(S.selectedRow?.event || ev, S.selectedRow);
@@ -1174,9 +1196,14 @@
       await C.ensureExternalLib('jspdf');
       const orient = cv.height > cv.width ? 'portrait' : 'landscape';
       if (global.jspdf?.jsPDF) {
-        const pdf = new global.jspdf.jsPDF({ orientation: orient, unit: 'mm', format: 'a4' });
-        pdf.addImage(cv.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, orient === 'portrait' ? 210 : 297, orient === 'portrait' ? 297 : 210);
-        pdf.save(`TUR_Cert_${S.selectedRow?.participant?.bibNumber || S.selectedRow?.participant?.name || 'FINISHER'}.pdf`);
+        try {
+          const imgData = cv.toDataURL('image/jpeg', 0.94);
+          const pdf = new global.jspdf.jsPDF({ orientation: orient, unit: 'mm', format: 'a4' });
+          pdf.addImage(imgData, 'JPEG', 0, 0, orient === 'portrait' ? 210 : 297, orient === 'portrait' ? 297 : 210);
+          pdf.save(`TUR_Cert_${S.selectedRow?.participant?.bibNumber || S.selectedRow?.participant?.name || 'FINISHER'}.pdf`);
+        } catch (err) {
+          App.toast('⚠️ 無法直接匯出 PDF（自訂底圖可能受跨網域 CORS 限制），請聯絡主辦上傳本機底圖或改用列印', 'error');
+        }
       } else {
         window.print();
       }

@@ -84,7 +84,7 @@ const NUMERIC_COLUMNS = {
   age: true, totalAmount: true, penaltySeconds: true,
   lapDistanceKm: true, debounceSeconds: true, maxQuota: true,
   distanceKm: true, timeLimitHours: true, fee: true, quota: true, earlyBirdFee: true,
-  orderIndex: true, lapCount: true, overallRank: true, catRank: true, enabled: true
+  orderIndex: true, lapCount: true, overallRank: true, catRank: true
 };
 
 const BOOLEAN_COLUMNS = {
@@ -204,6 +204,62 @@ function repairShiftedEventsSheet(sheet) {
   return fixed;
 }
 
+function normalizeEnabledServer(val) {
+  if (val === undefined || val === null || val === '') return 1;
+  if (typeof val === 'boolean') return val ? 1 : 0;
+  if (typeof val === 'number') return (!isNaN(val) && val !== 0) ? 1 : 0;
+  const s = String(val).trim().toLowerCase();
+  if (!s) return 1;
+  if (s === '0' || s === 'false' || s === 'no' || s === 'n' || s === 'off' || s === 'disabled' || s === '停用' || s === '已停用' || s === '否') return 0;
+  if (s === '1' || s === 'true' || s === 'yes' || s === 'y' || s === 'on' || s === 'enabled' || s === '啟用' || s === '啟用中' || s === '是') return 1;
+  const n = Number(s);
+  return !isNaN(n) ? (n !== 0 ? 1 : 0) : 1;
+}
+
+function formatFinishTimeServer(val, displayVal) {
+  const disp = String(displayVal || '').trim();
+  if (disp && /^\d{1,3}:\d{2}:\d{2}$/.test(disp)) return disp;
+  if (typeof val === 'number' && isFinite(val) && val >= 0 && val < 30) {
+    const totalSec = Math.round(val * 86400);
+    const th = Math.floor(totalSec / 3600);
+    const tm = Math.floor((totalSec % 3600) / 60);
+    const ts = totalSec % 60;
+    return (th < 10 ? '0' : '') + th + ':' + (tm < 10 ? '0' : '') + tm + ':' + (ts < 10 ? '0' : '') + ts;
+  }
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    const tz = Session.getScriptTimeZone() || 'Asia/Taipei';
+    const y = Number(Utilities.formatDate(val, tz, 'yyyy'));
+    const mo = Number(Utilities.formatDate(val, tz, 'MM'));
+    const da = Number(Utilities.formatDate(val, tz, 'dd'));
+    const hh = Number(Utilities.formatDate(val, tz, 'HH'));
+    const mm = Number(Utilities.formatDate(val, tz, 'mm'));
+    const ss = Number(Utilities.formatDate(val, tz, 'ss'));
+    if (y === 1899 || y === 1900) {
+      const baseMs = Date.UTC(1899, 11, 30, 0, 0, 0);
+      const curMs = Date.UTC(y, mo - 1, da, hh, mm, ss);
+      const totalSec = Math.max(0, Math.round((curMs - baseMs) / 1000));
+      const th = Math.floor(totalSec / 3600);
+      const tm = Math.floor((totalSec % 3600) / 60);
+      const ts = totalSec % 60;
+      return (th < 10 ? '0' : '') + th + ':' + (tm < 10 ? '0' : '') + tm + ':' + (ts < 10 ? '0' : '') + ts;
+    }
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
+  }
+  return disp || String(val || '').trim();
+}
+
+function applyTextProtectionFormat(sheet, headers) {
+  if (!sheet || !Array.isArray(headers) || !headers.length) return;
+  try {
+    const maxR = Math.max(sheet.getMaxRows(), 2);
+    headers.forEach(function (col, idx) {
+      if (TEXT_PROTECTED_COLUMNS[col]) {
+        sheet.getRange(2, idx + 1, maxR - 1, 1).setNumberFormat('@');
+      }
+    });
+  } catch (_) {}
+}
+
 function ensureSheet(name) {
   const ss = getTargetSpreadsheet();
   const expected = SHEET_SCHEMAS[name];
@@ -217,11 +273,13 @@ function ensureSheet(name) {
       .setBackground('#0f172a')
       .setFontColor('#ffffff');
     sheet.setFrozenRows(1);
+    applyTextProtectionFormat(sheet, expected);
     return sheet;
   }
   if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, expected.length).setValues([expected]);
     sheet.setFrozenRows(1);
+    applyTextProtectionFormat(sheet, expected);
     return sheet;
   }
   const lastCol = Math.max(sheet.getLastColumn(), 1);
@@ -234,13 +292,20 @@ function ensureSheet(name) {
       .setFontWeight('bold')
       .setBackground('#0f172a')
       .setFontColor('#ffffff');
+    applyTextProtectionFormat(sheet, currentHeaders.concat(missing));
   }
   return sheet;
 }
 
-function coerceReadCell(col, val) {
+function coerceReadCell(col, val, displayVal) {
+  if (col === 'enabled') {
+    return normalizeEnabledServer(val);
+  }
+  if (col === 'finishTime') {
+    if (val === '' || val === null || val === undefined) return '';
+    return formatFinishTimeServer(val, displayVal);
+  }
   if (val instanceof Date) {
-    if (col === 'finishTime') return Utilities.formatDate(val, 'Asia/Taipei', 'HH:mm:ss');
     if (col === 'birthday' || col === 'eventDate') return formatDateValue(val, false);
     return formatDateValue(val, true);
   }
@@ -250,6 +315,7 @@ function coerceReadCell(col, val) {
     const s = String(val || '').trim().toLowerCase();
     if (s === 'true' || s === '1') return true;
     if (s === 'false' || s === '0') return false;
+    if (col === 'isWarrior800') return '';
     return col === 'isValid';
   }
   if (NUMERIC_COLUMNS[col]) {
@@ -258,20 +324,28 @@ function coerceReadCell(col, val) {
     return isNaN(n) ? 0 : n;
   }
   if (val === null || val === undefined) return '';
-  return String(val);
+  const str = String(val);
+  if (col === 'username' || col === 'passwordHash' || col === 'role' || col === 'parentOrganizer' || col === 'allowedEventId' || col === 'allowedStation') {
+    return str.trim();
+  }
+  return str;
 }
 
 function formatWriteCell(col, val) {
   if (val === null || val === undefined) return '';
-  if (BOOLEAN_COLUMNS[col]) return Boolean(val);
+  if (col === 'enabled') return normalizeEnabledServer(val);
+  if (BOOLEAN_COLUMNS[col]) {
+    if (col === 'isWarrior800' && val === '') return '';
+    return Boolean(val);
+  }
   if (NUMERIC_COLUMNS[col]) {
     if (val === '') return 0;
     const n = Number(val);
     return isNaN(n) ? 0 : n;
   }
   const s = typeof val === 'object' ? JSON.stringify(val) : String(val);
-  if (TEXT_PROTECTED_COLUMNS[col] && s !== '' && /^0\d+$/.test(s)) {
-    return "'" + s;
+  if (TEXT_PROTECTED_COLUMNS[col] && s !== '') {
+    return s.charAt(0) === "'" ? s : ("'" + s);
   }
   return s;
 }
@@ -281,7 +355,9 @@ function readSheetAsObjects(sheetName, keyField) {
   const lastRow = sheet.getLastRow();
   if (lastRow <= 1) return [];
   const lastCol = sheet.getLastColumn();
-  const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  const range = sheet.getRange(1, 1, lastRow, lastCol);
+  const values = range.getValues();
+  const displayValues = sheetName === 'HistoryResults' ? range.getDisplayValues() : null;
   const headers = values[0].map(function (h) { return String(h || '').trim(); });
   const kf = keyField || KEY_FIELDS[sheetName];
   const out = [];
@@ -291,7 +367,7 @@ function readSheetAsObjects(sheetName, keyField) {
     for (let c = 0; c < headers.length; c++) {
       const col = headers[c];
       if (!col) continue;
-      const v = coerceReadCell(col, values[r][c]);
+      const v = coerceReadCell(col, values[r][c], displayValues ? displayValues[r][c] : '');
       obj[col] = v;
       if (v !== '' && v !== null && v !== undefined) hasAny = true;
     }
@@ -343,7 +419,8 @@ function handleUpsertRow(sheetName, keyField, obj) {
     if (obj.hasOwnProperty(col) && obj[col] !== undefined) {
       return formatWriteCell(col, obj[col]);
     }
-    return existingRow ? existingRow[idx] : '';
+    if (!existingRow) return '';
+    return TEXT_PROTECTED_COLUMNS[col] ? formatWriteCell(col, existingRow[idx]) : existingRow[idx];
   });
 
   if (targetRow > 0) {
@@ -371,6 +448,22 @@ function getDefaultCleanUsersRows() {
   ];
 }
 
+function writeDefaultCleanUsersToSheet(userSheet) {
+  const schemaCols = SHEET_SCHEMAS.Users;
+  const lastCol = Math.max(userSheet.getLastColumn(), schemaCols.length);
+  const headers = userSheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h || '').trim(); });
+  const rawRows = getDefaultCleanUsersRows();
+  const mapped = rawRows.map(function (arr) {
+    const obj = {};
+    schemaCols.forEach(function (c, i) { obj[c] = arr[i]; });
+    return headers.map(function (h) { return formatWriteCell(h, obj.hasOwnProperty(h) ? obj[h] : ''); });
+  });
+  if (mapped.length) {
+    userSheet.getRange(2, 1, mapped.length, headers.length).setValues(mapped);
+  }
+  return mapped.length;
+}
+
 function setupSheets() {
   const ss = getTargetSpreadsheet();
   Object.keys(SHEET_SCHEMAS).forEach(function (name) {
@@ -381,8 +474,7 @@ function setupSheets() {
   // 預設四層權責帳號（預設密碼皆為 1234，建議上線前於專區 3 更改）
   const userSheet = ss.getSheetByName('Users');
   if (userSheet.getLastRow() <= 1) {
-    const defaultUsers = getDefaultCleanUsersRows();
-    userSheet.getRange(2, 1, defaultUsers.length, defaultUsers[0].length).setValues(defaultUsers);
+    writeDefaultCleanUsersToSheet(userSheet);
   }
 
   // 預設 GlobalConfig
@@ -452,8 +544,7 @@ function handleResetCleanPlatform() {
   if (uLast > 1) {
     userSheet.getRange(2, 1, uLast - 1, Math.max(SHEET_SCHEMAS.Users.length, userSheet.getLastColumn())).clearContent();
   }
-  const cleanUsers = getDefaultCleanUsersRows();
-  userSheet.getRange(2, 1, cleanUsers.length, cleanUsers[0].length).setValues(cleanUsers);
+  const cleanUsersCount = writeDefaultCleanUsersToSheet(userSheet);
 
   handleUpsertRow('GlobalConfig', 'configKey', {
     configKey: 'platformInitialized',
@@ -466,7 +557,7 @@ function handleResetCleanPlatform() {
   return {
     ok: true,
     clearedSheets: clearTargets,
-    usersCount: cleanUsers.length,
+    usersCount: cleanUsersCount,
     message: '已清空雲端 6 張活動與歷屆工作表，並重建預設帳號（密碼皆為 1234）。'
   };
 }
@@ -549,7 +640,8 @@ function doGet(e) {
       return apiResponse({ ok: true, version: 'v3.0', service: 'TUR Governance GAS API', serverTime: formatNow() }, callback);
     }
     if (action === 'getBootstrapData') {
-      return apiResponse(handleGetBootstrapData(params.eventId || ''), callback);
+      const noCache = String(params.nocache || '') === '1';
+      return apiResponse(handleGetBootstrapData(params.eventId || '', noCache), callback);
     }
     if (action === 'publicLookup') {
       return apiResponse(handlePublicLookup(params.eventId || '', params.query || ''), callback);
@@ -675,10 +767,12 @@ function invalidateReadCache() {
  * 5. GET 讀取接口：getBootstrapData / publicLookup
  * ============================================================================ */
 
-function handleGetBootstrapData(eventId) {
+function handleGetBootstrapData(eventId, noCache) {
   const cacheKey = 'BOOT_' + (eventId || 'ALL');
-  const cached = getReadCache(cacheKey);
-  if (cached) return cached;
+  if (!noCache) {
+    const cached = getReadCache(cacheKey);
+    if (cached) return cached;
+  }
 
   let events = readSheetAsObjects('Events', 'eventId');
   let categories = readSheetAsObjects('Categories', 'catId');
@@ -921,9 +1015,17 @@ function handleUpdateSelfRegistration(payload) {
   }
   if (!authorized) return { ok: false, error: '身分驗證失敗，無權修改此筆資料' };
 
-  const isPaid = String(target.payStatus || '').toUpperCase() === 'PAID';
+  const targetStatus = String(target.payStatus || '').toUpperCase();
+  const targetRaceSt = String(target.raceStatus || '').toLowerCase();
+  const allEvs = readSheetAsObjects('Events', 'eventId');
+  const evObj = allEvs.find(function (e) { return String(e.eventId) === String(target.eventId); });
+  if (targetStatus === 'CANCELLED' || targetRaceSt === 'finished' || (evObj && String(evObj.status || '').toLowerCase() === 'finished')) {
+    return { ok: false, error: '本筆資料已取消、完賽或活動已結案鎖定，不可修改' };
+  }
+
+  const isPaid = targetStatus === 'PAID';
   const safeKeys = ['phone', 'email', 'city', 'emergencyName', 'emergencyPhone', 'diet', 'remark', 'customFieldsJson'];
-  if (!isPaid) {
+  if (!isPaid && (!evObj || String(evObj.status || '').toLowerCase() !== 'closed')) {
     safeKeys.push('catId', 'addonsDetail', 'totalAmount', 'remittanceLast5');
   }
   const merged = Object.assign({}, target);
@@ -1000,6 +1102,8 @@ function handleBatchUpdateParticipants(payload) {
       headers.forEach(function (col, cIdx) {
         if (upd.hasOwnProperty(col) && upd[col] !== undefined) {
           values[rIdx][cIdx] = formatWriteCell(col, upd[col]);
+        } else if (TEXT_PROTECTED_COLUMNS[col]) {
+          values[rIdx][cIdx] = formatWriteCell(col, values[rIdx][cIdx]);
         }
       });
       modified = true;
@@ -1011,12 +1115,19 @@ function handleBatchUpdateParticipants(payload) {
           newlyPaidMails[key] = { email: em, name: values[rIdx][nameIdx] || '', pid: pid, bib: values[rIdx][bibIdx] || '' };
         }
       }
-    } else {
+    } else if (upd.eventId && upd.name) {
       appends.push(headers.map(function (col) { return formatWriteCell(col, upd[col]); }));
     }
   });
 
   if (modified && values.length > 0) {
+    for (let r = 0; r < values.length; r++) {
+      for (let c = 0; c < headers.length; c++) {
+        if (TEXT_PROTECTED_COLUMNS[headers[c]]) {
+          values[r][c] = formatWriteCell(headers[c], values[r][c]);
+        }
+      }
+    }
     sheet.getRange(2, 1, values.length, lastCol).setValues(values);
   }
   if (appends.length > 0) {
@@ -1143,8 +1254,9 @@ function handleUpdateGroupLast5(payload) {
       String(p.groupCode || '').trim().toUpperCase() === groupCode &&
       String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
   });
-  const hasAuth = members.some(function (m) { return String(m.idCard || '').trim().toUpperCase() === idCard; });
-  if (!hasAuth) return { ok: false, error: '身分驗證失敗，非此團成員' };
+  const leader = members.find(function (m) { return String(m.groupRole || '').toLowerCase() === 'leader'; }) || members[0];
+  const hasAuth = Boolean(leader && String(leader.idCard || '').trim().toUpperCase() === idCard);
+  if (!hasAuth) return { ok: false, error: '身分驗證失敗，僅限團長更新整團統一匯款末五碼' };
 
   const updates = members
     .filter(function (m) { return String(m.payStatus || '').toUpperCase() !== 'PAID'; })
@@ -1279,7 +1391,7 @@ function handleDeleteUser(payload) {
   for (let r = 1; r < values.length; r++) {
     const u = String(values[r][idxUser] || '').trim();
     const role = String(values[r][idxRole] || '').trim();
-    const en = Number(values[r][idxEn]) ? 1 : 0;
+    const en = normalizeEnabledServer(values[r][idxEn]);
     if (role === 'super_admin' && en) enabledSuperCount++;
     if (u === username) { targetRow = r + 1; targetRole = role; }
   }

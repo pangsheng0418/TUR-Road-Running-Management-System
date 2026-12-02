@@ -13,9 +13,48 @@
   function normalizeDietValue(val) {
     const s = String(val || '').trim();
     if (!s) return '';
-    if (s === '葷') return '葷食';
-    if (s === '素') return '全素';
+    if (DIET_OPTIONS.includes(s)) return s;
+    if (/^(葷|一般|普通|正常|meat|non-?veg)$/i.test(s)) return '葷食';
+    if (/^(素|素食|純素|全素食|vegan|veg)$/i.test(s)) return '全素';
+    if (/蛋奶/.test(s)) return '蛋奶素';
+    if (/五辛/.test(s)) return '五辛素';
+    if (/鍋邊|方便素/.test(s)) return '鍋邊素';
+    if (/素/.test(s)) return '全素';
     return s;
+  }
+
+  function isUserEnabled(userOrVal) {
+    const raw = (userOrVal && typeof userOrVal === 'object') ? userOrVal.enabled : userOrVal;
+    if (raw === undefined || raw === null || raw === '') return true; // 舊表補欄空白預設啟用，避免整表誤停用
+    if (typeof raw === 'boolean') return raw;
+    if (typeof raw === 'number') return !isNaN(raw) && raw !== 0;
+    const s = String(raw).trim().toLowerCase();
+    if (!s) return true;
+    if (['0', 'false', 'no', 'n', 'off', 'disabled', '停用', '已停用', '否'].includes(s)) return false;
+    if (['1', 'true', 'yes', 'y', 'on', 'enabled', '啟用', '啟用中', '是'].includes(s)) return true;
+    const num = Number(s);
+    return !isNaN(num) ? num !== 0 : true;
+  }
+
+  function normalizeUserRecord(u) {
+    if (!u || typeof u !== 'object') return u;
+    const rawRole = String(u.role || '').trim().toLowerCase();
+    return {
+      ...u,
+      username: String(u.username || '').trim(),
+      passwordHash: String(u.passwordHash ?? '').trim(),
+      displayName: String(u.displayName || u.username || '').trim(),
+      role: rawRole,
+      parentOrganizer: String(u.parentOrganizer || '').trim(),
+      allowedEventId: String(u.allowedEventId || 'ALL').trim() || 'ALL',
+      allowedStation: String(u.allowedStation || 'ALL').trim() || 'ALL',
+      enabled: isUserEnabled(u.enabled) ? 1 : 0
+    };
+  }
+
+  function isValidRunnerName(name) {
+    const s = String(name || '').trim();
+    return s.length >= 2 && s.length <= 40 && !/[<>|\d]/.test(s);
   }
 
   // 若要部署至 GitHub Pages / Vercel 讓所有跑者與作業人員免設定自動連線，請將 GAS /exec 網址貼於此處：
@@ -187,23 +226,45 @@
 
   function normalizeFinishTime(val) {
     if (val === null || val === undefined || val === '') return '';
-    if (typeof val === 'number' && isFinite(val) && val >= 0 && val < 10) {
+    if (typeof val === 'number' && isFinite(val) && val >= 0 && val < 30) {
       const totalSec = Math.round(val * 86400);
       return formatDuration(totalSec);
     }
     if (val instanceof Date && !isNaN(val.getTime())) {
+      const y = val.getFullYear();
+      if (y === 1899 || y === 1900) {
+        const baseMs = Date.UTC(1899, 11, 30, 0, 0, 0);
+        const curMs = Date.UTC(y, val.getMonth(), val.getDate(), val.getHours(), val.getMinutes(), val.getSeconds());
+        const diffSec = Math.max(0, Math.round((curMs - baseMs) / 1000));
+        return formatDuration(diffSec);
+      }
       return `${pad2(val.getHours())}:${pad2(val.getMinutes())}:${pad2(val.getSeconds())}`;
     }
     let s = String(val).trim();
     if (!s) return '';
-    if (/^0?\.\d+$/.test(s)) {
-      const totalSec = Math.round(Number(s) * 86400);
-      return formatDuration(totalSec);
+    if (/^\d*\.\d+$/.test(s)) {
+      const num = Number(s);
+      if (isFinite(num) && num >= 0 && num < 30) {
+        return formatDuration(Math.round(num * 86400));
+      }
     }
-    // 剝除 Google Sheets / Excel 帶入之日期前綴（如 1899-12-30 09:48:12、2025-11-15T09:48:12.000Z）
-    const dtPrefix = s.match(/^\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i);
+    // 剝除 Google Sheets / Excel 帶入之日期前綴；若為 1899-12-31 起之多日超馬 duration，精準換算累計小時數
+    const dtPrefix = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i);
     if (dtPrefix) {
-      return `${pad2(Number(dtPrefix[1]))}:${pad2(Number(dtPrefix[2]))}:${pad2(Number(dtPrefix[3] || 0))}`;
+      const yr = Number(dtPrefix[1]);
+      const mo = Number(dtPrefix[2]);
+      const da = Number(dtPrefix[3]);
+      const hh = Number(dtPrefix[4]);
+      const mm = Number(dtPrefix[5]);
+      const ss = Number(dtPrefix[6] || 0);
+      if (yr === 1899 || yr === 1900) {
+        const baseMs = Date.UTC(1899, 11, 30, 0, 0, 0);
+        const curMs = Date.UTC(yr, mo - 1, da, hh, mm, ss);
+        if (curMs >= baseMs) {
+          return formatDuration(Math.round((curMs - baseMs) / 1000));
+        }
+      }
+      return `${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`;
     }
     // 若夾帶日期與時間（空白分隔），僅擷取時間段落
     const embeddedTime = s.match(/(?:^|\s)(\d{1,3}):(\d{2}):(\d{2})(?:\.\d+)?(?:\s|$)/);
@@ -1590,7 +1651,7 @@
 
     // 站點作業人員帳號綁定檢核（晶片整備卡防呆核心）
     const evOps = (users || []).filter((x) => {
-      if (x.role !== 'operator' || !Number(x.enabled)) return false;
+      if (String(x.role || '').trim().toLowerCase() !== 'operator' || !isUserEnabled(x)) return false;
       const opEv = String(x.allowedEventId || 'ALL');
       if (opEv === event.eventId) return true;
       return opEv === 'ALL' && (!x.parentOrganizer || x.parentOrganizer === (event.ownerUsername || ''));
@@ -1805,6 +1866,8 @@
         categoryName: h.categoryName || '-',
         bibNumber: h.bibNumber || '-',
         name: h.name || '-',
+        idCardHash: String(h.idCardHash || '').trim(),
+        runnerKey: String(h.idCardHash || '').trim() || `NAME::${String(h.name || '-').trim()}`,
         nationality: h.nationality || 'TWN',
         distanceKm: dist,
         lapCount: Number(h.lapCount || 0),
@@ -1848,6 +1911,8 @@
           categoryName: r.category.name,
           bibNumber: r.participant.bibNumber || '-',
           name: r.participant.name,
+          idCardHash: String(r.participant.idCard || '').trim().toUpperCase(),
+          runnerKey: String(r.participant.idCard || '').trim().toUpperCase() || `NAME::${String(r.participant.name || '-').trim()}`,
           nationality: r.participant.nationality || 'TWN',
           distanceKm: Number(r.totalDistanceKm || 0),
           lapCount: Number(r.lapCount || 0),
@@ -2333,7 +2398,7 @@
 
       const footerItems = [];
       if (cfg.showDate) {
-        const dateStr = (ev.raceStart || formatDateTime()).slice(0, 10);
+        const dateStr = normalizeExcelDate(ev.raceStart) || (ev.raceStart || formatDateTime()).slice(0, 10);
         footerItems.push({ label: '比賽日期  DATE', value: dateStr, highlight: false });
       }
       footerItems.push({
@@ -3186,7 +3251,7 @@
         idCard: o.id, gender: o.g || 'M', birthday: o.dob || '1988-05-12', age: calcAge(o.dob || '1988-05-12') || 38,
         nationality: o.nat || 'TWN', phone: o.ph || '0912345678', email: o.em || 'runner@tur.tw',
         city: o.city || '台北市', emergencyName: o.eName || '家屬聯絡人', emergencyPhone: o.ePh || '0988111222',
-        diet: o.diet || '葷', remark: o.rem || '', totalAmount: o.amt || 1800, addonsDetail: o.addons || '[]',
+        diet: normalizeDietValue(o.diet) || '葷食', remark: o.rem || '', totalAmount: o.amt || 1800, addonsDetail: o.addons || '[]',
         customFieldsJson: o.cf ? JSON.stringify(o.cf) : '{}',
         payMethod: o.pm || 'MANUAL_ATM', remittanceLast5: o.l5 || '', merTradeNo: o.mtn || '',
         payStatus: o.ps || 'PAID', paymentType: o.pt || (o.pm === 'ONLINE_PAYUNi' ? 'CREDIT' : 'MANUAL'),
@@ -3656,7 +3721,7 @@
         idCard: o.id, gender: o.g || 'M', birthday: o.dob || '1989-05-15', age: calcAge(o.dob || '1989-05-15') || 37,
         nationality: o.nat || 'TWN', phone: o.ph || '0912000111', email: o.em || 'test@tur.tw',
         city: o.city || '台北市', emergencyName: o.eName || '測試家屬', emergencyPhone: o.ePh || '0988000222',
-        diet: o.diet || '葷', remark: o.rem || '', totalAmount: Number(o.amt ?? 1800), addonsDetail: o.addons || '[]',
+        diet: normalizeDietValue(o.diet) || '葷食', remark: o.rem || '', totalAmount: Number(o.amt ?? 1800), addonsDetail: o.addons || '[]',
         customFieldsJson: o.cf ? JSON.stringify(o.cf) : '{}',
         payMethod: o.pm || 'MANUAL_ATM', remittanceLast5: o.l5 || '', merTradeNo: o.mtn || '',
         payStatus: o.ps || 'PAID', paymentType: o.pt || (o.pm === 'ONLINE_PAYUNi' ? 'CREDIT' : 'MANUAL'),
@@ -4118,6 +4183,9 @@
     APP_VERSION,
     DIET_OPTIONS,
     normalizeDietValue,
+    isUserEnabled,
+    normalizeUserRecord,
+    isValidRunnerName,
     DEFAULT_GAS_URL,
     PAYUNi_FEATURE_ENABLED,
     NFC: TurNFC,

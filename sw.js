@@ -4,17 +4,17 @@
  * - 連網一律優先取最新程式，絕不卡舊快取；離線時自動回退本機快取
  * - 完全略過 GAS / 外部網域與非 GET 請求，確保同步與金流/報名不受干擾
  */
-const CACHE_NAME = 'tur-run-manager-v6.3-clean-r2';
+const CACHE_NAME = 'tur-run-manager-v6.3-clean-r3';
 const CORE_ASSETS = [
   './',
   './index.html',
   './public.html',
-  './config.js',
-  './js/tur-logo.js',
-  './js/tur-core.js',
-  './js/tur-scores.js',
-  './js/tur-zones.js',
-  './js/tur-app.js',
+  './config.js?v=6.3-clean',
+  './js/tur-logo.js?v=6.3-clean',
+  './js/tur-core.js?v=6.3-clean',
+  './js/tur-scores.js?v=6.3-clean',
+  './js/tur-zones.js?v=6.3-clean',
+  './js/tur-app.js?v=6.3-clean',
   './manifest.webmanifest?v=6.3-icon2',
   './assets/icon-180.png?v=6.3-icon2',
   './assets/icon-192.png?v=6.3-icon2',
@@ -72,7 +72,7 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => {
+      .catch(() => caches.match(req).then((cached) => cached || caches.match(req, { ignoreSearch: true })).then((cached) => {
         if (cached) return cached;
         if (req.mode === 'navigate') return caches.match('./index.html');
         return Response.error();

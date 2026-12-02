@@ -157,9 +157,22 @@
   /* --------------------------------------------------------------------------
    * Sync Engine (📴 單機離線 ⇄ 🌐 雲端連線 ＋ 雙向同步 ＋ 進階單向同步)
    * -------------------------------------------------------------------------- */
-  let syncInFlight = false;
+  let syncPromise = null;
   let syncAgainAfter = false;
   let batchTimer = null;
+
+  function ensureBaseSuperAdmin(usersList) {
+    const norm = (Array.isArray(usersList) ? usersList : []).map((u) => C.normalizeUserRecord(u)).filter((u) => u && u.username);
+    const hasActiveSuper = norm.some((u) => u.role === 'super_admin' && C.isUserEnabled(u) && u.passwordHash);
+    if (hasActiveSuper) return { users: norm, repaired: false };
+    const baseUsers = C.buildCleanBaseUsers().map((u) => C.normalizeUserRecord(u));
+    const map = new Map(norm.map((u) => [u.username.toLowerCase(), u]));
+    baseUsers.forEach((bu) => {
+      const k = bu.username.toLowerCase();
+      if (!map.has(k) || bu.role === 'super_admin') map.set(k, bu);
+    });
+    return { users: [...map.values()], repaired: true };
+  }
 
   function isCloudSyncEnabled() {
     return State.syncMode === 'cloud' && Boolean(State.gasUrl) && navigator.onLine;
@@ -284,67 +297,98 @@
     if (!State.gasUrl) { if (!silent) toast(`本機已保存 ${State.syncQueue.length} 筆待同步資料（請於資料庫專區設定 GAS 網址）`, 'warn'); return { ok: false, error: '尚未設定 GAS URL' }; }
     if (!navigator.onLine) { if (!silent) toast('目前離線中，待恢復網路後請點「🔄 立即雙向同步」', 'warn'); return { ok: false, error: '目前為離線狀態' }; }
 
-    if (syncInFlight) { syncAgainAfter = true; return { ok: true, queued: true }; }
-    syncInFlight = true;
-
-    const snap = [...State.syncQueue];
-    const logItems = [], logQids = [], partUpd = [], partQids = [], others = [];
-    for (const q of snap) {
-      if (q.action === 'addTimingLog') { logItems.push(q.payload); logQids.push(q.qid); }
-      else if (q.action === 'updateParticipant') { partUpd.push(q.payload); partQids.push(q.qid); }
-      else others.push(q);
+    if (syncPromise) {
+      syncAgainAfter = true;
+      await syncPromise;
+      if (State.syncQueue.length > 0 && isCloudSyncEnabled()) {
+        return syncPushNow(silent);
+      }
+      return { ok: true, uploaded: 0 };
     }
 
-    let uploaded = 0;
-    let lastError = '';
-    try {
-      // 1. 先執行建檔與結構寫入（registerRunner / saveEvent / saveCategory 等），確保列已存在於試算表
-      for (const it of others) {
-        const res = await C.gasPost(State.gasUrl, { action: it.action, ...it.payload });
-        if (!res || !res.ok) throw new Error((res && res.error) || `同步 ${it.action} 失敗`);
-        await C.TurDB.remove('syncQueue', it.qid);
-        State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
-        uploaded++;
+    const runPush = async () => {
+      const snap = [...State.syncQueue];
+      const logItems = [], logQids = [], partUpd = [], partQids = [], others = [];
+      for (const q of snap) {
+        if (q.action === 'addTimingLog') { logItems.push(q.payload); logQids.push(q.qid); }
+        else if (q.action === 'updateParticipant') { partUpd.push(q.payload); partQids.push(q.qid); }
+        else others.push(q);
       }
-      // 2. 再批次更新選手狀態 / 配號 / 晶片
-      if (partUpd.length) {
-        const res = await C.gasPost(State.gasUrl, { action: 'batchUpdateParticipants', updates: partUpd, sendMail: true });
-        if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
-        for (const id of partQids) { await C.TurDB.remove('syncQueue', id); State.syncQueue = State.syncQueue.filter((x) => x.qid !== id); }
-        uploaded += partUpd.length;
+
+      let uploaded = 0;
+      let lastError = '';
+      try {
+        // 1. 先執行建檔與結構寫入（registerRunner / saveEvent / saveCategory 等），確保列已存在於試算表
+        for (const it of others) {
+          const res = await C.gasPost(State.gasUrl, { action: it.action, ...it.payload });
+          if (!res || !res.ok) {
+            const errMsg = (res && res.error) || `同步 ${it.action} 失敗`;
+            // 伺服器明確商業邏輯拒絕（非網路暫時失敗）時，避免毒丸卡死整條佇列
+            const isBizReject = Boolean(res && res.ok === false && res.error && !/超時|timeout|network|failed to fetch|鎖定|lock/i.test(String(res.error)));
+            if (isBizReject && it.action !== 'registerRunner') {
+              await C.TurDB.remove('syncQueue', it.qid);
+              State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
+              console.warn('[TUR Sync BizReject removed]', it.action, errMsg);
+              if (!silent) toast(`⚠️ 伺服器拒絕「${it.action}」：${errMsg}`, 'warn');
+              continue;
+            }
+            throw new Error(errMsg);
+          }
+          await C.TurDB.remove('syncQueue', it.qid);
+          State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
+          uploaded++;
+        }
+        // 2. 再批次更新選手狀態 / 配號 / 晶片
+        if (partUpd.length) {
+          const res = await C.gasPost(State.gasUrl, { action: 'batchUpdateParticipants', updates: partUpd, sendMail: true });
+          if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
+          for (const id of partQids) { await C.TurDB.remove('syncQueue', id); State.syncQueue = State.syncQueue.filter((x) => x.qid !== id); }
+          uploaded += partUpd.length;
+        }
+        // 3. 最後批次寫入高頻感應紀錄（伺服器端自動依 logId 去重）
+        if (logItems.length) {
+          const res = await C.gasPost(State.gasUrl, { action: 'batchUploadLogs', timingLogs: logItems });
+          if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳感應紀錄失敗');
+          for (const id of logQids) { await C.TurDB.remove('syncQueue', id); State.syncQueue = State.syncQueue.filter((x) => x.qid !== id); }
+          uploaded += logItems.length;
+        }
+        updateNetworkBadge();
+        if (!silent) toast(`☁️ 上傳完成！共寫入 ${uploaded} 筆至 Google 試算表`, 'success');
+      } catch (err) {
+        lastError = err.message || String(err);
+        updateNetworkBadge();
+        if (!silent) toast(`上傳失敗：${lastError}`, 'error');
+        else console.warn('[TUR AutoSync error]', lastError);
+      } finally {
+        syncPromise = null;
+        if (syncAgainAfter && State.syncQueue.length > 0 && isCloudSyncEnabled()) {
+          syncAgainAfter = false;
+          setTimeout(() => syncPushNow(true), 600);
+        }
       }
-      // 3. 最後批次寫入高頻感應紀錄（伺服器端自動依 logId 去重）
-      if (logItems.length) {
-        const res = await C.gasPost(State.gasUrl, { action: 'batchUploadLogs', timingLogs: logItems });
-        if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳感應紀錄失敗');
-        for (const id of logQids) { await C.TurDB.remove('syncQueue', id); State.syncQueue = State.syncQueue.filter((x) => x.qid !== id); }
-        uploaded += logItems.length;
-      }
-      updateNetworkBadge();
-      if (!silent) toast(`☁️ 上傳完成！共寫入 ${uploaded} 筆至 Google 試算表`, 'success');
-    } catch (err) {
-      lastError = err.message || String(err);
-      updateNetworkBadge();
-      if (!silent) toast(`上傳失敗：${lastError}`, 'error');
-      else console.warn('[TUR AutoSync error]', lastError);
-    } finally {
-      syncInFlight = false;
-      if (syncAgainAfter && State.syncQueue.length > 0 && isCloudSyncEnabled()) {
-        syncAgainAfter = false;
-        setTimeout(() => syncPushNow(true), 600);
-      }
-    }
-    return lastError ? { ok: false, error: lastError, uploaded } : { ok: true, uploaded };
+      return lastError ? { ok: false, error: lastError, uploaded } : { ok: true, uploaded };
+    };
+
+    syncPromise = runPush();
+    return syncPromise;
   }
 
-  async function applyCloudBootstrap(d) {
+  async function applyCloudBootstrap(d, { silent = false } = {}) {
     const keys = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig'];
     for (const k of keys) {
-      if (Array.isArray(d[k]) && (k !== 'users' || d[k].length)) {
-        const rows = k === 'events' ? d[k].map((e) => C.normalizeEventData({ ...e })) : d[k];
-        State[k] = rows;
-        await C.TurDB.clearAndFill(k, rows);
+      if (!Array.isArray(d[k])) continue;
+      if (k === 'users') {
+        if (!d[k].length) continue;
+        const normalizedUsers = d[k].map((u) => C.normalizeUserRecord(u)).filter((u) => u && u.username);
+        const hasValidSuper = normalizedUsers.some((u) => u.role === 'super_admin' && C.isUserEnabled(u) && u.passwordHash);
+        const finalUsers = hasValidSuper ? normalizedUsers : ensureBaseSuperAdmin(normalizedUsers).users;
+        State.users = finalUsers;
+        await C.TurDB.clearAndFill('users', finalUsers);
+        continue;
       }
+      const rows = k === 'events' ? d[k].map((e) => C.normalizeEventData({ ...e })) : d[k];
+      State[k] = rows;
+      await C.TurDB.clearAndFill(k, rows);
     }
     if (State.currentMember) {
       const refMem = State.members.find((m) => m.memberId === State.currentMember.memberId);
@@ -355,10 +399,23 @@
       localStorage.setItem('TUR_CLEAN_RESET', '1');
     }
     if (State.currentUser && State.currentUser.role !== 'public') {
-      const refreshed = State.users.find((x) => x.username === State.currentUser.username && Number(x.enabled));
-      if (refreshed) State.currentUser = refreshed;
+      const curUn = String(State.currentUser.username || '').trim().toLowerCase();
+      const refreshed = State.users.find((x) => String(x.username || '').trim().toLowerCase() === curUn && C.isUserEnabled(x));
+      if (refreshed) {
+        State.currentUser = refreshed;
+      } else if (State.users.length > 0) {
+        toast('⚠️ 您的帳號已於雲端停用或移除，系統已自動登出', 'warn');
+        logoutZeroTrace();
+        return;
+      }
     }
     rebuildIndices();
+    // 背景同步時若使用者正在前台表單填寫，避免重繪清空尚未送出的加購與自訂欄位
+    const editingFormViews = ['public-register', 'public-multi', 'public-lookup'];
+    if (silent && editingFormViews.includes(State.activeView)) {
+      updateNetworkBadge();
+      return;
+    }
     renderAll();
   }
 
@@ -381,9 +438,10 @@
         }
         pushed = pushRes.uploaded || 0;
       }
-      const res = await C.gasGet(State.gasUrl, { action: 'getBootstrapData' });
+      const queryParams = silent ? { action: 'getBootstrapData' } : { action: 'getBootstrapData', nocache: '1' };
+      const res = await C.gasGet(State.gasUrl, queryParams);
       if (!res || !res.ok) throw new Error(res?.error || '下載雲端資料失敗');
-      await applyCloudBootstrap(res.data || {});
+      await applyCloudBootstrap(res.data || {}, { silent });
       updateNetworkBadge();
       if (!silent) toast(`🔄 雙向同步完成！${pushed ? `已上傳 ${pushed} 筆，` : ''}已載入雲端最新 ${State.events.length} 場賽事、${State.participants.length} 位選手`, 'success');
     } catch (err) {
@@ -408,11 +466,11 @@
     if (!confirm(msg)) return;
     try {
       toast('⬇️ 正在從雲端抓取全量資料...', 'info');
-      const res = await C.gasGet(State.gasUrl, { action: 'getBootstrapData' });
+      const res = await C.gasGet(State.gasUrl, { action: 'getBootstrapData', nocache: '1' });
       if (!res || !res.ok) throw new Error(res?.error || '拉取失敗');
       State.syncQueue = [];
       await C.TurDB.clear('syncQueue');
-      await applyCloudBootstrap(res.data || {});
+      await applyCloudBootstrap(res.data || {}, { silent: false });
       updateNetworkBadge();
       toast(`⬇️ 僅拉取雲端完成！已覆寫載入 ${State.events.length} 場活動、${State.participants.length} 位選手、${State.timingLogs.length} 筆計時紀錄`, 'success');
     } catch (err) {
@@ -2007,7 +2065,7 @@
     const used = State.participants.filter((p) => p.eventId === evId && p.catId === catId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length + State.groupCart.filter((g) => g.catId === catId).length;
     checks.cat = !cat ? '請選擇組別' : (used >= Number(cat.quota || 9999) ? '名額已滿' : '');
     checks.nat = /^[A-Z]{3}$/.test(nat) ? '' : '須為三碼國際國籍';
-    checks.name = (name.length >= 2 && name.length <= 40 && !/[<>|]/.test(name)) ? '' : '姓名 2~40 字';
+    checks.name = C.isValidRunnerName(name) ? '' : '姓名 2~40 字且不可含數字';
 
     let idErr = '';
     const isDupActive = Boolean(idCard && isActiveDuplicateIdCard(evId, idCard));
@@ -2105,6 +2163,11 @@
     }
     const lodgingAmount = hasLodging ? Math.max(0, Math.round(Number(lodgAmtInp?.value || 0))) : 0;
     const lodgingNote = hasLodging ? String($('#regLodgingNote')?.value || '').trim() : '';
+    if (lodgAmtInp) {
+      lodgAmtInp.classList.remove('input-valid', 'input-invalid');
+      if (hasLodging) lodgAmtInp.classList.add(lodgingAmount > 0 ? 'input-valid' : 'input-invalid');
+    }
+    checks.lodgingAmt = (hasLodging && lodgingAmount <= 0) ? '已勾選住宿加購，請輸入大於 0 的住宿總金額' : '';
 
     const gearAddon = rawAddons.find(isGearAddon);
     const hasGear = Boolean(gearAddon);
@@ -2119,6 +2182,11 @@
     }
     const gearAmount = hasGear ? Math.max(0, Math.round(Number(gearAmtInp?.value || 0))) : 0;
     const gearNote = hasGear ? String($('#regGearNote')?.value || '').trim() : '';
+    if (gearAmtInp) {
+      gearAmtInp.classList.remove('input-valid', 'input-invalid');
+      if (hasGear) gearAmtInp.classList.add(gearAmount > 0 ? 'input-valid' : 'input-invalid');
+    }
+    checks.gearAmt = (hasGear && gearAmount <= 0) ? '已勾選用品加購，請輸入大於 0 的用品總金額' : '';
 
     const addons = rawAddons.map((a) => {
       if (isLodgAddon(a)) return { ...a, price: lodgingAmount };
@@ -2362,11 +2430,12 @@
     $('#mLast5Wrap').classList.toggle('hidden', isPayuni);
     $('#mPayuniWrap').classList.toggle('hidden', !isPayuni);
 
-    // 銀行匯款資訊卡
-    const bankCode = getConfigVal('bankCode', '004');
-    const bankName = getConfigVal('bankName', '台灣銀行');
-    const bankAcc = getConfigVal('bankAccount', '123-456-789012');
-    const bankHolder = getConfigVal('bankAccountName', '台灣超馬協會 TUR');
+    // 銀行匯款資訊卡（優先讀取該承辦人活動專屬收款帳號）
+    const bankInfo = C.getEventBankInfo(evs[0] || null, State.globalConfig);
+    const bankCode = bankInfo.bankCode || '004';
+    const bankName = bankInfo.bankName || '台灣銀行';
+    const bankAcc = bankInfo.bankAccount || '123-456-789012';
+    const bankHolder = bankInfo.bankAccountName || '台灣超馬協會 TUR';
     $('#multiBankInfoBox').innerHTML = isPayuni
       ? `<div class="font-bold text-emerald-800">💳 ${C.escapeHtml(activeOrg.displayName)} — PAYUNi 合併一次結帳</div><div>送出後將產生統一金流單號，付款完成即秒級同步標記本承辦人所選場次為 PAID 並各自配號。</div>`
       : `<div class="font-bold text-slate-900">🏦 ${C.escapeHtml(activeOrg.displayName)} — 統一匯款帳戶（請合併匯入下方總金額）</div><div class="mono mt-0.5">(${C.escapeHtml(bankCode)}) ${C.escapeHtml(bankName)} · <b>${C.escapeHtml(bankAcc)}</b></div><div>戶名：${C.escapeHtml(bankHolder)}</div>`;
@@ -2388,6 +2457,8 @@
             addons: [],
             lodgingAmount: '',
             lodgingNote: '',
+            gearAmount: '',
+            gearNote: '',
             customFields: {}
           };
         }
@@ -2398,9 +2469,14 @@
         const evAddonSum = (st.addons || []).reduce((s, nm) => {
           const def = addons.find((a) => a.name === nm);
           if (!def) return s;
-          const isLodg = def.code === 'lodging' || /住宿/.test(def.name);
+          const isLodg = def.code === 'lodging' || /住宿/.test(String(def.name || ''));
           if (isLodg) {
             const customAmt = st.lodgingAmount !== '' && st.lodgingAmount !== undefined ? Number(st.lodgingAmount) : Number(def.price || 0);
+            return s + Math.max(0, Math.round(isFinite(customAmt) ? customAmt : 0));
+          }
+          const isGear = def.code === 'sport_gear' || /運動用品|體育用品/.test(String(def.name || ''));
+          if (isGear) {
+            const customAmt = st.gearAmount !== '' && st.gearAmount !== undefined ? Number(st.gearAmount) : Number(def.price || 0);
             return s + Math.max(0, Math.round(isFinite(customAmt) ? customAmt : 0));
           }
           return s + Number(def.price || 0);
@@ -2426,7 +2502,7 @@
               </label>
               <div class="text-right shrink-0">
                 <div class="text-[11px] text-slate-500">本場小計</div>
-                <div class="font-black text-base mono ${st.selected ? 'text-emerald-700' : 'text-slate-400'}">NT$ ${evSub.toLocaleString()}</div>
+                <div data-m-sub="${ev.eventId}" class="font-black text-base mono ${st.selected ? 'text-emerald-700' : 'text-slate-400'}">NT$ ${evSub.toLocaleString()}</div>
               </div>
             </div>
 
@@ -2697,6 +2773,8 @@
         if (gearItem.gearNote) mergedCf.gear_note = gearItem.gearNote;
       }
       picked.push({ ev, cat, priceInfo: pr, addonObjs, cfDefs, customFields: mergedCf, subtotal });
+      const subEl = document.querySelector(`[data-m-sub="${ev.eventId}"]`);
+      if (subEl) subEl.textContent = `NT$ ${subtotal.toLocaleString()}`;
     });
 
     const grandTotal = picked.reduce((s, x) => s + x.subtotal, 0);
@@ -2741,7 +2819,7 @@
     // 比照個人／團體報名：各欄位即時驗證、即時紅綠框與欄位下方紅字提示
     const checks = {};
     checks.nat = /^[A-Z]{3}$/.test(nat) ? '' : '須為三碼國際國籍';
-    checks.name = (name.length >= 2 && name.length <= 40 && !/[<>|\d]/.test(name)) ? '' : '姓名 2~40 字且不可含數字';
+    checks.name = C.isValidRunnerName(name) ? '' : '姓名 2~40 字且不可含數字或非法符號';
 
     let idErr = '';
     if (!idCard) idErr = '請輸入身分證字號（10 碼）';
@@ -2916,6 +2994,7 @@
         totalAmount: it.subtotal,
         addonsDetail: JSON.stringify(it.addonObjs.map((a) => a.displayName || a.name)),
         customFieldsJson: JSON.stringify(it.customFields || {}),
+        memberId: State.currentMember ? State.currentMember.memberId : '',
         payMethod,
         remittanceLast5: isPayuni ? '' : profile.last5,
         merTradeNo: bundleCode,
@@ -2943,7 +3022,26 @@
       });
     }
 
-    await enqueueSync('registerRunner', { runners: created });
+    const qItem = { qid: `Q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, action: 'registerRunner', payload: { runners: created }, createdAt: Date.now() };
+    State.syncQueue.push(qItem);
+    await C.TurDB.put('syncQueue', qItem);
+    updateQueueBadge();
+
+    if (isCloudSyncEnabled()) {
+      const syncRes = await syncPushNow(true);
+      if (!syncRes.ok && /重複報名/.test(String(syncRes.error || ''))) {
+        const newIds = new Set(created.map((x) => x.participantId));
+        State.participants = State.participants.filter((p) => !newIds.has(p.participantId));
+        for (const id of newIds) await C.TurDB.remove('participants', id);
+        State.syncQueue = State.syncQueue.filter((q) => q.qid !== qItem.qid);
+        await C.TurDB.remove('syncQueue', qItem.qid);
+        updateQueueBadge();
+        rebuildIndices();
+        renderPublicMultiRegister();
+        toast(`🔒 ${syncRes.error}`, 'error');
+        return;
+      }
+    }
     State.multiLastReceipt = {
       bundleCode: isBundle ? bundleCode : '',
       idCard: profile.idCard,
@@ -3057,7 +3155,9 @@
 
     let cloudNote = '（本機已存，尚未設定 GAS 網址）';
     let toastType = 'success';
-    if (State.gasUrl && navigator.onLine) {
+    if (State.syncMode === 'offline') {
+      cloudNote = '｜📴 單機離線：已存本機待同步佇列';
+    } else if (isCloudSyncEnabled()) {
       const syncRes = await syncPushNow(true);
       if (syncRes.ok) {
         cloudNote = '｜☁️ 已即時寫入 Google 試算表！';
@@ -3525,7 +3625,7 @@
       State.stations.filter((s) => s.eventId === evId).map((s) => [String(s.stationCode || '').toUpperCase(), s.name])
     );
     const ops = State.users.filter((u) => {
-      if (u.role !== 'operator' || !Number(u.enabled)) return false;
+      if (String(u.role || '').trim().toLowerCase() !== 'operator' || !C.isUserEnabled(u)) return false;
       if (u.allowedEventId === evId) return true;
       if (u.allowedEventId === 'ALL') return !u.parentOrganizer || u.parentOrganizer === evOwner;
       return false;
@@ -3935,11 +4035,13 @@
       banner.innerHTML = `<div class="text-xs font-bold text-rose-700">🔒 階段 5 結案鎖定攔截</div><div class="text-xl font-black text-rose-900 mt-1">本活動已結案鎖定，禁止寫入站點感應！</div>`;
       return;
     }
-    // 階段 3/4 防呆：尚未鳴槍開跑前，僅開放 CHECKIN 報到，攔截賽道計時站點避免產生異常負秒數
-    if (stCode !== 'CHECKIN' && !ev.raceStart) {
+    // 階段 3/4 防呆：尚未設定起跑時間前，僅開放 CHECKIN 報到，攔截賽道計時站點避免產生異常負秒數
+    const pCatPre = p ? State.categories.find((c) => c.catId === p.catId) : null;
+    const effectiveRaceStartPre = (pCatPre && pCatPre.customRaceStart) ? pCatPre.customRaceStart : ev.raceStart;
+    if (stCode !== 'CHECKIN' && !effectiveRaceStartPre) {
       Feedback.error();
       banner.className = 'p-5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🔒 階段 3 開跑前防呆攔截 (${stCode})</div><div class="text-xl font-black text-amber-950 mt-1">賽事尚未鳴槍開跑！請先由承辦人於專區 1 鳴槍後再啟動計時感應</div>`;
+      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🔒 階段 3 開跑前防呆攔截 (${stCode})</div><div class="text-xl font-black text-amber-950 mt-1">賽事尚未設定起跑時間！請先由承辦人於專區 1 套用起跑時間後再啟動計時感應</div>`;
       return;
     }
     if (!p || String(p.payStatus).toUpperCase() !== 'PAID' || !p.bibNumber) {
@@ -3977,7 +4079,6 @@
       banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🟡 防連點冷卻保護中</div><div class="text-2xl font-black mono mt-1">${p.bibNumber} ${C.escapeHtml(p.name)}</div>`;
       return;
     }
-    State.lastScanMap.set(key, nowMs);
 
     let senseMs = nowMs;
     const pCat = State.categories.find((c) => c.catId === p.catId);
@@ -3997,6 +4098,7 @@
       }
       senseMs = parsedCt.getTime();
     }
+    State.lastScanMap.set(key, nowMs);
     const nowStr = C.formatDateTime(new Date(senseMs));
     let lapCount = 0, isValid = true, note = '';
     const reasonPrefix = opts.reason ? `[手動補登：${opts.reason}] ` : '';
@@ -4088,7 +4190,7 @@
       State.stations.filter((s) => s.eventId === evId).map((s) => [String(s.stationCode || '').toUpperCase(), s.name])
     );
     const ops = State.users.filter((u) => {
-      if (u.role !== 'operator' || !Number(u.enabled)) return false;
+      if (String(u.role || '').trim().toLowerCase() !== 'operator' || !C.isUserEnabled(u)) return false;
       if (u.allowedEventId === evId) return true;
       if (u.allowedEventId === 'ALL') return !u.parentOrganizer || u.parentOrganizer === evOwner;
       return false;
@@ -4186,8 +4288,6 @@
     if ($('#btnLogoHome')) $('#btnLogoHome').onclick = goPortalHome;
     if ($('#btnBackToPortalHome')) $('#btnBackToPortalHome').onclick = goPortalHome;
 
-    if ($('#btnGoHostOpsFromHome')) $('#btnGoHostOpsFromHome').onclick = () => switchView('host-ops');
-    if ($('#btnGoScoresFromHome')) $('#btnGoScoresFromHome').onclick = () => switchView('scores');
     if ($('#btnCloseBrochureModal')) $('#btnCloseBrochureModal').onclick = () => $('#brochureViewModal').classList.add('hidden');
     if ($('#btnCloseBrochureModalFooter')) $('#btnCloseBrochureModalFooter').onclick = () => $('#brochureViewModal').classList.add('hidden');
     if ($('#brochureViewModal')) $('#brochureViewModal').onclick = (e) => {
@@ -4301,18 +4401,23 @@
       renderOpInlineStationGrid();
     };
     if ($('#opInlineLoginForm')) {
-      $('#opInlineLoginForm').onsubmit = (e) => {
+      $('#opInlineLoginForm').onsubmit = async (e) => {
         e.preventDefault();
         const selEvId = $('#opInlineEventSelect')?.value || '';
         if (!selEvId) return toast('請先選擇作業活動', 'warn');
         const typedUn = ($('#opInlineUser')?.value || '').trim();
         const pw = ($('#opInlinePass')?.value || '').trim();
-        const targetOp = State.users.find((x) => x.role === 'operator' && Number(x.enabled) && x.username === (typedUn || State.pickedOpUser?.username));
-        if (!targetOp) return toast('請選擇本活動作業組別或輸入正確作業員帳號', 'error');
+        const opKey = String(typedUn || State.pickedOpUser?.username || '').trim().toLowerCase();
+        const rawOp = State.users.find((x) => String(x.username || '').trim().toLowerCase() === opKey);
+        if (!rawOp || String(rawOp.role || '').trim().toLowerCase() !== 'operator') return toast('請選擇本活動作業組別或輸入正確作業員帳號', 'error');
+        if (!C.isUserEnabled(rawOp)) return toast('🔒 此作業員帳號已停用，請洽承辦人或管理員啟用', 'error');
+        const targetOp = rawOp;
         if (targetOp.allowedEventId !== 'ALL' && targetOp.allowedEventId !== selEvId) {
           return toast('🔒 此作業員帳號不屬於目前選擇的活動', 'error');
         }
-        if (String(targetOp.passwordHash) !== pw) return toast('密碼錯誤，請重新輸入', 'error');
+        const pwHash = await C.sha256Hex(pw);
+        const storedPw = String(targetOp.passwordHash ?? '').trim();
+        if (storedPw !== pw && storedPw.toLowerCase() !== pwHash.toLowerCase()) return toast('密碼錯誤，請重新輸入', 'error');
         $('#opInlinePass').value = '';
         applySessionLogin(targetOp, selEvId);
       };
@@ -4350,34 +4455,55 @@
     setLoginTab('super_admin');
     $('#opLoginEventSelect').onchange = renderOpStationCards;
 
-    $('#adminLoginForm').onsubmit = (e) => {
+    $('#adminLoginForm').onsubmit = async (e) => {
       e.preventDefault();
       const un = $('#loginUser').value.trim();
       const pw = $('#loginPass').value.trim();
-      const u = State.users.find((x) => x.username === un && String(x.passwordHash) === pw && Number(x.enabled) && (x.role === 'super_admin' || x.role === 'organizer'));
-      if (!u) return toast('帳號或密碼錯誤，或帳號已停用', 'error');
-      if (u.role !== State.loginAdminTab) {
-        const expectedLabel = u.role === 'super_admin' ? '🛡️ 管理員' : '👤 承辦人';
-        setLoginTab(u.role);
-        return toast(`此帳號身分為「${expectedLabel}」，已為您自動切至對應分頁，請再按一次登入確認！`, 'warn');
+      if (!un || !pw) return toast('請輸入帳號與密碼', 'warn');
+      const unLower = un.toLowerCase();
+      const matched = State.users.find((x) => String(x.username || '').trim().toLowerCase() === unLower);
+      if (!matched) return toast('查無此帳號，請確認帳號拼字是否正確', 'error');
+      const role = String(matched.role || '').trim().toLowerCase();
+      if (role === 'operator') {
+        setLoginTab('operator');
+        return toast('此帳號為「📡 作業人員」，已為您切至作業人員分頁，請選擇場次與站點登入', 'warn');
       }
-      applySessionLogin(u);
+      if (role !== 'super_admin' && role !== 'organizer') {
+        return toast('此帳號無後台登入權限', 'error');
+      }
+      const pwHash = await C.sha256Hex(pw);
+      const storedPw = String(matched.passwordHash ?? '').trim();
+      if (storedPw !== pw && storedPw.toLowerCase() !== pwHash.toLowerCase()) {
+        return toast('密碼錯誤，請重新輸入', 'error');
+      }
+      if (!C.isUserEnabled(matched)) {
+        return toast('🔒 此帳號目前已停用，請洽管理員於「帳號管理」重新啟用', 'error');
+      }
+      if (role !== State.loginAdminTab) {
+        setLoginTab(role);
+      }
+      applySessionLogin(matched);
     };
 
-    $('#opLoginForm').onsubmit = (e) => {
+    $('#opLoginForm').onsubmit = async (e) => {
       e.preventDefault();
       if (!State.pickedOpUser) return toast('請先點選執勤站點卡片', 'warn');
-      const selEvId = $('#opLoginEventSelect').value;
+      const selEvId = ($('#opLoginEventSelect')?.value || '').trim();
+      if (!selEvId) return toast('目前無可執勤之已配號活動', 'warn');
       if (State.pickedOpUser.allowedEventId !== 'ALL' && State.pickedOpUser.allowedEventId !== selEvId) {
         return toast('🔒 此站點帳號不屬於目前選擇的活動，請重新點選', 'error');
       }
+      if (!C.isUserEnabled(State.pickedOpUser)) {
+        return toast('🔒 此站點帳號已停用，請洽承辦人或管理員啟用', 'error');
+      }
       const pw = $('#opLoginPass').value.trim();
-      if (String(State.pickedOpUser.passwordHash) !== pw) return toast('站點密碼錯誤', 'error');
+      const pwHash = await C.sha256Hex(pw);
+      const storedPw = String(State.pickedOpUser.passwordHash ?? '').trim();
+      if (storedPw !== pw && storedPw.toLowerCase() !== pwHash.toLowerCase()) return toast('站點密碼錯誤', 'error');
       applySessionLogin(State.pickedOpUser, selEvId);
     };
 
     // Public Navigation & Form
-    if ($('#btnGoMultiFromHome')) $('#btnGoMultiFromHome').onclick = () => switchView('public-multi');
     $('#btnBackFromMulti').onclick = () => switchView('public-home');
     $('#mNationality').onchange = () => { $('#mNationalityCustom').classList.toggle('hidden', $('#mNationality').value !== 'OTHER'); renderMultiSummaryAndValidate(); };
     $('#mIdCard').addEventListener('input', () => {
@@ -4417,8 +4543,11 @@
       renderGroupCart();
       setMemberLockState('reg', false);
       $('#regName').value = ''; $('#regIdCard').value = ''; $('#regPhone').value = '';
+      $$('.reg-addon').forEach((cb) => { cb.checked = false; });
+      if ($('#regLodgingNoteWrap')) $('#regLodgingNoteWrap').classList.add('hidden');
       if ($('#regLodgingAmount')) $('#regLodgingAmount').value = '';
       if ($('#regLodgingNote')) $('#regLodgingNote').value = '';
+      if ($('#regGearNoteWrap')) $('#regGearNoteWrap').classList.add('hidden');
       if ($('#regGearAmount')) $('#regGearAmount').value = '';
       if ($('#regGearNote')) $('#regGearNote').value = '';
       validateRegForm();
@@ -4453,7 +4582,8 @@
       if (payMethod === 'MANUAL_ATM' && !/^\d{5}$/.test(uLast5)) {
         return toast('🏦 銀行轉帳必填「整團匯款末五碼」（5 位純數字）', 'error');
       }
-      await commitRunners([...State.groupCart]);
+      const ok = await commitRunners([...State.groupCart]);
+      if (!ok) return;
       State.groupCart = [];
       if ($('#groupUnifiedLast5')) $('#groupUnifiedLast5').value = '';
       renderGroupCart();
@@ -4470,7 +4600,7 @@
       const cats = State.categories.filter((c) => c.eventId === p.eventId);
       const schema = C.parseJsonSafe(ev?.formSchemaJson, C.defaultFormSchema());
       const curAddons = C.parseJsonSafe(p.addonsDetail, []);
-      const addonDefs = (Array.isArray(schema.addons) ? schema.addons : []).filter((a) => a && (a.enabled !== false || (Array.isArray(curAddons) && curAddons.includes(a.name))));
+      const addonDefs = (Array.isArray(schema.addons) ? schema.addons : []).filter((a) => a && (a.enabled !== false || (Array.isArray(curAddons) && curAddons.some((x) => x === a.name || String(x).startsWith(a.name)))));
       const cfDefs = Array.isArray(schema.customFields) ? schema.customFields : [];
       const curCf = C.parseJsonSafe(p.customFieldsJson, {});
       const paySt = String(p.payStatus || 'UNPAID').toUpperCase();
@@ -4804,8 +4934,11 @@
           }
 
           if (!feeLocked) {
-            if (!hasGroup) {
+            if (!hasGroup && String(p.payMethod || 'MANUAL_ATM') === 'MANUAL_ATM') {
               const l5 = document.getElementById('lkLast5').value.trim();
+              if (!l5 && String(p.remittanceLast5 || '').trim()) {
+                return toast('已填寫之匯款末五碼不可清空，請輸入 5 位純數字', 'error');
+              }
               if (l5 && !/^\d{5}$/.test(l5)) return toast('匯款末五碼限 5 位純數字', 'error');
               patch.remittanceLast5 = l5;
             }
@@ -4823,13 +4956,15 @@
             const lkLodgNote = String(document.getElementById('lkLodgingNote')?.value || '').trim();
             const lkGearAmt = Math.max(0, Math.round(Number(document.getElementById('lkGearAmount')?.value || 0)));
             const lkGearNote = String(document.getElementById('lkGearNote')?.value || '').trim();
+            const hasLkLodg = $$('.lk-addon:checked').some(isLkLodg);
+            const hasLkGear = $$('.lk-addon:checked').some(isLkGear);
+            if (hasLkLodg && lkLodgAmt <= 0) return toast('已勾選住宿加購，請輸入大於 0 的住宿總金額', 'error');
+            if (hasLkGear && lkGearAmt <= 0) return toast('已勾選用品加購，請輸入大於 0 的用品總金額', 'error');
             const addons = $$('.lk-addon:checked').map((cb) => {
               if (isLkLodg(cb)) return `${cb.dataset.name} NT$${lkLodgAmt}${lkLodgNote ? `（${lkLodgNote}）` : ''}`;
               if (isLkGear(cb)) return `${cb.dataset.name} NT$${lkGearAmt}${lkGearNote ? `（${lkGearNote}）` : ''}`;
               return cb.dataset.name;
             });
-            const hasLkLodg = $$('.lk-addon:checked').some(isLkLodg);
-            const hasLkGear = $$('.lk-addon:checked').some(isLkGear);
             const nextCfMerged = C.parseJsonSafe(patch.customFieldsJson || p.customFieldsJson, { ...curCf });
             if (hasLkLodg) {
               nextCfMerged.lodging_amount = lkLodgAmt;
@@ -4845,6 +4980,14 @@
               delete nextCfMerged.gear_amount;
               delete nextCfMerged.gear_note;
             }
+            // 同步更新備註內的住宿與用品標籤，避免殘留修改前之舊金額
+            const strippedRem = String(patch.remark || '')
+              .replace(/\[住宿[^\]]*\]\s*/g, '')
+              .replace(/\[用品加購[^\]]*\]\s*/g, '')
+              .trim();
+            const newLodgTag = hasLkLodg ? `[住宿 NT$${lkLodgAmt}${lkLodgNote ? `：${lkLodgNote}` : ''}]` : '';
+            const newGearTag = hasLkGear ? `[用品加購 NT$${lkGearAmt}${lkGearNote ? `：${lkGearNote}` : ''}]` : '';
+            patch.remark = [newLodgTag, newGearTag, strippedRem].filter(Boolean).join(' ');
             patch.customFieldsJson = JSON.stringify(nextCfMerged);
             patch.catId = nextCatId;
             patch.addonsDetail = JSON.stringify(addons);
@@ -4874,6 +5017,7 @@
     $('#btnLookupVerify').onclick = () => {
       const idCard = $('#lookupIdCard').value.trim().toUpperCase();
       const cred = $('#lookupCred').value.trim().toUpperCase();
+      if (!idCard || !cred) return toast('請同時輸入身分證／護照與序號（或團報碼／合併單號／Email）', 'warn');
       const matched = State.participants.find((x) => String(x.idCard).toUpperCase() === idCard && (
         String(x.participantId).toUpperCase() === cred ||
         String(x.email).toUpperCase() === cred ||
@@ -5202,11 +5346,19 @@
       }
     }
 
+    // 無條件安全護欄：確保任何情況下帳號資料已正規化，且至少保有 1 位啟用中之管理員帳號
+    const guarded = ensureBaseSuperAdmin(State.users);
+    State.users = guarded.users;
+    if (guarded.repaired) {
+      await C.TurDB.clearAndFill('users', State.users);
+    }
+
     // 還原工作人員 sessionStorage
     try {
       const savedSess = JSON.parse(sessionStorage.getItem('TUR_V3_SESSION') || 'null');
       if (savedSess && savedSess.username) {
-        const u = State.users.find((x) => x.username === savedSess.username && Number(x.enabled));
+        const sUn = String(savedSess.username || '').trim().toLowerCase();
+        const u = State.users.find((x) => String(x.username || '').trim().toLowerCase() === sUn && C.isUserEnabled(x));
         if (u) {
           State.currentUser = u;
           if (u.role === 'operator') {
