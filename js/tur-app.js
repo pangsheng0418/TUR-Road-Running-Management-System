@@ -1007,9 +1007,9 @@
     const pillar = getPillarForView(State.activeView);
     State.activePillar = pillar;
 
-    // 進入「活動報名」專區時隱藏頂部 TUR Logo，釋出垂直空間給活動卡片
+    // 全站四大專區與首頁統一顯示新版精巧流光 TUR Logo
     const headerLogoWrap = $('#headerLogoWrap');
-    if (headerLogoWrap) headerLogoWrap.classList.toggle('hidden', pillar === 'register');
+    if (headerLogoWrap) headerLogoWrap.classList.remove('hidden');
 
     const focusBar = $('#sectionFocusBar');
     const mainNavBar = $('#mainNavBar');
