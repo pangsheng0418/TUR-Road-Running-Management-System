@@ -1352,7 +1352,7 @@
                 </tr>
                 <tr>
                   <td class="p-2 text-center"><input id="hcAddonGear" type="checkbox" class="accent-indigo-600" /></td>
-                  <td class="p-2 font-bold">運動用品加購價</td>
+                  <td class="p-2 font-bold">運動／體育用品加購價（勾選加購時前台自動顯示金額與品項備註）</td>
                   <td class="p-2"><input id="hcAddonGearPrice" type="number" min="0" value="680" class="w-full px-2 py-1 border rounded mono" /></td>
                 </tr>
               </tbody>
@@ -1921,17 +1921,28 @@
     }
 
     const enabledAddons = (schema.addons || []).filter((a) => a && a.enabled !== false);
+    const isLodgAddon = (a) => Boolean(a && (a.code === 'lodging' || /住宿/.test(String(a.name || ''))));
+    const isGearAddon = (a) => Boolean(a && (a.code === 'sport_gear' || /運動用品|體育用品/.test(String(a.name || ''))));
     $('#regAddonsContainer').innerHTML = enabledAddons.map((a) => {
-      const isLodg = a.code === 'lodging' || /住宿/.test(a.name);
+      const isLodg = isLodgAddon(a);
+      const isGear = isGearAddon(a);
+      const badgeHtml = isLodg
+        ? `<b class="text-amber-700">${Number(a.price) > 0 ? `(預設 $${a.price}，可自填)` : '(自填金額)'}</b>`
+        : (isGear
+          ? `<b class="text-sky-700">${Number(a.price) > 0 ? `(預設 $${a.price}，可自填)` : '(自填金額)'}</b>`
+          : `<b>+$${a.price}</b>`);
       return `
         <label class="flex items-center gap-2 p-2 bg-white border rounded-lg cursor-pointer hover:border-amber-400">
           <input type="checkbox" class="reg-addon" data-code="${C.escapeHtml(a.code || '')}" data-name="${C.escapeHtml(a.name)}" data-price="${a.price}" />
-          <span>${C.escapeHtml(a.name)} ${isLodg ? `<b class="text-amber-700">${Number(a.price) > 0 ? `(預設 $${a.price}，可自填)` : '(自填金額)'}</b>` : `<b>+$${a.price}</b>`}</span>
+          <span>${C.escapeHtml(a.name)} ${badgeHtml}</span>
         </label>`;
     }).join('') || '<span class="text-slate-400">本場無加購項目</span>';
     if ($('#regLodgingNoteWrap')) $('#regLodgingNoteWrap').classList.add('hidden');
     if ($('#regLodgingAmount')) $('#regLodgingAmount').value = '';
     if ($('#regLodgingNote')) $('#regLodgingNote').value = '';
+    if ($('#regGearNoteWrap')) $('#regGearNoteWrap').classList.add('hidden');
+    if ($('#regGearAmount')) $('#regGearAmount').value = '';
+    if ($('#regGearNote')) $('#regGearNote').value = '';
 
     const bank = C.getEventBankInfo(ev, State.globalConfig);
     $('#bankAccountPreview').innerHTML = `銀行：(${C.escapeHtml(bank.bankCode || '004')}) ${C.escapeHtml(bank.bankName || '台灣銀行')}<br>指定帳號：<b>${C.escapeHtml(bank.bankAccount || '請洽主辦單位')}</b><br>戶名：${C.escapeHtml(bank.bankAccountName || '台灣超馬協會')}`;
@@ -2078,8 +2089,10 @@
 
     const evObj = State.events.find((e) => e.eventId === evId);
     const priceInfo = C.getEffectiveCategoryPrice(evObj, cat);
+    const isLodgAddon = (a) => Boolean(a && (a.code === 'lodging' || /住宿/.test(String(a.name || ''))));
+    const isGearAddon = (a) => Boolean(a && (a.code === 'sport_gear' || /運動用品|體育用品/.test(String(a.name || ''))));
     const rawAddons = $$('.reg-addon:checked').map((cb) => ({ code: cb.dataset.code || '', name: cb.dataset.name, price: Number(cb.dataset.price || 0) }));
-    const lodgingAddon = rawAddons.find((a) => a.code === 'lodging' || /住宿/.test(a.name));
+    const lodgingAddon = rawAddons.find(isLodgAddon);
     const hasLodging = Boolean(lodgingAddon);
     const lodgWrap = $('#regLodgingNoteWrap');
     const lodgAmtInp = $('#regLodgingAmount');
@@ -2092,7 +2105,26 @@
     }
     const lodgingAmount = hasLodging ? Math.max(0, Math.round(Number(lodgAmtInp?.value || 0))) : 0;
     const lodgingNote = hasLodging ? String($('#regLodgingNote')?.value || '').trim() : '';
-    const addons = rawAddons.map((a) => (a.code === 'lodging' || /住宿/.test(a.name)) ? { ...a, price: lodgingAmount } : a);
+
+    const gearAddon = rawAddons.find(isGearAddon);
+    const hasGear = Boolean(gearAddon);
+    const gearWrap = $('#regGearNoteWrap');
+    const gearAmtInp = $('#regGearAmount');
+    if (gearWrap) {
+      const wasHidden = gearWrap.classList.contains('hidden');
+      gearWrap.classList.toggle('hidden', !hasGear);
+      if (hasGear && wasHidden && gearAmtInp && gearAmtInp.value === '' && gearAddon.price > 0) {
+        gearAmtInp.value = String(gearAddon.price);
+      }
+    }
+    const gearAmount = hasGear ? Math.max(0, Math.round(Number(gearAmtInp?.value || 0))) : 0;
+    const gearNote = hasGear ? String($('#regGearNote')?.value || '').trim() : '';
+
+    const addons = rawAddons.map((a) => {
+      if (isLodgAddon(a)) return { ...a, price: lodgingAmount };
+      if (isGearAddon(a)) return { ...a, price: gearAmount };
+      return a;
+    });
     const totalAmount = priceInfo.fee + addons.reduce((s, a) => s + a.price, 0);
     $('#regSingleTotal').textContent = priceInfo.isEarlyBird
       ? `NT$ ${totalAmount.toLocaleString()} (🐤 早鳥省 $${(priceInfo.regularFee - priceInfo.fee).toLocaleString()})`
@@ -2105,6 +2137,10 @@
     if (hasLodging) {
       customValues.lodging_amount = lodgingAmount;
       if (lodgingNote) customValues.lodging_note = lodgingNote;
+    }
+    if (hasGear) {
+      customValues.gear_amount = gearAmount;
+      if (gearNote) customValues.gear_note = gearNote;
     }
     if (priceInfo.isEarlyBird) customValues.isEarlyBird = true;
     let cfHasErr = false;
@@ -2136,11 +2172,15 @@
     const split = C.splitFullName(name);
     const rawRemark = $('#regRemark').value.trim();
     const lodgingTag = hasLodging ? `[住宿 NT$${lodgingAmount}${lodgingNote ? `：${lodgingNote}` : ''}]` : '';
-    const finalRemark = [priceInfo.isEarlyBird ? '[早鳥價]' : '', lodgingTag, rawRemark].filter(Boolean).join(' ');
+    const gearTag = hasGear ? `[用品加購 NT$${gearAmount}${gearNote ? `：${gearNote}` : ''}]` : '';
+    const finalRemark = [priceInfo.isEarlyBird ? '[早鳥價]' : '', lodgingTag, gearTag, rawRemark].filter(Boolean).join(' ');
     const isValid = Object.values(checks).every((e) => e === '') && !grpErr;
     const addonsSummaryList = addons.map((a) => {
-      if (a.code === 'lodging' || /住宿/.test(a.name)) {
+      if (isLodgAddon(a)) {
         return `${a.name} NT$${lodgingAmount}${lodgingNote ? `（${lodgingNote}）` : ''}`;
+      }
+      if (isGearAddon(a)) {
+        return `${a.name} NT$${gearAmount}${gearNote ? `（${gearNote}）` : ''}`;
       }
       return a.name;
     });
@@ -2406,19 +2446,27 @@
               </div>
 
               ${st.selected && addons.length ? (() => {
-                const pickedLodgDef = addons.find((a) => (a.code === 'lodging' || /住宿/.test(a.name)) && (st.addons || []).includes(a.name));
+                const isLodg = (a) => a.code === 'lodging' || /住宿/.test(String(a.name || ''));
+                const isGear = (a) => a.code === 'sport_gear' || /運動用品|體育用品/.test(String(a.name || ''));
+                const pickedLodgDef = addons.find((a) => isLodg(a) && (st.addons || []).includes(a.name));
                 const lodgAmtVal = st.lodgingAmount !== '' && st.lodgingAmount !== undefined ? st.lodgingAmount : (pickedLodgDef ? pickedLodgDef.price : '');
+                const pickedGearDef = addons.find((a) => isGear(a) && (st.addons || []).includes(a.name));
+                const gearAmtVal = st.gearAmount !== '' && st.gearAmount !== undefined ? st.gearAmount : (pickedGearDef ? pickedGearDef.price : '');
                 return `
                   <div class="space-y-2">
                     <div class="font-bold text-slate-700">本場可加購服務（選填）</div>
                     <div class="flex flex-wrap gap-2">
                       ${addons.map((a) => {
                         const chk = (st.addons || []).includes(a.name);
-                        const isLodg = a.code === 'lodging' || /住宿/.test(a.name);
+                        const lodgFlag = isLodg(a);
+                        const gearFlag = isGear(a);
+                        const badge = lodgFlag
+                          ? `<b class="text-amber-700">(自訂金額)</b>`
+                          : (gearFlag ? `<b class="text-sky-700">(自訂金額)</b>` : `<b>+$${a.price}</b>`);
                         return `
                           <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border bg-white cursor-pointer hover:border-amber-400">
                             <input type="checkbox" data-m-addon-ev="${ev.eventId}" data-m-addon-name="${C.escapeHtml(a.name)}" ${chk ? 'checked' : ''} class="accent-amber-500" />
-                            <span>${C.escapeHtml(a.name)} ${isLodg ? `<b class="text-amber-700">(自訂金額)</b>` : `<b>+$${a.price}</b>`}</span>
+                            <span>${C.escapeHtml(a.name)} ${badge}</span>
                           </label>`;
                       }).join('')}
                     </div>
@@ -2431,6 +2479,17 @@
                         <div class="sm:col-span-2">
                           <label class="block text-[11px] font-bold text-amber-950 mb-0.5">房型明細備註（如：單人房 1 間、雙人房 1 間）</label>
                           <input type="text" data-m-lodg-note="${ev.eventId}" value="${C.escapeHtml(st.lodgingNote || '')}" placeholder="例：單人房 1 間、雙人房 1 間" class="w-full px-2 py-1.5 border border-amber-300 rounded-lg bg-white" />
+                        </div>
+                      </div>` : ''}
+                    ${pickedGearDef ? `
+                      <div class="p-2.5 rounded-xl bg-sky-50 border border-sky-300 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label class="block text-[11px] font-bold text-sky-950 mb-0.5">🏃 用品加購總金額 (NT$)</label>
+                          <input type="number" min="0" step="1" data-m-gear-amt="${ev.eventId}" value="${C.escapeHtml(String(gearAmtVal ?? ''))}" placeholder="輸入用品總額" class="w-full px-2 py-1.5 border border-sky-400 rounded-lg bg-white mono font-bold" />
+                        </div>
+                        <div class="sm:col-span-2">
+                          <label class="block text-[11px] font-bold text-sky-950 mb-0.5">品項明細備註（如：排汗衣 L 號 1 件、機能襪 2 雙）</label>
+                          <input type="text" data-m-gear-note="${ev.eventId}" value="${C.escapeHtml(st.gearNote || '')}" placeholder="例：排汗衣 L 號 1 件、機能襪 2 雙" class="w-full px-2 py-1.5 border border-sky-300 rounded-lg bg-white" />
                         </div>
                       </div>` : ''}
                   </div>`;
@@ -2505,6 +2564,20 @@
       inp.oninput = () => {
         const eid = inp.dataset.mLodgNote;
         if (State.multiSelected[eid]) State.multiSelected[eid].lodgingNote = inp.value;
+        renderMultiSummaryAndValidate();
+      };
+    });
+    $$('[data-m-gear-amt]').forEach((inp) => {
+      inp.oninput = () => {
+        const eid = inp.dataset.mGearAmt;
+        if (State.multiSelected[eid]) State.multiSelected[eid].gearAmount = inp.value;
+        renderMultiSummaryAndValidate();
+      };
+    });
+    $$('[data-m-gear-note]').forEach((inp) => {
+      inp.oninput = () => {
+        const eid = inp.dataset.mGearNote;
+        if (State.multiSelected[eid]) State.multiSelected[eid].gearNote = inp.value;
         renderMultiSummaryAndValidate();
       };
     });
@@ -2594,22 +2667,34 @@
       const addonObjs = (st.addons || []).map((nm) => {
         const def = addonDefs.find((a) => a.name === nm);
         if (!def) return null;
-        const isLodg = def.code === 'lodging' || /住宿/.test(def.name);
+        const isLodg = def.code === 'lodging' || /住宿/.test(String(def.name || ''));
         if (isLodg) {
           const customAmt = st.lodgingAmount !== '' && st.lodgingAmount !== undefined ? Number(st.lodgingAmount) : Number(def.price || 0);
           const amt = Math.max(0, Math.round(isFinite(customAmt) ? customAmt : 0));
           const note = String(st.lodgingNote || '').trim();
           return { ...def, price: amt, lodgingNote: note, displayName: `${def.name} NT$${amt}${note ? `（${note}）` : ''}` };
         }
+        const isGear = def.code === 'sport_gear' || /運動用品|體育用品/.test(String(def.name || ''));
+        if (isGear) {
+          const customAmt = st.gearAmount !== '' && st.gearAmount !== undefined ? Number(st.gearAmount) : Number(def.price || 0);
+          const amt = Math.max(0, Math.round(isFinite(customAmt) ? customAmt : 0));
+          const note = String(st.gearNote || '').trim();
+          return { ...def, price: amt, gearNote: note, displayName: `${def.name} NT$${amt}${note ? `（${note}）` : ''}` };
+        }
         return { ...def, displayName: def.name };
       }).filter(Boolean);
       const pr = C.getEffectiveCategoryPrice(ev, cat);
       const subtotal = pr.fee + addonObjs.reduce((s, a) => s + Number(a.price || 0), 0);
       const mergedCf = { ...(st.customFields || {}) };
-      const lodgItem = addonObjs.find((a) => a.code === 'lodging' || /住宿/.test(a.name));
+      const lodgItem = addonObjs.find((a) => a.code === 'lodging' || /住宿/.test(String(a.name || '')));
       if (lodgItem) {
         mergedCf.lodging_amount = lodgItem.price;
         if (lodgItem.lodgingNote) mergedCf.lodging_note = lodgItem.lodgingNote;
+      }
+      const gearItem = addonObjs.find((a) => a.code === 'sport_gear' || /運動用品|體育用品/.test(String(a.name || '')));
+      if (gearItem) {
+        mergedCf.gear_amount = gearItem.price;
+        if (gearItem.gearNote) mergedCf.gear_note = gearItem.gearNote;
       }
       picked.push({ ev, cat, priceInfo: pr, addonObjs, cfDefs, customFields: mergedCf, subtotal });
     });
@@ -2800,9 +2885,11 @@
 
       const bundleTag = isBundle ? `[合併單 ${bundleCode}｜共${picked.length}場 總額NT$${grandTotal}]` : '';
       const ebTag = it.priceInfo?.isEarlyBird ? '[早鳥價]' : '';
-      const lodgObj = (it.addonObjs || []).find((a) => a.code === 'lodging' || /住宿/.test(a.name));
+      const lodgObj = (it.addonObjs || []).find((a) => a.code === 'lodging' || /住宿/.test(String(a.name || '')));
       const lodgTag = lodgObj ? `[住宿 NT$${lodgObj.price}${lodgObj.lodgingNote ? `：${lodgObj.lodgingNote}` : ''}]` : '';
-      const finalRemark = [bundleTag, ebTag, lodgTag, profile.remark].filter(Boolean).join(' ');
+      const gearObj = (it.addonObjs || []).find((a) => a.code === 'sport_gear' || /運動用品|體育用品/.test(String(a.name || '')));
+      const gearTag = gearObj ? `[用品加購 NT$${gearObj.price}${gearObj.gearNote ? `：${gearObj.gearNote}` : ''}]` : '';
+      const finalRemark = [bundleTag, ebTag, lodgTag, gearTag, profile.remark].filter(Boolean).join(' ');
       const pid = `TUR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(10000 + Math.random() * 90000)}`;
       const rec = {
         participantId: pid,
@@ -4332,6 +4419,8 @@
       $('#regName').value = ''; $('#regIdCard').value = ''; $('#regPhone').value = '';
       if ($('#regLodgingAmount')) $('#regLodgingAmount').value = '';
       if ($('#regLodgingNote')) $('#regLodgingNote').value = '';
+      if ($('#regGearAmount')) $('#regGearAmount').value = '';
+      if ($('#regGearNote')) $('#regGearNote').value = '';
       validateRegForm();
       toast(isLeader
         ? `👑 已加入團長「${res.runner.name}」（第 1 位），請繼續填寫組員資料`
@@ -4519,21 +4608,31 @@
             </div>
           </div>
           ${addonDefs.length ? (() => {
-            const lodgDef = addonDefs.find((a) => a.code === 'lodging' || /住宿/.test(a.name));
+            const isLodg = (a) => a.code === 'lodging' || /住宿/.test(String(a.name || ''));
+            const isGear = (a) => a.code === 'sport_gear' || /運動用品|體育用品/.test(String(a.name || ''));
+            const lodgDef = addonDefs.find(isLodg);
             const hasLodgSaved = Boolean(lodgDef && Array.isArray(curAddons) && curAddons.some((x) => x === lodgDef.name || String(x).startsWith(lodgDef.name)));
             const savedLodgAmt = curCf.lodging_amount !== undefined ? curCf.lodging_amount : (lodgDef ? lodgDef.price : 0);
             const savedLodgNote = curCf.lodging_note || '';
+            const gearDef = addonDefs.find(isGear);
+            const hasGearSaved = Boolean(gearDef && Array.isArray(curAddons) && curAddons.some((x) => x === gearDef.name || String(x).startsWith(gearDef.name)));
+            const savedGearAmt = curCf.gear_amount !== undefined ? curCf.gear_amount : (gearDef ? gearDef.price : 0);
+            const savedGearNote = curCf.gear_note || '';
             return `
               <div class="space-y-2">
                 <label class="font-bold block">加購服務 ${feeLocked ? '🔒（已鎖定）' : '（勾選即重算應繳金額）'}</label>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   ${addonDefs.map((a) => {
-                    const isLodg = a.code === 'lodging' || /住宿/.test(a.name);
+                    const lodgFlag = isLodg(a);
+                    const gearFlag = isGear(a);
                     const chk = Array.isArray(curAddons) && curAddons.some((x) => x === a.name || String(x).startsWith(a.name));
+                    const badge = lodgFlag
+                      ? `<b class="text-amber-700">(自填金額)</b>`
+                      : (gearFlag ? `<b class="text-sky-700">(自填金額)</b>` : `<b>+$${a.price}</b>`);
                     return `
                       <label class="flex items-center gap-2 p-2 rounded-lg border ${feeLocked ? 'bg-slate-200/60 opacity-75 cursor-not-allowed' : 'bg-white cursor-pointer hover:border-amber-400'}">
                         <input type="checkbox" class="lk-addon" data-code="${C.escapeHtml(a.code || '')}" data-name="${C.escapeHtml(a.name)}" data-price="${a.price}" ${chk ? 'checked' : ''} ${feeLocked ? 'disabled' : ''} />
-                        <span>${C.escapeHtml(a.name)} ${isLodg ? `<b class="text-amber-700">(自填金額)</b>` : `<b>+$${a.price}</b>`}</span>
+                        <span>${C.escapeHtml(a.name)} ${badge}</span>
                       </label>`;
                   }).join('')}
                 </div>
@@ -4546,6 +4645,17 @@
                     <div class="sm:col-span-2">
                       <label class="block text-[11px] font-bold text-amber-950 mb-0.5">房型明細備註</label>
                       <input id="lkLodgingNote" type="text" ${feeLocked ? 'disabled' : ''} value="${C.escapeHtml(savedLodgNote)}" placeholder="例：單人房 1 間、雙人房 1 間" class="w-full px-2 py-1.5 border border-amber-300 rounded-lg ${feeLocked ? 'bg-slate-200/70' : 'bg-white'}" />
+                    </div>
+                  </div>` : ''}
+                ${gearDef ? `
+                  <div id="lkGearWrap" class="${hasGearSaved ? '' : 'hidden'} p-2.5 rounded-xl bg-sky-50 border border-sky-300 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label class="block text-[11px] font-bold text-sky-950 mb-0.5">🏃 用品加購總金額 (NT$)</label>
+                      <input id="lkGearAmount" type="number" min="0" step="1" ${feeLocked ? 'disabled' : ''} value="${C.escapeHtml(String(savedGearAmt ?? ''))}" class="w-full px-2 py-1.5 border border-sky-400 rounded-lg mono font-bold ${feeLocked ? 'bg-slate-200/70' : 'bg-white'}" />
+                    </div>
+                    <div class="sm:col-span-2">
+                      <label class="block text-[11px] font-bold text-sky-950 mb-0.5">品項明細備註</label>
+                      <input id="lkGearNote" type="text" ${feeLocked ? 'disabled' : ''} value="${C.escapeHtml(savedGearNote)}" placeholder="例：排汗衣 L 號 1 件、機能襪 2 雙" class="w-full px-2 py-1.5 border border-sky-300 rounded-lg ${feeLocked ? 'bg-slate-200/70' : 'bg-white'}" />
                     </div>
                   </div>` : ''}
               </div>`;
@@ -4622,18 +4732,25 @@
         };
       }
 
+      const isLkLodg = (cb) => cb.dataset.code === 'lodging' || /住宿/.test(cb.dataset.name || '');
+      const isLkGear = (cb) => cb.dataset.code === 'sport_gear' || /運動用品|體育用品/.test(cb.dataset.name || '');
       const recalcLookupTotal = () => {
         if (feeLocked) return Number(p.totalAmount || 0);
         const selCatId = document.getElementById('lkCat').value;
         const nc = cats.find((c) => c.catId === selCatId);
         const checkedAddons = $$('.lk-addon:checked');
-        const hasLodg = checkedAddons.some((cb) => cb.dataset.code === 'lodging' || /住宿/.test(cb.dataset.name || ''));
+        const hasLodg = checkedAddons.some(isLkLodg);
         const lkLodgWrap = document.getElementById('lkLodgingWrap');
         if (lkLodgWrap) lkLodgWrap.classList.toggle('hidden', !hasLodg);
         const lodgAmtVal = hasLodg ? Math.max(0, Math.round(Number(document.getElementById('lkLodgingAmount')?.value || 0))) : 0;
+        const hasGear = checkedAddons.some(isLkGear);
+        const lkGearWrap = document.getElementById('lkGearWrap');
+        if (lkGearWrap) lkGearWrap.classList.toggle('hidden', !hasGear);
+        const gearAmtVal = hasGear ? Math.max(0, Math.round(Number(document.getElementById('lkGearAmount')?.value || 0))) : 0;
         const addonSum = checkedAddons.reduce((s, cb) => {
-          const isLodg = cb.dataset.code === 'lodging' || /住宿/.test(cb.dataset.name || '');
-          return s + (isLodg ? lodgAmtVal : Number(cb.dataset.price || 0));
+          if (isLkLodg(cb)) return s + lodgAmtVal;
+          if (isLkGear(cb)) return s + gearAmtVal;
+          return s + Number(cb.dataset.price || 0);
         }, 0);
         const pr = C.getEffectiveCategoryPrice(ev, nc);
         const total = pr.fee + addonSum;
@@ -4647,6 +4764,8 @@
         $$('.lk-addon').forEach((cb) => { cb.onchange = recalcLookupTotal; });
         const lkLodgAmtInp = document.getElementById('lkLodgingAmount');
         if (lkLodgAmtInp) lkLodgAmtInp.oninput = recalcLookupTotal;
+        const lkGearAmtInp = document.getElementById('lkGearAmount');
+        if (lkGearAmtInp) lkGearAmtInp.oninput = recalcLookupTotal;
       }
 
       const saveBtn = document.getElementById('btnSaveLookup');
@@ -4702,11 +4821,15 @@
             }
             const lkLodgAmt = Math.max(0, Math.round(Number(document.getElementById('lkLodgingAmount')?.value || 0)));
             const lkLodgNote = String(document.getElementById('lkLodgingNote')?.value || '').trim();
+            const lkGearAmt = Math.max(0, Math.round(Number(document.getElementById('lkGearAmount')?.value || 0)));
+            const lkGearNote = String(document.getElementById('lkGearNote')?.value || '').trim();
             const addons = $$('.lk-addon:checked').map((cb) => {
-              const isLodg = cb.dataset.code === 'lodging' || /住宿/.test(cb.dataset.name || '');
-              return isLodg ? `${cb.dataset.name} NT$${lkLodgAmt}${lkLodgNote ? `（${lkLodgNote}）` : ''}` : cb.dataset.name;
+              if (isLkLodg(cb)) return `${cb.dataset.name} NT$${lkLodgAmt}${lkLodgNote ? `（${lkLodgNote}）` : ''}`;
+              if (isLkGear(cb)) return `${cb.dataset.name} NT$${lkGearAmt}${lkGearNote ? `（${lkGearNote}）` : ''}`;
+              return cb.dataset.name;
             });
-            const hasLkLodg = $$('.lk-addon:checked').some((cb) => cb.dataset.code === 'lodging' || /住宿/.test(cb.dataset.name || ''));
+            const hasLkLodg = $$('.lk-addon:checked').some(isLkLodg);
+            const hasLkGear = $$('.lk-addon:checked').some(isLkGear);
             const nextCfMerged = C.parseJsonSafe(patch.customFieldsJson || p.customFieldsJson, { ...curCf });
             if (hasLkLodg) {
               nextCfMerged.lodging_amount = lkLodgAmt;
@@ -4714,6 +4837,13 @@
             } else {
               delete nextCfMerged.lodging_amount;
               delete nextCfMerged.lodging_note;
+            }
+            if (hasLkGear) {
+              nextCfMerged.gear_amount = lkGearAmt;
+              nextCfMerged.gear_note = lkGearNote;
+            } else {
+              delete nextCfMerged.gear_amount;
+              delete nextCfMerged.gear_note;
             }
             patch.customFieldsJson = JSON.stringify(nextCfMerged);
             patch.catId = nextCatId;
