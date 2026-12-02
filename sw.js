@@ -20,6 +20,7 @@ const CORE_ASSETS = [
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/tur-logo.jpg',
+  './assets/hero-runner.png',
   './assets/banner-trail.jpg',
   './assets/banner-road.jpg',
   './assets/banner-stadium.jpg',

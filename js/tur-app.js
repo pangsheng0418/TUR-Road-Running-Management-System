@@ -691,66 +691,253 @@
     const slides = C.HERO_BANNER_SLIDES || [];
     if (heroBannerIdx >= slides.length) heroBannerIdx = 0;
 
+    const activeSlide = slides[heroBannerIdx] || { tag: '🏃 路跑賽事' };
+
     box.innerHTML = `
-      <div class="max-w-4xl mx-auto space-y-4 sm:space-y-6 py-1 sm:py-4">
-        <!-- 頂部 6 張動態主題輪播活動橫幅（越野、路跑、體育場、練跑） -->
-        <div id="portalHeroCarousel" class="relative rounded-2xl overflow-hidden shadow-xl border border-slate-800 h-48 sm:h-64 bg-slate-950 select-none">
+      <div class="max-w-4xl mx-auto space-y-3 sm:space-y-4 py-1 sm:py-2">
+        <!-- 方案 B：深藍科技 HUD 橫幅 ＋ 6 張實景主題照片微光輪播（精巧低高度版） -->
+        <div id="portalHeroCarousel" class="hud-banner rounded-2xl px-4 py-3 sm:px-7 sm:py-3.5 text-white shadow-xl border border-sky-400/30 select-none">
+          <!-- 底層 6 張實景主題照片微光輪播 -->
           ${slides.map((sl, i) => `
             <div class="hero-slide ${i === heroBannerIdx ? 'active' : ''}" data-hero-slide="${i}">
-              <img src="${C.escapeHtml(sl.img)}" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
-              <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/45"></div>
-              <div class="absolute inset-x-0 bottom-0 p-4 sm:p-6 text-white flex flex-col justify-end">
-                <div class="flex flex-wrap items-center gap-2 mb-1">
-                  <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black shadow">${C.escapeHtml(sl.tag)}</span>
-                  <span class="text-[11px] text-white/80 mono">${i + 1} / ${slides.length}</span>
-                </div>
-                <div class="text-lg sm:text-2xl font-black tracking-wide drop-shadow">${C.escapeHtml(sl.title)}</div>
-                <div class="text-xs sm:text-sm text-slate-200/95 drop-shadow mt-0.5">${C.escapeHtml(sl.subtitle)}</div>
-              </div>
+              <img src="${C.escapeHtml(sl.img)}" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover opacity-35" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
+              <div class="absolute inset-0 bg-gradient-to-r from-[#06172c]/95 via-[#0b2b4e]/75 to-[#061c34]/85"></div>
             </div>`).join('')}
 
-          <div class="absolute top-3 left-3 sm:top-4 sm:left-4 z-10 flex items-center gap-2.5">
-            <div class="bg-white/95 backdrop-blur rounded-xl px-2.5 py-1 shadow">
-              <img src="assets/tur-logo.jpg" alt="TUR Taiwan Ultra Runners" class="h-7 sm:h-9 w-auto object-contain" />
+          <!-- 科技格線與 HUD 外框線 -->
+          <div class="hud-grid absolute inset-0 opacity-55 pointer-events-none"></div>
+          <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 900 180" preserveAspectRatio="none">
+            <path d="M16 38 L16 12 L185 12 L205 22 L360 22" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
+            <path d="M16 142 L16 168 L250 168 L270 158 L560 158" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
+            <path d="M884 34 L884 12 L670 12 L650 22 L510 22" fill="none" stroke="#38bdf8" stroke-opacity="0.42" stroke-width="1.6"/>
+            <path d="M884 138 L884 168 L740 168 L720 158 L610 158" fill="none" stroke="#38bdf8" stroke-opacity="0.42" stroke-width="1.6"/>
+            <g stroke="#38bdf8" stroke-opacity="0.52" stroke-width="2">
+              <line x1="92" y1="6" x2="86" y2="16"/><line x1="100" y1="6" x2="94" y2="16"/>
+              <line x1="108" y1="6" x2="102" y2="16"/><line x1="116" y1="6" x2="110" y2="16"/>
+            </g>
+          </svg>
+
+          ${isAdminOrOrg ? `<span class="absolute top-2.5 right-3 sm:top-3 sm:right-4 z-20 px-2.5 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-[11px] font-black">${C.escapeHtml(adminTag)}</span>` : ''}
+
+          <!-- 橫幅主內容：左文案 CTA / 中立體碎片爆發奔跑人像 / 右計時數據矩陣 -->
+          <div class="relative z-10 grid grid-cols-12 items-center gap-2 sm:gap-3">
+            <!-- 左側品牌主標、副標與橘色膠囊 CTA -->
+            <div class="col-span-6 sm:col-span-4 space-y-1">
+              <h1 class="text-2xl sm:text-3xl font-black italic tracking-wider text-white drop-shadow leading-none">跑管家</h1>
+              <div class="text-xs text-sky-100/90 font-semibold tracking-wide">路跑賽事管理系統</div>
+              <div class="pt-1.5 flex flex-wrap items-center gap-2">
+                <button type="button" id="btnHeroRegisterCta" class="cta-orange px-4 py-1.5 rounded-full text-xs sm:text-sm font-black text-white transition cursor-pointer">
+                  立即報名 / 查看賽事
+                </button>
+              </div>
             </div>
-            <span class="px-2.5 py-1 rounded-xl bg-slate-950/65 backdrop-blur text-white text-sm sm:text-base font-black tracking-wide border border-white/15">跑管家</span>
+
+            <!-- 中央立體碎片爆發奔跑人像（方案 2 去背透明版） -->
+            <div class="col-span-6 sm:col-span-4 flex items-center justify-center relative">
+              <img src="assets/hero-runner.png" alt="立體碎片爆發奔跑者" class="runner-blend max-h-[92px] sm:max-h-[116px] w-auto object-contain pointer-events-none" />
+            </div>
+
+            <!-- 右側發光計時數據矩陣 -->
+            <div class="hidden sm:block sm:col-span-4 text-[10px] mono leading-snug pl-2">
+              <div class="space-y-0.5 text-sky-200/80">
+                <div class="flex justify-between px-2 py-0.5 rounded"><span>08:34:56</span><span>08:36:21</span><span class="text-sky-200/70">Taipei 100K</span></div>
+                <div class="flex justify-between px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-amber-200 font-bold"><span>● 08:36:21</span><span>08:36:31</span><span>TUR Ultra</span></div>
+                <div class="flex justify-between px-2 py-0.5 rounded"><span>08:34:51</span><span>08:36:21</span><span class="text-sky-200/70">Trail 50K</span></div>
+                <div class="flex justify-between px-2 py-0.5 rounded"><span>08:34:54</span><span>08:36:21</span><span class="text-sky-200/70">12H Track</span></div>
+              </div>
+            </div>
           </div>
 
-          ${isAdminOrOrg ? `<span class="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 px-3 py-1 rounded-xl bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-xs font-black">${C.escapeHtml(adminTag)}</span>` : ''}
-
-          <button type="button" id="btnHeroPrev" aria-label="上一張" class="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-950/55 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
-          <button type="button" id="btnHeroNext" aria-label="下一張" class="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-950/55 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">›</button>
-
-          <div class="absolute bottom-3 right-4 z-10 flex items-center gap-1.5">
-            ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="h-2 rounded-full transition-all ${i === heroBannerIdx ? 'w-6 bg-amber-400' : 'w-2 bg-white/50 hover:bg-white/80'}"></button>`).join('')}
+          <!-- 底部輪播情境標籤與指示點 -->
+          <div class="relative z-10 mt-2 pt-1.5 border-t border-sky-400/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="heroSlideTag" class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shrink-0">${C.escapeHtml(activeSlide.tag || '')}</span>
+              <span id="heroSlideTitle" class="text-sky-100/85 font-semibold truncate">${C.escapeHtml(activeSlide.title || '')}</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" id="btnHeroPrev" aria-label="上一張" class="w-5 h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
+              <div class="flex items-center gap-1.5">
+                ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="h-1.5 rounded-full transition-all ${i === heroBannerIdx ? 'w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}"></button>`).join('')}
+              </div>
+              <button type="button" id="btnHeroNext" aria-label="下一張" class="w-5 h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">›</button>
+            </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3 sm:gap-5">
-          <button type="button" data-enter-pillar="register" class="group bg-white hover:bg-sky-50/70 rounded-2xl border-2 border-slate-200 hover:border-sky-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[132px] sm:min-h-[168px]">
-            <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-sky-600 text-white text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">📝</span>
-            <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-sky-800">活動報名</span>
+        <!-- 四大區塊 2×2 深藍 HUD 動感卡片（風格一，與橫幅同系視覺） -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5">
+          <!-- 活動報名 -->
+          <button type="button" data-enter-pillar="register" class="portal-card group rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer">
+            <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
+            <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#f97316;box-shadow:0 0 12px #f97316;"></div>
+            <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
+              <path d="M10 22 L10 6 L56 6" fill="none" stroke="#f97316" stroke-opacity="0.78" stroke-width="1.8"/>
+              <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
+            </svg>
+            <div class="relative z-10 flex items-center gap-3.5 min-w-0">
+              <svg viewBox="0 0 76 64" class="icon-motion w-14 h-12 shrink-0">
+                <defs>
+                  <linearGradient id="portalTkGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#fde047"/>
+                    <stop offset="50%" stop-color="#f97316"/>
+                    <stop offset="100%" stop-color="#ec4899"/>
+                  </linearGradient>
+                </defs>
+                <g stroke-linecap="round">
+                  <line x1="2" y1="22" x2="18" y2="22" stroke="#38bdf8" stroke-width="2.2" opacity="0.85"/>
+                  <line x1="6" y1="32" x2="21" y2="32" stroke="#f97316" stroke-width="2.6"/>
+                  <line x1="3" y1="42" x2="16" y2="42" stroke="#fbbf24" stroke-width="2" opacity="0.75"/>
+                </g>
+                <g transform="translate(10,4) skewX(-12) rotate(-8 28 28)">
+                  <path d="M8 14 a3 3 0 0 1 3-3 h40 a3 3 0 0 1 3 3 v6 a5 5 0 0 0 0 10 v6 a3 3 0 0 1 -3 3 h-40 a3 3 0 0 1 -3-3 v-6 a5 5 0 0 0 0-10 z" fill="url(#portalTkGrad)"/>
+                  <polygon points="10,12 30,12 22,38 10,38" fill="#ffffff" opacity="0.18"/>
+                  <line x1="23" y1="13" x2="23" y2="37" stroke="#fff" stroke-opacity="0.6" stroke-width="1.6" stroke-dasharray="3 3"/>
+                  <path d="M30 25 l4 4 l10-10" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </g>
+                <circle cx="59" cy="46" r="9.5" fill="#f97316" stroke="#38bdf8" stroke-width="2"/>
+                <path d="M55 46 l2.8 2.8 l5.2-5.8" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+                <polygon points="64,8 66,13 71,15 66,17 64,22 62,17 57,15 62,13" fill="#fbbf24"/>
+              </svg>
+              <div class="min-w-0">
+                <div class="text-base sm:text-lg font-black text-white group-hover:text-amber-200 leading-tight tracking-wide transition">活動報名</div>
+                <div class="text-xs text-sky-200/80 mt-0.5 font-medium">快速報名與組別管理</div>
+              </div>
+            </div>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-lg shrink-0 transition">›</span>
           </button>
 
-          <button type="button" data-enter-pillar="scores" class="group bg-white hover:bg-amber-50/70 rounded-2xl border-2 border-slate-200 hover:border-amber-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[132px] sm:min-h-[168px]">
-            <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-amber-500 text-slate-950 text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">🏆</span>
-            <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-amber-800">成績查詢</span>
+          <!-- 成績查詢 -->
+          <button type="button" data-enter-pillar="scores" class="portal-card group rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer">
+            <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
+            <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#10b981;box-shadow:0 0 12px #10b981;"></div>
+            <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
+              <path d="M10 22 L10 6 L56 6" fill="none" stroke="#10b981" stroke-opacity="0.78" stroke-width="1.8"/>
+              <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
+            </svg>
+            <div class="relative z-10 flex items-center gap-3.5 min-w-0">
+              <svg viewBox="0 0 76 64" class="icon-motion w-14 h-12 shrink-0">
+                <defs>
+                  <linearGradient id="portalCupGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#4ade80"/>
+                    <stop offset="55%" stop-color="#10b981"/>
+                    <stop offset="100%" stop-color="#06b6d4"/>
+                  </linearGradient>
+                </defs>
+                <line x1="3" y1="20" x2="17" y2="20" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" opacity="0.8"/>
+                <line x1="6" y1="30" x2="16" y2="30" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+                <g transform="translate(8,2) skewX(-8)">
+                  <path d="M16 10 h26 v14 c0 8-5.5 14-13 14 s-13-6-13-14 z" fill="url(#portalCupGrad)"/>
+                  <polygon points="16,10 29,10 24,36 16,24" fill="#ffffff" opacity="0.22"/>
+                  <path d="M16 14 h-6 c0 8 3 12 7 13" fill="none" stroke="#34d399" stroke-width="3" stroke-linecap="round"/>
+                  <path d="M42 14 h6 c0 8-3 12-7 13" fill="none" stroke="#06b6d4" stroke-width="3" stroke-linecap="round"/>
+                  <rect x="26" y="37" width="6" height="8" fill="#059669"/>
+                  <rect x="19" y="45" width="20" height="5" rx="2.2" fill="#065f46"/>
+                  <polygon points="29,15 31,20 36,20.4 32,23.5 33.4,28.2 29,25.5 24.6,28.2 26,23.5 22,20.4 27,20" fill="#fef08a"/>
+                </g>
+                <circle cx="55" cy="41" r="10.5" fill="#0b2545" stroke="#38bdf8" stroke-width="2.6"/>
+                <path d="M55 35 v6 l4 2.5" fill="none" stroke="#fbbf24" stroke-width="2.3" stroke-linecap="round"/>
+                <line x1="62.5" y1="48.5" x2="70" y2="56" stroke="#38bdf8" stroke-width="3.8" stroke-linecap="round"/>
+              </svg>
+              <div class="min-w-0">
+                <div class="text-base sm:text-lg font-black text-white group-hover:text-emerald-200 leading-tight tracking-wide transition">成績查詢</div>
+                <div class="text-xs text-sky-200/80 mt-0.5 font-medium">即時成績與分段紀錄查詢</div>
+              </div>
+            </div>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-lg shrink-0 transition">›</span>
           </button>
 
-          <button type="button" data-enter-pillar="timing" class="group bg-white hover:bg-emerald-50/70 rounded-2xl border-2 border-slate-200 hover:border-emerald-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[132px] sm:min-h-[168px]">
-            <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-emerald-600 text-white text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">📡</span>
-            <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-emerald-800">晶片計時</span>
+          <!-- 晶片計時 -->
+          <button type="button" data-enter-pillar="timing" class="portal-card group rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer">
+            <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
+            <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#38bdf8;box-shadow:0 0 12px #38bdf8;"></div>
+            <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
+              <path d="M10 22 L10 6 L56 6" fill="none" stroke="#38bdf8" stroke-opacity="0.78" stroke-width="1.8"/>
+              <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
+            </svg>
+            <div class="relative z-10 flex items-center gap-3.5 min-w-0">
+              <svg viewBox="0 0 76 64" class="icon-motion w-14 h-12 shrink-0">
+                <defs>
+                  <linearGradient id="portalWatchGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#38bdf8"/>
+                    <stop offset="100%" stop-color="#2563eb"/>
+                  </linearGradient>
+                </defs>
+                <line x1="2" y1="26" x2="14" y2="26" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/>
+                <line x1="5" y1="36" x2="15" y2="36" stroke="#f97316" stroke-width="2.4" stroke-linecap="round"/>
+                <path d="M16 18 v-8 h8 M16 48 v8 h8 M54 56 h-8" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <g transform="skewX(-7) translate(6,0)">
+                  <rect x="26" y="7" width="12" height="4.5" rx="2" fill="#f97316"/>
+                  <rect x="30" y="11" width="4" height="4" fill="#38bdf8"/>
+                  <circle cx="32" cy="34" r="16.5" fill="#081f3b" stroke="url(#portalWatchGrad)" stroke-width="3.2"/>
+                  <path d="M32 18 a16 16 0 0 1 16 16 h-16 z" fill="#38bdf8" opacity="0.28"/>
+                  <line x1="32" y1="34" x2="32" y2="22" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
+                  <line x1="32" y1="34" x2="41" y2="38" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round"/>
+                  <circle cx="32" cy="34" r="2.8" fill="#f97316"/>
+                </g>
+                <path d="M56 17 a10 10 0 0 1 0 16" fill="none" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round"/>
+                <path d="M62 12 a16 16 0 0 1 0 26" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+                <path d="M68 8 a22 22 0 0 1 0 34" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+              </svg>
+              <div class="min-w-0">
+                <div class="text-base sm:text-lg font-black text-white group-hover:text-sky-200 leading-tight tracking-wide transition">晶片計時</div>
+                <div class="text-xs text-sky-200/80 mt-0.5 font-medium">精準感應與計時系統狀態</div>
+              </div>
+            </div>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-lg shrink-0 transition">›</span>
           </button>
 
-          <button type="button" data-enter-pillar="admin" class="group bg-white hover:bg-indigo-50/70 rounded-2xl border-2 border-slate-200 hover:border-indigo-500 p-5 sm:p-8 shadow-sm hover:shadow-lg transition flex flex-col items-center justify-center gap-3 min-h-[132px] sm:min-h-[168px]">
-            <span class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-indigo-600 text-white text-3xl sm:text-4xl flex items-center justify-center shadow group-hover:scale-105 transition">⚙️</span>
-            <span class="text-base sm:text-xl font-black text-slate-900 group-hover:text-indigo-800">後台管理</span>
+          <!-- 賽事管理 -->
+          <button type="button" data-enter-pillar="admin" class="portal-card group rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer">
+            <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
+            <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#a855f7;box-shadow:0 0 12px #a855f7;"></div>
+            <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
+              <path d="M10 22 L10 6 L56 6" fill="none" stroke="#a855f7" stroke-opacity="0.8" stroke-width="1.8"/>
+              <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
+            </svg>
+            <div class="relative z-10 flex items-center gap-3.5 min-w-0">
+              <svg viewBox="0 0 76 64" class="icon-motion w-14 h-12 shrink-0">
+                <defs>
+                  <linearGradient id="portalGearGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#fbbf24"/>
+                    <stop offset="100%" stop-color="#f97316"/>
+                  </linearGradient>
+                </defs>
+                <g transform="translate(24,36)">
+                  <circle r="13.5" fill="url(#portalGearGrad)"/>
+                  <g fill="#f97316">
+                    <rect x="-3" y="-17.5" width="6" height="6" rx="1.5"/>
+                    <rect x="-3" y="11.5" width="6" height="6" rx="1.5"/>
+                    <rect x="-17.5" y="-3" width="6" height="6" rx="1.5"/>
+                    <rect x="-13" y="-13" width="6" height="6" rx="1.5" transform="rotate(45 -10 -10)"/>
+                    <rect x="-13" y="7" width="6" height="6" rx="1.5" transform="rotate(45 -10 10)"/>
+                  </g>
+                  <circle r="6" fill="#081f3b"/>
+                  <circle r="2.5" fill="#38bdf8"/>
+                </g>
+                <g transform="translate(4,0) skewX(-6)">
+                  <rect x="28" y="10" width="32" height="44" rx="4.5" fill="#0b2545" stroke="#38bdf8" stroke-width="2.4"/>
+                  <rect x="37" y="6" width="14" height="7" rx="2.5" fill="#38bdf8"/>
+                  <g stroke-linecap="round" stroke-linejoin="round" stroke-width="2.3">
+                    <path d="M34 22 l2.2 2.2 l4.5-4.5" fill="none" stroke="#fbbf24"/><line x1="43" y1="22" x2="54" y2="22" stroke="#bae6fd"/>
+                    <path d="M34 31 l2.2 2.2 l4.5-4.5" fill="none" stroke="#34d399"/><line x1="43" y1="31" x2="54" y2="31" stroke="#bae6fd"/>
+                    <path d="M34 40 l2.2 2.2 l4.5-4.5" fill="none" stroke="#f97316"/><line x1="43" y1="40" x2="54" y2="40" stroke="#bae6fd"/>
+                    <line x1="34" y1="48" x2="54" y2="48" stroke="#38bdf8" opacity="0.6"/>
+                  </g>
+                </g>
+                <polygon points="67,10 70,13 67,16 64,13" fill="#fbbf24"/>
+              </svg>
+              <div class="min-w-0">
+                <div class="text-base sm:text-lg font-black text-white group-hover:text-violet-200 leading-tight tracking-wide transition">賽事管理</div>
+                <div class="text-xs text-sky-200/80 mt-0.5 font-medium">後台設定與權限控管</div>
+              </div>
+            </div>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-lg shrink-0 transition">›</span>
           </button>
         </div>
 
         <!-- 常態系統版本代號 -->
-        <div class="pt-2 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-          <span>TUR 跑管家賽事管理系統</span>
+        <div class="pt-0.5 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+          <span>TUR 跑管家</span>
           <span>·</span>
           <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600 font-bold mono">${C.escapeHtml(C.APP_VERSION || 'v6.3-clean')}</span>
         </div>
@@ -759,13 +946,16 @@
     const setHeroSlide = (nextIdx) => {
       if (!slides.length) return;
       heroBannerIdx = ((nextIdx % slides.length) + slides.length) % slides.length;
+      const cur = slides[heroBannerIdx] || {};
       $$('[data-hero-slide]').forEach((el) => {
         el.classList.toggle('active', Number(el.dataset.heroSlide) === heroBannerIdx);
       });
       $$('[data-hero-dot]').forEach((dot) => {
         const active = Number(dot.dataset.heroDot) === heroBannerIdx;
-        dot.className = `h-2 rounded-full transition-all ${active ? 'w-6 bg-amber-400' : 'w-2 bg-white/50 hover:bg-white/80'}`;
+        dot.className = `h-1.5 rounded-full transition-all ${active ? 'w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}`;
       });
+      if ($('#heroSlideTag')) $('#heroSlideTag').textContent = cur.tag || '';
+      if ($('#heroSlideTitle')) $('#heroSlideTitle').textContent = cur.title || '';
     };
 
     const restartHeroTimer = () => {
@@ -774,6 +964,7 @@
         heroBannerTimer = setInterval(() => setHeroSlide(heroBannerIdx + 1), 5000);
       }
     };
+    if ($('#btnHeroRegisterCta')) $('#btnHeroRegisterCta').onclick = () => switchView('public-home');
     if ($('#btnHeroPrev')) $('#btnHeroPrev').onclick = () => { setHeroSlide(heroBannerIdx - 1); restartHeroTimer(); };
     if ($('#btnHeroNext')) $('#btnHeroNext').onclick = () => { setHeroSlide(heroBannerIdx + 1); restartHeroTimer(); };
     $$('[data-hero-dot]').forEach((dot) => {
@@ -833,7 +1024,7 @@
       register: '📝 活動報名',
       scores: '🏆 成績查詢',
       timing: '📡 晶片計時',
-      admin: '⚙️ 後台管理'
+      admin: '⚙️ 賽事管理'
     };
 
     if (pillar === 'portal') {
