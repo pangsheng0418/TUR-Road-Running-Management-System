@@ -1939,9 +1939,229 @@
     return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
   }
 
-  function buildUnifiedHistoryRecords({ events = [], categories = [], stations = [], participants = [], timingLogs = [], historyResults = [] }) {
+  function getHistoryEventSummaries(historyResults = []) {
+    const map = new Map();
+    (historyResults || []).forEach((h) => {
+      if (!h) return;
+      const dateStr = normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10) || '-';
+      const nameStr = String(h.eventName || '').trim() || '未命名活動';
+      const yr = (dateStr.match(/^(\d{4})/) || [])[1] || '未知';
+      const key = `HIS::${dateStr}::${nameStr}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          year: yr,
+          eventDate: dateStr,
+          eventName: nameStr,
+          total: 0,
+          finishedCount: 0,
+          warriorsCount: 0
+        });
+      }
+      const g = map.get(key);
+      g.total += 1;
+      const fin = isFinishedStatus(h.status || 'FINISH');
+      if (fin) {
+        g.finishedCount += 1;
+        if (resolveHistoryWarrior800(h)) g.warriorsCount += 1;
+      }
+    });
+    return [...map.values()].sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)) || String(a.eventName).localeCompare(String(b.eventName)));
+  }
+
+  function normalizeGenderCode(raw) {
+    const s = String(raw || '').trim().toUpperCase();
+    if (!s) return '';
+    if (s === 'M' || s === 'MALE' || s === '男') return 'M';
+    if (s === 'F' || s === 'FEMALE' || s === '女') return 'F';
+    return '';
+  }
+
+  function buildHistoryEventContext({ eventKey = '', historyResults = [], members = [], participants = [], globalConfig = [] }) {
+    const keyStr = String(eventKey || '');
+    const parts = keyStr.startsWith('HIS::') ? keyStr.slice(5).split('::') : [];
+    const targetDate = parts[0] || '';
+    const targetName = parts.slice(1).join('::') || '';
+
+    const matched = (historyResults || []).filter((h) => {
+      if (!h) return false;
+      const dStr = normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10) || '-';
+      const nStr = String(h.eventName || '').trim() || '未命名活動';
+      return dStr === targetDate && nStr === targetName;
+    });
+
+    // 建立跨表個資反查索引（優先 Members，次之 Participants；以正規化姓名比對）
+    const profileByName = new Map();
+    const putProfile = (rec) => {
+      if (!rec) return;
+      const nk = String(rec.name || '').trim().replace(/[\s\u3000]+/g, '').toUpperCase();
+      if (!nk) return;
+      const prev = profileByName.get(nk) || {};
+      const g = normalizeGenderCode(rec.gender) || inferGenderFromId(rec.idCard) || prev.gender || '';
+      const dob = normalizeExcelDate(rec.birthday) || prev.birthday || '';
+      const city = String(rec.city || '').trim() || prev.city || '';
+      const nat = String(rec.nationality || '').trim().toUpperCase() || prev.nationality || '';
+      profileByName.set(nk, { gender: g, birthday: dob, city, nationality: nat });
+    };
+    (participants || []).forEach(putProfile);
+    (members || []).forEach(putProfile);
+
+    const isLap = matched.some((h) => Number(h.lapCount || 0) > 0);
+    const savedCfgRec = (globalConfig || []).find((g) => g && g.configKey === `HIS_CERT_CFG::${keyStr}`);
+    const certConfigJson = savedCfgRec && savedCfgRec.configValue ? String(savedCfgRec.configValue) : JSON.stringify(defaultCertConfig());
+
+    const ev = {
+      eventId: keyStr,
+      isArchivedHistory: true,
+      status: 'finished',
+      nameZh: targetName || '歷屆活動',
+      nameEn: zhToEnEventName(targetName || ''),
+      organizerZh: 'TUR 台灣超馬協會',
+      organizerEn: 'Taiwan Ultra Runner',
+      raceType: isLap ? 'lap_timed' : 'distance',
+      raceStart: targetDate && targetDate !== '-' ? `${targetDate} 05:00:00` : '',
+      certConfigJson
+    };
+
+    // 依組別彙整虛擬 categories（依最大距離降冪排序）
+    const catInfoMap = new Map();
+    matched.forEach((h) => {
+      const dist = Number(h.distanceKm || 0);
+      const cName = String(h.categoryName || '').trim() || (dist > 0 ? `${formatDistanceKm(dist)}K 組` : '完賽組');
+      if (!catInfoMap.has(cName)) {
+        catInfoMap.set(cName, {
+          catId: `HIS-CAT-${catInfoMap.size + 1}`,
+          eventId: keyStr,
+          name: cName,
+          distanceKm: dist,
+          isWarrior800: resolveHistoryWarrior800(h)
+        });
+      } else {
+        const c = catInfoMap.get(cName);
+        if (dist > c.distanceKm) c.distanceKm = dist;
+        if (resolveHistoryWarrior800(h)) c.isWarrior800 = true;
+      }
+    });
+    const categories = [...catInfoMap.values()].sort((a, b) => Number(b.distanceKm || 0) - Number(a.distanceKm || 0));
+
+    let enrichedCount = 0;
+    let missingGender = 0;
+    let missingDob = 0;
+    const yearStr = (targetDate.match(/^(\d{4})/) || [])[1] || '2026';
+
+    const rows = matched.map((h, idx) => {
+      const dist = Number(h.distanceKm || 0);
+      const cName = String(h.categoryName || '').trim() || (dist > 0 ? `${formatDistanceKm(dist)}K 組` : '完賽組');
+      const cat = catInfoMap.get(cName) || { catId: 'HIS-CAT-0', name: cName, distanceKm: dist };
+      const normTime = normalizeFinishTime(h.finishTime) || String(h.finishTime || '--:--:--');
+      const sec = parseDurationToSec(normTime);
+      const finishedOk = isFinishedStatus(h.status || 'FINISH');
+      const isW800 = finishedOk && resolveHistoryWarrior800(h);
+      const nk = String(h.name || '').trim().replace(/[\s\u3000]+/g, '').toUpperCase();
+      const prof = profileByName.get(nk) || {};
+
+      const ownGender = normalizeGenderCode(h.gender);
+      const ownDob = normalizeExcelDate(h.birthday) || '';
+      const ownCity = String(h.city || '').trim();
+      const ownNat = String(h.nationality || '').trim().toUpperCase();
+
+      const gender = ownGender || prof.gender || '';
+      const birthday = ownDob || prof.birthday || '';
+      const city = ownCity || prof.city || '';
+      const nationality = ownNat || prof.nationality || 'TWN';
+
+      const wasEnriched = (!ownGender && Boolean(prof.gender)) || (!ownDob && Boolean(prof.birthday)) || (!ownCity && Boolean(prof.city));
+      if (finishedOk) {
+        if (wasEnriched) enrichedCount += 1;
+        if (!gender) missingGender += 1;
+        if (!birthday) missingDob += 1;
+      }
+
+      const remStr = String(h.remark || '');
+      const isUnranked = /non-competitive|降組不計|不計名次/i.test(remStr) || h.overallRank === '不計' || h.catRank === '不計';
+      const split = splitFullName(h.name || '');
+      const certNo = `TUR-${yearStr}-${String(h.bibNumber || idx + 1).replace(/[^A-Z0-9]/gi, '').slice(0, 8)}`;
+
+      return {
+        event: ev,
+        participant: {
+          participantId: h.historyId || `HIS-${idx}`,
+          eventId: keyStr,
+          catId: cat.catId,
+          bibNumber: h.bibNumber || '',
+          name: h.name || '-',
+          lastName: split.lastName,
+          firstName: split.firstName,
+          idCard: '',
+          gender,
+          birthday,
+          city,
+          nationality,
+          remark: remStr
+        },
+        category: cat,
+        raceType: ev.raceType,
+        lapCount: Number(h.lapCount || 0),
+        totalDistanceKm: dist,
+        elapsedSec: sec !== null ? sec : 0,
+        finishTimeText: normTime,
+        chipTimeText: normTime,
+        gunTimeText: normTime,
+        certNo,
+        remark: remStr,
+        avgPace: sec && dist > 0 ? formatPace(sec, dist) : '--:--',
+        overallRank: isUnranked ? '不計' : (Number(h.overallRank) > 0 ? Number(h.overallRank) : '-'),
+        catRank: isUnranked ? '不計' : (Number(h.catRank) > 0 ? Number(h.catRank) : '-'),
+        isUnranked,
+        downgrade: { isDowngraded: /降組/.test(remStr), excludeRanking: isUnranked, fromCatName: '' },
+        splitDetails: [],
+        isWarrior800: isW800,
+        status: finishedOk ? 'finished' : 'dnf'
+      };
+    });
+
+    const rankKey = (r) => {
+      if (r.isUnranked) return 999998;
+      if (typeof r.overallRank === 'number' && r.overallRank > 0) return r.overallRank;
+      if (typeof r.catRank === 'number' && r.catRank > 0) return r.catRank;
+      return 999999;
+    };
+    rows.sort((a, b) => {
+      const af = a.status === 'finished' ? 0 : 1;
+      const bf = b.status === 'finished' ? 0 : 1;
+      if (af !== bf) return af - bf;
+      if (Boolean(a.isUnranked) !== Boolean(b.isUnranked)) return a.isUnranked ? 1 : -1;
+      if (b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
+      const rk = rankKey(a) - rankKey(b);
+      if (rk !== 0) return rk;
+      return (a.elapsedSec || 99999999) - (b.elapsedSec || 99999999);
+    });
+
+    const certRows = rows.filter((r) => isCertEligible(ev, r).ok);
+    return {
+      ev,
+      categories,
+      rows,
+      certRows,
+      enrichStats: {
+        total: matched.length,
+        finishedCount: certRows.length,
+        enrichedCount,
+        missingGender,
+        missingDob
+      }
+    };
+  }
+
+  function buildUnifiedHistoryRecords({ events = [], categories = [], stations = [], participants = [], timingLogs = [], historyResults = [], globalConfig = [] }) {
     const records = [];
     const dedup = new Set();
+    const hisCertCfgMap = new Map();
+    (globalConfig || []).forEach((g) => {
+      if (g && String(g.configKey || '').startsWith('HIS_CERT_CFG::') && g.configValue) {
+        hisCertCfgMap.set(String(g.configKey).slice('HIS_CERT_CFG::'.length), String(g.configValue));
+      }
+    });
 
     // 1. 納入歷屆 HistoryResults 歸併資料（自動正規化日期、時間與 FINISH/完賽 狀態）
     (historyResults || []).forEach((h, idx) => {
@@ -1956,10 +2176,13 @@
       const statusNorm = finishedOk ? 'FINISH' : rawStatus.toUpperCase();
       const canCert = finishedOk;
       const isW800 = finishedOk && resolveHistoryWarrior800(h);
-      const key = `${dateStr}::${String(h.eventName || '').trim()}::${String(h.name || '').trim()}::${h.bibNumber || idx}`;
+      const cleanEvName = String(h.eventName || '').trim();
+      const key = `${dateStr}::${cleanEvName}::${String(h.name || '').trim()}::${h.bibNumber || idx}`;
       if (dedup.has(key)) return;
       dedup.add(key);
 
+      const hisEvKey = `HIS::${dateStr || '-'}::${cleanEvName || '未命名活動'}`;
+      const savedCertCfgJson = hisCertCfgMap.get(hisEvKey) || '';
       const certNo = `TUR-${year}-${String(h.bibNumber || idx + 1).replace(/[^A-Z0-9]/gi, '').slice(0, 8)}`;
       const certRow = {
         event: {
@@ -1968,9 +2191,10 @@
           nameZh: h.eventName || 'TUR 歷屆經典賽事',
           nameEn: zhToEnEventName(h.eventName || ''),
           organizerZh: 'TUR 台灣超馬協會',
-          organizerEn: 'TUR Taiwan Ultra Runners',
+          organizerEn: 'Taiwan Ultra Runner',
           raceType: Number(h.lapCount || 0) > 0 ? 'lap_timed' : 'distance',
-          raceStart: dateStr ? `${dateStr} 05:00:00` : ''
+          raceStart: dateStr ? `${dateStr} 05:00:00` : '',
+          certConfigJson: savedCertCfgJson || undefined
         },
         participant: {
           participantId: h.historyId || `HIS-${idx}`,
@@ -2126,7 +2350,11 @@
     { order: 10, key: 'overallRank', label: '總名次', required: false, aliases: ['總名次', '總排', '總排名', 'overallrank'], example: '1', desc: '總排名次（選填）' },
     { order: 11, key: 'catRank', label: '組名次', required: false, aliases: ['組名次', '分組名次', '組排', 'catrank'], example: '1', desc: '分組名次（選填）' },
     { order: 12, key: 'status', label: '完賽狀態*', required: true, aliases: ['完賽狀態', '狀態', 'status'], example: 'FINISH', desc: '填 FINISH 或 完賽 即點亮證書；DNF/DNS 不核發證書' },
-    { order: 13, key: 'remark', label: '備註', required: false, aliases: ['備註', '說明', 'remark', 'note'], example: '', desc: '選填備註（例如：八百壯士）' }
+    { order: 13, key: 'remark', label: '備註', required: false, aliases: ['備註', '說明', 'remark', 'note', 'remarks'], example: '', desc: '選填備註（例如：八百壯士／Non-competitive）' },
+    { order: 14, key: 'gender', label: '性別 (選填・DUV)', required: false, aliases: ['性別', 'gender', 'sex'], example: 'M', desc: '選填 M/F 或 男/女，供 DUV 匯出使用' },
+    { order: 15, key: 'birthday', label: '出生日期 (選填・DUV)', required: false, aliases: ['出生日期', '出生年月日', '生日', 'dob', 'birthday'], example: '1985-05-15', desc: '選填 YYYY-MM-DD，供 DUV 匯出使用' },
+    { order: 16, key: 'city', label: '城市 (選填・DUV)', required: false, aliases: ['城市', '縣市', '住址', 'city'], example: 'Taipei', desc: '選填城市名，留空預設 Taipei' },
+    { order: 17, key: 'nationality', label: '國籍 (選填・DUV)', required: false, aliases: ['國籍', '國家', 'country', 'nationality', 'nat'], example: 'TWN', desc: '選填 TWN/Taiwan 等，留空預設 Taiwan' }
   ];
 
   function parseDelimitedTextToMatrix(rawText = '') {
@@ -2288,6 +2516,10 @@
       const statusRaw = getStr('status') || 'FINISH';
       const statusNorm = isFinishedStatus(statusRaw) ? 'FINISH' : statusRaw.toUpperCase();
       const remark = getStr('remark');
+      const gender = normalizeGenderCode(getStr('gender')) || inferGenderFromId(idCardRaw) || '';
+      const birthday = normalizeExcelDate(getRaw('birthday')) || '';
+      const city = getStr('city');
+      const nationality = getStr('nationality').toUpperCase();
 
       const warnings = [];
       if (!eventDate || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) warnings.push('活動日期格式異常');
@@ -2318,6 +2550,10 @@
         status: statusNorm,
         isWarrior800,
         remark,
+        gender,
+        birthday,
+        city,
+        nationality,
         _warnings: warnings,
         _rowNum: idx + (hasHeader ? bestRowIdx + 2 : 1)
       });
@@ -4379,7 +4615,7 @@
     getBannerStyle, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
-    isCertEligible, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
+    isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,
     FONT_SCALE_MODES, applyFontScale, getSavedFontScale, getRaceTypeWorkflow, getStationSopInfo,

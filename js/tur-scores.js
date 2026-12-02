@@ -149,7 +149,8 @@
 
     const unifiedHistory = C.buildUnifiedHistoryRecords({
       events: data.events, categories: data.categories, stations: data.stations,
-      participants: data.participants, timingLogs: data.timingLogs, historyResults: data.historyResults
+      participants: data.participants, timingLogs: data.timingLogs, historyResults: data.historyResults,
+      globalConfig: App.State.globalConfig || []
     });
 
     if (tab === 'live') renderLiveTab(App, box, data);

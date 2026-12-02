@@ -52,7 +52,8 @@ const SHEET_SCHEMAS = {
   HistoryResults: [
     'historyId', 'eventDate', 'eventName', 'categoryName', 'bibNumber', 'name',
     'idCardHash', 'finishTime', 'distanceKm', 'lapCount', 'overallRank',
-    'catRank', 'status', 'isWarrior800', 'remark'
+    'catRank', 'status', 'isWarrior800', 'remark',
+    'gender', 'birthday', 'city', 'nationality'
   ],
   Members: [
     'memberId', 'name', 'idCard', 'gender', 'birthday', 'phone',
