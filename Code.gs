@@ -240,6 +240,7 @@ function ensureSheet(name) {
 
 function coerceReadCell(col, val) {
   if (val instanceof Date) {
+    if (col === 'finishTime') return Utilities.formatDate(val, 'Asia/Taipei', 'HH:mm:ss');
     if (col === 'birthday' || col === 'eventDate') return formatDateValue(val, false);
     return formatDateValue(val, true);
   }

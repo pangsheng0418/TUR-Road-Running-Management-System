@@ -695,8 +695,8 @@
 
     box.innerHTML = `
       <div class="max-w-4xl mx-auto space-y-3 sm:space-y-4 py-1 sm:py-2">
-        <!-- 方案 B：深藍科技 HUD 橫幅 ＋ 6 張實景主題照片微光輪播（精巧低高度版） -->
-        <div id="portalHeroCarousel" class="hud-banner rounded-2xl px-4 py-3 sm:px-7 sm:py-3.5 text-white shadow-xl border border-sky-400/30 select-none">
+        <!-- 方案 B：深藍科技 HUD 橫幅 ＋ 6 張實景主題照片微光輪播（極精簡低高度版） -->
+        <div id="portalHeroCarousel" class="hud-banner rounded-2xl px-4 py-2 sm:px-6 sm:py-2.5 text-white shadow-xl border border-sky-400/30 select-none">
           <!-- 底層 6 張實景主題照片微光輪播 -->
           ${slides.map((sl, i) => `
             <div class="hero-slide ${i === heroBannerIdx ? 'active' : ''}" data-hero-slide="${i}">
@@ -706,50 +706,45 @@
 
           <!-- 科技格線與 HUD 外框線 -->
           <div class="hud-grid absolute inset-0 opacity-55 pointer-events-none"></div>
-          <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 900 180" preserveAspectRatio="none">
-            <path d="M16 38 L16 12 L185 12 L205 22 L360 22" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
-            <path d="M16 142 L16 168 L250 168 L270 158 L560 158" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
-            <path d="M884 34 L884 12 L670 12 L650 22 L510 22" fill="none" stroke="#38bdf8" stroke-opacity="0.42" stroke-width="1.6"/>
-            <path d="M884 138 L884 168 L740 168 L720 158 L610 158" fill="none" stroke="#38bdf8" stroke-opacity="0.42" stroke-width="1.6"/>
+          <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 900 140" preserveAspectRatio="none">
+            <path d="M16 32 L16 10 L185 10 L205 18 L360 18" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
+            <path d="M16 108 L16 130 L250 130 L270 122 L560 122" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
+            <path d="M884 28 L884 10 L670 10 L650 18 L510 18" fill="none" stroke="#38bdf8" stroke-opacity="0.42" stroke-width="1.6"/>
+            <path d="M884 106 L884 130 L740 130 L720 122 L610 122" fill="none" stroke="#38bdf8" stroke-opacity="0.42" stroke-width="1.6"/>
             <g stroke="#38bdf8" stroke-opacity="0.52" stroke-width="2">
-              <line x1="92" y1="6" x2="86" y2="16"/><line x1="100" y1="6" x2="94" y2="16"/>
-              <line x1="108" y1="6" x2="102" y2="16"/><line x1="116" y1="6" x2="110" y2="16"/>
+              <line x1="92" y1="5" x2="86" y2="13"/><line x1="100" y1="5" x2="94" y2="13"/>
+              <line x1="108" y1="5" x2="102" y2="13"/><line x1="116" y1="5" x2="110" y2="13"/>
             </g>
           </svg>
 
-          ${isAdminOrOrg ? `<span class="absolute top-2.5 right-3 sm:top-3 sm:right-4 z-20 px-2.5 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-[11px] font-black">${C.escapeHtml(adminTag)}</span>` : ''}
+          ${isAdminOrOrg ? `<span class="absolute top-2 right-3 sm:top-2.5 sm:right-4 z-20 px-2.5 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-[11px] font-black">${C.escapeHtml(adminTag)}</span>` : ''}
 
-          <!-- 橫幅主內容：左文案 CTA / 中立體碎片爆發奔跑人像 / 右計時數據矩陣 -->
+          <!-- 橫幅主內容：左品牌主標 / 中立體碎片爆發奔跑人像 / 右計時數據矩陣 -->
           <div class="relative z-10 grid grid-cols-12 items-center gap-2 sm:gap-3">
-            <!-- 左側品牌主標、副標與橘色膠囊 CTA -->
-            <div class="col-span-6 sm:col-span-4 space-y-1">
+            <!-- 左側品牌主標與副標 -->
+            <div class="col-span-6 sm:col-span-4 space-y-0.5">
               <h1 class="text-2xl sm:text-3xl font-black italic tracking-wider text-white drop-shadow leading-none">跑管家</h1>
               <div class="text-xs text-sky-100/90 font-semibold tracking-wide">路跑賽事管理系統</div>
-              <div class="pt-1.5 flex flex-wrap items-center gap-2">
-                <button type="button" id="btnHeroRegisterCta" class="cta-orange px-4 py-1.5 rounded-full text-xs sm:text-sm font-black text-white transition cursor-pointer">
-                  立即報名 / 查看賽事
-                </button>
-              </div>
             </div>
 
             <!-- 中央立體碎片爆發奔跑人像（方案 2 去背透明版） -->
             <div class="col-span-6 sm:col-span-4 flex items-center justify-center relative">
-              <img src="assets/hero-runner.png" alt="立體碎片爆發奔跑者" class="runner-blend max-h-[92px] sm:max-h-[116px] w-auto object-contain pointer-events-none" />
+              <img src="assets/hero-runner.png" alt="立體碎片爆發奔跑者" class="runner-blend max-h-[68px] sm:max-h-[82px] w-auto object-contain pointer-events-none" />
             </div>
 
             <!-- 右側發光計時數據矩陣 -->
-            <div class="hidden sm:block sm:col-span-4 text-[10px] mono leading-snug pl-2">
+            <div class="hidden sm:block sm:col-span-4 text-[10px] mono leading-tight pl-2">
               <div class="space-y-0.5 text-sky-200/80">
-                <div class="flex justify-between px-2 py-0.5 rounded"><span>08:34:56</span><span>08:36:21</span><span class="text-sky-200/70">Taipei 100K</span></div>
-                <div class="flex justify-between px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-amber-200 font-bold"><span>● 08:36:21</span><span>08:36:31</span><span>TUR Ultra</span></div>
-                <div class="flex justify-between px-2 py-0.5 rounded"><span>08:34:51</span><span>08:36:21</span><span class="text-sky-200/70">Trail 50K</span></div>
-                <div class="flex justify-between px-2 py-0.5 rounded"><span>08:34:54</span><span>08:36:21</span><span class="text-sky-200/70">12H Track</span></div>
+                <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:56</span><span>08:36:21</span><span class="text-sky-200/70">Taipei 100K</span></div>
+                <div class="flex justify-between px-2 py-[1px] rounded bg-amber-400/20 border border-amber-400/45 text-amber-200 font-bold"><span>● 08:36:21</span><span>08:36:31</span><span>TUR Ultra</span></div>
+                <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:51</span><span>08:36:21</span><span class="text-sky-200/70">Trail 50K</span></div>
+                <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:54</span><span>08:36:21</span><span class="text-sky-200/70">12H Track</span></div>
               </div>
             </div>
           </div>
 
           <!-- 底部輪播情境標籤與指示點 -->
-          <div class="relative z-10 mt-2 pt-1.5 border-t border-sky-400/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div class="relative z-10 mt-1.5 pt-1 border-t border-sky-400/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <div class="flex items-center gap-2 min-w-0">
               <span id="heroSlideTag" class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shrink-0">${C.escapeHtml(activeSlide.tag || '')}</span>
               <span id="heroSlideTitle" class="text-sky-100/85 font-semibold truncate">${C.escapeHtml(activeSlide.title || '')}</span>
@@ -964,7 +959,6 @@
         heroBannerTimer = setInterval(() => setHeroSlide(heroBannerIdx + 1), 5000);
       }
     };
-    if ($('#btnHeroRegisterCta')) $('#btnHeroRegisterCta').onclick = () => switchView('public-home');
     if ($('#btnHeroPrev')) $('#btnHeroPrev').onclick = () => { setHeroSlide(heroBannerIdx - 1); restartHeroTimer(); };
     if ($('#btnHeroNext')) $('#btnHeroNext').onclick = () => { setHeroSlide(heroBannerIdx + 1); restartHeroTimer(); };
     $$('[data-hero-dot]').forEach((dot) => {
