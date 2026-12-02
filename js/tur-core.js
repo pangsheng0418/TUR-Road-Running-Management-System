@@ -388,22 +388,347 @@
     return `${l}${f}`;
   }
 
-  function zhToEnEventName(zh) {
-    let s = String(zh || '').trim();
+  const EVENT_EN_DICT_RAW = [
+    // 協會／品牌與系列專名
+    ['台灣超級馬拉松運動協會', 'TUR'], ['臺灣超級馬拉松運動協會', 'TUR'],
+    ['台灣超馬協會', 'TUR'], ['臺灣超馬協會', 'TUR'], ['跑管家', 'TUR'],
+    ['八百壯士', '800 Warriors'], ['英雄榜', 'Hall of Fame'],
+    // 賽制與距離類型
+    ['超級馬拉松', 'Ultra Marathon'], ['超馬賽', 'Ultra Marathon'], ['超馬', 'Ultra Marathon'],
+    ['全程馬拉松', 'Full Marathon'], ['半程馬拉松', 'Half Marathon'],
+    ['全馬', 'Full Marathon'], ['半馬', 'Half Marathon'], ['馬拉松', 'Marathon'],
+    ['繞圈計時賽', 'Lap Timed Race'], ['計時繞圈賽', 'Lap Timed Race'], ['計時賽', 'Timed Race'],
+    ['繞圈挑戰賽', 'Lap Challenge'], ['繞圈賽', 'Lap Ultra'], ['繞圈', 'Lap'],
+    ['越野超級馬拉松', 'Trail Ultra Marathon'], ['越野超馬', 'Trail Ultra'],
+    ['越野挑戰賽', 'Trail Challenge'], ['越野馬拉松', 'Trail Marathon'],
+    ['越野賽', 'Trail Run'], ['越野跑', 'Trail Run'], ['越野', 'Trail'],
+    ['山徑挑戰賽', 'Trail Challenge'], ['山徑賽', 'Trail Run'], ['山徑', 'Trail'],
+    ['古道挑戰賽', 'Historic Trail Challenge'], ['古道', 'Historic Trail'],
+    ['登高賽', 'Hill Climb'], ['爬坡賽', 'Hill Climb'], ['接力賽', 'Relay'], ['接力', 'Relay'],
+    ['耐力挑戰賽', 'Endurance Challenge'], ['耐力賽', 'Endurance Race'], ['耐力盃', 'Endurance Cup'], ['耐力', 'Endurance'],
+    ['挑戰邀請賽', 'Challenge Invitational'], ['邀請賽', 'Invitational'], ['挑戰賽', 'Challenge'], ['挑戰', 'Challenge'],
+    ['錦標賽', 'Championship'], ['菁英賽', 'Elite Race'], ['菁英', 'Elite'],
+    ['嘉年華', 'Festival'], ['紀念賽', 'Memorial'], ['紀念盃', 'Memorial Cup'],
+    ['公益路跑', 'Charity Run'], ['慈善路跑', 'Charity Run'], ['公益', 'Charity'], ['慈善', 'Charity'],
+    ['巡迴賽', 'Tour'], ['聯賽', 'League'], ['公開賽', 'Open'], ['經典賽', 'Classic'],
+    ['體驗賽', 'Fun Run'], ['體驗組', 'Fun Run'], ['體驗', 'Fun Run'],
+    ['團練賽', 'Group Run'], ['團練', 'Group Run'], ['路跑賽', 'Road Run'], ['路跑', 'Road Run'],
+    ['健走', 'Walk'], ['慢跑', 'Jogging'], ['百K', '100K'], ['百k', '100K'], ['百公里', '100K'],
+    ['盃', 'Cup'], ['賽', 'Race'],
+    // 國際／規模／跨區域路線
+    ['國際', 'International'], ['全國', 'National'], ['全台', 'All-Taiwan'], ['全臺', 'All-Taiwan'],
+    ['環島', 'Round-Island'], ['環台', 'Around Taiwan'], ['環臺', 'Around Taiwan'],
+    ['環湖', 'Around-the-Lake'], ['環潭', 'Around-the-Lake'], ['環山', 'Mountain Loop'],
+    ['橫越台灣', 'Trans-Taiwan'], ['橫越臺灣', 'Trans-Taiwan'], ['橫越', 'Cross'], ['橫貫', 'Cross-Island'],
+    ['縱走', 'Traverse'], ['雙北', 'Greater Taipei'], ['花東縱谷', 'East Rift Valley'],
+    ['東海岸', 'East Coast'], ['北海岸', 'North Coast'], ['西海岸', 'West Coast'], ['東北角', 'Northeast Coast'],
+    ['北橫', 'Northern Cross-Island'], ['中橫', 'Central Cross-Island'], ['南橫', 'Southern Cross-Island'],
+    ['北宜', 'Beiyi'], ['蘇花', 'Suhua'], ['台1線', 'Prov. Hwy 1'], ['台9線', 'Prov. Hwy 9'], ['台11線', 'Prov. Hwy 11'],
+    // 時段／季節／節慶／風景主題
+    ['元旦', 'New Year'], ['新春', 'Spring Festival'], ['新年', 'New Year'], ['跨年', 'New Year Eve'],
+    ['春季', 'Spring'], ['夏季', 'Summer'], ['秋季', 'Autumn'], ['冬季', 'Winter'],
+    ['春', 'Spring'], ['夏', 'Summer'], ['秋', 'Autumn'], ['冬', 'Winter'],
+    ['中秋', 'Mid-Autumn'], ['國慶', 'National Day'], ['雙十', 'Double Tenth'], ['聖誕', 'Christmas'],
+    ['星光', 'Starlight'], ['跨夜', 'Overnight'], ['夜跑', 'Night Run'], ['夜間', 'Night'], ['夜晚', 'Night'],
+    ['晨跑', 'Morning Run'], ['清晨', 'Morning'], ['迎曙光', 'Sunrise'], ['曙光', 'Sunrise'], ['日出', 'Sunrise'],
+    ['夕陽', 'Sunset'], ['日落', 'Sunset'], ['海風', 'Sea Breeze'],
+    ['海濱', 'Coastal'], ['海岸', 'Coastal'], ['海邊', 'Seaside'], ['河濱', 'Riverside'], ['河岸', 'Riverside'],
+    ['水庫', 'Reservoir'], ['國家公園', 'National Park'], ['運動公園', 'Sports Park'], ['森林公園', 'Forest Park'],
+    ['公園', 'Park'], ['森林', 'Forest'], ['峽谷', 'Gorge'], ['溫泉', 'Hot Spring'],
+    ['賞櫻', 'Cherry Blossom'], ['櫻花', 'Cherry Blossom'], ['桐花', 'Tung Blossom'], ['稻浪', 'Rice Field'],
+    ['親子', 'Family'], ['女子', 'Women'], ['男子', 'Men'], ['分齡', 'Age Group'],
+    // 全台 22 縣市與國家
+    ['台灣', 'Taiwan'], ['臺灣', 'Taiwan'], ['中華民國', 'Taiwan'],
+    ['新北市', 'New Taipei'], ['新北', 'New Taipei'],
+    ['台北市', 'Taipei'], ['臺北市', 'Taipei'], ['台北', 'Taipei'], ['臺北', 'Taipei'],
+    ['基隆市', 'Keelung'], ['基隆', 'Keelung'],
+    ['桃園市', 'Taoyuan'], ['桃園', 'Taoyuan'],
+    ['新竹縣', 'Hsinchu'], ['新竹市', 'Hsinchu'], ['新竹', 'Hsinchu'],
+    ['苗栗縣', 'Miaoli'], ['苗栗', 'Miaoli'],
+    ['台中市', 'Taichung'], ['臺中市', 'Taichung'], ['台中', 'Taichung'], ['臺中', 'Taichung'],
+    ['彰化縣', 'Changhua'], ['彰化', 'Changhua'],
+    ['南投縣', 'Nantou'], ['南投', 'Nantou'],
+    ['雲林縣', 'Yunlin'], ['雲林', 'Yunlin'],
+    ['嘉義縣', 'Chiayi'], ['嘉義市', 'Chiayi'], ['嘉義', 'Chiayi'],
+    ['台南市', 'Tainan'], ['臺南市', 'Tainan'], ['台南', 'Tainan'], ['臺南', 'Tainan'],
+    ['高雄市', 'Kaohsiung'], ['高雄', 'Kaohsiung'],
+    ['屏東縣', 'Pingtung'], ['屏東', 'Pingtung'],
+    ['宜蘭縣', 'Yilan'], ['宜蘭', 'Yilan'],
+    ['花蓮縣', 'Hualien'], ['花蓮', 'Hualien'],
+    ['台東縣', 'Taitung'], ['臺東縣', 'Taitung'], ['台東', 'Taitung'], ['臺東', 'Taitung'],
+    ['澎湖縣', 'Penghu'], ['澎湖', 'Penghu'],
+    ['金門縣', 'Kinmen'], ['金門', 'Kinmen'],
+    ['連江縣', 'Matsu'], ['連江', 'Matsu'], ['馬祖', 'Matsu'],
+    // 120+ 台灣經典路跑／超馬地標、水庫、山岳、鄉鎮
+    ['阿公店水庫', 'Agongdian Reservoir'], ['阿公店', 'Agongdian'],
+    ['冬山河', 'Dongshan River'], ['冬山', 'Dongshan'],
+    ['太魯閣峽谷', 'Taroko Gorge'], ['太魯閣', 'Taroko'],
+    ['陽明山', 'Yangmingshan'], ['擎天崗', 'Qingtiangang'], ['貓空', 'Maokong'],
+    ['大佳河濱', 'Dajia Riverside'], ['大佳', 'Dajia'], ['美堤', 'Meiti'], ['大稻埕', 'Dadaocheng'],
+    ['碧潭', 'Bitan'], ['新店', 'Xindian'], ['淡水', 'Tamsui'], ['八里', 'Bali'],
+    ['三芝', 'Sanzhi'], ['石門水庫', 'Shimen Reservoir'], ['石門', 'Shimen'], ['金山', 'Jinshan'], ['萬里', 'Wanli'],
+    ['貢寮', 'Gongliao'], ['福隆', 'Fulong'], ['十分', 'Shifen'], ['平溪', 'Pingxi'],
+    ['瑞芳', 'Ruifang'], ['九份', 'Jiufen'], ['烏來', 'Wulai'], ['坪林', 'Pinglin'],
+    ['石碇', 'Shiding'], ['汐止', 'Xizhi'], ['板橋', 'Banqiao'], ['三重', 'Sanchong'], ['林口', 'Linkou'],
+    ['拉拉山', 'Lalashan'], ['角板山', 'Jiaobanshan'], ['大溪', 'Daxi'], ['龍潭', 'Longtan'], ['石門', 'Shimen'], ['永安', 'Yongan'], ['復興', 'Fuxing'],
+    ['竹北', 'Zhubei'], ['南寮', 'Nanliao'], ['內灣', 'Neiwan'], ['司馬庫斯', 'Smangus'], ['關西', 'Guanxi'], ['北埔', 'Beipu'], ['尖石', 'Jianshi'], ['五峰', 'Wufeng'],
+    ['雪霸', 'Shei-Pa'], ['三義', 'Sanyi'], ['大湖', 'Dahu'], ['南庄', 'Nanzhuang'], ['通霄', 'Tongxiao'], ['苑裡', 'Yuanli'], ['竹南', 'Zhunan'],
+    ['大雪山', 'Dasyueshan'], ['谷關', 'Guguan'], ['梨山', 'Lishan'], ['武陵', 'Wuling'], ['福壽山', 'Fushoushan'],
+    ['東勢', 'Dongshi'], ['大甲', 'Dajia'], ['高美濕地', 'Gaomei Wetlands'], ['高美', 'Gaomei'], ['清水', 'Qingshui'], ['后里', 'Houli'], ['霧峰', 'Wufeng'], ['新社', 'Xinshe'], ['大坑', 'Dakeng'],
+    ['八卦山', 'Baguashan'], ['田中', 'Tianzhong'], ['鹿港', 'Lukang'], ['二水', 'Ershui'], ['員林', 'Yuanlin'], ['王功', 'Wanggong'],
+    ['日月潭', 'Sun Moon Lake'], ['合歡山', 'Hehuanshan'], ['武嶺', 'Wuling'], ['清境', 'Cingjing'],
+    ['溪頭', 'Xitou'], ['杉林溪', 'Sun Link Sea'], ['集集', 'Jiji'], ['埔里', 'Puli'], ['奧萬大', 'Aowanda'], ['魚池', 'Yuchi'], ['信義', 'Xinyi'], ['仁愛', 'Renai'],
+    ['古坑', 'Gukeng'], ['虎尾', 'Huwei'], ['北港', 'Beigang'], ['斗六', 'Douliu'], ['西螺', 'Xiluo'],
+    ['玉山', 'Yushan'], ['阿里山', 'Alishan'], ['奮起湖', 'Fenqihu'], ['東石', 'Dongshi'], ['布袋', 'Budai'],
+    ['故宮南院', 'Southern Branch NPM'], ['梅山', 'Meishan'], ['民雄', 'Minxiong'], ['竹崎', 'Zhuqi'],
+    ['曾文水庫', 'Zengwen Reservoir'], ['曾文', 'Zengwen'], ['烏山頭', 'Wushantou'], ['關子嶺', 'Guanziling'],
+    ['安平', 'Anping'], ['七股', 'Qigu'], ['左鎮', 'Zuozhen'], ['新化', 'Xinhua'], ['玉井', 'Yujing'], ['白河', 'Baihe'], ['鹽水', 'Yanshui'],
+    ['澄清湖', 'Chengcing Lake'], ['美濃', 'Meinong'], ['旗山', 'Qishan'], ['茂林', 'Maolin'], ['藤枝', 'Tengzhi'],
+    ['西子灣', 'Sizihwan'], ['愛河', 'Love River'], ['旗津', 'Cijin'], ['佛光山', 'Fo Guang Shan'],
+    ['岡山', 'Gangshan'], ['燕巢', 'Yanchao'], ['六龜', 'Liugui'], ['寶來', 'Baolai'], ['甲仙', 'Jiaxian'], ['那瑪夏', 'Namasia'], ['田寮', 'Tianliao'], ['柴山', 'Chaishan'],
+    ['中寮山', 'Zhongliaoshan'], ['大崗山', 'Dagangshan'], ['小崗山', 'Xiaogangshan'], ['觀音山', 'Guanyinshan'], ['壽山', 'Shoushan'], ['旗尾山', 'Qiweishan'], ['月世界', 'Moon World'], ['中寮', 'Zhongliao'],
+    ['大鵬灣', 'Dapeng Bay'], ['東港', 'Donggang'], ['萬丹', 'Wandan'], ['墾丁', 'Kenting'], ['恆春', 'Hengchun'],
+    ['鵝鑾鼻', 'Eluanbi'], ['旭海', 'Xuhai'], ['小琉球', 'Xiaoliuqiu'], ['霧台', 'Wutai'], ['三地門', 'Sandimen'], ['滿州', 'Manzhou'], ['牡丹', 'Mudan'], ['枋寮', 'Fangliao'], ['車城', 'Checheng'],
+    ['大武', 'Dawu'], ['知本', 'Zhiben'], ['池上', 'Chishang'], ['關山', 'Guanshan'], ['鹿野', 'Luye'],
+    ['成功', 'Chenggong'], ['三仙台', 'Sanxiantai'], ['都蘭', 'Dulan'], ['綠島', 'Green Island'], ['蘭嶼', 'Orchid Island'],
+    ['太麻里', 'Taimali'], ['伯朗大道', 'Brown Boulevard'], ['長濱', 'Changbin'], ['卑南', 'Beinan'], ['南迴', 'South-Link'],
+    ['鯉魚潭', 'Liyu Lake'], ['七星潭', 'Qixingtan'], ['六十石山', 'Liushishi Mountain'], ['赤科山', 'Chike Mountain'],
+    ['瑞穗', 'Ruisui'], ['玉里', 'Yuli'], ['光復', 'Guangfu'], ['鳳林', 'Fenglin'], ['壽豐', 'Shoufeng'], ['吉安', 'Jian'], ['新城', 'Xincheng'], ['富里', 'Fuli'], ['秀林', 'Xiulin'],
+    ['蘇澳', 'Suao'], ['礁溪', 'Jiaoxi'], ['羅東', 'Luodong'], ['頭城', 'Toucheng'], ['梅花湖', 'Meihua Lake'],
+    ['太平山', 'Taipingshan'], ['龜山島', 'Guishan Island'], ['三星', 'Sanxing'], ['員山', 'Yuanshan'], ['大同', 'Datong'], ['南澳', 'Nanao'], ['五結', 'Wujie'],
+    ['澎湖跨海大橋', 'Penghu Great Bridge'], ['馬公', 'Magong'], ['金城', 'Jincheng'], ['南竿', 'Nangan'], ['北竿', 'Beigan']
+  ].sort((a, b) => b[0].length - a[0].length);
+
+  function formatOrdinalEn(n) {
+    const num = Number(n);
+    if (!num || num < 1) return '';
+    const mod100 = num % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${num}th`;
+    const mod10 = num % 10;
+    if (mod10 === 1) return `${num}st`;
+    if (mod10 === 2) return `${num}nd`;
+    if (mod10 === 3) return `${num}rd`;
+    return `${num}th`;
+  }
+
+  function parseCnSmallNumber(cn) {
+    const map = { '零': 0, '一': 1, '二': 2, '兩': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+    const s = String(cn || '').trim();
+    if (!s) return 0;
+    if (/^\d+$/.test(s)) return Number(s);
+    if (s === '十') return 10;
+    if (s.includes('十')) {
+      const [hi, lo] = s.split('十');
+      return (hi ? (map[hi] || 1) : 1) * 10 + (lo ? (map[lo] || 0) : 0);
+    }
+    return map[s] || 0;
+  }
+
+  function cleanEnEventTitle(raw) {
+    let s = String(raw || '')
+      .replace(/[（【「『]/g, ' (')
+      .replace(/[）】」』]/g, ') ')
+      .replace(/[・‧、，。；：！？~～]/g, ' ')
+      .replace(/\(\s*\)/g, ' ')
+      .replace(/(\d+)\s*[Kk]\b/g, '$1K')
+      .replace(/(\d+)\s*公里/g, '$1K')
+      .replace(/(\d+)\s*(?:小時|hrs?|hours?)\b/gi, '$1H')
+      .replace(/\bUltra\s+Marathon\s+Marathon\b/gi, 'Ultra Marathon')
+      .replace(/\bUltra\s+Marathon\s+Race\b/gi, 'Ultra Marathon')
+      .replace(/\bMarathon\s+Marathon\b/gi, 'Marathon')
+      .replace(/\bRace\s+Race\b/gi, 'Race')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!s) return '';
-    const dict = [
-      ['超級馬拉松', ' Ultra Marathon'], ['超馬', ' Ultra'], ['馬拉松', ' Marathon'],
-      ['繞圈計時賽', ' Lap Timed Race'], ['繞圈賽', ' Lap Ultra'], ['越野挑戰賽', ' Trail Challenge'],
-      ['越野賽', ' Trail Run'], ['挑戰賽', ' Challenge'], ['八百壯士', ' 800 Warriors'],
-      ['台灣', ' Taiwan'], ['臺灣', ' Taiwan'], ['台北', ' Taipei'], ['臺北', ' Taipei'],
-      ['新北', ' New Taipei'], ['台中', ' Taichung'], ['高雄', ' Kaohsiung'], ['花蓮', ' Hualien'],
-      ['宜蘭', ' Yilan'], ['陽明山', ' Yangmingshan'], ['日月潭', ' Sun Moon Lake'],
-      ['小時', 'H'], ['春季', ' Spring'], ['夏季', ' Summer'], ['秋季', ' Autumn'], ['冬季', ' Winter'],
-      ['路跑', ' Road Run'], ['公益', ' Charity'], ['錦標賽', ' Championship']
-    ];
-    dict.forEach(([k, v]) => { s = s.split(k).join(v); });
-    s = s.replace(/[\u4e00-\u9fff]+/g, ' ').replace(/\s+/g, ' ').trim();
-    return s || 'TUR Taiwan Ultra Marathon';
+    // 去除相鄰重複詞（例如 Taipei Taipei）
+    const dedup = [];
+    for (const w of s.split(' ')) {
+      if (!dedup.length || dedup[dedup.length - 1].toLowerCase() !== w.toLowerCase()) dedup.push(w);
+    }
+    const minor = new Set(['of', 'the', 'in', 'at', 'on', 'and', 'for', 'to', 'by']);
+    return dedup.map((w, idx) => {
+      if (/^(TUR|DUV|IAU|AIMS|TW|TWN)$/i.test(w)) return w.toUpperCase();
+      if (/^\d+(st|nd|rd|th)$/i.test(w)) return w.toLowerCase();
+      if (/^\d+(\.\d+)?(k|km|h|m)$/i.test(w)) return w.toUpperCase();
+      const low = w.toLowerCase();
+      if (idx > 0 && minor.has(low)) return low;
+      if (/^[A-Z0-9-]{2,6}$/.test(w)) return w;
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    }).join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function zhToEnEventNameDetailed(zh) {
+    const raw = String(zh || '').trim();
+    if (!raw) return { text: '', untranslated: [], usedFallback: false, engine: 'empty' };
+    let s = raw;
+    // 轉換年份「2026年」→ 2026、屆次「第10屆 / 第十屆」→ 10th、距離「100公里」→ 100K、「12小時」→ 12H
+    s = s.replace(/(\d{4})\s*年/g, ' $1 ');
+    s = s.replace(/第\s*([0-9一二兩三四五六七八九十]{1,3})\s*屆/g, (_, numStr) => {
+      const n = parseCnSmallNumber(numStr);
+      return n ? ` ${formatOrdinalEn(n)} ` : ' ';
+    });
+    s = s.replace(/(\d+(?:\.\d+)?)\s*公里/g, ' $1K ');
+    s = s.replace(/(\d+(?:\.\d+)?)\s*小時/g, ' $1H ');
+
+    // 長詞優先替換台灣路跑／超馬大辭典（260+ 詞）
+    for (const [k, v] of EVENT_EN_DICT_RAW) {
+      if (s.includes(k)) s = s.split(k).join(` ${v} `);
+    }
+
+    // 偵測尚未被辭典收錄的殘餘中文字段
+    const leftoverMatches = s.match(/[\u4e00-\u9fff]+/g) || [];
+    const untranslated = [...new Set(leftoverMatches.filter((seg) => !/^[之的與及暨和於在]$/.test(seg)))];
+
+    const stripped = s.replace(/[\u4e00-\u9fff]+/g, ' ');
+    const cleaned = cleanEnEventTitle(stripped);
+    const usedFallback = !cleaned;
+    return {
+      text: cleaned || 'TUR Taiwan Ultra Marathon',
+      untranslated,
+      usedFallback,
+      engine: 'local_dict'
+    };
+  }
+
+  function zhToEnEventName(zh) {
+    return zhToEnEventNameDetailed(zh).text;
+  }
+
+  const _cloudTranslateCache = new Map();
+
+  async function translateEventNameCloud(zh, opts = {}) {
+    const raw = String(zh || '').trim();
+    if (!raw) return { ok: true, text: '', engine: 'empty', untranslated: [] };
+    const local = zhToEnEventNameDetailed(raw);
+    const gasUrl = String(opts.gasUrl || '').trim();
+    const canCloud = Boolean(gasUrl && opts.syncMode !== 'offline' && (typeof navigator === 'undefined' || navigator.onLine !== false));
+    if (!canCloud) {
+      return { ok: true, text: local.text, engine: 'local_dict', untranslated: local.untranslated, offlineFallback: true };
+    }
+    const cacheKey = `${gasUrl}::${raw}`;
+    if (_cloudTranslateCache.has(cacheKey)) {
+      return { ok: true, text: _cloudTranslateCache.get(cacheKey), engine: 'google_cloud', cached: true, untranslated: [] };
+    }
+    try {
+      const res = await gasGet(gasUrl, { action: 'translateText', text: raw, from: 'zh-TW', to: 'en' }, { timeoutMs: 8000, retries: 0 });
+      if (res && res.ok && String(res.text || '').trim()) {
+        const cleaned = cleanEnEventTitle(res.text);
+        if (cleaned) {
+          _cloudTranslateCache.set(cacheKey, cleaned);
+          return { ok: true, text: cleaned, engine: res.engine || 'google_cloud', untranslated: [] };
+        }
+      }
+      return { ok: true, text: local.text, engine: 'local_dict', untranslated: local.untranslated, cloudError: res?.error || '雲端翻譯尚未部署或回傳空白' };
+    } catch (err) {
+      return { ok: true, text: local.text, engine: 'local_dict', untranslated: local.untranslated, cloudError: err?.message || String(err) };
+    }
+  }
+
+  /**
+   * 綁定智慧中翻英（方案 A）：
+   * 1. 打字即時套用 260+ 詞本機大辭典（0 延遲、離線可用）
+   * 2. 若偵測到未收錄生僻中字且為雲端連線，停頓 800ms 自動呼叫 Google 雲端翻譯
+   * 3. 使用者手動編輯英文欄後自動鎖定不覆蓋；點按鈕可隨時主動重翻
+   */
+  function attachSmartEventNameTranslator(zhEl, enEl, opts = {}) {
+    if (!zhEl || !enEl) return null;
+    const statusEl = opts.statusEl || null;
+    const cloudBtn = opts.cloudBtn || null;
+    const localBtn = opts.localBtn || null;
+    const getCloudCfg = typeof opts.getCloudCfg === 'function' ? opts.getCloudCfg : () => ({ gasUrl: '', syncMode: 'offline' });
+    const onApplied = typeof opts.onApplied === 'function' ? opts.onApplied : null;
+
+    let cloudTimer = null;
+    let reqSeq = 0;
+
+    // 判斷初始狀態：若英文欄已有與辭典不同的手動內容，預設先保護不被誤覆蓋
+    const initZh = String(zhEl.value || '').trim();
+    const initEn = String(enEl.value || '').trim();
+    const initAuto = initZh ? zhToEnEventName(initZh) : '';
+    if (initEn && initZh && initEn !== initAuto) {
+      enEl.dataset.manualEn = '1';
+    } else {
+      enEl.dataset.manualEn = '';
+    }
+
+    const setHint = (msg, cls = 'text-slate-500') => {
+      if (!statusEl) return;
+      statusEl.className = `text-[10px] mt-0.5 ${cls}`;
+      statusEl.textContent = msg;
+    };
+
+    const runCloudTranslate = async (force = false) => {
+      const zh = String(zhEl.value || '').trim();
+      if (!zh) {
+        if (force) { enEl.value = ''; enEl.dataset.manualEn = ''; setHint(''); }
+        return;
+      }
+      if (!force && enEl.dataset.manualEn === '1') return;
+      const cfg = getCloudCfg() || {};
+      const mySeq = ++reqSeq;
+      if (cloudBtn) { cloudBtn.disabled = true; cloudBtn.dataset.origTxt = cloudBtn.dataset.origTxt || cloudBtn.textContent; cloudBtn.textContent = '⏳ 翻譯中…'; }
+      setHint('🌐 正在透過 Google 雲端精準翻譯…', 'text-sky-600 font-bold');
+      const res = await translateEventNameCloud(zh, cfg);
+      if (cloudBtn) { cloudBtn.disabled = false; cloudBtn.textContent = cloudBtn.dataset.origTxt || '🌐 雲端精準翻譯'; }
+      if (mySeq !== reqSeq) return; // 已被更新的輸入取代
+      if (!force && enEl.dataset.manualEn === '1') return;
+      enEl.value = res.text;
+      enEl.dataset.manualEn = '';
+      if (onApplied) onApplied(res.text, res.engine);
+      if (res.engine === 'google_cloud' || res.engine === 'passthrough') {
+        setHint('✅ 已套用 Google 雲端精準翻譯（可直接微調）', 'text-emerald-700 font-bold');
+      } else if (res.offlineFallback) {
+        setHint(res.untranslated?.length
+          ? `📴 離線辭典翻譯（未收錄：${res.untranslated.join('、')}，切回雲端連線可自動精準翻譯）`
+          : '✅ 已套用本機超馬大辭典翻譯', 'text-amber-700');
+      } else {
+        setHint(res.untranslated?.length
+          ? `⚠️ 已回退本機辭典（未收錄：${res.untranslated.join('、')}；請確認 GAS 已更新部署以啟用 Google 翻譯）`
+          : '✅ 已套用本機超馬大辭典翻譯', 'text-amber-700');
+      }
+    };
+
+    const runLocalTranslate = (force = false) => {
+      const zh = String(zhEl.value || '').trim();
+      if (cloudTimer) { clearTimeout(cloudTimer); cloudTimer = null; }
+      if (!zh) {
+        if (force || enEl.dataset.manualEn !== '1') enEl.value = '';
+        setHint('');
+        return;
+      }
+      if (!force && enEl.dataset.manualEn === '1') {
+        setHint('🔒 已鎖定手動英文名稱（如需重翻請點右側翻譯按鈕）', 'text-slate-500');
+        return;
+      }
+      const det = zhToEnEventNameDetailed(zh);
+      enEl.value = det.text;
+      if (force) enEl.dataset.manualEn = '';
+      if (onApplied) onApplied(det.text, 'local_dict');
+      if (det.untranslated.length > 0) {
+        const cfg = getCloudCfg() || {};
+        const canCloud = Boolean(cfg.gasUrl && cfg.syncMode !== 'offline' && (typeof navigator === 'undefined' || navigator.onLine !== false));
+        if (canCloud && !force) {
+          setHint(`✨ 本機辭典暫譯，偵測到「${det.untranslated.join('、')}」0.8秒後自動雲端精準翻譯…`, 'text-sky-600');
+          cloudTimer = setTimeout(() => { cloudTimer = null; runCloudTranslate(false); }, 800);
+        } else {
+          setHint(`⚠️ 本機辭典未收錄「${det.untranslated.join('、')}」，建議點「🌐 雲端精準翻譯」或手動微調`, 'text-amber-700');
+        }
+      } else {
+        setHint('✅ 本機超馬大辭典即時翻譯完成', 'text-emerald-700');
+      }
+    };
+
+    zhEl.addEventListener('input', () => runLocalTranslate(false));
+    enEl.addEventListener('input', () => {
+      const v = String(enEl.value || '').trim();
+      enEl.dataset.manualEn = v ? '1' : '';
+      if (cloudTimer) { clearTimeout(cloudTimer); cloudTimer = null; }
+      if (v) setHint('✏️ 手動編輯模式（修改中文名稱不會覆蓋此欄）', 'text-slate-500');
+    });
+    if (localBtn) localBtn.onclick = () => runLocalTranslate(true);
+    if (cloudBtn) cloudBtn.onclick = () => runCloudTranslate(true);
+
+    return { runLocalTranslate, runCloudTranslate };
   }
 
   function formatEnglishLongDate(dateInput) {
@@ -1204,6 +1529,19 @@
       });
     }
 
+    async function bulkRemove(storeName, keys) {
+      const list = (keys || []).map((k) => String(k || '').trim()).filter(Boolean);
+      if (!list.length) return;
+      const idb = await open();
+      return new Promise((resolve, reject) => {
+        const tx = idb.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        list.forEach((k) => store.delete(k));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
     async function clear(storeName) {
       const idb = await open();
       return new Promise((resolve, reject) => {
@@ -1214,11 +1552,11 @@
       });
     }
 
-    return { open, getAll, put, bulkPut, clearAndFill, remove, clear, STORES, KEY_PATHS };
+    return { open, getAll, put, bulkPut, clearAndFill, remove, bulkRemove, clear, STORES, KEY_PATHS };
   })();
 
   /* --------------------------------------------------------------------------
-   * 5. GAS Networking (JSON + JSONP Auto-Fallback + Diagnostics)
+   * 5. GAS Networking (JSON + JSONP Auto-Fallback + Retry + Timeout)
    * -------------------------------------------------------------------------- */
   function validateGasUrl(rawUrl) {
     const url = String(rawUrl || '').trim();
@@ -1252,13 +1590,37 @@
     return JSON.parse(trimmed);
   }
 
-  function gasJsonp(baseUrl, params = {}) {
+  function isTransientGasError(err) {
+    const msg = String(err?.message || err || '');
+    return err instanceof TypeError ||
+      err?.name === 'AbortError' ||
+      /Failed to fetch|NetworkError|Load failed|逾時|Lock|too many times|429|503|502/i.test(msg);
+  }
+
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
+    const hasAbort = typeof AbortController !== 'undefined';
+    if (!hasAbort) return await fetch(url, options);
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: ac.signal });
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error(`GAS 連線逾時 (${Math.round(timeoutMs / 1000)}秒)`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function gasJsonp(baseUrl, params = {}, timeoutMs = 25000) {
     return new Promise((resolve, reject) => {
       const cb = '__turV3Cb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
       const sc = document.createElement('script');
       let done = false;
       const cleanup = () => { done = true; delete global[cb]; if (sc.parentNode) sc.parentNode.removeChild(sc); };
-      const timer = setTimeout(() => { if (!done) { cleanup(); reject(new Error('GAS 連線逾時 (15秒)')); } }, 15000);
+      const timer = setTimeout(() => { if (!done) { cleanup(); reject(new Error(`GAS 連線逾時 (${Math.round(timeoutMs / 1000)}秒)`)); } }, timeoutMs);
       global[cb] = (data) => { clearTimeout(timer); cleanup(); resolve(data); };
       sc.onerror = () => { clearTimeout(timer); cleanup(); reject(new Error('無法載入 GAS 腳本（請檢查網址與部署權限）')); };
       sc.src = buildGasQueryUrl(baseUrl, { ...params, callback: cb });
@@ -1266,28 +1628,63 @@
     });
   }
 
-  async function gasGet(baseUrl, params = {}) {
-    const fullUrl = buildGasQueryUrl(baseUrl, params);
-    try {
-      const resp = await fetch(fullUrl, { method: 'GET', redirect: 'follow', cache: 'no-store' });
-      return parseGasText(await resp.text());
-    } catch (err) {
-      if (err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(err.message)) {
-        return await gasJsonp(baseUrl, params);
+  async function gasGet(baseUrl, params = {}, opts = {}) {
+    const timeoutMs = Number(opts.timeoutMs) || 25000;
+    const retries = opts.retries !== undefined ? Number(opts.retries) : 1;
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const fullUrl = buildGasQueryUrl(baseUrl, params);
+      try {
+        const resp = await fetchWithTimeout(fullUrl, { method: 'GET', redirect: 'follow', cache: 'no-store' }, timeoutMs);
+        return parseGasText(await resp.text());
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(err.message)) {
+          try {
+            return await gasJsonp(baseUrl, params, timeoutMs);
+          } catch (jsonpErr) {
+            lastErr = jsonpErr;
+          }
+        }
+        if (attempt < retries && isTransientGasError(lastErr)) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          continue;
+        }
+        throw lastErr;
       }
-      throw err;
     }
+    throw lastErr;
   }
 
-  async function gasPost(baseUrl, bodyObj) {
+  async function gasPost(baseUrl, bodyObj, opts = {}) {
     const url = validateGasUrl(baseUrl);
-    const resp = await fetch(url, {
-      method: 'POST',
-      redirect: 'follow',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(bodyObj)
-    });
-    return parseGasText(await resp.text());
+    const timeoutMs = Number(opts.timeoutMs) || 30000;
+    const retries = opts.retries !== undefined ? Number(opts.retries) : 1;
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const resp = await fetchWithTimeout(url, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(bodyObj)
+        }, timeoutMs);
+        const parsed = parseGasText(await resp.text());
+        if (parsed && parsed.ok === false && /Lock|鎖定|busy|too many times/i.test(String(parsed.error || '')) && attempt < retries) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          continue;
+        }
+        return parsed;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < retries && isTransientGasError(err)) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastErr;
   }
 
   /* --------------------------------------------------------------------------
@@ -2009,13 +2406,15 @@
     const isLap = matched.some((h) => Number(h.lapCount || 0) > 0);
     const savedCfgRec = (globalConfig || []).find((g) => g && g.configKey === `HIS_CERT_CFG::${keyStr}`);
     const certConfigJson = savedCfgRec && savedCfgRec.configValue ? String(savedCfgRec.configValue) : JSON.stringify(defaultCertConfig());
+    const savedCfgObj = parseJsonSafe(certConfigJson, {});
+    const savedEvNameEn = String(savedCfgObj?.eventNameEn || '').trim();
 
     const ev = {
       eventId: keyStr,
       isArchivedHistory: true,
       status: 'finished',
       nameZh: targetName || '歷屆活動',
-      nameEn: zhToEnEventName(targetName || ''),
+      nameEn: savedEvNameEn || zhToEnEventName(targetName || ''),
       organizerZh: 'TUR 台灣超馬協會',
       organizerEn: 'Taiwan Ultra Runner',
       raceType: isLap ? 'lap_timed' : 'distance',
@@ -2183,13 +2582,15 @@
 
       const hisEvKey = `HIS::${dateStr || '-'}::${cleanEvName || '未命名活動'}`;
       const savedCertCfgJson = hisCertCfgMap.get(hisEvKey) || '';
+      const savedCertCfgObj = savedCertCfgJson ? parseJsonSafe(savedCertCfgJson, {}) : {};
+      const savedHisNameEn = String(savedCertCfgObj?.eventNameEn || '').trim();
       const certNo = `TUR-${year}-${String(h.bibNumber || idx + 1).replace(/[^A-Z0-9]/gi, '').slice(0, 8)}`;
       const certRow = {
         event: {
           eventId: `HIS-EV-${h.historyId || idx}`,
           status: 'finished',
           nameZh: h.eventName || 'TUR 歷屆經典賽事',
-          nameEn: zhToEnEventName(h.eventName || ''),
+          nameEn: savedHisNameEn || zhToEnEventName(h.eventName || ''),
           organizerZh: 'TUR 台灣超馬協會',
           organizerEn: 'Taiwan Ultra Runner',
           raceType: Number(h.lapCount || 0) > 0 ? 'lap_timed' : 'distance',
@@ -4373,8 +4774,38 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 10. Web NFC v3.1 雙模讀寫與音效核心（移植自路跑晶片計時系統）
+   * 10. Web NFC v3.2 雙模讀寫、防重入防抖與 UID 碰撞防護核心
    * -------------------------------------------------------------------------- */
+  const PLACEHOLDER_CHIP_UIDS = new Set(['', 'NDEF-WRITTEN', 'NDEF-VERIFIED', 'NDEF', 'NONE', '-', 'NULL', 'UNDEFINED']);
+
+  function isPlaceholderChipUid(uid) {
+    const s = String(uid || '').trim().toUpperCase();
+    return PLACEHOLDER_CHIP_UIDS.has(s);
+  }
+
+  function normalizeChipUid(uid) {
+    const s = String(uid || '').trim().toUpperCase();
+    return PLACEHOLDER_CHIP_UIDS.has(s) ? '' : s;
+  }
+
+  function findChipUidOwner(participants, eventId, uid, excludeParticipantId = '') {
+    const cleanUid = normalizeChipUid(uid);
+    if (!cleanUid) return null;
+    const evId = String(eventId || '').trim();
+    const excl = String(excludeParticipantId || '').trim();
+    return (participants || []).find((p) =>
+      p &&
+      (!evId || String(p.eventId || '').trim() === evId) &&
+      String(p.participantId || '').trim() !== excl &&
+      normalizeChipUid(p.chipUid) === cleanUid
+    ) || null;
+  }
+
+  function utf8ByteLength(str) {
+    try { return new TextEncoder().encode(String(str || '')).length; }
+    catch (_) { return unescape(encodeURIComponent(String(str || ''))).length; }
+  }
+
   const TurNFC = (() => {
     class SoundFX {
       constructor() { this.ctx = null; this.enabled = true; }
@@ -4428,22 +4859,40 @@
         this.opAbortController = null;
         this.isScanning = false;
         this.isBusy = false;
+        this._handlingReading = false;
+        this._lastTagSeenMap = new Map();
+        this._lastOpEndedAt = 0;
         this.sound = new SoundFX();
+      }
+      async _waitSettle(minGapMs = 180) {
+        const elapsed = Date.now() - (this._lastOpEndedAt || 0);
+        if (elapsed < minGapMs) {
+          await new Promise((r) => setTimeout(r, minGapMs - elapsed));
+        }
       }
       getDiagnostics() {
         const isSecure = Boolean(global.isSecureContext || global.location?.hostname === 'localhost' || global.location?.hostname === '127.0.0.1');
         const hasNDEF = 'NDEFReader' in global;
         const ua = global.navigator?.userAgent || '';
         const isAndroid = /Android/i.test(ua);
-        let statusMessage = '🟢 Web NFC 就緒（支援寫入、回讀驗證與 UID 綁定）';
+        let statusMessage = '🟢 Web NFC 就緒（支援寫入、回讀驗證與真實 UID 綁定）';
         if (!isSecure) statusMessage = '🔴 非 HTTPS 連線，Web NFC 已停用';
         else if (!hasNDEF) statusMessage = isAndroid ? '🟡 請改用 Android Chrome 開啟（勿用 LINE/FB 內建瀏覽器）' : '🟡 電腦／iPhone 模擬模式（實機寫卡請用 Android Chrome）';
         return { supported: isSecure && hasNDEF, isSecure, hasNDEF, isAndroid, statusMessage };
       }
-      encodeChipPayload({ name, idNumber }) {
-        const cleanName = String(name || '').replace(/\|/g, ' ').trim();
+      encodeChipPayload({ name, idNumber, bib }) {
+        let cleanName = String(name || '').replace(/\|/g, ' ').trim();
         const cleanId = String(idNumber || '').replace(/\|/g, '').trim().toUpperCase();
-        return `${cleanName}|${cleanId}`;
+        const cleanBib = String(bib || '').replace(/\|/g, '').trim().toUpperCase();
+        const suffix = cleanId || (cleanBib ? `BIB:${cleanBib}` : '');
+        // NTAG213 可用空間約 137~144 bytes，扣除 NDEF 標頭保留上限 116 bytes 避免寫入溢位 IOError
+        const maxBytes = 116;
+        let payload = `${cleanName}|${suffix}`;
+        while (cleanName.length > 1 && utf8ByteLength(payload) > maxBytes) {
+          cleanName = cleanName.slice(0, -1);
+          payload = `${cleanName}|${suffix}`;
+        }
+        return payload;
       }
       decodeNdefMessage(message) {
         const records = (message && message.records) || [];
@@ -4458,15 +4907,24 @@
               const obj = JSON.parse(text);
               const idNumber = String(obj.id || obj.idNumber || '').trim().toUpperCase();
               const name = String(obj.name || '').trim();
-              if (idNumber || name) return { name, idNumber, bib: String(obj.bib || '').trim(), raw: text, recordType: record.recordType };
+              if (idNumber || name) return { name, idNumber, bib: String(obj.bib || '').trim().toUpperCase(), raw: text, recordType: record.recordType };
             } catch (_) {}
           }
           if (text.includes('|')) {
             const parts = text.split('|').map((s) => s.trim());
-            if (parts.length === 2) return { name: parts[0], idNumber: parts[1].toUpperCase(), bib: '', raw: text, recordType: record.recordType };
-            if (parts.length >= 3) return { bib: parts[0], name: parts[1], idNumber: parts[2].toUpperCase(), raw: text, recordType: record.recordType };
+            if (parts.length === 2) {
+              const second = parts[1].toUpperCase();
+              if (second.startsWith('BIB:')) {
+                return { name: parts[0], idNumber: '', bib: second.slice(4).trim(), raw: text, recordType: record.recordType };
+              }
+              return { name: parts[0], idNumber: second, bib: '', raw: text, recordType: record.recordType };
+            }
+            if (parts.length >= 3) return { bib: parts[0].toUpperCase(), name: parts[1], idNumber: parts[2].toUpperCase(), raw: text, recordType: record.recordType };
           }
           if (record.recordType === 'text' || record.recordType === 'mime' || record.recordType === 'unknown') {
+            if (/^BIB:/i.test(text)) {
+              return { name: '', idNumber: '', bib: text.slice(4).trim().toUpperCase(), raw: text, recordType: record.recordType };
+            }
             const looksLikeId = /^[A-Z][0-9A-Z]{6,12}$/i.test(text);
             return { name: looksLikeId ? '' : text, idNumber: looksLikeId ? text.toUpperCase() : '', bib: '', raw: text, recordType: record.recordType };
           }
@@ -4474,19 +4932,31 @@
         return null;
       }
       cancelActiveOperation() {
-        if (this.opAbortController) { this.opAbortController.abort(); this.opAbortController = null; }
+        if (this.opAbortController) {
+          try { this.opAbortController.abort(); } catch (_) {}
+          this.opAbortController = null;
+          this._lastOpEndedAt = Date.now();
+        }
         this.isBusy = false;
       }
       stopScanning() {
-        if (this.scanAbortController) { this.scanAbortController.abort(); this.scanAbortController = null; }
+        if (this.scanAbortController) {
+          try { this.scanAbortController.abort(); } catch (_) {}
+          this.scanAbortController = null;
+          this._lastOpEndedAt = Date.now();
+        }
         this.reader = null;
         this.isScanning = false;
+        this._handlingReading = false;
       }
-      async startScanning(onTagRead, onError) {
+      async startScanning(onTagRead, onError, opts = {}) {
         const diag = this.getDiagnostics();
         if (!diag.supported) throw new Error(diag.statusMessage);
         this.cancelActiveOperation();
         this.stopScanning();
+        await this._waitSettle(150);
+        const hwDebounceMs = Number(opts.hwDebounceMs) || 1200;
+        this._lastTagSeenMap.clear();
         this.scanAbortController = new AbortController();
         const ndef = new global.NDEFReader();
         this.reader = ndef;
@@ -4495,18 +4965,36 @@
           if (onError) onError(new Error('無法讀取晶片，請緊貼手機背面 NFC 天線 1 秒重試'));
         });
         ndef.addEventListener('reading', (event) => {
-          const uid = String(event.serialNumber || '').trim().toUpperCase();
+          const uid = normalizeChipUid(event.serialNumber);
           const parsed = this.decodeNdefMessage(event.message);
+          const dedupeKey = uid || (parsed && (parsed.idNumber || parsed.bib || parsed.raw)) || '';
+          const now = Date.now();
+          if (dedupeKey) {
+            const lastSeen = this._lastTagSeenMap.get(dedupeKey) || 0;
+            if (now - lastSeen < hwDebounceMs) return; // 硬體層 1.2 秒防連觸，避免同卡靠太近連發兩筆
+          }
+          if (this._handlingReading) return; // 並發重入鎖，避免非同步寫 DB 期間重入
+          if (dedupeKey) this._lastTagSeenMap.set(dedupeKey, now);
+          // 定期清理超過 30 秒之舊鍵
+          if (this._lastTagSeenMap.size > 120) {
+            for (const [k, ts] of this._lastTagSeenMap.entries()) {
+              if (now - ts > 30000) this._lastTagSeenMap.delete(k);
+            }
+          }
+          let tagObj = null;
           if (parsed && (parsed.idNumber || parsed.name || parsed.bib)) {
-            onTagRead({ ...parsed, nfcUid: uid, uidOnly: false, source: 'nfc' });
+            tagObj = { ...parsed, nfcUid: uid, uidOnly: false, source: 'nfc' };
+          } else if (uid) {
+            tagObj = { name: '', idNumber: '', bib: '', raw: '', nfcUid: uid, uidOnly: true, source: 'nfc' };
+          } else {
+            this.sound.beepError();
+            if (onError) onError(new Error('感應到空白晶片且無可辨識 UID，請先寫入晶片或綁定 UID'));
             return;
           }
-          if (uid) {
-            onTagRead({ name: '', idNumber: '', bib: '', raw: '', nfcUid: uid, uidOnly: true, source: 'nfc' });
-            return;
-          }
-          this.sound.beepError();
-          if (onError) onError(new Error('感應到空白晶片且無可辨識 UID，請先寫入晶片或綁定 UID'));
+          this._handlingReading = true;
+          Promise.resolve(onTagRead(tagObj))
+            .catch((err) => { if (onError) onError(err); })
+            .finally(() => { this._handlingReading = false; });
         });
         try {
           await ndef.scan({ signal: this.scanAbortController.signal });
@@ -4516,43 +5004,65 @@
           throw new Error(translateError(err));
         }
       }
-      async writeChip({ name, idNumber }, { onStep } = {}) {
+      async writeChip({ name, idNumber, bib }, { onStep, maxRetries = 1 } = {}) {
         const diag = this.getDiagnostics();
         if (!diag.supported) throw new Error(diag.statusMessage);
         this.stopScanning();
         this.cancelActiveOperation();
+        await this._waitSettle(180);
         const targetId = String(idNumber || '').trim().toUpperCase();
         const targetName = String(name || '').trim();
-        const payloadStr = this.encodeChipPayload({ name: targetName, idNumber: targetId });
-        const ac = new AbortController();
-        this.opAbortController = ac;
-        this.isBusy = true;
-        const ndef = new global.NDEFReader();
-        this.reader = ndef;
-        if (onStep) onStep(`📡 請將晶片緊貼手機背面靜止 1～2 秒…（寫入：${maskNdefPayload(payloadStr)}）`);
-        const timer = setTimeout(() => ac.abort(), 30000);
-        try {
-          await ndef.write(
-            { records: [{ recordType: 'text', encoding: 'utf-8', lang: 'zh', data: payloadStr }] },
-            { overwrite: true, signal: ac.signal }
-          );
-          clearTimeout(timer);
-          this.opAbortController = null; this.reader = null; this.isBusy = false;
-          this.sound.beepWriteVerified();
-          return { written: true, name: targetName, idNumber: targetId, raw: payloadStr };
-        } catch (err) {
-          clearTimeout(timer);
-          this.opAbortController = null; this.reader = null; this.isBusy = false;
-          const translated = new Error(translateError(err));
-          translated.originalName = err?.name || '';
-          throw translated;
+        const targetBib = String(bib || '').trim().toUpperCase();
+        const payloadStr = this.encodeChipPayload({ name: targetName, idNumber: targetId, bib: targetBib });
+        if (!targetId && !targetBib) {
+          throw new Error('該選手缺少身分證與號碼布，無法寫入有效識別晶片資料。');
         }
+        let lastErr = null;
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
+          const ac = new AbortController();
+          this.opAbortController = ac;
+          this.isBusy = true;
+          const ndef = new global.NDEFReader();
+          this.reader = ndef;
+          if (onStep) {
+            onStep(attempt === 0
+              ? `📡 請將晶片緊貼手機背面靜止 1～2 秒…（寫入：${maskNdefPayload(payloadStr)}）`
+              : `🔁 偵測到瞬斷，自動重試中！請重新將晶片緊貼天線靜止 1.5 秒…`);
+          }
+          const timer = setTimeout(() => ac.abort(), 30000);
+          try {
+            await ndef.write(
+              { records: [{ recordType: 'text', encoding: 'utf-8', lang: 'zh', data: payloadStr }] },
+              { overwrite: true, signal: ac.signal }
+            );
+            clearTimeout(timer);
+            this.opAbortController = null; this.reader = null; this.isBusy = false; this._lastOpEndedAt = Date.now();
+            this.sound.beepWriteVerified();
+            return { written: true, name: targetName, idNumber: targetId, bib: targetBib, raw: payloadStr };
+          } catch (err) {
+            clearTimeout(timer);
+            this.opAbortController = null; this.reader = null; this.isBusy = false; this._lastOpEndedAt = Date.now();
+            lastErr = err;
+            const retryable = err && (err.name === 'IOError' || err.name === 'NetworkError' || err.name === 'InvalidStateError');
+            if (attempt < maxRetries && retryable) {
+              await new Promise((r) => setTimeout(r, 450));
+              continue;
+            }
+            const translated = new Error(translateError(err));
+            translated.originalName = err?.name || '';
+            throw translated;
+          }
+        }
+        const translated = new Error(translateError(lastErr));
+        translated.originalName = lastErr?.name || '';
+        throw translated;
       }
       async readSingleTag(onStep, timeoutMs = 25000) {
         const diag = this.getDiagnostics();
         if (!diag.supported) throw new Error(diag.statusMessage);
         this.stopScanning();
         this.cancelActiveOperation();
+        await this._waitSettle(200);
         const ac = new AbortController();
         this.opAbortController = ac;
         this.isBusy = true;
@@ -4561,10 +5071,14 @@
         this.reader = ndef;
         return new Promise((resolve, reject) => {
           const timer = setTimeout(() => { cleanup(); reject(new Error('等待讀取逾時（25 秒），請重試。')); }, timeoutMs);
-          const cleanup = () => { clearTimeout(timer); if (!ac.signal.aborted) ac.abort(); this.opAbortController = null; this.reader = null; this.isBusy = false; };
-          ac.signal.addEventListener('abort', () => { clearTimeout(timer); this.isBusy = false; });
+          const cleanup = () => {
+            clearTimeout(timer);
+            if (!ac.signal.aborted) { try { ac.abort(); } catch (_) {} }
+            this.opAbortController = null; this.reader = null; this.isBusy = false; this._lastOpEndedAt = Date.now();
+          };
+          ac.signal.addEventListener('abort', () => { clearTimeout(timer); this.isBusy = false; this._lastOpEndedAt = Date.now(); });
           ndef.addEventListener('reading', (event) => {
-            const uid = String(event.serialNumber || '').trim().toUpperCase();
+            const uid = normalizeChipUid(event.serialNumber);
             const parsed = this.decodeNdefMessage(event.message);
             const recordTypes = ((event.message && event.message.records) || []).map((r) => r.recordType);
             cleanup();
@@ -4579,14 +5093,49 @@
           ndef.scan({ signal: ac.signal }).catch((err) => { cleanup(); reject(new Error(translateError(err))); });
         });
       }
-      async mockWriteChip({ name, idNumber }, { onStep } = {}) {
+      async writeAndVerifyChip({ name, idNumber, bib }, { onStep, verifyTimeoutMs = 15000 } = {}) {
+        const res = await this.writeChip({ name, idNumber, bib }, { onStep });
+        if (onStep) onStep('✅ NDEF 寫入完成！請稍微移開晶片 0.5 秒後「再次貼靠」完成回讀驗證與真實 UID 綁定…');
+        await new Promise((r) => setTimeout(r, 450));
+        try {
+          const readBack = await this.readSingleTag(onStep, verifyTimeoutMs);
+          const expId = String(idNumber || '').trim().toUpperCase();
+          const expBib = String(bib || '').trim().toUpperCase();
+          const gotId = String(readBack.parsed?.idNumber || '').trim().toUpperCase();
+          const gotBib = String(readBack.parsed?.bib || '').trim().toUpperCase();
+          const matched = (expId && gotId === expId) || (!expId && expBib && gotBib === expBib);
+          return {
+            ...res,
+            verified: Boolean(matched),
+            readBack,
+            nfcUid: normalizeChipUid(readBack.nfcUid)
+          };
+        } catch (verifyErr) {
+          return {
+            ...res,
+            verified: false,
+            verifyWarning: verifyErr?.message || '回讀逾時（NDEF 已寫入，稍後可點回讀驗證綁定 UID）',
+            nfcUid: ''
+          };
+        }
+      }
+      async mockWriteChip({ name, idNumber, bib }, { onStep } = {}) {
         const targetId = String(idNumber || '').trim().toUpperCase();
         const targetName = String(name || '').trim();
-        const payloadStr = this.encodeChipPayload({ name: targetName, idNumber: targetId });
-        if (onStep) onStep(`[模擬] 寫入中：${maskNdefPayload(payloadStr)}…`);
-        await new Promise((r) => setTimeout(r, 220));
+        const targetBib = String(bib || '').trim().toUpperCase();
+        const payloadStr = this.encodeChipPayload({ name: targetName, idNumber: targetId, bib: targetBib });
+        if (onStep) onStep(`[模擬] 寫入並回讀驗證中：${maskNdefPayload(payloadStr)}…`);
+        await new Promise((r) => setTimeout(r, 200));
         this.sound.beepWriteVerified();
-        return { written: true, verified: true, nfcUid: '04:' + Math.random().toString(16).slice(2, 4).toUpperCase() + ':' + Math.random().toString(16).slice(2, 4).toUpperCase() + ':88', name: targetName, idNumber: targetId, raw: payloadStr };
+        return {
+          written: true,
+          verified: true,
+          nfcUid: '04:' + Math.random().toString(16).slice(2, 4).toUpperCase() + ':' + Math.random().toString(16).slice(2, 4).toUpperCase() + ':88',
+          name: targetName,
+          idNumber: targetId,
+          bib: targetBib,
+          raw: payloadStr
+        };
       }
     }
 
@@ -4605,11 +5154,14 @@
     isValidRunnerName,
     DEFAULT_GAS_URL,
     PAYUNi_FEATURE_ENABLED,
+    isPlaceholderChipUid,
+    normalizeChipUid,
+    findChipUidOwner,
     NFC: TurNFC,
     onLogoReady,
     pad2, formatDateTime, parseDateTime, formatDuration, formatPace, escapeHtml, maskIdCard, maskPhone, maskNdefPayload,
     formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername,
-    COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
+    COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
     getBannerStyle, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,

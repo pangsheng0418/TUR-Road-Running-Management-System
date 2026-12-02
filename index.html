@@ -1214,6 +1214,17 @@
           <label class="font-bold">活動名稱 *</label>
           <input id="newEvNameZh" required placeholder="例：2026 TUR 冬季 100K 挑戰賽" class="w-full px-3 py-2 border rounded-lg mt-0.5" />
         </div>
+        <div class="sm:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-1">
+            <label class="font-bold">英文名稱（DUV 用）</label>
+            <div class="flex items-center gap-1">
+              <button type="button" id="btnNewEvLocalEn" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10px]">✨ 辭典翻譯</button>
+              <button type="button" id="btnNewEvCloudEn" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px]">🌐 雲端精準翻譯</button>
+            </div>
+          </div>
+          <input id="newEvNameEn" placeholder="輸入中文自動翻譯（停頓自動雲端精準翻譯）" class="w-full px-3 py-1.5 border rounded-lg mt-0.5" />
+          <div id="newEvNameEnHint" class="text-[10px] text-slate-500 mt-0.5"></div>
+        </div>
         <div>
           <label class="font-bold text-slate-800">📅 報名開始時間（年/月/日）*</label>
           <input id="newEvRegStart" type="date" required value="2026-12-01" class="w-full px-3 py-2 border rounded-lg mt-0.5 mono font-bold" />

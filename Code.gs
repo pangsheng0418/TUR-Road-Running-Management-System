@@ -638,11 +638,27 @@ function doGet(e) {
   try {
     const action = params.action || 'health';
     if (action === 'health') {
-      return apiResponse({ ok: true, version: 'v3.0', service: 'TUR Governance GAS API', serverTime: formatNow() }, callback);
+      return apiResponse({
+        ok: true,
+        version: 'v3.2',
+        service: 'TUR Governance GAS API',
+        historyVersion: getHistoryVersion(),
+        features: ['incrementalHistory', 'chunkedCache', 'translateText'],
+        serverTime: formatNow()
+      }, callback);
     }
     if (action === 'getBootstrapData') {
       const noCache = String(params.nocache || '') === '1';
-      return apiResponse(handleGetBootstrapData(params.eventId || '', noCache), callback);
+      const clientHistoryVer = String(params.historyVer || '').trim();
+      const skipHistory = String(params.skipHistory || '') === '1';
+      return apiResponse(handleGetBootstrapData(params.eventId || '', noCache, clientHistoryVer, skipHistory), callback);
+    }
+    if (action === 'getHistoryData') {
+      const noCache = String(params.nocache || '') === '1';
+      return apiResponse(handleGetHistoryData(noCache), callback);
+    }
+    if (action === 'translateText') {
+      return apiResponse(handleTranslateText(params.text || '', params.from || 'zh-TW', params.to || 'en'), callback);
     }
     if (action === 'publicLookup') {
       return apiResponse(handlePublicLookup(params.eventId || '', params.query || ''), callback);
@@ -722,7 +738,19 @@ function doPost(e) {
       default:
         return jsonResponse(result);
     }
-    if (result && result.ok) invalidateReadCache();
+    if (result && result.ok) {
+      invalidateReadCache();
+      if (
+        action === 'batchImportHistory' ||
+        action === 'saveHistory' ||
+        action === 'deleteHistoryEvent' ||
+        action === 'clearTestSuiteData' ||
+        action === 'resetCleanPlatform' ||
+        (action === 'adminBatchUpdateSheet' && String(payload.sheetName || '').trim() === 'HistoryResults')
+      ) {
+        bumpHistoryVersion();
+      }
+    }
     return jsonResponse(result);
   } catch (err) {
     return jsonResponse({ ok: false, error: err.message || String(err) });
@@ -732,7 +760,7 @@ function doPost(e) {
 }
 
 /* ============================================================================
- * 4. 伺服器端讀取快取（CacheService 20 秒加速，任何寫入自動失效確保零髒資料）
+ * 4. 伺服器端讀取快取（支援分塊快取 + 歷屆資料版本戳增量同步，寫入自動失效）
  * ============================================================================ */
 
 function getCacheVersion() {
@@ -741,18 +769,78 @@ function getCacheVersion() {
   } catch (_) { return '1'; }
 }
 
+function getHistoryVersion() {
+  try {
+    const cache = CacheService.getScriptCache();
+    const cached = cache.get('TUR_HIS_VER');
+    if (cached) return cached;
+    const props = PropertiesService.getScriptProperties();
+    let ver = props.getProperty('TUR_HIS_VER');
+    if (!ver) {
+      ver = '1';
+      props.setProperty('TUR_HIS_VER', ver);
+    }
+    cache.put('TUR_HIS_VER', ver, 21600);
+    return ver;
+  } catch (_) { return '1'; }
+}
+
+function bumpHistoryVersion() {
+  try {
+    const next = String(Date.now());
+    PropertiesService.getScriptProperties().setProperty('TUR_HIS_VER', next);
+    CacheService.getScriptCache().put('TUR_HIS_VER', next, 21600);
+    return next;
+  } catch (_) { return String(Date.now()); }
+}
+
 function getReadCache(key) {
   try {
-    const raw = CacheService.getScriptCache().get('TUR_V' + getCacheVersion() + '_' + key);
+    const cache = CacheService.getScriptCache();
+    const prefix = 'TUR_V' + getCacheVersion() + '_' + key;
+    const metaRaw = cache.get(prefix + '__META');
+    if (metaRaw) {
+      const meta = JSON.parse(metaRaw);
+      const count = Number(meta && meta.chunks) || 0;
+      if (count > 0 && count <= 12) {
+        const keys = [];
+        for (let i = 0; i < count; i++) keys.push(prefix + '__C' + i);
+        const batch = cache.getAll(keys);
+        let joined = '';
+        for (let i = 0; i < count; i++) {
+          const part = batch[keys[i]];
+          if (typeof part !== 'string') return null;
+          joined += part;
+        }
+        return JSON.parse(joined);
+      }
+      return null;
+    }
+    const raw = cache.get(prefix);
     return raw ? JSON.parse(raw) : null;
   } catch (_) { return null; }
 }
 
 function setReadCache(key, obj, ttlSec) {
   try {
+    const cache = CacheService.getScriptCache();
+    const prefix = 'TUR_V' + getCacheVersion() + '_' + key;
     const raw = JSON.stringify(obj);
-    if (raw.length < 90000) {
-      CacheService.getScriptCache().put('TUR_V' + getCacheVersion() + '_' + key, raw, ttlSec || 20);
+    const ttl = ttlSec || 30;
+    if (raw.length < 85000) {
+      cache.put(prefix, raw, ttl);
+      return;
+    }
+    // 分塊快取：支援最大 ~960KB 核心資料，徹底解決超過 90KB 快取命中率 0% 問題
+    const chunkSize = 80000;
+    const chunks = Math.ceil(raw.length / chunkSize);
+    if (chunks <= 12) {
+      const payloadMap = {};
+      for (let i = 0; i < chunks; i++) {
+        payloadMap[prefix + '__C' + i] = raw.slice(i * chunkSize, (i + 1) * chunkSize);
+      }
+      payloadMap[prefix + '__META'] = JSON.stringify({ chunks: chunks });
+      cache.putAll(payloadMap, ttl);
     }
   } catch (_) {}
 }
@@ -765,11 +853,15 @@ function invalidateReadCache() {
 }
 
 /* ============================================================================
- * 5. GET 讀取接口：getBootstrapData / publicLookup
+ * 5. GET 讀取接口：getBootstrapData（支援歷屆版本戳跳過）/ getHistoryData / publicLookup
  * ============================================================================ */
 
-function handleGetBootstrapData(eventId, noCache) {
-  const cacheKey = 'BOOT_' + (eventId || 'ALL');
+function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory) {
+  const serverHistoryVer = getHistoryVersion();
+  const shouldSkipHistory = Boolean(
+    skipHistory || (clientHistoryVer && String(clientHistoryVer) === String(serverHistoryVer))
+  );
+  const cacheKey = 'BOOT_' + (eventId || 'ALL') + (shouldSkipHistory ? '_CORE' : '_FULL');
   if (!noCache) {
     const cached = getReadCache(cacheKey);
     if (cached) return cached;
@@ -780,7 +872,7 @@ function handleGetBootstrapData(eventId, noCache) {
   let stations = readSheetAsObjects('Stations', 'stationId');
   let participants = readSheetAsObjects('Participants', 'participantId');
   let timingLogs = readSheetAsObjects('TimingLogs', 'logId');
-  const historyResults = readSheetAsObjects('HistoryResults', 'historyId');
+  const historyResults = shouldSkipHistory ? [] : readSheetAsObjects('HistoryResults', 'historyId');
   const members = readSheetAsObjects('Members', 'memberId');
   const users = readSheetAsObjects('Users', 'username');
   const globalConfig = readSheetAsObjects('GlobalConfig', 'configKey');
@@ -795,6 +887,8 @@ function handleGetBootstrapData(eventId, noCache) {
 
   const res = {
     ok: true,
+    historySkipped: shouldSkipHistory,
+    historyVersion: serverHistoryVer,
     data: {
       events: events,
       categories: categories,
@@ -808,8 +902,158 @@ function handleGetBootstrapData(eventId, noCache) {
     },
     serverTime: formatNow()
   };
-  setReadCache(cacheKey, res, 20);
+  setReadCache(cacheKey, res, shouldSkipHistory ? 30 : 20);
   return res;
+}
+
+function handleGetHistoryData(noCache) {
+  const serverHistoryVer = getHistoryVersion();
+  const cacheKey = 'HIS_V' + serverHistoryVer;
+  if (!noCache) {
+    const cached = getReadCache(cacheKey);
+    if (cached) return cached;
+  }
+  const historyResults = readSheetAsObjects('HistoryResults', 'historyId');
+  const res = {
+    ok: true,
+    historyVersion: serverHistoryVer,
+    count: historyResults.length,
+    historyResults: historyResults,
+    serverTime: formatNow()
+  };
+  setReadCache(cacheKey, res, 60);
+  return res;
+}
+
+/* ============================================================================
+ * 5B. 免費 Google LanguageApp 活動名稱中翻英接口（含台灣超馬專名保護＋6小時快取）
+ * ============================================================================ */
+
+function formatOrdinalEnServer(n) {
+  const num = Number(n);
+  if (!num || num < 1) return '';
+  const mod100 = num % 100;
+  if (mod100 >= 11 && mod100 <= 13) return num + 'th';
+  const mod10 = num % 10;
+  if (mod10 === 1) return num + 'st';
+  if (mod10 === 2) return num + 'nd';
+  if (mod10 === 3) return num + 'rd';
+  return num + 'th';
+}
+
+function handleTranslateText(rawText, fromLang, toLang) {
+  const srcText = String(rawText || '').trim();
+  if (!srcText) return { ok: true, text: '', engine: 'empty' };
+  const srcLang = String(fromLang || 'zh-TW').trim() || 'zh-TW';
+  const dstLang = String(toLang || 'en').trim() || 'en';
+  const cacheKey = 'TR_' + srcLang + '_' + dstLang + '_' + srcText.slice(0, 120);
+  try {
+    const cached = CacheService.getScriptCache().get(cacheKey);
+    if (cached) return { ok: true, text: cached, cached: true, engine: 'google_cloud' };
+  } catch (_) {}
+
+  // 若本身已完全無中文字，直接清理空白回傳
+  if (!/[\u4e00-\u9fff]/.test(srcText)) {
+    const clean = srcText.replace(/\s+/g, ' ').trim();
+    return { ok: true, text: clean, engine: 'passthrough' };
+  }
+
+  // 超馬專有名詞與易誤譯台灣地標預保護表（避免機翻成 Grandpa's Shop / Eight Hundred Heroes 等）
+  const protectedTerms = [
+    ['台灣超級馬拉松運動協會', 'TUR'],
+    ['台灣超馬協會', 'TUR'],
+    ['臺灣超馬協會', 'TUR'],
+    ['超級馬拉松', 'Ultra Marathon'],
+    ['繞圈計時賽', 'Lap Timed Race'],
+    ['越野挑戰賽', 'Trail Challenge'],
+    ['阿公店水庫', 'Agongdian Reservoir'],
+    ['曾文水庫', 'Zengwen Reservoir'],
+    ['石門水庫', 'Shimen Reservoir'],
+    ['冬山河', 'Dongshan River'],
+    ['阿公店', 'Agongdian'],
+    ['中寮山', 'Zhongliaoshan'],
+    ['八百壯士', '800 Warriors'],
+    ['太魯閣', 'Taroko'],
+    ['陽明山', 'Yangmingshan'],
+    ['日月潭', 'Sun Moon Lake'],
+    ['合歡山', 'Hehuanshan'],
+    ['大鵬灣', 'Dapeng Bay'],
+    ['鯉魚潭', 'Liyu Lake'],
+    ['七星潭', 'Qixingtan'],
+    ['澄清湖', 'Chengcing Lake'],
+    ['梅花湖', 'Meihua Lake'],
+    ['伯朗大道', 'Brown Boulevard'],
+    ['繞圈賽', 'Lap Ultra'],
+    ['超馬賽', 'Ultra Marathon'],
+    ['超馬', 'Ultra Marathon'],
+    ['全馬', 'Full Marathon'],
+    ['半馬', 'Half Marathon'],
+    ['百K', '100K'],
+    ['百k', '100K'],
+    ['跑管家', 'TUR']
+  ];
+
+  let pre = srcText;
+  // 轉換「第10屆」→ 10th
+  pre = pre.replace(/第\s*(\d{1,3})\s*屆/g, function (_, d) { return ' ' + formatOrdinalEnServer(d) + ' '; });
+  // 保護專有名詞為占位記號
+  const tokenMap = [];
+  protectedTerms.forEach(function (pair, idx) {
+    if (pre.indexOf(pair[0]) >= 0) {
+      const marker = 'TURTERM' + idx + 'Z';
+      pre = pre.split(pair[0]).join(' ' + marker + ' ');
+      tokenMap.push({ marker: marker, value: pair[1] });
+    }
+  });
+
+  let translated = '';
+  try {
+    translated = LanguageApp.translate(pre, srcLang, dstLang);
+  } catch (err) {
+    return { ok: false, error: 'Google 翻譯服務暫時無法使用：' + (err.message || String(err)) };
+  }
+
+  let out = String(translated || '');
+  tokenMap.forEach(function (it) {
+    const re = new RegExp(it.marker, 'gi');
+    out = out.replace(re, it.value);
+  });
+
+  // 賽事單位與標點正規化（符合 DUV 國際格式）
+  out = out
+    .replace(/[（【「『]/g, ' (')
+    .replace(/[）】」』]/g, ') ')
+    .replace(/[・‧、，。]/g, ' ')
+    .replace(/(\d+)\s*[Kk]\b/g, '$1K')
+    .replace(/(\d+)\s*(?:hours?|hrs?)\b/gi, '$1H')
+    .replace(/\bUltra\s+Marathon\s+Race\b/gi, 'Ultra Marathon')
+    .replace(/\bUltra\s+Marathon\s+Marathon\b/gi, 'Ultra Marathon')
+    .replace(/\bMarathon\s+Marathon\b/gi, 'Marathon')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // 智慧 Title Case（保留縮寫與數字單位大寫，介系詞小寫）
+  const minorWords = { of: 1, the: 1, in: 1, at: 1, on: 1, and: 1, for: 1, to: 1, by: 1 };
+  const words = out.split(' ');
+  out = words.map(function (w, idx) {
+    if (!w) return '';
+    if (/^(TUR|DUV|IAU|AIMS|TW|TWN|\d+(K|KM|H|M|ST|ND|RD|TH))$/i.test(w)) {
+      if (/^\d+(st|nd|rd|th)$/i.test(w)) return w.toLowerCase();
+      return w.toUpperCase();
+    }
+    const low = w.toLowerCase();
+    if (idx > 0 && minorWords[low]) return low;
+    if (/^[A-Z0-9-]{2,6}$/.test(w)) return w;
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).join(' ').replace(/\s+/g, ' ').trim();
+
+  try {
+    if (out && out.length < 500) {
+      CacheService.getScriptCache().put(cacheKey, out, 21600);
+    }
+  } catch (_) {}
+
+  return { ok: true, text: out, engine: 'google_cloud' };
 }
 
 function handlePublicLookup(eventId, query) {

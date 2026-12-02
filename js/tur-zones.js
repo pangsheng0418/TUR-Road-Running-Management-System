@@ -917,8 +917,15 @@
               <input id="z1NameZh" value="${C.escapeHtml(ev.nameZh)}" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" />
             </div>
             <div class="col-span-2">
-              <label class="font-bold">英文名稱（DUV 用）</label>
-              <input id="z1NameEn" value="${C.escapeHtml(ev.nameEn)}" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" />
+              <div class="flex flex-wrap items-center justify-between gap-1">
+                <label class="font-bold">英文名稱（DUV 用）</label>
+                <div class="flex items-center gap-1">
+                  <button type="button" id="btnZ1LocalEn" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10px]">✨ 辭典翻譯</button>
+                  <button type="button" id="btnZ1CloudEn" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px]">🌐 雲端精準翻譯</button>
+                </div>
+              </div>
+              <input id="z1NameEn" value="${C.escapeHtml(ev.nameEn)}" placeholder="輸入中文自動翻譯，或點上方按鈕精準翻譯" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" />
+              <div id="z1NameEnHint" class="text-[10px] text-slate-500 mt-0.5"></div>
             </div>
             <div class="col-span-2 space-y-1">
               <label class="font-bold block">賽制類型</label>
@@ -1308,7 +1315,12 @@
       };
     }
 
-    $('#z1NameZh').oninput = (e) => { $('#z1NameEn').value = C.zhToEnEventName(e.target.value); };
+    C.attachSmartEventNameTranslator($('#z1NameZh'), $('#z1NameEn'), {
+      statusEl: $('#z1NameEnHint'),
+      localBtn: $('#btnZ1LocalEn'),
+      cloudBtn: $('#btnZ1CloudEn'),
+      getCloudCfg: () => ({ gasUrl: App.State.gasUrl, syncMode: App.State.syncMode })
+    });
     $$('[data-z1-racetype]').forEach((b) => {
       b.onclick = () => {
         ev.raceType = b.dataset.z1Racetype;
@@ -2814,33 +2826,74 @@
    * 完整比照「路跑晶片計時系統」運作流程
    * -------------------------------------------------------------------------- */
   const adminScanDebounceMap = new Map();
+  let z1ChipRefreshTimer = null;
+  function scheduleZ1ChipRefresh(App, ev) {
+    if (z1ChipRefreshTimer) clearTimeout(z1ChipRefreshTimer);
+    z1ChipRefreshTimer = setTimeout(() => {
+      z1ChipRefreshTimer = null;
+      if (App.State.activeView === 'zone1' && App.State.z1ActiveTab === 'chip') {
+        renderZ1StageGateBar(App, ev);
+        renderZ1ChipControl(App, ev);
+      }
+    }, 1000);
+  }
 
   async function adminSenseRunner(App, ev, stCodeRaw, tokenRaw, source = 'manual', opts = {}) {
     const stCode = String(stCodeRaw || '').trim().toUpperCase();
-    const token = String(tokenRaw || '').trim().toUpperCase();
-    if (!ev || !stCode || !token) return { ok: false, level: 'warn', msg: '請輸入或感應有效資料' };
+    if (!ev || !stCode || !tokenRaw) return { ok: false, level: 'warn', msg: '請輸入或感應有效資料' };
     if (ev.status === 'finished') {
       C.NFC.sound.beepError();
       return { ok: false, level: 'error', msg: '🔒 本活動已結案鎖定，禁止寫入感應紀錄' };
     }
 
-    const evParts = App.State.participants.filter((p) => p.eventId === ev.eventId);
-    const idFromPipe = token.includes('|') ? token.split('|')[1]?.trim().toUpperCase() : '';
-    let runner = idFromPipe ? evParts.find((p) => String(p.idCard || '').toUpperCase() === idFromPipe) : null;
-    if (!runner) {
-      runner = evParts.find((p) =>
-        String(p.bibNumber || '').toUpperCase() === token ||
-        String(p.chipUid || '').toUpperCase() === token ||
-        String(p.idCard || '').toUpperCase() === token
-      );
+    const evParts = App.State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus || '').toUpperCase() !== 'CANCELLED');
+    let candId = '', candUid = '', candBib = '', rawStr = '', displayToken = '';
+    if (tokenRaw && typeof tokenRaw === 'object') {
+      candId = String(tokenRaw.idNumber || '').trim().toUpperCase();
+      candUid = C.normalizeChipUid(tokenRaw.nfcUid);
+      candBib = String(tokenRaw.bib || '').trim().toUpperCase();
+      rawStr = String(tokenRaw.raw || '').trim().toUpperCase();
+      displayToken = candBib || candUid || (tokenRaw.name ? `${tokenRaw.name}|${C.maskIdCard(candId)}` : candId) || rawStr;
+    } else {
+      rawStr = String(tokenRaw || '').trim().toUpperCase();
+      displayToken = rawStr;
+      if (rawStr.includes('|')) {
+        const parts = rawStr.split('|').map((s) => s.trim());
+        const second = parts[1] || '';
+        if (second.startsWith('BIB:')) candBib = second.slice(4).trim();
+        else if (parts.length >= 3) { candBib = parts[0]; candId = parts[2]; }
+        else candId = second;
+      } else if (rawStr.startsWith('BIB:')) {
+        candBib = rawStr.slice(4).trim();
+      } else {
+        candBib = rawStr;
+        candUid = C.normalizeChipUid(rawStr);
+        candId = rawStr;
+      }
     }
+    if (!candId && !candUid && !candBib && !rawStr) return { ok: false, level: 'warn', msg: '請輸入或感應有效資料' };
+
+    // 三段級聯比對：① 身分證字號 → ② 實體晶片 UID（忽略假字串）→ ③ 號碼布
+    let runner = null;
+    if (candId) runner = evParts.find((p) => String(p.idCard || '').trim().toUpperCase() === candId) || null;
+    if (!runner && candUid) runner = evParts.find((p) => C.normalizeChipUid(p.chipUid) === candUid) || null;
+    if (!runner && candBib) runner = evParts.find((p) => String(p.bibNumber || '').trim().toUpperCase() === candBib) || null;
+    if (!runner && rawStr) {
+      const normRawUid = C.normalizeChipUid(rawStr);
+      runner = evParts.find((p) =>
+        String(p.bibNumber || '').trim().toUpperCase() === rawStr ||
+        (normRawUid && C.normalizeChipUid(p.chipUid) === normRawUid) ||
+        String(p.idCard || '').trim().toUpperCase() === rawStr
+      ) || null;
+    }
+
     if (!runner || String(runner.payStatus || '').toUpperCase() !== 'PAID' || !runner.bibNumber) {
       C.NFC.sound.beepError();
-      return { ok: false, level: 'error', msg: `🚫 攔截：查無本場已繳費且配號選手（${token}）` };
+      return { ok: false, level: 'error', msg: `🚫 攔截：查無本場已繳費且配號選手（${displayToken || '-'}）` };
     }
 
     const cat = App.State.categories.find((c) => c.catId === runner.catId) || null;
-    const effStart = (cat && cat.customRaceStart) || ev.raceStart || '';
+    const effStart = C.getEffectiveParticipantRaceStart(ev, runner, App.State.categories) || '';
     if (stCode !== 'CHECKIN' && !effStart) {
       C.NFC.sound.beepError();
       return { ok: false, level: 'error', msg: `🔒 尚未鳴槍開跑，請先於「起跑與站點」設定起跑時間` };
@@ -2872,16 +2925,16 @@
     }
 
     const nowMs = Date.now();
-    if (!opts.bypassDebounce && source === 'nfc' && stCode !== 'CHECKIN') {
+    const dKey = `${ev.eventId}::${stCode}::${bibU}`;
+    const needDebounce = !opts.bypassDebounce && !opts.customTime && source === 'nfc' && stCode !== 'CHECKIN';
+    if (needDebounce) {
       const cdMs = Math.max(1, Number(ev.debounceSeconds || 15)) * 1000;
-      const dKey = `${ev.eventId}::${stCode}::${bibU}`;
       const lastMs = adminScanDebounceMap.get(dKey) || 0;
       if (nowMs - lastMs < cdMs) {
         const waitSec = Math.ceil((cdMs - (nowMs - lastMs)) / 1000);
         C.NFC.sound.beepWarning();
         return { ok: false, level: 'warn', duplicate: true, runner, msg: `⚠️ 防連點略過：${runner.bibNumber} ${runner.name} 剛感應過（剩 ${waitSec} 秒）` };
       }
-      adminScanDebounceMap.set(dKey, nowMs);
     }
 
     let senseMs = nowMs;
@@ -2900,6 +2953,7 @@
       }
       senseMs = parsed.getTime();
     }
+    if (needDebounce) adminScanDebounceMap.set(dKey, nowMs);
 
     const timeStr = C.formatDateTime(new Date(senseMs));
     let lapCount = 0;
@@ -2916,7 +2970,8 @@
       lapCount = prevLaps + 1;
       const startDt = C.parseDateTime(effStart);
       if (startDt && cat && Number(cat.timeLimitHours) > 0 && ((senseMs - startDt.getTime()) / 1000) > Number(cat.timeLimitHours) * 3600) {
-        note = note || `逾 ${cat.timeLimitHours}H 限時（留存超時圈）`;
+        isValid = false;
+        note = note || `⚠️ 逾 ${cat.timeLimitHours}H 限時（留存超時無效圈）`;
       } else {
         const lapKm = Number(ev.lapDistanceKm || cat?.distanceKm || 1.0);
         note = note || `第 ${lapCount} 圈（累計 ${(lapCount * lapKm).toFixed(2)} km）`;
@@ -2958,11 +3013,12 @@
     App.State.timingLogs.push(log);
     await C.TurDB.put('timingLogs', log);
     await App.enqueueSync('addTimingLog', log, false);
-    C.NFC.sound.beepSuccess();
+    if (isValid) C.NFC.sound.beepSuccess();
+    else C.NFC.sound.beepWarning();
 
     return {
-      ok: true, level: 'success', runner, log,
-      msg: `✅ ${runner.bibNumber} ${runner.name} @ ${stCode}（${timeStr.slice(11)}）${note ? ' · ' + note : ''}`
+      ok: true, level: isValid ? 'success' : 'warn', runner, log,
+      msg: `${isValid ? '✅' : '🟡'} ${runner.bibNumber} ${runner.name} @ ${stCode}（${timeStr.slice(11)}）${note ? ' · ' + note : ''}`
     };
   }
 
@@ -2974,7 +3030,7 @@
     App.State.z1ChipSub = sub;
 
     const paid = App.State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() === 'PAID');
-    const chippedCnt = paid.filter((p) => Boolean(p.chipUid)).length;
+    const chippedCnt = paid.filter((p) => Boolean(C.normalizeChipUid(p.chipUid) || p.chipWrittenAt)).length;
     const checkedCnt = paid.filter((p) => p.checkinStatus === 'checked_in').length;
     const lbRows = C.computeLeaderboard({
       event: ev, categories: App.State.categories, stations: App.State.stations,
@@ -3174,8 +3230,27 @@
         <div class="text-slate-600">已報名場次：${C.escapeHtml(joined.join('、') || ev.nameZh)} ｜ 本場通過：${logs.length ? logs.map((l) => `${l.stationCode}(${String(l.sensedTime).slice(11)})`).join(' → ') : '尚無紀錄'}</div>`;
     };
 
-    const saveRunnerChip = async (runner, uidVal) => {
-      if (uidVal) runner.chipUid = uidVal;
+    const saveRunnerChip = async (runner, rawUidVal, { markWritten = false } = {}) => {
+      const cleanUid = C.normalizeChipUid(rawUidVal);
+      if (cleanUid) {
+        const owner = C.findChipUidOwner(App.State.participants, ev.eventId, cleanUid, runner.participantId);
+        if (owner) {
+          C.NFC.sound.beepWarning();
+          const okOverride = confirm(
+            `⚠️ 重複綁卡防呆警示！\n\n晶片 UID「${cleanUid}」目前已被綁定給本場次另一位選手：\n` +
+            `• 原持卡選手：${owner.bibNumber || '未配號'} ${owner.name}\n\n` +
+            `是否解除原選手的 UID 綁定，改綁給「${runner.bibNumber} ${runner.name}」？`
+          );
+          if (!okOverride) return { saved: false, cancelled: true };
+          owner.chipUid = '';
+          await C.TurDB.put('participants', owner);
+          await App.enqueueSync('updateParticipant', { participantId: owner.participantId, chipUid: '' });
+        }
+        runner.chipUid = cleanUid;
+      } else if (C.isPlaceholderChipUid(runner.chipUid)) {
+        runner.chipUid = '';
+      }
+      if (markWritten) runner.chipWrittenAt = C.formatDateTime();
       const shouldAutoChk = App.State.z1ChipAutoCheckin !== false;
       if (shouldAutoChk && runner.checkinStatus !== 'checked_in') {
         runner.checkinStatus = 'checked_in';
@@ -3197,6 +3272,7 @@
       z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
       App.rebuildIndices(ev.eventId);
       renderZ1StageGateBar(App, ev);
+      return { saved: true, cleanUid: runner.chipUid };
     };
 
     $('#z1ChipSearch').oninput = (e) => {
@@ -3220,17 +3296,26 @@
       if (!selRunner) return App.toast('請先帶入選手', 'warn');
       if (!selRunner.bibNumber) return App.toast('請先於「2. 對帳配號」配發號碼布後再寫卡', 'warn');
       if (ev.status === 'finished') return App.toast('🔒 本活動已結案，禁止寫入晶片', 'error');
-      setVerifyBox('working', isSim ? '🧪 模擬寫入晶片中…' : '📡 等待貼近 NFC 晶片寫入…', `對象：${selRunner.bibNumber} ${selRunner.name}`, { showCancel: !isSim });
+      if (C.NFC.isBusy && !isSim) return App.toast('⏳ NFC 正在等待感應貼靠中，請先完成或點取消', 'warn');
+      setVerifyBox('working', isSim ? '🧪 模擬寫入晶片中…' : '📡 等待貼近 NFC 晶片寫入（含自動回讀驗證）…', `對象：${selRunner.bibNumber} ${selRunner.name}`, { showCancel: !isSim });
       try {
         const res = isSim
-          ? await C.NFC.mockWriteChip({ name: selRunner.name, idNumber: selRunner.idCard }, { onStep: (s) => setVerifyBox('working', '🧪 模擬寫卡…', s) })
-          : await C.NFC.writeChip({ name: selRunner.name, idNumber: selRunner.idCard }, { onStep: (s) => setVerifyBox('working', '📡 請貼緊手機背面感應區…', s, { showCancel: true }) });
-        await saveRunnerChip(selRunner, res.nfcUid || selRunner.chipUid || 'NDEF-WRITTEN');
+          ? await C.NFC.mockWriteChip({ name: selRunner.name, idNumber: selRunner.idCard, bib: selRunner.bibNumber }, { onStep: (s) => setVerifyBox('working', '🧪 模擬寫卡…', s) })
+          : await C.NFC.writeAndVerifyChip({ name: selRunner.name, idNumber: selRunner.idCard, bib: selRunner.bibNumber }, { onStep: (s) => setVerifyBox('working', '📡 請依提示貼近手機背面感應區…', s, { showCancel: true }) });
+        const saveRes = await saveRunnerChip(selRunner, res.nfcUid || C.normalizeChipUid(selRunner.chipUid), { markWritten: true });
+        if (saveRes.cancelled) {
+          setVerifyBox('error', '⚠️ 已取消覆寫重複晶片 UID', '原持卡選手綁定已保留。');
+          return;
+        }
         renderZ1ChipControl(App, ev);
-        setVerifyBox('success', `✅ 寫入成功（${selRunner.bibNumber} ${selRunner.name}）`,
-          isSim ? `模擬 UID：${selRunner.chipUid}，可直接使用於各站點感應。` : '已寫入 NDEF！建議點下方「立即回讀驗證」核對資料並擷取晶片硬體 UID。',
-          { showVerify: !isSim });
-        App.toast(`✅ 已寫入晶片：${selRunner.bibNumber} ${selRunner.name}`, 'success');
+        const realUid = C.normalizeChipUid(selRunner.chipUid);
+        setVerifyBox('success',
+          `✅ ${res.verified ? '寫入並回讀驗證完成' : 'NDEF 寫入完成'}（${selRunner.bibNumber} ${selRunner.name}）`,
+          isSim
+            ? `模擬 UID：${realUid}，可直接使用於各站點感應。`
+            : (realUid ? `真實硬體 UID：${realUid}（已同步綁定完成）` : '已寫入 NDEF（尚未擷取硬體 UID，未寫假值）。可按「立即回讀驗證」補綁定 UID。'),
+          { showVerify: !isSim && !realUid });
+        App.toast(`✅ 已寫入晶片：${selRunner.bibNumber} ${selRunner.name}${realUid ? ` (UID:${realUid})` : ''}`, 'success');
       } catch (err) {
         C.NFC.sound.beepError();
         setVerifyBox('error', '❌ 晶片寫入失敗', err.message, { showUidFallback: true });
@@ -3240,18 +3325,27 @@
 
     const runVerify = async () => {
       if (!selRunner) return;
-      setVerifyBox('working', '🔍 回讀驗證中：請將剛寫入的晶片貼近背面…', `核對 ${selRunner.name}|${C.maskIdCard(selRunner.idCard)} 並擷取 UID`, { showCancel: true });
+      if (C.NFC.isBusy) return App.toast('⏳ NFC 正忙線中，請先取消再重試', 'warn');
+      setVerifyBox('working', '🔍 回讀驗證中：請將剛寫入的晶片貼近背面…', `核對 ${selRunner.name}|${C.maskIdCard(selRunner.idCard)} 並擷取真實 UID`, { showCancel: true });
       try {
         const tag = await C.NFC.readSingleTag((s) => setVerifyBox('working', '🔍 等待貼卡回讀…', s, { showCancel: true }));
-        const rId = String(tag.parsed?.idNumber || '').toUpperCase();
-        if (!rId || rId !== String(selRunner.idCard || '').toUpperCase()) {
-          throw new Error(`回讀不符！卡片內容「${C.maskNdefPayload(tag.raw) || '空'}」與選手 ${selRunner.name} 不一致`);
+        const rId = String(tag.parsed?.idNumber || '').trim().toUpperCase();
+        const rBib = String(tag.parsed?.bib || '').trim().toUpperCase();
+        const expId = String(selRunner.idCard || '').trim().toUpperCase();
+        const expBib = String(selRunner.bibNumber || '').trim().toUpperCase();
+        const matched = (expId && rId === expId) || (!expId && expBib && rBib === expBib);
+        if (!matched) {
+          throw new Error(`回讀不符！卡片內容「${C.maskNdefPayload(tag.raw) || '空'}」與選手 ${selRunner.bibNumber} ${selRunner.name} 不一致`);
         }
-        await saveRunnerChip(selRunner, tag.nfcUid || selRunner.chipUid || 'NDEF-VERIFIED');
+        const saveRes = await saveRunnerChip(selRunner, tag.nfcUid || C.normalizeChipUid(selRunner.chipUid), { markWritten: true });
+        if (saveRes.cancelled) {
+          setVerifyBox('error', '⚠️ 已取消覆寫重複晶片 UID', '原持卡選手綁定已保留。');
+          return;
+        }
         C.NFC.sound.beepWriteVerified();
         renderZ1ChipControl(App, ev);
-        setVerifyBox('success', `✅ 回讀驗證 100% 一致！（UID: ${tag.nfcUid || '標準 NDEF'}）`, `讀回：${C.maskNdefPayload(tag.raw)}`);
-        App.toast(`✅ 回讀驗證通過！UID=${tag.nfcUid || '-'}`, 'success');
+        setVerifyBox('success', `✅ 回讀驗證 100% 一致！（UID: ${tag.nfcUid || '無硬體 UID，已核對 NDEF'}）`, `讀回：${C.maskNdefPayload(tag.raw)}`);
+        App.toast(`✅ 回讀驗證通過！${tag.nfcUid ? `UID=${tag.nfcUid}` : 'NDEF 一致'}`, 'success');
       } catch (err) {
         C.NFC.sound.beepError();
         setVerifyBox('error', '❌ 回讀驗證失敗', err.message, { showVerify: true, showUidFallback: true });
@@ -3261,11 +3355,16 @@
     const runBindUid = async () => {
       if (!selRunner) return;
       if (!selRunner.bibNumber) return App.toast('請先配發號碼布', 'warn');
+      if (C.NFC.isBusy) return App.toast('⏳ NFC 正忙線中，請先取消再重試', 'warn');
       setVerifyBox('working', '🔗 UID 綁定模式：請貼近唯讀晶片…', '直接擷取晶片硬體 UID 並綁定至此選手（免寫入記憶體）。', { showCancel: true });
       try {
         const tag = await C.NFC.readSingleTag((s) => setVerifyBox('working', '🔗 讀取 UID 中…', s, { showCancel: true }));
         if (!tag.nfcUid) throw new Error('此晶片未回傳硬體 UID');
-        await saveRunnerChip(selRunner, tag.nfcUid);
+        const saveRes = await saveRunnerChip(selRunner, tag.nfcUid);
+        if (saveRes.cancelled) {
+          setVerifyBox('error', '⚠️ 已取消覆寫重複晶片 UID', '原持卡選手綁定已保留。');
+          return;
+        }
         C.NFC.sound.beepWriteVerified();
         renderZ1ChipControl(App, ev);
         setVerifyBox('success', `✅ UID 綁定成功（${tag.nfcUid}）`, `${selRunner.bibNumber} ${selRunner.name} 已完成晶片綁定`);
@@ -3395,14 +3494,12 @@
       }
       try {
         await C.NFC.startScanning(async (tag) => {
-          const token = tag.idNumber ? `${tag.name}|${tag.idNumber}` : (tag.bib || tag.nfcUid);
-          const res = await adminSenseRunner(App, ev, 'CHECKIN', token, 'nfc', { bypassDebounce: true });
-          renderZ1StageGateBar(App, ev);
-          renderZ1ChipControl(App, ev);
+          const res = await adminSenseRunner(App, ev, 'CHECKIN', tag, 'nfc', { bypassDebounce: true });
           showBanner(res);
+          scheduleZ1ChipRefresh(App, ev);
         }, (err) => App.toast(err.message, 'error'));
         renderZ1ChipControl(App, ev);
-        App.toast('📡 已啟動 NFC 報到感應，請選手貼近晶片', 'success');
+        App.toast('📡 已啟動 NFC 報到感應（三段級聯比對＋1.2秒防連觸）', 'success');
       } catch (err) {
         App.toast(err.message, 'warn');
       }
@@ -3993,14 +4090,12 @@
       }
       try {
         await C.NFC.startScanning(async (tag) => {
-          const token = tag.idNumber ? `${tag.name}|${tag.idNumber}` : (tag.bib || tag.nfcUid);
-          const res = await adminSenseRunner(App, ev, flt.senseSt, token, 'nfc');
-          renderZ1StageGateBar(App, ev);
-          renderZ1ChipControl(App, ev);
+          const res = await adminSenseRunner(App, ev, flt.senseSt, tag, 'nfc');
           showSenseBanner(res);
+          scheduleZ1ChipRefresh(App, ev);
         }, (err) => App.toast(err.message, 'error'));
         renderZ1ChipControl(App, ev);
-        App.toast(`📡 已啟動 ${flt.senseSt} 站 NFC 感應`, 'success');
+        App.toast(`📡 已啟動 ${flt.senseSt} 站 NFC 感應（三段級聯比對＋1.2秒防連觸）`, 'success');
       } catch (err) {
         App.toast(err.message, 'warn');
       }
@@ -5129,6 +5224,17 @@
         </div>
         <div class="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm space-y-2">
           <h3 class="font-black text-sm text-emerald-900">🌍 DUV 國際超馬標準格式匯出</h3>
+          <div class="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-1">
+              <label class="font-bold text-[11px] text-slate-700">DUV 英文活動名稱</label>
+              <div class="flex items-center gap-1">
+                <button type="button" id="btnZ2CloudEn" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px]">🌐 雲端翻譯</button>
+                <button type="button" id="btnZ2SaveNameEn" class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px]">💾 儲存</button>
+              </div>
+            </div>
+            <input id="z2DuvNameEn" value="${C.escapeHtml(ev.nameEn || C.zhToEnEventName(ev.nameZh || ''))}" class="w-full px-2 py-1 border rounded bg-white text-[11px] font-semibold" />
+            <div id="z2DuvNameEnHint" class="text-[10px] text-slate-500"></div>
+          </div>
           <div class="flex flex-wrap gap-1.5">
             <button id="btnZ2DuvXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">⬇️ Excel (.xlsx)</button>
             <button id="btnZ2DuvCsv" class="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold">⬇️ CSV (.csv)</button>
@@ -5430,6 +5536,60 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     $('#btnZ2XlsxFull').onclick = () => export3SheetExcel(App, ev, false, hisCtx);
     $('#btnZ2XlsxMask').onclick = () => export3SheetExcel(App, ev, true, hisCtx);
     $('#btnZ2ExportW800').onclick = () => export800WarriorsExcel(App, ev, hisCtx);
+    if ($('#z2DuvNameEn')) {
+      $('#z2DuvNameEn').oninput = (e) => {
+        ev.nameEn = e.target.value.trim();
+        cfg.eventNameEn = ev.nameEn;
+        if (hisCtx?.ev) hisCtx.ev.nameEn = ev.nameEn;
+      };
+    }
+    if ($('#btnZ2CloudEn')) {
+      $('#btnZ2CloudEn').onclick = async () => {
+        const btn = $('#btnZ2CloudEn');
+        const hint = $('#z2DuvNameEnHint');
+        btn.disabled = true; btn.textContent = '⏳ 翻譯中…';
+        if (hint) { hint.className = 'text-[10px] text-sky-600 font-bold'; hint.textContent = '🌐 正在呼叫 Google 雲端翻譯…'; }
+        const res = await C.translateEventNameCloud(ev.nameZh || '', { gasUrl: App.State.gasUrl, syncMode: App.State.syncMode });
+        btn.disabled = false; btn.textContent = '🌐 雲端翻譯';
+        if (res && res.text) {
+          ev.nameEn = res.text;
+          cfg.eventNameEn = res.text;
+          if (hisCtx?.ev) hisCtx.ev.nameEn = res.text;
+          if ($('#z2DuvNameEn')) $('#z2DuvNameEn').value = res.text;
+          redraw();
+          if (hint) {
+            hint.className = res.engine === 'google_cloud' ? 'text-[10px] text-emerald-700 font-bold' : 'text-[10px] text-amber-700';
+            hint.textContent = res.engine === 'google_cloud'
+              ? '✅ 已套用 Google 雲端翻譯（請點「💾 儲存」永久保存）'
+              : (res.untranslated?.length ? `✨ 已套用本機辭典（未收錄：${res.untranslated.join('、')}）` : '✅ 已套用本機超馬大辭典翻譯');
+          }
+        }
+      };
+    }
+    if ($('#btnZ2SaveNameEn')) {
+      $('#btnZ2SaveNameEn').onclick = async () => {
+        const val = String($('#z2DuvNameEn')?.value || '').trim();
+        if (!val) return App.toast('請輸入英文活動名稱', 'warn');
+        ev.nameEn = val;
+        cfg.eventNameEn = val;
+        if (hisCtx?.ev) hisCtx.ev.nameEn = val;
+        if (isHistoryEv) {
+          const cfgKey = `HIS_CERT_CFG::${ev.eventId}`;
+          const rec = { configKey: cfgKey, configValue: JSON.stringify(cfg), description: `歷屆證書與DUV英文名：${ev.nameZh}`, updatedAt: C.formatDateTime() };
+          const idx = (App.State.globalConfig || []).findIndex((g) => g.configKey === cfgKey);
+          if (idx >= 0) App.State.globalConfig[idx] = rec;
+          else App.State.globalConfig.push(rec);
+          App.State._dataRev = (App.State._dataRev || 0) + 1;
+          await C.TurDB.put('globalConfig', rec);
+          await App.enqueueSync('saveGlobalConfig', { items: [rec] });
+        } else {
+          await C.TurDB.put('events', ev);
+          await App.enqueueSync('saveEvent', { event: ev });
+        }
+        redraw();
+        App.toast(`💾 已儲存 DUV 英文名稱：${val}`, 'success');
+      };
+    }
     if ($('#btnZ2DuvXlsx')) $('#btnZ2DuvXlsx').onclick = () => exportDuvExcel(App, ev, hisCtx);
     $('#btnZ2DuvPrev').onclick = () => { $('#z2DuvPre').textContent = buildDuvText(App, ev, '\t', hisCtx); $('#z2DuvBox').classList.remove('hidden'); };
     $('#btnZ2DuvClose').onclick = () => $('#z2DuvBox').classList.add('hidden');
@@ -6406,7 +6566,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           <input id="z4FilterSearch" type="text" value="${C.escapeHtml(z4Filter.q)}" placeholder="🔎 搜尋姓名 / 編號 / 組別 / 活動" class="flex-1 min-w-[170px] px-2.5 py-1.5 border rounded-lg bg-white" />
           <button type="button" id="btnZ4ResetFilter" class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 font-bold text-slate-600">↺ 重設</button>
         </div>
-        <div class="overflow-x-auto max-h-80">
+        <div class="overflow-x-auto max-h-96">
           <table class="w-full text-left">
             <thead class="bg-slate-900 text-white sticky top-0">
               <tr><th class="p-2">活動日期</th><th class="p-2">活動名稱</th><th class="p-2">姓名 / 編號</th><th class="p-2">組別</th><th class="p-2">里程 / 圈數</th><th class="p-2">完賽時間</th><th class="p-2">總 / 組名次</th><th class="p-2">狀態</th><th class="p-2">八百壯士標註</th></tr>
@@ -6414,6 +6574,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <tbody id="z4HistoryTbody" class="divide-y"></tbody>
           </table>
         </div>
+        <div id="z4HistoryPager" class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-600"></div>
       </div>`;
 
     const buildHisSampleRows = () => [
@@ -6422,6 +6583,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       ['2025-11-15', '2025 超馬挑戰邀請賽', '42.195K全馬組', 'M012', '林小美', 'F223456786', '03:58:25', '42.195', '0', '3', '1', '完賽', ''],
       ['2025-11-15', '2025 超馬挑戰邀請賽', '6小時繞圈賽', 'L005', '王志強', 'B123456780', '05:54:10', '56.400', '28', '2', '2', 'FINISH', '']
     ];
+
+    if (!z4Filter.page) z4Filter.page = 1;
+    if (!z4Filter.pageSize) z4Filter.pageSize = 100;
 
     const renderZ4HistoryRows = () => {
       const q = String(z4Filter.q || '').trim().toUpperCase();
@@ -6438,12 +6602,23 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         return true;
       }).sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || '')));
 
+      const pageSize = Math.max(50, Number(z4Filter.pageSize) || 100);
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      if (z4Filter.page > totalPages) z4Filter.page = totalPages;
+      if (z4Filter.page < 1) z4Filter.page = 1;
+      const startIdx = (z4Filter.page - 1) * pageSize;
+      const pageRows = filtered.slice(startIdx, startIdx + pageSize);
+
       const cntEl = $('#z4HistoryCount');
-      if (cntEl) cntEl.textContent = `顯示 ${filtered.length} / ${App.State.historyResults.length} 筆`;
+      if (cntEl) {
+        cntEl.textContent = filtered.length
+          ? `符合 ${filtered.length} / ${App.State.historyResults.length} 筆（本頁顯示第 ${startIdx + 1}–${startIdx + pageRows.length} 筆）`
+          : `符合 0 / ${App.State.historyResults.length} 筆`;
+      }
 
       const tbody = $('#z4HistoryTbody');
       if (!tbody) return;
-      tbody.innerHTML = filtered.map((h) => {
+      tbody.innerHTML = pageRows.map((h) => {
         const okFin = C.isFinishedStatus(h.status);
         const w800On = isHisW800(h);
         const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '-');
@@ -6465,26 +6640,49 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           </tr>`;
       }).join('') || '<tr><td colspan="9" class="p-6 text-center text-slate-400">查無符合交叉篩選條件之歷年紀錄</td></tr>';
 
+      const pager = $('#z4HistoryPager');
+      if (pager) {
+        pager.innerHTML = `
+          <div class="flex items-center gap-1.5">
+            <span>每頁顯示</span>
+            <select id="z4PageSizeSel" class="px-2 py-1 border rounded-lg bg-white font-bold">
+              ${[50, 100, 200].map((n) => `<option value="${n}" ${pageSize === n ? 'selected' : ''}>${n} 筆</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="btnZ4PrevPage" ${z4Filter.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border bg-white hover:bg-slate-100 font-bold disabled:opacity-40">◀ 上一頁</button>
+            <span class="mono font-bold px-2">第 ${z4Filter.page} / ${totalPages} 頁</span>
+            <button type="button" id="btnZ4NextPage" ${z4Filter.page >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border bg-white hover:bg-slate-100 font-bold disabled:opacity-40">下一頁 ▶</button>
+          </div>`;
+        const psSel = $('#z4PageSizeSel');
+        if (psSel) psSel.onchange = (e) => { z4Filter.pageSize = Number(e.target.value) || 100; z4Filter.page = 1; renderZ4HistoryRows(); };
+        const prevBtn = $('#btnZ4PrevPage');
+        if (prevBtn) prevBtn.onclick = () => { if (z4Filter.page > 1) { z4Filter.page--; renderZ4HistoryRows(); } };
+        const nextBtn = $('#btnZ4NextPage');
+        if (nextBtn) nextBtn.onclick = () => { if (z4Filter.page < totalPages) { z4Filter.page++; renderZ4HistoryRows(); } };
+      }
+
       $$('[data-his-saved-w800]').forEach((b) => {
         b.onclick = async () => {
           const h = App.State.historyResults.find((x) => x.historyId === b.dataset.hisSavedW800);
           if (!h) return;
           h.isWarrior800 = !C.resolveHistoryWarrior800(h);
+          App.State._dataRev = (App.State._dataRev || 0) + 1;
           await C.TurDB.put('historyResults', h);
           await App.enqueueSync('saveHistory', { history: h });
-          renderZone4(App);
+          renderZ4HistoryRows();
           App.toast(h.isWarrior800 ? `🏅 已標示「${h.name}」為八百壯士` : `已取消「${h.name}」的八百壯士標示`, 'info');
         };
       });
     };
 
     renderZ4HistoryRows();
-    $('#z4FilterYear').onchange = (e) => { z4Filter.year = e.target.value; z4Filter.eventName = 'all'; renderZone4(App); };
-    $('#z4FilterEvent').onchange = (e) => { z4Filter.eventName = e.target.value; renderZ4HistoryRows(); };
-    $('#z4FilterW800').onchange = (e) => { z4Filter.onlyW800 = e.target.checked; renderZ4HistoryRows(); };
-    C.bindFastInput($('#z4FilterSearch'), (e) => { z4Filter.q = e.target.value; renderZ4HistoryRows(); }, 100);
+    $('#z4FilterYear').onchange = (e) => { z4Filter.year = e.target.value; z4Filter.eventName = 'all'; z4Filter.page = 1; renderZone4(App); };
+    $('#z4FilterEvent').onchange = (e) => { z4Filter.eventName = e.target.value; z4Filter.page = 1; renderZ4HistoryRows(); };
+    $('#z4FilterW800').onchange = (e) => { z4Filter.onlyW800 = e.target.checked; z4Filter.page = 1; renderZ4HistoryRows(); };
+    C.bindFastInput($('#z4FilterSearch'), (e) => { z4Filter.q = e.target.value; z4Filter.page = 1; renderZ4HistoryRows(); }, 150);
     $('#btnZ4ResetFilter').onclick = () => {
-      z4Filter.year = 'all'; z4Filter.eventName = 'all'; z4Filter.onlyW800 = false; z4Filter.q = '';
+      z4Filter.year = 'all'; z4Filter.eventName = 'all'; z4Filter.onlyW800 = false; z4Filter.q = ''; z4Filter.page = 1;
       renderZone4(App);
     };
 
@@ -6606,11 +6804,20 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           clean.isWarrior800 = Boolean(clean.isWarrior800);
           return clean;
         });
-        for (const r of rowsToSave) {
-          App.State.historyResults.push(r);
-          await C.TurDB.put('historyResults', r);
+        // 單一 IndexedDB 批次交易寫入（匯入千筆 < 80ms）
+        App.State.historyResults.push(...rowsToSave);
+        App.State._dataRev = (App.State._dataRev || 0) + 1;
+        await C.TurDB.bulkPut('historyResults', rowsToSave);
+        // 超過 400 筆自動分批入雲端佇列，避免超過 GAS 單次請求大小與逾時上限
+        const CHUNK_SIZE = 400;
+        const totalChunks = Math.ceil(rowsToSave.length / CHUNK_SIZE);
+        for (let i = 0; i < totalChunks; i++) {
+          const chunk = rowsToSave.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+          await App.enqueueSync('batchImportHistory', { rows: chunk });
+          if (totalChunks > 1) {
+            App.toast(`📤 歷屆匯入分批排程中（第 ${i + 1} / ${totalChunks} 批，累計 ${Math.min((i + 1) * CHUNK_SIZE, rowsToSave.length)} / ${rowsToSave.length} 筆）…`, 'info');
+          }
         }
-        await App.enqueueSync('batchImportHistory', { rows: rowsToSave });
         const cnt = rowsToSave.length;
         const finCnt = rowsToSave.filter((r) => C.isFinishedStatus(r.status)).length;
         const wCnt = rowsToSave.filter((r) => r.isWarrior800).length;

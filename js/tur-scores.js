@@ -26,6 +26,8 @@
     hisEvent: 'all',
     hisWarriorOnly: false,
     hisSearch: '',
+    hisPage: 1,
+    hisPageSize: 100,
     warMode: 'year', // 'year' | 'hall'
     warYear: '',
     warHallYear: '',
@@ -140,6 +142,28 @@
     }, 60);
   }
 
+  let _unifiedHisCache = { key: '', rows: null };
+  function getUnifiedHistoryCached(App, data) {
+    const hLen = (data.historyResults || []).length;
+    const tLen = (data.timingLogs || []).length;
+    const pLen = (data.participants || []).length;
+    const eLen = (data.events || []).length;
+    const cLen = (App.State.globalConfig || []).length;
+    const lastH = hLen ? `${data.historyResults[hLen - 1]?.historyId || ''}:${data.historyResults[hLen - 1]?.isWarrior800 ? 1 : 0}` : '';
+    const lastT = tLen ? (data.timingLogs[tLen - 1]?.logId || '') : '';
+    const cacheKey = `${App.State._dataRev || 0}|${hLen}|${eLen}|${pLen}|${tLen}|${cLen}|${lastH}|${lastT}`;
+    if (_unifiedHisCache.key === cacheKey && Array.isArray(_unifiedHisCache.rows)) {
+      return _unifiedHisCache.rows;
+    }
+    const rows = C.buildUnifiedHistoryRecords({
+      events: data.events, categories: data.categories, stations: data.stations,
+      participants: data.participants, timingLogs: data.timingLogs, historyResults: data.historyResults,
+      globalConfig: App.State.globalConfig || []
+    });
+    _unifiedHisCache = { key: cacheKey, rows };
+    return rows;
+  }
+
   function renderScoresView(App) {
     const box = $('#view-scores');
     if (!box) return;
@@ -147,14 +171,14 @@
     const tab = ['live', 'history', 'warriors', 'cert'].includes(App.State.scoreSubTab) ? App.State.scoreSubTab : 'live';
     App.State.scoreSubTab = tab;
 
-    const unifiedHistory = C.buildUnifiedHistoryRecords({
-      events: data.events, categories: data.categories, stations: data.stations,
-      participants: data.participants, timingLogs: data.timingLogs, historyResults: data.historyResults,
-      globalConfig: App.State.globalConfig || []
-    });
+    // 即時賽事頁完全跳過 6000+ 筆歷屆彙整，秒開不卡頓
+    if (tab === 'live') {
+      renderLiveTab(App, box, data);
+      return;
+    }
 
-    if (tab === 'live') renderLiveTab(App, box, data);
-    else if (tab === 'history') renderHistoryTab(App, box, unifiedHistory);
+    const unifiedHistory = getUnifiedHistoryCached(App, data);
+    if (tab === 'history') renderHistoryTab(App, box, unifiedHistory);
     else if (tab === 'warriors') renderWarriorsTab(App, box, unifiedHistory);
     else if (tab === 'cert') renderCertTab(App, box, data, unifiedHistory);
   }
@@ -664,6 +688,7 @@
             <tbody id="scHisBody" class="divide-y divide-slate-800"></tbody>
           </table>
         </div>
+        <div id="scHisPager" class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 px-1"></div>
       </div>`;
 
     const syncEventDropdown = () => {
@@ -690,6 +715,13 @@
       const uniqRunners = new Set(list.map((x) => x.name)).size;
       const w800Cnt = list.filter((x) => x.isWarrior800).length;
 
+      const pageSize = Math.max(50, Number(S.hisPageSize) || 100);
+      const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+      if (S.hisPage > totalPages) S.hisPage = totalPages;
+      if (S.hisPage < 1) S.hisPage = 1;
+      const startIdx = (S.hisPage - 1) * pageSize;
+      const pageRows = list.slice(startIdx, startIdx + pageSize);
+
       const statsBar = $('#scHisStatsBar');
       if (statsBar) {
         statsBar.innerHTML = `
@@ -713,7 +745,7 @@
         if (ct) return `<span class="font-black text-amber-400">組#${ct}</span>`;
         return '<span class="text-slate-500">-</span>';
       };
-      tbody.innerHTML = list.map((h) => {
+      tbody.innerHTML = pageRows.map((h) => {
         const cleanTime = C.normalizeFinishTime(h.finishTime) || '-';
         const dateFull = (h.eventDate && h.eventDate !== '-') ? h.eventDate : (h.year || '-');
         const dg = h.downgrade || h.certRow?.downgrade || null;
@@ -751,6 +783,29 @@
           </tr>`;
       }).join('') || '<tr><td colspan="7" class="p-8 text-center text-slate-500">查無符合條件之歷年成績</td></tr>';
 
+      const pager = $('#scHisPager');
+      if (pager) {
+        const rangeTxt = list.length ? `顯示第 ${startIdx + 1}–${startIdx + pageRows.length} 筆（共 ${list.length} 筆）` : '共 0 筆';
+        pager.innerHTML = `
+          <div class="flex items-center gap-2">
+            <span class="mono text-slate-400">${rangeTxt}</span>
+            <select id="scHisPageSizeSel" class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 font-bold">
+              ${[50, 100, 200].map((n) => `<option value="${n}" ${pageSize === n ? 'selected' : ''}>每頁 ${n} 筆</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="btnScHisPrev" ${S.hisPage <= 1 ? 'disabled' : ''} class="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-bold disabled:opacity-40">◀ 上一頁</button>
+            <span class="mono font-bold px-2 text-amber-300">第 ${S.hisPage} / ${totalPages} 頁</span>
+            <button type="button" id="btnScHisNext" ${S.hisPage >= totalPages ? 'disabled' : ''} class="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-bold disabled:opacity-40">下一頁 ▶</button>
+          </div>`;
+        const psSel = $('#scHisPageSizeSel');
+        if (psSel) psSel.onchange = (e) => { S.hisPageSize = Number(e.target.value) || 100; S.hisPage = 1; drawHistoryTable(); };
+        const prevBtn = $('#btnScHisPrev');
+        if (prevBtn) prevBtn.onclick = () => { if (S.hisPage > 1) { S.hisPage--; drawHistoryTable(); } };
+        const nextBtn = $('#btnScHisNext');
+        if (nextBtn) nextBtn.onclick = () => { if (S.hisPage < totalPages) { S.hisPage++; drawHistoryTable(); } };
+      }
+
       $$('[data-sc-his-cert]').forEach((b) => {
         b.onclick = () => {
           const rec = all.find((x) => x.recordId === b.dataset.scHisCert);
@@ -772,24 +827,28 @@
     }
     $('#scHisYearSel').onchange = (e) => {
       S.hisYear = e.target.value;
+      S.hisPage = 1;
       syncEventDropdown();
       drawHistoryTable();
     };
     $('#scHisEventSel').onchange = (e) => {
       S.hisEvent = e.target.value;
+      S.hisPage = 1;
       drawHistoryTable();
     };
     $('#scHisWarriorCb').onchange = (e) => {
       S.hisWarriorOnly = e.target.checked;
+      S.hisPage = 1;
       const lbl = $('#scHisWarriorLabel');
       if (lbl) lbl.className = `flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-950 border ${S.hisWarriorOnly ? 'border-amber-400 text-amber-300' : 'border-slate-700 text-slate-200'} font-bold cursor-pointer`;
       drawHistoryTable();
     };
-    // 前端記憶體即時 Filter，僅更新表格內容，保持焦點於輸入框絕不跳轉
+    // 前端記憶體即時 Filter（150ms 防抖 + 分頁 100 筆秒開），保持焦點於輸入框絕不跳轉
     C.bindFastInput($('#scHisSearch'), (e) => {
       S.hisSearch = e.target.value;
+      S.hisPage = 1;
       drawHistoryTable();
-    }, 80);
+    }, 150);
 
     syncEventDropdown();
     drawHistoryTable();
