@@ -29,6 +29,7 @@
     :root { color-scheme: light; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; line-height: 1.6; }
     .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .masked-pin-input { -webkit-text-security: disc; }
     .input-valid { border-color: #16a34a !important; box-shadow: 0 0 0 2px rgba(22,163,74,0.16); background-color: #f0fdf4; }
     .input-invalid { border-color: #dc2626 !important; box-shadow: 0 0 0 2px rgba(220,38,38,0.16); background-color: #fef2f2; }
     .nav-pill.active, .nav-pill.active:hover, .nav-pill.active:focus { background-color: #0f172a !important; color: #ffffff !important; }
@@ -291,11 +292,8 @@
               <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>飲食習慣 <span class="text-rose-600 font-black">*</span></label>
               <select id="regDiet" class="w-full px-3 py-2 border rounded-lg text-sm">
                 <option value="">請選擇</option>
-                <option value="葷食">葷食</option>
-                <option value="全素">全素</option>
-                <option value="蛋奶素">蛋奶素</option>
-                <option value="五辛素">五辛素</option>
-                <option value="鍋邊素">鍋邊素</option>
+                <option value="葷">葷</option>
+                <option value="素">素</option>
               </select>
               <p id="err-regDiet" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
@@ -527,11 +525,8 @@
               <label class="block font-semibold text-slate-700 mb-1">飲食習慣 <span class="text-rose-600 font-black">*</span></label>
               <select id="mDiet" class="w-full px-3 py-2 border rounded-lg text-sm">
                 <option value="">請選擇</option>
-                <option value="葷食">葷食</option>
-                <option value="全素">全素</option>
-                <option value="蛋奶素">蛋奶素</option>
-                <option value="五辛素">五辛素</option>
-                <option value="鍋邊素">鍋邊素</option>
+                <option value="葷">葷</option>
+                <option value="素">素</option>
               </select>
               <p id="err-mDiet" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
@@ -729,7 +724,7 @@
             </div>
             <div>
               <label class="block font-bold mb-1 text-slate-700">登錄密碼</label>
-              <input id="opInlinePass" type="password" autocomplete="new-password" placeholder="輸入作業密碼" class="w-full px-3 py-2 border rounded-lg text-sm bg-white" />
+              <input id="opInlinePass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="輸入作業密碼" class="w-full px-3 py-2 border rounded-lg text-sm bg-white masked-pin-input" />
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -995,7 +990,7 @@
       </div>
       <div>
         <label class="block font-bold mb-1">密碼</label>
-        <input id="loginPass" type="password" autocomplete="new-password" value="" placeholder="輸入密碼" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        <input id="loginPass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" value="" placeholder="輸入密碼" class="w-full px-3 py-2 border rounded-lg text-sm masked-pin-input" />
       </div>
       <button type="submit" id="btnAdminLoginSubmit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm">🛡️ 登入管理員後台</button>
     </form>
@@ -1012,7 +1007,7 @@
       </div>
       <div>
         <label class="block font-bold mb-1">站點密碼（<span id="opPickedAccountHint" class="text-indigo-600">請先選站點</span>）</label>
-        <input id="opLoginPass" type="password" autocomplete="new-password" value="" placeholder="輸入密碼" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        <input id="opLoginPass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" value="" placeholder="輸入密碼" class="w-full px-3 py-2 border rounded-lg text-sm masked-pin-input" />
       </div>
       <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm">進入站點</button>
     </form>
@@ -1052,7 +1047,7 @@
         <div><label class="font-bold">手機</label><input id="epPhone" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono" /></div>
         <div><label class="font-bold">Email</label><input id="epEmail" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
         <div><label class="font-bold">住址</label><input id="epCity" value="" autocomplete="off" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
-        <div><label class="font-bold">飲食習慣</label><select id="epDiet" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5"><option value="葷食">葷食</option><option value="全素">全素</option><option value="蛋奶素">蛋奶素</option><option value="五辛素">五辛素</option><option value="鍋邊素">鍋邊素</option></select></div>
+        <div><label class="font-bold">飲食習慣</label><select id="epDiet" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5"><option value="葷">葷</option><option value="素">素</option></select></div>
         <div><label class="font-bold">跑團</label><input id="epGroupName" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
         <div><label class="font-bold">團報碼</label><input id="epGroupCode" readonly placeholder="非團報" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono bg-amber-50/70 text-amber-900 font-bold" /></div>
         <div><label class="font-bold">緊急聯絡人</label><input id="epEmergName" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
@@ -1072,9 +1067,94 @@
         <div class="col-span-2 sm:col-span-3"><label class="font-bold">備註</label><input id="epRemark" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" /></div>
       </div>
       <div id="epCustomFieldsBox" class="hidden p-3 rounded-xl bg-indigo-50/70 border border-indigo-200"></div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+        <button type="button" id="btnEpOpenDowngrade" class="px-3.5 py-2 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 font-black">⬇️ 辦理降組／還原原組</button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" id="btnCancelEditPart" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold">取消</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black shadow">💾 儲存</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 選手降組操作 Modal（賽前／賽中降組・不計排名防呆） -->
+<div id="downgradeRunnerModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between border-b pb-2.5">
+      <div>
+        <h3 class="font-black text-base text-purple-950">⬇️ 選手降組作業（賽前／賽中防呆）</h3>
+        <p id="dgSubtitle" class="text-[11px] text-slate-500 mono">-</p>
+      </div>
+      <button type="button" id="btnCloseDowngradeModal" class="text-slate-400 hover:text-slate-800 text-lg">✕</button>
+    </div>
+
+    <div id="dgExistingBanner" class="hidden p-3 rounded-xl bg-purple-50 border border-purple-300 text-xs text-purple-950 space-y-1.5">
+      <div class="font-black" id="dgExistingTitle">目前已有降組紀錄</div>
+      <div class="text-[11px]" id="dgExistingDesc"></div>
+      <button type="button" id="btnDgRestoreOriginal" class="px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-600 text-white font-black text-xs">↩️ 一鍵還原為原組別</button>
+    </div>
+
+    <form id="downgradeRunnerForm" class="space-y-3 text-xs">
+      <input type="hidden" id="dgParticipantId" value="" />
+      <div class="p-3 rounded-xl bg-slate-50 border space-y-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-black text-sm text-slate-900" id="dgRunnerName">-</span>
+          <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black" id="dgRunnerBib">-</span>
+        </div>
+        <div class="text-slate-600" id="dgCurrentCatInfo">目前組別：-</div>
+      </div>
+
+      <div>
+        <label class="block font-bold text-slate-800 mb-1">目標降組組別 *</label>
+        <select id="dgTargetCatId" required class="w-full px-3 py-2 border rounded-lg bg-white font-bold text-sm"></select>
+        <p id="dgTargetHint" class="text-[11px] text-slate-500 mt-1">自動依距離由長至短排序，優先推薦較短組別。</p>
+      </div>
+
+      <div class="space-y-1.5">
+        <label class="block font-bold text-slate-800">降組時機 *</label>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="p-2.5 rounded-xl border-2 cursor-pointer flex items-start gap-2 has-[:checked]:border-purple-600 has-[:checked]:bg-purple-50">
+            <input type="radio" name="dgStage" value="pre_race" class="mt-0.5 accent-purple-600" />
+            <div>
+              <div class="font-black text-slate-900">📋 賽前降組</div>
+              <div class="text-[10px] text-slate-500">採用新組起跑／關門時間，可選自動重配新組號碼布</div>
+            </div>
+          </label>
+          <label class="p-2.5 rounded-xl border-2 cursor-pointer flex items-start gap-2 has-[:checked]:border-purple-600 has-[:checked]:bg-purple-50">
+            <input type="radio" name="dgStage" value="mid_race" class="mt-0.5 accent-purple-600" />
+            <div>
+              <div class="font-black text-slate-900">🏃 賽中降組</div>
+              <div class="text-[10px] text-slate-500">保留原號碼布與已感應紀錄，沿用原組起跑時間</div>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+        <div class="font-black text-amber-950">🛡️ 實務防呆選項（原繳費金額維持不動，不自動退差額）</div>
+        <label class="flex items-start gap-2 cursor-pointer">
+          <input type="checkbox" id="dgExcludeRanking" checked class="mt-0.5 accent-purple-600" />
+          <span><b>不列入目標組別名次排名</b>（總／組名次標示「降組不計」，DUV 照常匯出且加註 <code>Non-competitive</code>、<code>Rank</code> 留空）</span>
+        </label>
+        <label class="flex items-start gap-2 cursor-pointer">
+          <input type="checkbox" id="dgKeepOriginalStart" class="mt-0.5 accent-purple-600" />
+          <span><b>沿用原組起跑時間</b>（賽中降組強制勾選，防止跨組不同起跑時間導致完賽時間少算）</span>
+        </label>
+        <label id="dgReassignBibWrap" class="flex items-start gap-2 cursor-pointer">
+          <input type="checkbox" id="dgReassignBib" class="mt-0.5 accent-purple-600" />
+          <span><b>自動重新配發目標組別號碼布</b>（限賽前尚未有晶片感應紀錄時啟用；賽中降組強制保留原號碼布）</span>
+        </label>
+      </div>
+
+      <div>
+        <label class="block font-bold text-slate-800 mb-1">降組原因 / 備註（選填）</label>
+        <input id="dgReason" type="text" placeholder="例：賽前主動申請降組 / 賽中膝蓋不適改完賽50K" class="w-full px-3 py-2 border rounded-lg text-sm" />
+      </div>
+
       <div class="flex justify-end gap-2 pt-2 border-t">
-        <button type="button" id="btnCancelEditPart" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold">取消</button>
-        <button type="submit" class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black shadow">💾 儲存</button>
+        <button type="button" id="btnCancelDowngrade" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold">取消</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-purple-700 hover:bg-purple-600 text-white font-black shadow">✅ 確認辦理降組</button>
       </div>
     </form>
   </div>
@@ -1266,7 +1346,7 @@
       </div>
       <div>
         <label class="block font-bold mb-1">會員密碼 *</label>
-        <input id="memLoginPass" type="password" autocomplete="new-password" placeholder="請輸入註冊時設定之密碼" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        <input id="memLoginPass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="請輸入註冊時設定之密碼" class="w-full px-3 py-2 border rounded-lg text-sm masked-pin-input" />
       </div>
       <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">✅ 登入會員</button>
     </form>
@@ -1321,16 +1401,13 @@
         <div class="sm:col-span-2">
           <label class="block font-bold mb-1">飲食習慣 *</label>
           <select id="memDiet" required class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
-            <option value="葷食">葷食</option>
-            <option value="全素">全素</option>
-            <option value="蛋奶素">蛋奶素</option>
-            <option value="五辛素">五辛素</option>
-            <option value="鍋邊素">鍋邊素</option>
+            <option value="葷">葷</option>
+            <option value="素">素</option>
           </select>
         </div>
         <div class="sm:col-span-2">
           <label class="block font-bold mb-1" id="memPassLabel">設定會員密碼 *</label>
-          <input id="memPass" type="password" autocomplete="new-password" placeholder="至少 4 碼（編輯時留空維持原密碼）" class="w-full px-3 py-2 border rounded-lg text-sm" />
+          <input id="memPass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="至少 4 碼，勿用連續數字如 1234（編輯時留空維持原密碼）" class="w-full px-3 py-2 border rounded-lg text-sm masked-pin-input" />
         </div>
       </div>
       <div class="flex flex-wrap justify-between items-center gap-2 pt-2 border-t">

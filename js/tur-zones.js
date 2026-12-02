@@ -82,7 +82,7 @@
         手機: p.phone || '',
         Email: p.email || '',
         通訊住址: p.city || '',
-        飲食: p.diet || '',
+        飲食: C.normalizeDietValue(p.diet) || '',
         緊急聯絡人: p.emergencyName || '',
         緊急聯絡電話: p.emergencyPhone || '',
         團報代碼: p.groupCode || '',
@@ -130,14 +130,16 @@
 
     const summaryData = rows.map((r) => {
       const p = r.participant;
+      const dg = r.downgrade || C.getParticipantDowngrade(p);
       const base = {
-        總名次: r.overallRank,
-        組名次: r.catRank,
+        總名次: r.isUnranked ? '降組不計' : r.overallRank,
+        組名次: r.isUnranked ? '降組不計' : r.catRank,
         號碼布: p.bibNumber,
         姓名: masked ? maskName(p.name) : p.name,
         性別: p.gender,
         國籍: p.nationality || 'TWN',
         組別: r.category.name,
+        降組紀錄: dg.isDowngraded ? `原 ${dg.fromCatName} 降組${r.isUnranked ? '（不計名次）' : ''}` : '',
         狀態: r.status,
         有效圈數: r.lapCount,
         '有效距離(km)': r.totalDistanceKm,
@@ -283,59 +285,178 @@
     App.toast(`📡 已匯出晶片專用 CSV（${parts.length} 位已繳費選手）`, 'success');
   }
 
-  function buildDuvRows(App, ev) {
+  function sanitizeExcelSheetName(raw, usedNames) {
+    let base = String(raw || 'DUV').replace(/[:\\/?*\[\]]/g, '').trim();
+    if (!base) base = 'DUV';
+    base = base.slice(0, 31);
+    let cand = base;
+    let seq = 2;
+    while (usedNames.has(cand.toLowerCase())) {
+      const suf = `_${seq++}`;
+      cand = base.slice(0, Math.max(1, 31 - suf.length)) + suf;
+    }
+    usedNames.add(cand.toLowerCase());
+    return cand;
+  }
+
+  function buildDuvWorkbookData(App, ev) {
     const rows = C.computeLeaderboard({
       event: ev, categories: App.State.categories, stations: App.State.stations,
       participants: App.State.participants, timingLogs: App.State.timingLogs
     });
-    const dateStr = C.normalizeExcelDate(ev.raceStart) || (ev.raceStart || C.formatDateTime()).slice(0, 10);
-    const fmt = ev.raceType === 'lap_timed' ? 'Timed Race (Lap Ultra)' : 'Distance Race';
-    const headerMeta = [
-      ['Event Code', 'Event Name', 'Date', 'Race Format', 'Organizer', 'Country'],
-      [ev.eventId, ev.nameEn || ev.nameZh, dateStr, fmt, ev.organizerEn || ev.organizerZh || 'TUR', 'TWN'],
-      ['Rank', 'Event Code', 'Event Name', 'Distance (km)', 'Bib', 'Runner Name', 'Last Name', 'First Name', 'Gender', 'YOB', 'DOB', 'Nationality', 'Category', 'Net/Total Time', 'Performance', 'Status']
+    const finishers = rows.filter((r) => C.isFinishedStatus(r.status));
+    const isLap = ev.raceType === 'lap_timed';
+    const orgName = String(ev.organizerEn || '').trim() || 'Taiwan Ultra Runner';
+    const evNameEn = String(ev.nameEn || '').trim() || C.zhToEnEventName(ev.nameZh || '') || ev.nameZh || 'TUR Ultra Marathon';
+    const engDate = C.formatEnglishLongDate(ev.raceStart || ev.regStart || C.formatDateTime());
+    const evNameAndDate = engDate ? `${evNameEn}\n${engDate}` : evNameEn;
+
+    const evCats = (App.State.categories || [])
+      .filter((c) => c.eventId === ev.eventId)
+      .sort((a, b) => Number(b.distanceKm || 0) - Number(a.distanceKm || 0));
+
+    // 按組別歸類完賽者（保留未對應到組別之孤兒紀錄以防遺漏）
+    const catGroups = [];
+    const seenCatIds = new Set();
+    evCats.forEach((cat) => {
+      seenCatIds.add(cat.catId);
+      const list = finishers.filter((r) => r.participant.catId === cat.catId);
+      if (list.length > 0) catGroups.push({ cat, list });
+    });
+    const orphans = finishers.filter((r) => !seenCatIds.has(r.participant.catId));
+    if (orphans.length > 0) {
+      catGroups.push({ cat: orphans[0].category || { catId: 'OTHER', name: 'Other', distanceKm: 0 }, list: orphans });
+    }
+    if (catGroups.length === 0) {
+      const fallbackCat = evCats[0] || { catId: 'EMPTY', name: 'Results', distanceKm: 0 };
+      catGroups.push({ cat: fallbackCat, list: [] });
+    }
+
+    const usedSheetNames = new Set();
+    const merges = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },  // A1:B1
+      { s: { r: 0, c: 2 }, e: { r: 0, c: 10 } }, // C1:K1
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },  // A2:B2
+      { s: { r: 1, c: 2 }, e: { r: 1, c: 10 } }, // C2:K2
+      { s: { r: 2, c: 0 }, e: { r: 2, c: 10 } }  // A3:K3
     ];
-    const dataRows = rows
-      .filter((r) => C.isFinishedStatus(r.status))
-      .map((r, idx) => {
+    const colWidths = [
+      { wch: 9 },  // A: Sr. No.
+      { wch: 12 }, // B: Last Name
+      { wch: 12 }, // C: 1st Name
+      { wch: 8 },  // D: Gender
+      { wch: 10 }, // E: BIB No.
+      { wch: 12 }, // F: DOB
+      { wch: 12 }, // G: City
+      { wch: 12 }, // H: Country
+      { wch: 16 }, // I: Total Time / Total Distance (km)
+      { wch: 8 },  // J: Rank
+      { wch: 18 }  // K: Remarks
+    ];
+
+    const colIHeader = isLap ? 'Total Distance (km)' : 'Total Time';
+    const sheets = catGroups.map(({ cat, list }) => {
+      const distNum = Number(cat.distanceKm || 0);
+      const rawSheetName = (!isLap && distNum > 0) ? `${C.formatDistanceKm(distNum)}k` : (cat.name || 'DUV');
+      const sheetName = sanitizeExcelSheetName(rawSheetName, usedSheetNames);
+      const catTitle = (!isLap && distNum > 0) ? `Category ${C.formatDistanceKm(distNum)} KM` : `Category ${cat.name || ''}`;
+      const headerMeta = [
+        ['Event organization', '', orgName, '', '', '', '', '', '', '', ''],
+        ['Event name and date', '', evNameAndDate, '', '', '', '', '', '', '', ''],
+        [catTitle, '', '', '', '', '', '', '', '', '', ''],
+        ['Sr. No.', 'Last Name', '1st Name', 'Gender', 'BIB No.', 'DOB', 'City', 'Country', colIHeader, 'Rank', 'Remarks']
+      ];
+
+      let rankedSeq = 0;
+      const dataRows = list.map((r, idx) => {
         const p = r.participant;
+        const isUnranked = Boolean(r.isUnranked);
+        if (!isUnranked) rankedSeq += 1;
+        const duvRank = isUnranked ? '' : rankedSeq;
         const split = (p.lastName || p.firstName) ? { lastName: p.lastName, firstName: p.firstName } : C.splitFullName(p.name);
         const gender = p.gender || C.inferGenderFromId(p.idCard) || 'M';
         const dob = C.normalizeExcelDate(p.birthday) || p.birthday || '';
-        const yob = dob.slice(0, 4);
+        const city = C.toEnglishCityName(p.city, 'Taipei');
+        const country = C.iso3ToCountryName(p.nationality || 'TWN');
         const netTime = C.formatDuration(r.elapsedSec);
-        const perf = ev.raceType === 'lap_timed'
-          ? `${C.formatDistanceKm(r.totalDistanceKm)} km (${netTime})`
-          : netTime;
+        const colIVal = isLap ? Number(r.totalDistanceKm || 0).toFixed(3) : netTime;
+        let remarks = '';
+        if (isLap) {
+          const validTime = netTime && netTime !== '--:--:--' ? netTime : '';
+          remarks = isUnranked ? (validTime ? `Non-competitive; ${validTime}` : 'Non-competitive') : validTime;
+        } else {
+          remarks = isUnranked ? 'Non-competitive' : '';
+        }
         return [
-          r.overallRank || (idx + 1), ev.eventId, ev.nameEn || ev.nameZh,
-          Number(r.totalDistanceKm || 0).toFixed(3), p.bibNumber || '',
-          p.name || '', split.lastName, split.firstName, gender,
-          yob, dob, p.nationality || 'TWN', r.category?.name || '',
-          netTime, perf, 'FINISH'
+          idx + 1,
+          split.lastName || '',
+          split.firstName || '',
+          gender,
+          p.bibNumber || '',
+          dob,
+          city,
+          country,
+          colIVal,
+          duvRank,
+          remarks
         ];
       });
-    return { headerMeta, dataRows };
+
+      return {
+        sheetName,
+        catId: cat.catId,
+        catName: cat.name,
+        catTitle,
+        headerMeta,
+        dataRows,
+        aoa: [...headerMeta, ...dataRows],
+        merges,
+        colWidths
+      };
+    });
+
+    const totalFinishers = sheets.reduce((s, sh) => s + sh.dataRows.length, 0);
+    return { sheets, totalFinishers };
+  }
+
+  function buildDuvRows(App, ev) {
+    const wbData = buildDuvWorkbookData(App, ev);
+    const first = wbData.sheets[0] || { headerMeta: [], dataRows: [] };
+    return {
+      sheets: wbData.sheets,
+      totalFinishers: wbData.totalFinishers,
+      headerMeta: first.headerMeta,
+      dataRows: wbData.sheets.flatMap((sh) => sh.dataRows)
+    };
   }
 
   function buildDuvText(App, ev, delimiter = '\t') {
-    const { headerMeta, dataRows } = buildDuvRows(App, ev);
-    const join = (arr) => delimiter === ',' ? arr.map(csvCell).join(',') : arr.map((v) => String(v ?? '').replace(/\t|\r|\n/g, ' ')).join('\t');
-    return [...headerMeta, ...dataRows].map(join).join('\r\n');
+    const { sheets } = buildDuvWorkbookData(App, ev);
+    const join = (arr) => delimiter === ','
+      ? arr.map(csvCell).join(',')
+      : arr.map((v) => String(v ?? '').replace(/\t|\r|\n/g, ' ')).join('\t');
+    return sheets.map((sh) => {
+      const titleLine = `=== [Sheet: ${sh.sheetName}] ${sh.catTitle} (${sh.dataRows.length} finishers) ===`;
+      return [titleLine, ...sh.aoa.map(join)].join('\r\n');
+    }).join('\r\n\r\n');
   }
 
   async function exportDuvExcel(App, ev) {
     await C.ensureExternalLib('xlsx');
-    const { headerMeta, dataRows } = buildDuvRows(App, ev);
+    const { sheets, totalFinishers } = buildDuvWorkbookData(App, ev);
     if (!global.XLSX) {
       downloadText(`${ev.eventId}_DUV.csv`, '\uFEFF' + buildDuvText(App, ev, ','), 'text/csv;charset=utf-8');
       return App.toast('已降級下載 DUV 標準 CSV', 'info');
     }
     const wb = global.XLSX.utils.book_new();
-    const ws = global.XLSX.utils.aoa_to_sheet([...headerMeta, ...dataRows]);
-    global.XLSX.utils.book_append_sheet(wb, ws, 'DUV_Results');
+    sheets.forEach((sh) => {
+      const ws = global.XLSX.utils.aoa_to_sheet(sh.aoa);
+      ws['!merges'] = sh.merges;
+      ws['!cols'] = sh.colWidths;
+      global.XLSX.utils.book_append_sheet(wb, ws, sh.sheetName);
+    });
     global.XLSX.writeFile(wb, `${ev.eventId}_DUV_Standard.xlsx`);
-    App.toast(`🌍 已匯出 DUV 標準 Excel（${dataRows.length} 位完賽選手）`, 'success');
+    App.toast(`🌍 已匯出 DUV 多組分表 Excel（共 ${sheets.length} 張工作表、${totalFinishers} 位完賽選手）`, 'success');
   }
 
   /* --------------------------------------------------------------------------
@@ -2220,7 +2341,7 @@
           name: d.name, lastName: split.lastName, firstName: split.firstName,
           idCard: d.idCard, gender: d.gender, birthday: d.birthday, age: C.calcAge(d.birthday) || 35,
           nationality: d.nationality || 'TWN', phone: d.phone, email: d.email, city: '',
-          emergencyName: '', emergencyPhone: '', diet: '葷食',
+          emergencyName: '', emergencyPhone: '', diet: '葷',
           remark: d.remark || '外部名單匯入',
           totalAmount: d.fee, addonsDetail: '[]', customFieldsJson: '{}',
           payMethod: 'EXTERNAL_IMPORT', remittanceLast5: '', merTradeNo: '',
@@ -2260,7 +2381,7 @@
     $('#epPhone').value = p.phone || '';
     $('#epEmail').value = p.email || '';
     $('#epCity').value = p.city || '';
-    $('#epDiet').value = C.normalizeDietValue(p.diet) || '葷食';
+    $('#epDiet').value = C.normalizeDietValue(p.diet) || '葷';
     $('#epGroupName').value = p.groupName || '';
     if ($('#epGroupCode')) $('#epGroupCode').value = p.groupCode || '';
     if ($('#epAddonsDetail')) {
@@ -2329,6 +2450,15 @@
     const closeModal = () => $('#editParticipantModal').classList.add('hidden');
     $('#btnCloseEditPart').onclick = closeModal;
     $('#btnCancelEditPart').onclick = closeModal;
+    const epDgBtn = $('#btnEpOpenDowngrade');
+    if (epDgBtn) {
+      const curDg = C.getParticipantDowngrade(p);
+      epDgBtn.textContent = curDg.isDowngraded ? `⬇️ 已降組（原 ${curDg.fromCatName}）· 調整/還原` : '⬇️ 辦理降組／還原原組';
+      epDgBtn.onclick = () => {
+        closeModal();
+        openDowngradeRunnerModal(App, ev, p.participantId, 'pre_race');
+      };
+    }
     $('#editParticipantForm').onsubmit = async (e) => {
       e.preventDefault();
       const newName = $('#epName').value.trim();
@@ -2384,6 +2514,178 @@
     };
 
     $('#editParticipantModal').classList.remove('hidden');
+  }
+
+  function stripDowngradeRemarkTag(remarkStr) {
+    return String(remarkStr || '').replace(/\s*\[降組[：:][^\]]*\]/g, '').trim();
+  }
+
+  function openDowngradeRunnerModal(App, ev, pid, defaultStage = '') {
+    if (!ev) return;
+    if (ev.status === 'finished') {
+      return App.toast('🔒 本活動已結案鎖定，請先至專區 2 解鎖退回專區 1 後再辦理降組', 'warn');
+    }
+    const p = App.State.participants.find((x) => x.participantId === pid);
+    if (!p) return;
+    const evCats = App.State.categories
+      .filter((c) => c.eventId === ev.eventId)
+      .sort((a, b) => Number(b.distanceKm || 0) - Number(a.distanceKm || 0));
+    if (evCats.length < 2) {
+      return App.toast('本活動僅有單一組別，無法辦理降組', 'warn');
+    }
+    const catMap = new Map(evCats.map((c) => [c.catId, c]));
+    const curCat = catMap.get(p.catId) || evCats[0];
+    const dg = C.getParticipantDowngrade(p);
+    const hasLogs = Boolean(p.bibNumber) && App.State.timingLogs.some((l) =>
+      l.eventId === ev.eventId &&
+      l.isValid !== false &&
+      String(l.bibNumber || '').toUpperCase() === String(p.bibNumber || '').toUpperCase()
+    );
+    const isInRace = hasLogs || p.raceStatus === 'on_track' || p.raceStatus === 'finished';
+
+    $('#dgParticipantId').value = p.participantId;
+    $('#dgSubtitle').textContent = `活動：${ev.nameZh}｜報名序號：${p.participantId}`;
+    $('#dgRunnerName').textContent = p.name || '-';
+    $('#dgRunnerBib').textContent = p.bibNumber ? `BIB ${p.bibNumber}` : '尚未配號';
+    const curStartStr = C.getEffectiveParticipantRaceStart(ev, p, App.State.categories) || ev.raceStart || '-';
+    $('#dgCurrentCatInfo').innerHTML = `目前組別：<b>${C.escapeHtml(curCat.name)}</b>（${C.formatDistanceKm(curCat.distanceKm)} km · 限時 ${curCat.timeLimitHours || '-'}h · 起跑 ${C.escapeHtml(curStartStr)}）`;
+
+    const existBanner = $('#dgExistingBanner');
+    if (dg.isDowngraded) {
+      existBanner.classList.remove('hidden');
+      $('#dgExistingTitle').textContent = `⬇️ 已辦理降組：原「${dg.fromCatName}」→「${curCat.name}」${dg.excludeRanking ? '（不計名次）' : '（保留計名次）'}`;
+      $('#dgExistingDesc').textContent = `時機：${dg.stage === 'mid_race' ? '賽中降組' : '賽前降組'}｜起跑時間：${dg.keepOriginalStart ? '沿用原組' : '套用新組'}｜經辦：${dg.operator || '-'} @ ${dg.downgradedAt || '-'}${dg.reason ? `｜原因：${dg.reason}` : ''}`;
+    } else {
+      existBanner.classList.add('hidden');
+    }
+
+    const candidates = evCats.filter((c) => c.catId !== p.catId);
+    const shorter = candidates.filter((c) => Number(c.distanceKm || 0) < Number(curCat.distanceKm || 0));
+    const recommendedCat = shorter[0] || candidates[0];
+    $('#dgTargetCatId').innerHTML = candidates.map((c) => {
+      const isShorter = Number(c.distanceKm || 0) < Number(curCat.distanceKm || 0);
+      return `<option value="${c.catId}" ${recommendedCat && c.catId === recommendedCat.catId ? 'selected' : ''}>${isShorter ? '⬇️ ' : ''}${C.escapeHtml(c.name)}（${C.formatDistanceKm(c.distanceKm)} km · 限時 ${c.timeLimitHours || '-'}h · 起跑 ${C.escapeHtml(c.customRaceStart || ev.raceStart || '-')}）</option>`;
+    }).join('');
+
+    const initStage = defaultStage || (isInRace ? 'mid_race' : 'pre_race');
+    const stageRadios = $$('input[name="dgStage"]');
+    stageRadios.forEach((r) => { r.checked = r.value === initStage; });
+    $('#dgReason').value = dg.reason || '';
+
+    const syncStageGuards = () => {
+      const stg = ($('input[name="dgStage"]:checked')?.value || 'mid_race');
+      const exCb = $('#dgExcludeRanking');
+      const keepCb = $('#dgKeepOriginalStart');
+      const reBibCb = $('#dgReassignBib');
+      if (stg === 'mid_race') {
+        exCb.checked = true;
+        exCb.disabled = true;
+        keepCb.checked = true;
+        keepCb.disabled = true;
+        reBibCb.checked = false;
+        reBibCb.disabled = true;
+      } else {
+        exCb.checked = true;
+        exCb.disabled = false;
+        keepCb.checked = false;
+        keepCb.disabled = false;
+        if (hasLogs) {
+          reBibCb.checked = false;
+          reBibCb.disabled = true;
+        } else {
+          reBibCb.checked = String(p.payStatus || '').toUpperCase() === 'PAID';
+          reBibCb.disabled = false;
+        }
+      }
+    };
+    stageRadios.forEach((r) => { r.onchange = syncStageGuards; });
+    syncStageGuards();
+
+    const closeDgModal = () => $('#downgradeRunnerModal').classList.add('hidden');
+    $('#btnCloseDowngradeModal').onclick = closeDgModal;
+    $('#btnCancelDowngrade').onclick = closeDgModal;
+
+    $('#btnDgRestoreOriginal').onclick = async () => {
+      if (!dg.isDowngraded || !dg.fromCatId) return;
+      if (!confirm(`確定將「${p.name}」還原回原報名組別「${dg.fromCatName}」並恢復正式排名資格嗎？`)) return;
+      const cf = C.parseJsonSafe(p.customFieldsJson, {});
+      delete cf.downgrade;
+      p.catId = dg.fromCatId;
+      p.customFieldsJson = JSON.stringify(cf);
+      p.remark = stripDowngradeRemarkTag(p.remark);
+      if (dg.originalBibNumber && !hasLogs && p.bibNumber !== dg.originalBibNumber) {
+        const dupBib = App.State.participants.some((x) =>
+          x.eventId === ev.eventId &&
+          x.participantId !== p.participantId &&
+          String(x.bibNumber || '').toUpperCase() === String(dg.originalBibNumber).toUpperCase()
+        );
+        if (!dupBib) p.bibNumber = dg.originalBibNumber;
+      }
+      await C.TurDB.put('participants', p);
+      await App.enqueueSync('updateParticipant', p);
+      invalidateZ1Cache();
+      App.rebuildIndices(ev.eventId);
+      closeDgModal();
+      App.renderAll();
+      App.toast(`↩️ 已將「${p.name}」還原回原組別「${dg.fromCatName}」並恢復正式排名！`, 'success');
+    };
+
+    $('#downgradeRunnerForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const targetCatId = $('#dgTargetCatId').value;
+      const targetCat = catMap.get(targetCatId);
+      if (!targetCat || targetCat.catId === p.catId) {
+        return App.toast('請選擇與目前不同的目標組別', 'error');
+      }
+      const stage = $('input[name="dgStage"]:checked')?.value || 'mid_race';
+      const excludeRanking = stage === 'mid_race' ? true : Boolean($('#dgExcludeRanking').checked);
+      const keepOriginalStart = stage === 'mid_race' ? true : Boolean($('#dgKeepOriginalStart').checked);
+      const reassignBib = stage === 'pre_race' && !hasLogs && Boolean($('#dgReassignBib').checked);
+      const reason = ($('#dgReason').value || '').trim();
+
+      const origCat = dg.isDowngraded ? (catMap.get(dg.fromCatId) || curCat) : curCat;
+      const origBib = dg.originalBibNumber || p.bibNumber || '';
+      const cf = C.parseJsonSafe(p.customFieldsJson, {});
+      cf.downgrade = {
+        fromCatId: origCat.catId,
+        fromCatName: origCat.name,
+        fromDistanceKm: Number(origCat.distanceKm || 0),
+        toCatId: targetCat.catId,
+        toCatName: targetCat.name,
+        stage,
+        excludeRanking,
+        keepOriginalStart,
+        originalBibNumber: origBib,
+        downgradedAt: C.formatDateTime(),
+        operator: App.State.currentUser?.username || 'admin',
+        reason
+      };
+      p.catId = targetCat.catId;
+      p.customFieldsJson = JSON.stringify(cf);
+      const cleanRem = stripDowngradeRemarkTag(p.remark);
+      const dgTag = `[降組：原${origCat.name}→${targetCat.name}${excludeRanking ? '・不計名次' : ''}${reason ? `｜${reason}` : ''}]`;
+      p.remark = cleanRem ? `${cleanRem} ${dgTag}` : dgTag;
+
+      let reBibMsg = '';
+      if (reassignBib && String(p.payStatus || '').toUpperCase() === 'PAID') {
+        p.bibNumber = '';
+        await C.TurDB.put('participants', p);
+        await App.enqueueSync('updateParticipant', p);
+        await App.autoAssignBibsForEvent(ev.eventId, [p.participantId]);
+        reBibMsg = p.bibNumber ? `｜已重配新組號碼布 ${p.bibNumber}` : '';
+      } else {
+        await C.TurDB.put('participants', p);
+        await App.enqueueSync('updateParticipant', p);
+      }
+
+      invalidateZ1Cache();
+      App.rebuildIndices(ev.eventId);
+      closeDgModal();
+      App.renderAll();
+      App.toast(`⬇️ 已完成降組：${p.name}（${origCat.name} → ${targetCat.name}）${excludeRanking ? '｜不計名次' : ''}${reBibMsg}`, 'success');
+    };
+
+    $('#downgradeRunnerModal').classList.remove('hidden');
   }
 
   async function exportBundleReconExcel(App, ev, bundles) {
@@ -3527,9 +3829,12 @@
             <tbody class="divide-y">
               ${isLap ? (filtered.map((r) => `
                 <tr class="hover:bg-slate-50">
-                  <td class="p-2 mono font-black text-amber-700 whitespace-nowrap">${r.overallRank} <span class="text-slate-400 font-normal">/ ${r.catRank}</span></td>
+                  <td class="p-2 mono font-black whitespace-nowrap">${r.isUnranked ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px]">⬇️ 降組不計</span>' : `<span class="text-amber-700">${r.overallRank}</span> <span class="text-slate-400 font-normal">/ ${r.catRank}</span>`}</td>
                   <td class="p-2 whitespace-nowrap"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
-                  <td class="p-2 whitespace-nowrap text-slate-600">${C.escapeHtml(r.category.name)}</td>
+                  <td class="p-2 whitespace-nowrap text-slate-600">
+                    <div>${C.escapeHtml(r.category.name)}</div>
+                    ${r.downgrade?.isDowngraded ? `<div class="text-[10px] text-purple-700 font-bold">⬇️ 原 ${C.escapeHtml(r.downgrade.fromCatName)} 降組</div>` : ''}
+                  </td>
                   <td class="p-2 mono whitespace-nowrap">
                     <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border ${r.checkedIn && r.lapCount === 0 ? 'station-latest-highlight' : (r.checkedIn ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'border-dashed border-slate-300 text-slate-400 hover:border-sky-400')}">
                       ${r.checkInTime ? `✅ ${r.checkInTime}` : (r.checkedIn ? '✅ 已報到' : '+ 報到')}
@@ -3544,6 +3849,7 @@
                   <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(r.avgPace)}</td>
                   <td class="p-2 whitespace-nowrap flex flex-wrap items-center gap-1">
                     <button type="button" data-open-lap-mgr="${r.participant.participantId}" class="px-2 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">🔁 逐圈 (${r.lapDetails.length})</button>
+                    <button type="button" data-track-downgrade="${r.participant.participantId}" class="px-2 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold">${r.downgrade?.isDowngraded ? '↩️ 降組' : '⬇️ 降組'}</button>
                     <select data-track-race-status="${r.participant.participantId}" class="px-1.5 py-1 border rounded-lg text-[11px] font-bold ${r.status === 'dnf' ? 'bg-rose-100 border-rose-400 text-rose-800' : 'bg-white'}">
                       <option value="dns" ${r.participant.raceStatus === 'dns' ? 'selected' : ''}>未起跑</option>
                       <option value="on_track" ${r.participant.raceStatus === 'on_track' ? 'selected' : ''}>進行中</option>
@@ -3566,16 +3872,20 @@
                 const isCheckinLatest = Boolean(r.checkedIn && !latestStCode);
                 return `
                 <tr class="hover:bg-slate-50 align-top">
-                  <td class="p-2 mono font-black text-amber-700 whitespace-nowrap">${r.overallRank} <span class="text-slate-400 font-normal">/ ${r.catRank}</span></td>
+                  <td class="p-2 mono font-black whitespace-nowrap">${r.isUnranked ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px]">⬇️ 降組不計</span>' : `<span class="text-amber-700">${r.overallRank}</span> <span class="text-slate-400 font-normal">/ ${r.catRank}</span>`}</td>
                   <td class="p-2 whitespace-nowrap"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
-                  <td class="p-2 whitespace-nowrap text-slate-600">${C.escapeHtml(r.category.name)}</td>
-                  <td class="p-2 whitespace-nowrap">
+                  <td class="p-2 whitespace-nowrap text-slate-600">
+                    <div>${C.escapeHtml(r.category.name)}</div>
+                    ${r.downgrade?.isDowngraded ? `<div class="text-[10px] text-purple-700 font-bold">⬇️ 原 ${C.escapeHtml(r.downgrade.fromCatName)} 降組</div>` : ''}
+                  </td>
+                  <td class="p-2 whitespace-nowrap space-y-1">
                     <select data-track-race-status="${r.participant.participantId}" class="px-1.5 py-0.5 border rounded-lg text-[11px] font-bold ${r.status === 'dnf' ? 'bg-rose-100 border-rose-400 text-rose-800' : (r.status === 'finished' ? 'bg-emerald-50 border-emerald-400 text-emerald-800' : 'bg-white')}">
                       <option value="dns" ${r.participant.raceStatus === 'dns' ? 'selected' : ''}>未起跑</option>
                       <option value="on_track" ${r.participant.raceStatus === 'on_track' ? 'selected' : ''}>賽道上</option>
                       <option value="finished" ${r.participant.raceStatus === 'finished' ? 'selected' : ''}>已完賽</option>
                       <option value="dnf" ${r.participant.raceStatus === 'dnf' ? 'selected' : ''}>🛑 棄賽 (DNF)</option>
                     </select>
+                    <div><button type="button" data-track-downgrade="${r.participant.participantId}" class="px-1.5 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[10px]">${r.downgrade?.isDowngraded ? '↩️ 調整/還原降組' : '⬇️ 賽中降組'}</button></div>
                   </td>
                   <td class="p-2 mono whitespace-nowrap">
                     <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border ${isCheckinLatest ? 'station-latest-highlight' : (r.checkedIn ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'border-dashed border-slate-300 text-slate-400 hover:border-sky-400')}">
@@ -3668,6 +3978,11 @@
     $('#z1TrackCatFilter').onchange = (e) => { flt.catId = e.target.value; renderZ1ChipControl(App, ev); };
     $('#z1TrackStatusFilter').onchange = (e) => { flt.status = e.target.value; renderZ1ChipControl(App, ev); };
 
+    // 賽道管制明細即時辦理降組／還原原組
+    $$('[data-track-downgrade]').forEach((btn) => {
+      btn.onclick = () => openDowngradeRunnerModal(App, ev, btn.dataset.trackDowngrade, 'mid_race');
+    });
+
     // 賽道管制明細即時切換棄賽 (DNF) / 賽道狀態
     $$('[data-track-race-status]').forEach((sel) => {
       sel.onchange = async () => {
@@ -3716,8 +4031,7 @@
         $('#btnCellEdSave').onclick = async () => {
           const tm = $('#cellEdTime').value.trim();
           if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(tm)) return App.toast('格式須為 YYYY-MM-DD HH:mm:ss', 'error');
-          const cat = App.State.categories.find((c) => c.catId === p.catId);
-          const effStart = (cat && cat.customRaceStart) || ev.raceStart;
+          const effStart = C.getEffectiveParticipantRaceStart(ev, p, App.State.categories);
           if (stCode !== 'CHECKIN' && effStart) {
             const sDt = C.parseDateTime(effStart);
             const tDt = C.parseDateTime(tm);
@@ -4129,8 +4443,11 @@
               <tbody class="divide-y">
                 ${rows.map((r) => `
                   <tr>
-                    <td class="p-1.5 font-black mono text-amber-600">${r.overallRank}</td>
-                    <td class="p-1.5"><b>${r.participant.bibNumber}</b> ${C.escapeHtml(r.participant.name)}</td>
+                    <td class="p-1.5 font-black mono whitespace-nowrap">${r.isUnranked ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px]">⬇️ 降組不計</span>' : `<span class="text-amber-600">${r.overallRank}</span>`}</td>
+                    <td class="p-1.5">
+                      <div><b>${r.participant.bibNumber}</b> ${C.escapeHtml(r.participant.name)}</div>
+                      <div class="text-[10px] text-slate-500">${C.escapeHtml(r.category.name)}${r.downgrade?.isDowngraded ? ` <span class="px-1 py-0.5 rounded bg-purple-100 text-purple-800 font-bold">⬇️ 原${C.escapeHtml(r.downgrade.fromCatName)}</span>` : ''}</div>
+                    </td>
                     <td class="p-1.5 mono">${C.formatDuration(r.elapsedSec)}<div class="text-[10px] text-emerald-700">${r.totalDistanceKm} km ${r.lapCount ? `(${r.lapCount}圈)` : ''}</div></td>
                     <td class="p-1.5">
                       <select data-z1-st="${r.participant.participantId}" class="border rounded px-1 py-0.5">
@@ -4138,7 +4455,12 @@
                       </select>
                     </td>
                     <td class="p-1.5"><input data-z1-pen="${r.participant.participantId}" type="number" value="${r.participant.penaltySeconds || 0}" class="w-14 border rounded px-1 py-0.5 mono" /></td>
-                    <td class="p-1.5"><button data-z1-save-p="${r.participant.participantId}" class="px-2 py-0.5 rounded bg-slate-900 text-white font-bold">套用</button></td>
+                    <td class="p-1.5 whitespace-nowrap">
+                      <div class="flex items-center gap-1">
+                        <button type="button" data-z1-save-p="${r.participant.participantId}" class="px-2 py-0.5 rounded bg-slate-900 text-white font-bold">套用</button>
+                        <button type="button" data-z1-score-dg="${r.participant.participantId}" title="辦理降組或還原原組" class="px-1.5 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold">${r.downgrade?.isDowngraded ? '↩️' : '⬇️'}</button>
+                      </div>
+                    </td>
                   </tr>`).join('') || '<tr><td colspan="6" class="p-4 text-center text-slate-400">尚無排號選手</td></tr>'}
               </tbody>
             </table>
@@ -4210,6 +4532,10 @@
       App.toast('🔒 活動已通過 5 階段把關並結案鎖定，已移轉至專區 2！', 'success');
     };
 
+    $$('[data-z1-score-dg]').forEach((b) => {
+      b.onclick = () => openDowngradeRunnerModal(App, ev, b.dataset.z1ScoreDg, 'mid_race');
+    });
+
     $$('[data-z1-save-p]').forEach((b) => {
       b.onclick = async () => {
         const pid = b.dataset.z1SaveP;
@@ -4233,11 +4559,12 @@
       const runner = App.State.participants.find((p) => p.eventId === ev.eventId && String(p.bibNumber || '').toUpperCase() === bib && String(p.payStatus).toUpperCase() === 'PAID');
       if (!runner) return App.toast(`🔒 階段 4 防呆攔截：找不到本場已繳費之號碼布「${bib}」`, 'error');
       if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(tm)) return App.toast('時間格式須為 YYYY-MM-DD HH:mm:ss', 'error');
-      if (st !== 'CHECKIN' && ev.raceStart) {
-        const stDt = C.parseDateTime(ev.raceStart);
+      const effStartLog = C.getEffectiveParticipantRaceStart(ev, runner, App.State.categories);
+      if (st !== 'CHECKIN' && effStartLog) {
+        const stDt = C.parseDateTime(effStartLog);
         const logDt = C.parseDateTime(tm);
         if (stDt && logDt && logDt.getTime() < stDt.getTime()) {
-          return App.toast(`🔒 階段 4 防呆攔截：補登時間 (${tm}) 不可早於鳴槍起跑時間 (${ev.raceStart})！`, 'error');
+          return App.toast(`🔒 階段 4 防呆攔截：補登時間 (${tm}) 不可早於鳴槍起跑時間 (${effStartLog})！`, 'error');
         }
       }
       const log = {
@@ -4676,9 +5003,14 @@
             <button id="btnZ2DuvTxt" class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-bold">.txt</button>
           </div>
           <details class="text-[11px] bg-emerald-50/70 rounded-lg border border-emerald-200 p-2">
-            <summary class="cursor-pointer font-bold text-emerald-900">📖 DUV 範例格式參考</summary>
-            <div class="mt-1.5 mono text-[10px] text-slate-700 overflow-x-auto whitespace-pre">Rank | Event Code | Event Name | Distance(km) | Bib | Runner Name | Gender | YOB | Nationality | Net/Total Time | Status
-1 | TUR-2026 | Taiwan 100K | 100.000 | A001 | Lin Da-Wei | M | 1988 | TWN | 09:42:15 | FINISH</div>
+            <summary class="cursor-pointer font-bold text-emerald-900">📖 DUV 範例格式參考（同檔依組別分工作表・含降組 Non-competitive）</summary>
+            <div class="mt-1.5 mono text-[10px] text-slate-700 overflow-x-auto whitespace-pre">【同 .xlsx 檔依組別分表：如 Sheet「100.8k」、Sheet「54.9k」】
+Event organization  | Taiwan Ultra Runner
+Event name and date | 800 Heroes Ultra Marathon / January 01, 2026
+Category 100.8 KM
+Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Country | Total Time | Rank | Remarks
+1       | 鄭        | 順元     | M      | A15     | 1975-09-13 | Taipei | Taiwan  | 10:56:51   | 1    |
+2       | 陳        | 小明     | M      | A12     | 1985-05-05 | Taipei | Taiwan  | 06:10:00   |      | Non-competitive</div>
           </details>
         </div>
         <div class="bg-gradient-to-br from-rose-50 to-amber-50 p-4 rounded-xl border border-rose-200 shadow-sm space-y-2">
@@ -4842,7 +5174,7 @@
               <label class="font-bold block mb-1">預覽選手切換（僅列完賽有成績 ${certRows.length} 人）</label>
               <select id="certPreviewRunner" class="w-full px-2.5 py-1.5 border rounded-lg" ${certRows.length ? '' : 'disabled'}>
                 ${certRows.length
-                  ? certRows.map((r, i) => `<option value="${i}">#${r.overallRank} ${r.participant.bibNumber} ${C.escapeHtml(r.participant.name)} (${r.totalDistanceKm}km)</option>`).join('')
+                  ? certRows.map((r, i) => `<option value="${i}">${r.isUnranked ? '[降組不計]' : `#${r.overallRank}`} ${r.participant.bibNumber} ${C.escapeHtml(r.participant.name)} (${r.totalDistanceKm}km)</option>`).join('')
                   : '<option value="">尚無完賽有成績之合格選手</option>'}
               </select>
             </div>
@@ -5565,6 +5897,9 @@
       if (origUser) {
         const target = App.State.users.find((x) => x.username === origUser);
         if (!target) return App.toast('找不到要修改的帳號', 'error');
+        if (pw !== target.passwordHash && C.isWeakSequentialPassword && C.isWeakSequentialPassword(pw)) {
+          return App.toast('🔒 密碼強度防呆：新密碼須至少 4 碼，且不可為連續或相同數字（如 1234、0000）', 'error');
+        }
         const nextRole = tab === 'operator' ? 'operator' : ($('#z3Role')?.value || target.role);
         if (target.role === 'super_admin' && nextRole !== 'super_admin') {
           const enabledSupers = App.State.users.filter((x) => x.role === 'super_admin' && C.isUserEnabled(x)).length;
@@ -5591,6 +5926,9 @@
         App.toast(`✅ 已修訂帳號「${origUser}」`, 'success');
       } else {
         if (App.State.users.some((x) => x.username === un)) return App.toast('此帳號已存在', 'error');
+        if (C.isWeakSequentialPassword && C.isWeakSequentialPassword(pw)) {
+          return App.toast('🔒 密碼強度防呆：正式帳號密碼須至少 4 碼，且不可使用連續或相同數字（如 1234、0000）', 'error');
+        }
         let obj;
         if (tab === 'operator') {
           const evId = $('#z3Event')?.value || 'ALL';
@@ -6655,5 +6993,5 @@
     }
   }
 
-  global.TurZones = { renderZone1, renderZone1Tab, renderZ1Recon, renderZone2, renderZone3, renderZone4, renderZone5 };
+  global.TurZones = { renderZone1, renderZone1Tab, renderZ1Recon, renderZone2, renderZone3, renderZone4, renderZone5, buildDuvWorkbookData, buildDuvRows, buildDuvText, openDowngradeRunnerModal };
 })(window);

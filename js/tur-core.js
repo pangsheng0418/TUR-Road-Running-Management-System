@@ -8,19 +8,71 @@
   'use strict';
 
   const APP_VERSION = 'v6.3-clean';
-  const DIET_OPTIONS = ['葷食', '全素', '蛋奶素', '五辛素', '鍋邊素'];
+  const DIET_OPTIONS = ['葷', '素'];
 
   function normalizeDietValue(val) {
     const s = String(val || '').trim();
     if (!s) return '';
-    if (DIET_OPTIONS.includes(s)) return s;
-    if (/^(葷|一般|普通|正常|meat|non-?veg)$/i.test(s)) return '葷食';
-    if (/^(素|素食|純素|全素食|vegan|veg)$/i.test(s)) return '全素';
-    if (/蛋奶/.test(s)) return '蛋奶素';
-    if (/五辛/.test(s)) return '五辛素';
-    if (/鍋邊|方便素/.test(s)) return '鍋邊素';
-    if (/素/.test(s)) return '全素';
+    if (s === '葷' || s === '素') return s;
+    if (/^(葷|葷食|一般|普通|正常|meat|non-?veg)$/i.test(s)) return '葷';
+    if (/^(素|素食|純素|全素|全素食|蛋奶|蛋奶素|五辛|五辛素|鍋邊|鍋邊素|方便素|vegan|veg)$/i.test(s) || /素/.test(s)) return '素';
     return s;
+  }
+
+  function isWeakSequentialPassword(pw) {
+    const s = String(pw || '').trim();
+    if (s.length < 4) return true;
+    if (/^(.)\1+$/.test(s)) return true; // 全部相同字元如 0000 / 1111
+    if (/^\d+$/.test(s)) {
+      let asc = true;
+      let desc = true;
+      for (let i = 1; i < s.length; i++) {
+        const diff = s.charCodeAt(i) - s.charCodeAt(i - 1);
+        if (diff !== 1) asc = false;
+        if (diff !== -1) desc = false;
+      }
+      if (asc || desc) return true; // 連續遞增或遞減數字如 1234 / 123456 / 4321
+    }
+    return false;
+  }
+
+  function getParticipantDowngrade(p) {
+    if (!p || typeof p !== 'object') {
+      return { isDowngraded: false, excludeRanking: false, keepOriginalStart: false };
+    }
+    const cf = parseJsonSafe(p.customFieldsJson, {});
+    const dg = cf && typeof cf === 'object' ? cf.downgrade : null;
+    if (!dg || typeof dg !== 'object' || !dg.fromCatId) {
+      return { isDowngraded: false, excludeRanking: false, keepOriginalStart: false };
+    }
+    return {
+      isDowngraded: true,
+      fromCatId: String(dg.fromCatId || ''),
+      fromCatName: String(dg.fromCatName || ''),
+      fromDistanceKm: Number(dg.fromDistanceKm || 0),
+      toCatId: String(dg.toCatId || p.catId || ''),
+      toCatName: String(dg.toCatName || ''),
+      stage: String(dg.stage || 'mid_race'),
+      excludeRanking: dg.excludeRanking !== false,
+      keepOriginalStart: Boolean(dg.keepOriginalStart),
+      originalBibNumber: String(dg.originalBibNumber || ''),
+      downgradedAt: String(dg.downgradedAt || ''),
+      operator: String(dg.operator || ''),
+      reason: String(dg.reason || '')
+    };
+  }
+
+  function getEffectiveParticipantRaceStart(event, participant, categories = []) {
+    if (!event) return '';
+    const dg = getParticipantDowngrade(participant);
+    if (dg.isDowngraded && dg.keepOriginalStart && dg.fromCatId) {
+      const origCat = (categories || []).find((c) => c.catId === dg.fromCatId);
+      if (origCat && origCat.customRaceStart) return origCat.customRaceStart;
+      return event.raceStart || '';
+    }
+    const curCat = (categories || []).find((c) => c.catId === participant?.catId);
+    if (curCat && curCat.customRaceStart) return curCat.customRaceStart;
+    return event.raceStart || '';
   }
 
   function isUserEnabled(userOrVal) {
@@ -352,6 +404,74 @@
     dict.forEach(([k, v]) => { s = s.split(k).join(v); });
     s = s.replace(/[\u4e00-\u9fff]+/g, ' ').replace(/\s+/g, ' ').trim();
     return s || 'TUR Taiwan Ultra Marathon';
+  }
+
+  function formatEnglishLongDate(dateInput) {
+    const iso = normalizeExcelDate(dateInput) || String(dateInput || '').slice(0, 10);
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return String(dateInput || '').trim();
+    const months = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    const moIdx = Number(m[2]) - 1;
+    if (moIdx < 0 || moIdx > 11) return iso;
+    return `${months[moIdx]} ${m[3]}, ${m[1]}`;
+  }
+
+  const ISO3_COUNTRY_NAMES = {
+    TWN: 'Taiwan', TPE: 'Taiwan',
+    JPN: 'Japan', KOR: 'South Korea', HKG: 'Hong Kong', MAC: 'Macau', CHN: 'China',
+    SGP: 'Singapore', MYS: 'Malaysia', MAS: 'Malaysia', THA: 'Thailand', VNM: 'Vietnam',
+    PHL: 'Philippines', PHI: 'Philippines', IDN: 'Indonesia', INA: 'Indonesia', IND: 'India',
+    USA: 'USA', CAN: 'Canada', AUS: 'Australia', NZL: 'New Zealand',
+    GBR: 'United Kingdom', FRA: 'France', DEU: 'Germany', GER: 'Germany',
+    ITA: 'Italy', ESP: 'Spain', NLD: 'Netherlands', NED: 'Netherlands',
+    CHE: 'Switzerland', SUI: 'Switzerland', BEL: 'Belgium', SWE: 'Sweden', NOR: 'Norway',
+    DNK: 'Denmark', DEN: 'Denmark', FIN: 'Finland', AUT: 'Austria', POL: 'Poland',
+    CZE: 'Czech Republic', PRT: 'Portugal', POR: 'Portugal', IRL: 'Ireland',
+    ZAF: 'South Africa', RSA: 'South Africa', BRA: 'Brazil', MEX: 'Mexico', ARG: 'Argentina'
+  };
+
+  function iso3ToCountryName(code) {
+    const raw = String(code || '').trim();
+    if (!raw) return 'Taiwan';
+    const up = raw.toUpperCase();
+    return ISO3_COUNTRY_NAMES[up] || raw;
+  }
+
+  const TW_CITY_EN_MAP = [
+    ['新北', 'New Taipei'],
+    ['台北', 'Taipei'], ['臺北', 'Taipei'],
+    ['桃園', 'Taoyuan'],
+    ['台中', 'Taichung'], ['臺中', 'Taichung'],
+    ['台南', 'Tainan'], ['臺南', 'Tainan'],
+    ['高雄', 'Kaohsiung'],
+    ['基隆', 'Keelung'],
+    ['新竹', 'Hsinchu'],
+    ['苗栗', 'Miaoli'],
+    ['彰化', 'Changhua'],
+    ['南投', 'Nantou'],
+    ['雲林', 'Yunlin'],
+    ['嘉義', 'Chiayi'],
+    ['屏東', 'Pingtung'],
+    ['宜蘭', 'Yilan'],
+    ['花蓮', 'Hualien'],
+    ['台東', 'Taitung'], ['臺東', 'Taitung'],
+    ['澎湖', 'Penghu'],
+    ['金門', 'Kinmen'],
+    ['連江', 'Matsu'], ['馬祖', 'Matsu']
+  ];
+
+  function toEnglishCityName(cityRaw, fallback = 'Taipei') {
+    const s = String(cityRaw || '').trim();
+    if (!s) return fallback;
+    for (const [zh, en] of TW_CITY_EN_MAP) {
+      if (s.includes(zh)) return en;
+    }
+    if (/^teipei$/i.test(s)) return 'Taipei';
+    if (/^[a-zA-Z\s.\-']+$/.test(s)) return s;
+    return fallback;
   }
 
   function verifyTaiwanIdChecksum(id) {
@@ -1222,7 +1342,10 @@
 
     const rows = evParts.map((p) => {
       const cat = catMap.get(p.catId) || { name: '-', distanceKm: 0, timeLimitHours: 0 };
-      const startDt = parseDateTime(cat.customRaceStart || event.raceStart);
+      const dg = getParticipantDowngrade(p);
+      const isUnranked = Boolean(dg.isDowngraded && dg.excludeRanking);
+      const effectiveStartStr = getEffectiveParticipantRaceStart(event, p, categories);
+      const startDt = parseDateTime(effectiveStartStr);
       const bib = String(p.bibNumber).toUpperCase();
       const pLogs = logsByBib.get(bib) || [];
       const checkInLog = pLogs.find((l) => String(l.stationCode).toUpperCase() === 'CHECKIN') || null;
@@ -1298,6 +1421,7 @@
 
         return {
           event, participant: p, category: cat, raceType: 'lap_timed',
+          downgrade: dg, isUnranked, effectiveStartStr,
           checkedIn, checkInLog, checkInTime,
           lapCount, overtimeCount, totalDistanceKm, elapsedSec,
           bestLapSec, avgLapSec, lastLapTime: lastLap ? String(lastLap.sensedTime).slice(11) : '',
@@ -1363,6 +1487,7 @@
 
         return {
           event, participant: p, category: cat, raceType: 'distance',
+          downgrade: dg, isUnranked, effectiveStartStr,
           checkedIn, checkInLog, checkInTime,
           lapCount: 0, overtimeCount: 0, totalDistanceKm, elapsedSec,
           bestLapSec: null, avgLapSec: null, lastLapTime: '',
@@ -1377,6 +1502,10 @@
 
     rows.sort((a, b) => {
       if (event.raceType === 'lap_timed') {
+        const aScored = a.lapCount > 0;
+        const bScored = b.lapCount > 0;
+        if (aScored !== bScored) return aScored ? -1 : 1;
+        if (aScored && bScored && Boolean(a.isUnranked) !== Boolean(b.isUnranked)) return a.isUnranked ? 1 : -1;
         if (b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
         if (a.elapsedSec === null && b.elapsedSec === null) return String(a.participant.bibNumber).localeCompare(String(b.participant.bibNumber));
         if (a.elapsedSec === null) return 1;
@@ -1387,6 +1516,7 @@
       const ao = order[a.status] ?? 3;
       const bo = order[b.status] ?? 3;
       if (ao !== bo) return ao - bo;
+      if (ao === 0 && Boolean(a.isUnranked) !== Boolean(b.isUnranked)) return a.isUnranked ? 1 : -1;
       if (ao === 0 && b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
       if (ao === 0 && a.elapsedSec !== null && b.elapsedSec !== null) return a.elapsedSec - b.elapsedSec;
       if (b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
@@ -1397,12 +1527,15 @@
     let overall = 0;
     rows.forEach((r) => {
       const scored = (r.raceType === 'distance' && r.status === 'finished') || (r.raceType === 'lap_timed' && r.lapCount > 0);
-      if (scored) {
+      if (scored && !r.isUnranked) {
         overall++;
         r.overallRank = overall;
         const nextC = (catRanks.get(r.participant.catId) || 0) + 1;
         catRanks.set(r.participant.catId, nextC);
         r.catRank = nextC;
+      } else if (scored && r.isUnranked) {
+        r.overallRank = '不計';
+        r.catRank = '不計';
       } else {
         r.overallRank = '-';
         r.catRank = '-';
@@ -1535,10 +1668,14 @@
         if (stage === 'dnf') cs.dnf++;
       }
 
+      const dg = lb ? lb.downgrade : getParticipantDowngrade(p);
+      const isUnranked = lb ? Boolean(lb.isUnranked) : Boolean(dg.isDowngraded && dg.excludeRanking);
       return {
         participant: p,
         category: cat,
         leaderboardRow: lb,
+        downgrade: dg,
+        isUnranked,
         stage,
         stageLabel: stageMeta[stage].label,
         stageShort: stageMeta[stage].short,
@@ -1563,8 +1700,12 @@
       const sa = stageOrder[a.stage] ?? 9;
       const sb = stageOrder[b.stage] ?? 9;
       if (sa !== sb) return sa - sb;
-      if (a.overallRank && b.overallRank && a.overallRank !== b.overallRank) return a.overallRank - b.overallRank;
+      if (Boolean(a.isUnranked) !== Boolean(b.isUnranked)) return a.isUnranked ? 1 : -1;
+      const ar = (typeof a.overallRank === 'number' && a.overallRank > 0) ? a.overallRank : 999999;
+      const br = (typeof b.overallRank === 'number' && b.overallRank > 0) ? b.overallRank : 999999;
+      if (ar !== br) return ar - br;
       if (b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
+      if (a.elapsedSec !== null && b.elapsedSec !== null && a.elapsedSec !== b.elapsedSec) return a.elapsedSec - b.elapsedSec;
       return String(a.participant.bibNumber || a.participant.participantId).localeCompare(String(b.participant.bibNumber || b.participant.participantId));
     });
 
@@ -1921,6 +2062,8 @@
           avgPace: r.avgPace || '--:--',
           overallRank: r.overallRank || '-',
           catRank: r.catRank || '-',
+          downgrade: r.downgrade,
+          isUnranked: Boolean(r.isUnranked),
           status: 'FINISH',
           canCert: true,
           isWarrior800: Boolean(r.isWarrior800),
@@ -1930,7 +2073,26 @@
       });
     });
 
-    records.sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)) || (b.distanceKm - a.distanceKm));
+    const histRankOrder = (rec) => {
+      if (rec.isUnranked || rec.overallRank === '不計' || rec.catRank === '不計') return 999998;
+      const ov = Number(rec.overallRank);
+      if (isFinite(ov) && ov > 0) return ov;
+      const ct = Number(rec.catRank);
+      if (isFinite(ct) && ct > 0) return ct;
+      return 999999;
+    };
+    records.sort((a, b) => {
+      const dCmp = String(b.eventDate).localeCompare(String(a.eventDate));
+      if (dCmp !== 0) return dCmp;
+      const eCmp = String(a.eventName || '').localeCompare(String(b.eventName || ''));
+      if (eCmp !== 0) return eCmp;
+      if (b.distanceKm !== a.distanceKm) return b.distanceKm - a.distanceKm;
+      const rCmp = histRankOrder(a) - histRankOrder(b);
+      if (rCmp !== 0) return rCmp;
+      const ea = (a.elapsedSec !== null && a.elapsedSec !== undefined) ? Number(a.elapsedSec) : 99999999;
+      const eb = (b.elapsedSec !== null && b.elapsedSec !== undefined) ? Number(b.elapsedSec) : 99999999;
+      return ea - eb;
+    });
     return records;
   }
 
@@ -2507,7 +2669,15 @@
       const certNoVal = row?.certNo || `TUR-${dateVal.slice(0, 4)}-${String(p.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`;
       const chipVal = row?.chipTimeText || finishStr;
       const gunVal = row?.gunTimeText || finishStr;
-      const remarkVal = row?.remark || p.remark || (cfg.enableWarrior800 !== false && row?.isWarrior800 ? '★ 八百壯士 100K+ 完賽認證' : '');
+      const dgCert = row?.downgrade || getParticipantDowngrade(p);
+      const isUnrankedCert = Boolean(row?.isUnranked || row?.overallRank === '不計' || row?.catRank === '不計');
+      const dgTag = dgCert.isDowngraded && dgCert.fromCatName
+        ? `原 ${dgCert.fromCatName} 降組${isUnrankedCert ? '・不計名次' : ''}`
+        : (isUnrankedCert ? '降組不計名次' : '');
+      const baseRemarkVal = row?.remark || p.remark || (cfg.enableWarrior800 !== false && row?.isWarrior800 ? '★ 八百壯士 100K+ 完賽認證' : '');
+      const remarkVal = dgTag && !String(baseRemarkVal).includes('降組')
+        ? (baseRemarkVal ? `${baseRemarkVal}｜${dgTag}` : dgTag)
+        : baseRemarkVal;
 
       const textValues = {
         eventName: { text: ev.nameZh || '', font: FF, weight: '900' },
@@ -2515,9 +2685,9 @@
         runnerName: { text: p.name || '-', font: FF, weight: '900' },
         bib: { text: `號碼布 ${p.bibNumber || '---'}`, font: NF, weight: '800' },
         gender: { text: `性別：${genderTxt}`, font: FF, weight: '700' },
-        category: { text: `${cat.name || ''}${cfg.enableWarrior800 !== false && row?.isWarrior800 ? ' ★八百壯士' : ''}`, font: FF, weight: '800' },
-        overallRank: { text: `總名次 #${row?.overallRank ?? '-'}`, font: NF, weight: '800' },
-        catRank: { text: `組名次 #${row?.catRank ?? '-'}`, font: NF, weight: '800' },
+        category: { text: `${cat.name || ''}${dgTag ? ` (${dgTag})` : ''}${cfg.enableWarrior800 !== false && row?.isWarrior800 ? ' ★八百壯士' : ''}`, font: FF, weight: '800' },
+        overallRank: { text: isUnrankedCert ? '總名次：降組不計' : `總名次 #${row?.overallRank ?? '-'}`, font: NF, weight: '800' },
+        catRank: { text: isUnrankedCert ? '組名次：降組不計' : `組名次 #${row?.catRank ?? '-'}`, font: NF, weight: '800' },
         primaryResult: { text: primaryTxt, font: NF, weight: '900' },
         secondaryResult: { text: secondaryTxt, font: FF, weight: '800' },
         pace: { text: `均速 ${row?.avgPace || '--:--'}`, font: NF, weight: '700' },
@@ -2726,11 +2896,14 @@
       curY += isPortrait ? 62 : 56;
     }
 
+    const dgStd = row?.downgrade || getParticipantDowngrade(p);
+    const isUnrankedStd = Boolean(row?.isUnranked || row?.overallRank === '不計' || row?.catRank === '不計');
     const metaParts = [];
     if (cfg.showBib) metaParts.push(`BIB ${p.bibNumber || '---'}`);
     if (cfg.showGender) metaParts.push(p.gender === 'M' ? '男 (M)' : (p.gender === 'F' ? '女 (F)' : (p.gender || '-')));
     metaParts.push(p.nationality || 'TWN');
     if (cfg.showCategory) metaParts.push(cat.name);
+    if (dgStd.isDowngraded && dgStd.fromCatName) metaParts.push(`原 ${dgStd.fromCatName} 降組${isUnrankedStd ? '・不計名次' : ''}`);
     if (cfg.enableWarrior800 && row?.isWarrior800) metaParts.push('★ 八百壯士 100K+ 完賽認證');
     if (metaParts.length) {
       ctx.textAlign = 'center';
@@ -2763,10 +2936,14 @@
         : { label: 'DISTANCE 完賽里程', val: `${formatDistanceKm(row?.totalDistanceKm ?? cat.distanceKm ?? 0)} KM` });
     }
     if (cfg.showOverallRank || cfg.showCatRank) {
-      const rParts = [];
-      if (cfg.showOverallRank) rParts.push(`總 #${row?.overallRank ?? '-'}`);
-      if (cfg.showCatRank) rParts.push(`組 #${row?.catRank ?? '-'}`);
-      cards.push({ label: 'RANKING 名次', val: rParts.join(' / ') });
+      if (isUnrankedStd) {
+        cards.push({ label: 'RANKING 名次', val: '降組不計' });
+      } else {
+        const rParts = [];
+        if (cfg.showOverallRank) rParts.push(`總 #${row?.overallRank ?? '-'}`);
+        if (cfg.showCatRank) rParts.push(`組 #${row?.catRank ?? '-'}`);
+        cards.push({ label: 'RANKING 名次', val: rParts.join(' / ') });
+      }
     }
     if (cfg.showPace) {
       cards.push({ label: 'AVG PACE 平均配速', val: row?.avgPace || '--:--' });
@@ -3251,7 +3428,7 @@
         idCard: o.id, gender: o.g || 'M', birthday: o.dob || '1988-05-12', age: calcAge(o.dob || '1988-05-12') || 38,
         nationality: o.nat || 'TWN', phone: o.ph || '0912345678', email: o.em || 'runner@tur.tw',
         city: o.city || '台北市', emergencyName: o.eName || '家屬聯絡人', emergencyPhone: o.ePh || '0988111222',
-        diet: normalizeDietValue(o.diet) || '葷食', remark: o.rem || '', totalAmount: o.amt || 1800, addonsDetail: o.addons || '[]',
+        diet: normalizeDietValue(o.diet) || '葷', remark: o.rem || '', totalAmount: o.amt || 1800, addonsDetail: o.addons || '[]',
         customFieldsJson: o.cf ? JSON.stringify(o.cf) : '{}',
         payMethod: o.pm || 'MANUAL_ATM', remittanceLast5: o.l5 || '', merTradeNo: o.mtn || '',
         payStatus: o.ps || 'PAID', paymentType: o.pt || (o.pm === 'ONLINE_PAYUNi' ? 'CREDIT' : 'MANUAL'),
@@ -3721,7 +3898,7 @@
         idCard: o.id, gender: o.g || 'M', birthday: o.dob || '1989-05-15', age: calcAge(o.dob || '1989-05-15') || 37,
         nationality: o.nat || 'TWN', phone: o.ph || '0912000111', email: o.em || 'test@tur.tw',
         city: o.city || '台北市', emergencyName: o.eName || '測試家屬', emergencyPhone: o.ePh || '0988000222',
-        diet: normalizeDietValue(o.diet) || '葷食', remark: o.rem || '', totalAmount: Number(o.amt ?? 1800), addonsDetail: o.addons || '[]',
+        diet: normalizeDietValue(o.diet) || '葷', remark: o.rem || '', totalAmount: Number(o.amt ?? 1800), addonsDetail: o.addons || '[]',
         customFieldsJson: o.cf ? JSON.stringify(o.cf) : '{}',
         payMethod: o.pm || 'MANUAL_ATM', remittanceLast5: o.l5 || '', merTradeNo: o.mtn || '',
         payStatus: o.ps || 'PAID', paymentType: o.pt || (o.pm === 'ONLINE_PAYUNi' ? 'CREDIT' : 'MANUAL'),
@@ -4183,6 +4360,9 @@
     APP_VERSION,
     DIET_OPTIONS,
     normalizeDietValue,
+    isWeakSequentialPassword,
+    getParticipantDowngrade,
+    getEffectiveParticipantRaceStart,
     isUserEnabled,
     normalizeUserRecord,
     isValidRunnerName,
@@ -4192,7 +4372,7 @@
     onLogoReady,
     pad2, formatDateTime, parseDateTime, formatDuration, formatPace, escapeHtml, maskIdCard, maskPhone, maskNdefPayload,
     formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername,
-    COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName,
+    COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
     getBannerStyle, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,

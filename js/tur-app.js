@@ -3293,7 +3293,7 @@
     setDobDropdowns(prefix, mem.birthday);
     setV('Phone', mem.phone);
     setV('Email', mem.email);
-    setV('Diet', C.normalizeDietValue(mem.diet) || '葷食');
+    setV('Diet', C.normalizeDietValue(mem.diet) || '葷');
     setV('EmergName', mem.emergencyName);
     setV('EmergPhone', mem.emergencyPhone);
     setMemberLockState(prefix, true);
@@ -3369,7 +3369,7 @@
       setDobDropdowns('mem', mem.birthday || '');
       $('#memPhone').value = mem.phone || '';
       $('#memEmail').value = mem.email || '';
-      if ($('#memDiet')) $('#memDiet').value = C.normalizeDietValue(mem.diet) || '葷食';
+      if ($('#memDiet')) $('#memDiet').value = C.normalizeDietValue(mem.diet) || '葷';
       $('#memEmergName').value = mem.emergencyName || '';
       $('#memEmergPhone').value = mem.emergencyPhone || '';
       $('#memPass').value = '';
@@ -3377,7 +3377,7 @@
       $('#btnMemberSave').textContent = '💾 儲存會員資料（不影響已報賽事）';
     } else if (isReg) {
       $('#memberProfileForm').reset();
-      if ($('#memDiet')) $('#memDiet').value = '葷食';
+      if ($('#memDiet')) $('#memDiet').value = '葷';
       $('#memIdCard').readOnly = false;
       setDobDropdowns('mem', '');
       $('#memPassLabel').textContent = '設定會員密碼 *';
@@ -4037,7 +4037,7 @@
     }
     // 階段 3/4 防呆：尚未設定起跑時間前，僅開放 CHECKIN 報到，攔截賽道計時站點避免產生異常負秒數
     const pCatPre = p ? State.categories.find((c) => c.catId === p.catId) : null;
-    const effectiveRaceStartPre = (pCatPre && pCatPre.customRaceStart) ? pCatPre.customRaceStart : ev.raceStart;
+    const effectiveRaceStartPre = C.getEffectiveParticipantRaceStart(ev, runner, State.categories);
     if (stCode !== 'CHECKIN' && !effectiveRaceStartPre) {
       Feedback.error();
       banner.className = 'p-5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
@@ -4337,7 +4337,7 @@
         const birthday = ($('#memBirthday')?.value || '').trim();
         const phone = ($('#memPhone')?.value || '').trim();
         const email = ($('#memEmail')?.value || '').trim();
-        const diet = C.normalizeDietValue($('#memDiet')?.value || '葷食') || '葷食';
+        const diet = C.normalizeDietValue($('#memDiet')?.value || '葷') || '葷';
         const emergName = ($('#memEmergName')?.value || '').trim();
         const emergPhone = ($('#memEmergPhone')?.value || '').trim();
         const rawPw = ($('#memPass')?.value || '').trim();
@@ -4351,6 +4351,9 @@
 
         const isEdit = Boolean(State.currentMember);
         if (!isEdit && rawPw.length < 4) return toast('請設定至少 4 碼會員密碼', 'error');
+        if (rawPw && C.isWeakSequentialPassword && C.isWeakSequentialPassword(rawPw)) {
+          return toast('密碼強度不足：請至少 4 碼且不可使用連續或相同數字（如 1234、0000）', 'error');
+        }
         if (!isEdit && State.members.some((m) => String(m.idCard || '').toUpperCase() === idCard)) {
           return toast('此身分證字號已註冊過會員，請直接切換至「會員登入」', 'warn');
         }
@@ -4803,7 +4806,7 @@
             <div><label class="font-bold">緊急聯絡電話</label><input id="lkEmergPhone" ${editLocked ? 'disabled' : ''} value="${C.escapeHtml(p.emergencyPhone || '')}" maxlength="10" class="w-full px-2.5 py-2 border rounded-lg mono mt-0.5 ${editLocked ? 'bg-slate-100' : ''}" /></div>
             <div><label class="font-bold">飲食習慣</label>
               <select id="lkDiet" ${editLocked ? 'disabled' : ''} class="w-full px-2.5 py-2 border rounded-lg mt-0.5 ${editLocked ? 'bg-slate-100' : ''}">
-                ${(C.DIET_OPTIONS || ['葷食', '全素', '蛋奶素', '五辛素', '鍋邊素']).map((d) => `<option value="${d}" ${C.normalizeDietValue(p.diet) === d ? 'selected' : ''}>${d}</option>`).join('')}
+                ${(C.DIET_OPTIONS || ['葷', '素']).map((d) => `<option value="${d}" ${C.normalizeDietValue(p.diet) === d ? 'selected' : ''}>${d}</option>`).join('')}
               </select>
             </div>
             <div class="sm:col-span-3"><label class="font-bold">備註</label><input id="lkRemark" ${editLocked ? 'disabled' : ''} value="${C.escapeHtml(p.remark || '')}" class="w-full px-2.5 py-2 border rounded-lg mt-0.5 ${editLocked ? 'bg-slate-100' : ''}" /></div>
@@ -5446,6 +5449,11 @@
 
     rebuildIndices();
     bindEvents();
+    // 僅在不支援 -webkit-text-security 的桌面瀏覽器（如 Firefox）降級回 type="password"，
+    // 確保 Chrome / Safari 手機端不觸發密碼管理器「資料侵害外洩警告」干擾
+    if (!(global.CSS && global.CSS.supports && global.CSS.supports('-webkit-text-security', 'disc'))) {
+      $$('.masked-pin-input').forEach((inp) => { inp.type = 'password'; });
+    }
     updatePayMethodUI();
     switchView(State.activeView);
     // 若還原至專區 1 細部管理之指定子頁籤，自動切換至原編輯頁籤
