@@ -1955,8 +1955,8 @@
       const finishedOk = isFinishedStatus(rawStatus);
       const statusNorm = finishedOk ? 'FINISH' : rawStatus.toUpperCase();
       const canCert = finishedOk;
-      const isW800 = resolveHistoryWarrior800(h);
-      const key = `${dateStr}::${h.eventName}::${h.name}::${h.bibNumber || idx}`;
+      const isW800 = finishedOk && resolveHistoryWarrior800(h);
+      const key = `${dateStr}::${String(h.eventName || '').trim()}::${String(h.name || '').trim()}::${h.bibNumber || idx}`;
       if (dedup.has(key)) return;
       dedup.add(key);
 
@@ -2298,7 +2298,8 @@
       else if (!isValidIdCard10(idCardRaw)) warnings.push('身分證字號非10碼英數字');
       if (!finishTime) warnings.push('缺少完賽時間');
 
-      const idCardHash = await sha256Hex(idCardRaw || `${name}_${bibNumber}`);
+      // 僅在確實提供身分證/護照字號時才雜湊，避免以「姓名_號碼布」產生每場不同的假雜湊污染歸併
+      const idCardHash = idCardRaw ? await sha256Hex(idCardRaw) : '';
       const isWarrior800 = Boolean(markWarrior800 || isEventNameWarrior800(eventName) || /八百壯士|800壯士/i.test(`${categoryName} ${remark}`));
 
       items.push({

@@ -798,7 +798,7 @@
    * 八百壯士英雄榜：二合一篩選列（年度下拉＋姓名輸入）＋ 折疊明細
    * -------------------------------------------------------------------------- */
   function renderWarriorsTab(App, box, all) {
-    const allW = all.filter((h) => h.isWarrior800);
+    const allW = all.filter((h) => h.isWarrior800 && h.canCert);
     const years = [...new Set(allW.map((w) => w.year).filter((y) => y && y !== '未知'))].sort((a, b) => String(b).localeCompare(String(a)));
     const curYearStr = String(new Date().getFullYear());
     const defaultYear = years.includes(curYearStr) ? curYearStr : (years[0] || 'all');
@@ -835,23 +835,29 @@
 
       const rMap = new Map();
       filtered.forEach((w) => {
-        const key = String(w.runnerKey || w.idCardHash || w.name || '').trim();
+        const displayName = String(w.name || '').trim();
+        const key = displayName.replace(/[\s\u3000]+/g, '').toUpperCase();
         if (!key) return;
-        if (!rMap.has(key)) rMap.set(key, []);
-        rMap.get(key).push(w);
+        if (!rMap.has(key)) rMap.set(key, { name: displayName, seen: new Set(), recs: [] });
+        const bucket = rMap.get(key);
+        const evDedupKey = `${String(w.eventDate || '').trim()}::${String(w.eventName || '').trim()}::${String(w.categoryName || '').trim()}`;
+        if (bucket.seen.has(evDedupKey)) return;
+        bucket.seen.add(evDedupKey);
+        bucket.recs.push(w);
       });
-      const heroes = [...rMap.values()].map((recs) => ({
-        name: recs[0]?.name || '',
+      const heroes = [...rMap.values()].map(({ name, recs }) => ({
+        name,
         stars: recs.length,
         totalKm: Number(recs.reduce((s, r) => s + Number(r.distanceKm || 0), 0).toFixed(1)),
         years: [...new Set(recs.map((r) => r.year))].sort().join(' / '),
         recs: recs.sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)))
       })).sort((a, b) => b.totalKm - a.totalKm || b.stars - a.stars);
 
-      const sumKm = Number(filtered.reduce((s, r) => s + Number(r.distanceKm || 0), 0).toFixed(1));
+      const totalEntries = heroes.reduce((s, h) => s + h.stars, 0);
+      const sumKm = Number(heroes.reduce((s, h) => s + Number(h.totalKm || 0), 0).toFixed(1));
       const sumEl = $('#scWarSummary');
       if (sumEl) {
-        sumEl.textContent = `${S.warHallYear === 'all' ? '全部年度' : `${S.warHallYear} 年度`} · ${heroes.length} 位壯士（${filtered.length} 人次）｜累計 ${C.formatDistanceKm(sumKm)} km`;
+        sumEl.textContent = `${S.warHallYear === 'all' ? '全部年度' : `${S.warHallYear} 年度`} · ${heroes.length} 位壯士（${totalEntries} 人次）｜累計 ${C.formatDistanceKm(sumKm)} km`;
       }
 
       const listEl = $('#scWarList');
