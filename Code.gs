@@ -66,6 +66,11 @@ const SHEET_SCHEMAS = {
   ],
   GlobalConfig: [
     'configKey', 'configValue', 'description', 'updatedAt'
+  ],
+  Announcements: [
+    'newsId', 'publishDate', 'expireDate', 'title', 'contentHtml',
+    'linkUrl', 'linkLabel', 'publisherUsername', 'publisherName',
+    'createdAt', 'updatedAt'
   ]
 };
 
@@ -78,7 +83,8 @@ const KEY_FIELDS = {
   HistoryResults: 'historyId',
   Members: 'memberId',
   Users: 'username',
-  GlobalConfig: 'configKey'
+  GlobalConfig: 'configKey',
+  Announcements: 'newsId'
 };
 
 const NUMERIC_COLUMNS = {
@@ -103,7 +109,9 @@ const TEXT_PROTECTED_COLUMNS = {
   bankCode: true,
   bankAccount: true,
   chipUid: true,
-  idCard: true
+  idCard: true,
+  publishDate: true,
+  expireDate: true
 };
 
 /* ============================================================================
@@ -307,7 +315,7 @@ function coerceReadCell(col, val, displayVal) {
     return formatFinishTimeServer(val, displayVal);
   }
   if (val instanceof Date) {
-    if (col === 'birthday' || col === 'eventDate') return formatDateValue(val, false);
+    if (col === 'birthday' || col === 'eventDate' || col === 'publishDate' || col === 'expireDate') return formatDateValue(val, false);
     return formatDateValue(val, true);
   }
   if (BOOLEAN_COLUMNS[col]) {
@@ -727,6 +735,10 @@ function doPost(e) {
         result = handleDeleteMember(payload); break;
       case 'saveGlobalConfig':
         result = handleSaveGlobalConfig(payload); break;
+      case 'saveAnnouncement':
+        result = handleSaveAnnouncement(payload); break;
+      case 'deleteAnnouncement':
+        result = handleDeleteAnnouncement(payload); break;
       case 'adjustTimingLog':
         result = handleUpsertRow('TimingLogs', 'logId', payload.log); break;
       case 'batchImportHistory':
@@ -882,6 +894,7 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory)
   const members = readSheetAsObjects('Members', 'memberId');
   const users = readSheetAsObjects('Users', 'username');
   const globalConfig = readSheetAsObjects('GlobalConfig', 'configKey');
+  const announcements = readSheetAsObjects('Announcements', 'newsId');
 
   if (eventId) {
     events = events.filter(function (r) { return String(r.eventId) === String(eventId); });
@@ -904,7 +917,8 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory)
       historyResults: historyResults,
       members: members,
       users: users,
-      globalConfig: globalConfig
+      globalConfig: globalConfig,
+      announcements: announcements
     },
     serverTime: formatNow()
   };
@@ -1965,6 +1979,47 @@ function handleDeleteMember(payload) {
     }
   }
   return { ok: true, deleted: 0, memberId: mid };
+}
+
+function handleSaveAnnouncement(payload) {
+  const rec = payload.announcement || payload.record || {};
+  const title = String(rec.title || '').trim();
+  if (!title) return { ok: false, error: '最新消息主旨不可為空' };
+  const nowStr = formatNow();
+  const todayStr = nowStr.slice(0, 10);
+  const item = {
+    newsId: String(rec.newsId || '').trim() || ('NEWS-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100)),
+    publishDate: String(rec.publishDate || '').trim().slice(0, 10) || todayStr,
+    expireDate: String(rec.expireDate || '').trim().slice(0, 10) || todayStr,
+    title: title,
+    contentHtml: String(rec.contentHtml || '').trim(),
+    linkUrl: String(rec.linkUrl || '').trim(),
+    linkLabel: String(rec.linkLabel || '').trim(),
+    publisherUsername: String(rec.publisherUsername || '').trim(),
+    publisherName: String(rec.publisherName || '').trim() || String(rec.publisherUsername || '').trim() || '承辦人',
+    createdAt: String(rec.createdAt || '').trim() || nowStr,
+    updatedAt: nowStr
+  };
+  const res = handleUpsertRow('Announcements', 'newsId', item);
+  return { ok: Boolean(res && res.ok), announcement: item, updated: res?.updated };
+}
+
+function handleDeleteAnnouncement(payload) {
+  const newsId = String(payload.newsId || '').trim();
+  if (!newsId) return { ok: false, error: '缺少 newsId' };
+  const sheet = ensureSheet('Announcements');
+  const values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return { ok: true, deleted: 0, newsId: newsId };
+  const idxId = values[0].indexOf('newsId');
+  if (idxId < 0) return { ok: true, deleted: 0, newsId: newsId };
+  let deleted = 0;
+  for (let r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][idxId] || '').trim() === newsId) {
+      sheet.deleteRow(r + 1);
+      deleted++;
+    }
+  }
+  return { ok: true, deleted: deleted, newsId: newsId };
 }
 
 function handleSaveGlobalConfig(payload) {

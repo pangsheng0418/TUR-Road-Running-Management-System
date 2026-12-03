@@ -909,30 +909,108 @@
     return s;
   }
 
+  function sanitizeSafeUrl(rawUrl) {
+    const s = String(rawUrl || '').trim();
+    if (!s) return '';
+    if (/^(?:https?:\/\/|mailto:)/i.test(s)) return s;
+    if (/^www\./i.test(s)) return 'https://' + s;
+    return '';
+  }
+
+  function linkifyPlainText(text) {
+    const escaped = escapeHtml(text || '');
+    return escaped
+      .replace(/(https?:\/\/[^\s<>"'）)）\]】]+)/gi, (url) => {
+        const clean = url.replace(/[.,;:!?，。；：！？]+$/, '');
+        const tail = url.slice(clean.length);
+        return `<a href="${clean}" target="_blank" rel="noopener noreferrer" class="text-sky-700 underline font-bold hover:text-sky-900 break-all">${clean}</a>${tail}`;
+      })
+      .replace(/\r?\n/g, '<br>');
+  }
+
   function sanitizeBrochureHtml(raw) {
     const s = sanitizeBrochureText(raw);
     if (!s) return '';
     const hasTags = /<\/?[a-z][\s\S]*>/i.test(s);
     if (!hasTags) {
-      return escapeHtml(s).replace(/\r?\n/g, '<br>');
+      return linkifyPlainText(s);
     }
     if (typeof document === 'undefined') {
-      return escapeHtml(s.replace(/<[^>]+>/g, ''));
+      // 無 DOM 環境（例如 Node 測試）時保留安全 <a> 並剝除惡意腳本
+      const stripped = s
+        .replace(/<\s*(script|style|iframe|object|embed)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+        .replace(/on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+      const placeholders = [];
+      const kept = stripped.replace(/<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi, (_, h1, h2, inner) => {
+        const safeHref = sanitizeSafeUrl(h1 || h2 || '');
+        const text = escapeHtml(String(inner || '').replace(/<[^>]+>/g, '').trim() || safeHref);
+        if (!safeHref) return text;
+        const idx = placeholders.length;
+        placeholders.push(`<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" class="text-sky-700 underline font-bold hover:text-sky-900 break-all">${text}</a>`);
+        return `__TUR_LINK_${idx}__`;
+      });
+      let out = linkifyPlainText(kept.replace(/<[^>]+>/g, ''));
+      placeholders.forEach((html, i) => { out = out.replace(`__TUR_LINK_${i}__`, html); });
+      return out;
     }
     const tpl = document.createElement('template');
     tpl.innerHTML = s;
-    const ALLOWED_TAGS = new Set(['P', 'BR', 'DIV', 'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'FONT', 'BLOCKQUOTE', 'HR']);
+    const ALLOWED_TAGS = new Set(['P', 'BR', 'DIV', 'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'FONT', 'BLOCKQUOTE', 'HR', 'A']);
     const FONT_SIZE_MAP = { '1': '12px', '2': '13px', '3': '14px', '4': '16px', '5': '18px', '6': '22px', '7': '26px' };
-    const cleanNode = (node) => {
-      if (node.nodeType === 3) return document.createTextNode(node.nodeValue || '');
+    const linkifyTextNode = (txt) => {
+      const val = String(txt || '');
+      const re = /(https?:\/\/[^\s<>"'）)）\]】]+)/gi;
+      if (!re.test(val)) return document.createTextNode(val);
+      re.lastIndex = 0;
+      const frag = document.createDocumentFragment();
+      let lastIdx = 0;
+      let m;
+      while ((m = re.exec(val)) !== null) {
+        if (m.index > lastIdx) frag.appendChild(document.createTextNode(val.slice(lastIdx, m.index)));
+        const rawUrl = m[0];
+        const clean = rawUrl.replace(/[.,;:!?，。；：！？]+$/, '');
+        const tail = rawUrl.slice(clean.length);
+        const a = document.createElement('a');
+        a.setAttribute('href', clean);
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+        a.setAttribute('class', 'text-sky-700 underline font-bold hover:text-sky-900 break-all');
+        a.textContent = clean;
+        frag.appendChild(a);
+        if (tail) frag.appendChild(document.createTextNode(tail));
+        lastIdx = m.index + rawUrl.length;
+      }
+      if (lastIdx < val.length) frag.appendChild(document.createTextNode(val.slice(lastIdx)));
+      return frag;
+    };
+    const cleanNode = (node, insideLink = false) => {
+      if (node.nodeType === 3) {
+        return insideLink ? document.createTextNode(node.nodeValue || '') : linkifyTextNode(node.nodeValue || '');
+      }
       if (node.nodeType !== 1) return document.createDocumentFragment();
       const tag = node.tagName.toUpperCase();
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED') {
         return document.createDocumentFragment();
       }
+      if (tag === 'A') {
+        const safeHref = sanitizeSafeUrl(node.getAttribute('href') || '');
+        if (!safeHref) {
+          const frag = document.createDocumentFragment();
+          Array.from(node.childNodes).forEach((ch) => frag.appendChild(cleanNode(ch, insideLink)));
+          return frag;
+        }
+        const a = document.createElement('a');
+        a.setAttribute('href', safeHref);
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+        a.setAttribute('class', 'text-sky-700 underline font-bold hover:text-sky-900 break-all');
+        Array.from(node.childNodes).forEach((ch) => a.appendChild(cleanNode(ch, true)));
+        if (!a.textContent.trim()) a.textContent = safeHref;
+        return a;
+      }
       if (!ALLOWED_TAGS.has(tag)) {
         const frag = document.createDocumentFragment();
-        Array.from(node.childNodes).forEach((ch) => frag.appendChild(cleanNode(ch)));
+        Array.from(node.childNodes).forEach((ch) => frag.appendChild(cleanNode(ch, insideLink)));
         return frag;
       }
       const outTag = tag === 'FONT' ? 'span' : tag.toLowerCase();
@@ -970,16 +1048,61 @@
         });
       }
       if (safeStyles.length) el.setAttribute('style', safeStyles.join(';'));
-      Array.from(node.childNodes).forEach((ch) => el.appendChild(cleanNode(ch)));
+      Array.from(node.childNodes).forEach((ch) => el.appendChild(cleanNode(ch, insideLink)));
       return el;
     };
     const wrapper = document.createElement('div');
-    Array.from(tpl.content.childNodes).forEach((ch) => wrapper.appendChild(cleanNode(ch)));
+    Array.from(tpl.content.childNodes).forEach((ch) => wrapper.appendChild(cleanNode(ch, false)));
     return wrapper.innerHTML.trim();
   }
 
   function renderBrochureHtml(raw) {
     return sanitizeBrochureHtml(raw);
+  }
+
+  /* --------------------------------------------------------------------------
+   * 最新消息公告工具（顯示日期期限自動控管＋按日期排序）
+   * -------------------------------------------------------------------------- */
+  function getTodayDateStr(refDate) {
+    const d = refDate instanceof Date ? refDate : new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function addDaysDateStr(baseDateStr, days = 30) {
+    const parts = String(baseDateStr || '').trim().slice(0, 10).split('-').map(Number);
+    const d = (parts.length === 3 && parts[0] && parts[1] && parts[2])
+      ? new Date(parts[0], parts[1] - 1, parts[2])
+      : new Date();
+    d.setDate(d.getDate() + Number(days || 0));
+    return getTodayDateStr(d);
+  }
+
+  function getAnnouncementStatus(item, todayStr) {
+    if (!item || typeof item !== 'object') return 'expired';
+    const today = String(todayStr || getTodayDateStr()).slice(0, 10);
+    const start = String(item.publishDate || '').trim().slice(0, 10);
+    const end = String(item.expireDate || '').trim().slice(0, 10);
+    if (start && today < start) return 'scheduled';
+    if (end && today > end) return 'expired';
+    return 'active';
+  }
+
+  function sortAnnouncements(list, order = 'desc') {
+    const dir = order === 'asc' ? 1 : -1;
+    return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
+      const da = String(a?.publishDate || '').slice(0, 10);
+      const db = String(b?.publishDate || '').slice(0, 10);
+      if (da !== db) return da.localeCompare(db) * dir;
+      const ca = String(a?.createdAt || a?.updatedAt || '');
+      const cb = String(b?.createdAt || b?.updatedAt || '');
+      return ca.localeCompare(cb) * dir;
+    });
+  }
+
+  function getActiveAnnouncements(list, todayStr, order = 'desc') {
+    const today = String(todayStr || getTodayDateStr()).slice(0, 10);
+    const active = (Array.isArray(list) ? list : []).filter((item) => getAnnouncementStatus(item, today) === 'active');
+    return sortAnnouncements(active, order);
   }
 
   function normalizeEventData(ev) {
@@ -1402,7 +1525,7 @@
    * -------------------------------------------------------------------------- */
   const TurDB = (() => {
     const DB_NAME = 'TUR_GOVERNANCE_V3_DB';
-    const DB_VERSION = 2;
+    const DB_VERSION = 3;
     const KEY_PATHS = {
       events: 'eventId',
       categories: 'catId',
@@ -1413,6 +1536,7 @@
       members: 'memberId',
       users: 'username',
       globalConfig: 'configKey',
+      announcements: 'newsId',
       syncQueue: 'qid'
     };
     const STORES = Object.keys(KEY_PATHS);
@@ -5364,7 +5488,7 @@
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
-    getBannerStyle, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,
+    getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,

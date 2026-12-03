@@ -6948,6 +6948,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       Categories: { arr: App.State.categories, store: 'categories', cols: ['catId', 'eventId', 'name', 'distanceKm', 'timeLimitHours', 'fee', 'earlyBirdFee', 'bibPrefix', 'quota', 'isWarrior800'] },
       Stations: { arr: App.State.stations, store: 'stations', cols: ['stationId', 'eventId', 'stationCode', 'name', 'distanceKm', 'stationType'] },
       Participants: { arr: App.State.participants, store: 'participants', cols: ['participantId', 'eventId', 'bibNumber', 'name', 'nationality', 'payMethod', 'payStatus', 'totalAmount', 'chipUid'] },
+      Announcements: { arr: App.State.announcements || [], store: 'announcements', cols: ['newsId', 'publishDate', 'expireDate', 'title', 'publisherName', 'publisherUsername', 'linkUrl'] },
       Users: { arr: App.State.users, store: 'users', cols: ['username', 'displayName', 'role', 'parentOrganizer', 'allowedStation', 'enabled'] }
     };
     const activeTbl = storeMap[directSheetName] || storeMap.GlobalConfig;
@@ -7528,7 +7529,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           events: App.State.events, categories: App.State.categories, stations: App.State.stations,
           participants: App.State.participants, timingLogs: App.State.timingLogs,
           historyResults: App.State.historyResults, members: App.State.members || [],
-          users: App.State.users, globalConfig: App.State.globalConfig
+          users: App.State.users, globalConfig: App.State.globalConfig,
+          announcements: App.State.announcements || []
         };
         downloadText(`TUR_FullBackup_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dump, null, 2), 'application/json');
         App.toast('💾 已下載全站完整封存備份 (.json)', 'success');
@@ -7549,7 +7551,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             );
             if (!ok) return;
           }
-          const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig'];
+          const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements'];
           for (const st of stores) {
             if (!Array.isArray(data[st])) continue;
             if (mode === 'overwrite') {
@@ -7651,5 +7653,358 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     }
   }
 
-  global.TurZones = { renderZone1, renderZone1Tab, renderZ1Recon, renderZone2, renderZone3, renderZone4, renderZone5, buildDuvWorkbookData, buildDuvRows, buildDuvText, openDowngradeRunnerModal };
+  /* ==========================================================================
+   * Zone News：📢 最新消息發布與承辦人明細管理（期限內顯示／過期自動隱藏）
+   * ========================================================================== */
+  let znEditId = '';
+  let znFilterStatus = 'all'; // 'all' | 'active' | 'scheduled' | 'expired'
+  let znSortOrder = 'desc'; // 'desc' | 'asc'
+
+  function renderZoneNews(App) {
+    const box = $('#view-zone-news');
+    if (!box) return;
+    const curUser = App.State.currentUser;
+    const isSuper = curUser && curUser.role === 'super_admin';
+    const isOrg = curUser && curUser.role === 'organizer';
+    if (!isSuper && !isOrg) {
+      box.innerHTML = `<div class="bg-white p-6 rounded-2xl border text-center text-sm text-rose-600 font-bold">⛔ 此專區僅限承辦人與最高管理員使用</div>`;
+      return;
+    }
+
+    const todayStr = C.getTodayDateStr();
+    const defaultExpire = C.addDaysDateStr(todayStr, 30);
+    const curUn = String(curUser.username || '').trim().toLowerCase();
+    const allList = Array.isArray(App.State.announcements) ? App.State.announcements : [];
+
+    // 承辦人僅管理自己發布的消息；最高管理員可管理全站
+    const ownedList = isSuper
+      ? allList
+      : allList.filter((a) => String(a.publisherUsername || '').trim().toLowerCase() === curUn);
+
+    const editingItem = znEditId ? ownedList.find((a) => a.newsId === znEditId) : null;
+    if (znEditId && !editingItem) znEditId = '';
+
+    const counts = { all: ownedList.length, active: 0, scheduled: 0, expired: 0 };
+    ownedList.forEach((item) => {
+      const st = C.getAnnouncementStatus(item, todayStr);
+      if (counts[st] !== undefined) counts[st]++;
+    });
+
+    const filtered = ownedList.filter((item) => (
+      znFilterStatus === 'all' ? true : C.getAnnouncementStatus(item, todayStr) === znFilterStatus
+    ));
+    const sortedRows = C.sortAnnouncements(filtered, znSortOrder);
+
+    const statusBadgeHtml = (st) => {
+      if (st === 'active') return '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[10px] whitespace-nowrap">🟢 首頁顯示中</span>';
+      if (st === 'scheduled') return '<span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-black text-[10px] whitespace-nowrap">⏳ 排程中</span>';
+      return '<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 font-black text-[10px] whitespace-nowrap">⚫ 已過期隱藏</span>';
+    };
+
+    box.innerHTML = `
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border shadow-sm space-y-4 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+          <div>
+            <h2 class="font-black text-base text-slate-900">📢 最新消息管理（首頁公告發布與明細）</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">
+              發布於此之消息將於「發布日期～顯示截止日期」期間自動呈現於首頁；<b>超過顯示期限即自動隱藏</b>，後台仍保留明細供延長或刪除。
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-black">🟢 顯示中 ${counts.active}</span>
+            <span class="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 font-black">⏳ 排程 ${counts.scheduled}</span>
+            <span class="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 font-black">⚫ 已過期 ${counts.expired}</span>
+          </div>
+        </div>
+
+        <!-- 區塊 A：發布 / 編輯表單 -->
+        <form id="znForm" class="p-3.5 sm:p-4 rounded-2xl border-2 ${editingItem ? 'border-amber-400 bg-amber-50/40' : 'border-sky-200 bg-sky-50/30'} space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-black text-sm ${editingItem ? 'text-amber-900' : 'text-sky-950'}">
+              ${editingItem ? `✏️ 編輯最新消息（${C.escapeHtml(editingItem.newsId)}）` : '➕ 發布新消息'}
+            </div>
+            ${editingItem ? '<button type="button" id="btnZnCancelEdit" class="px-3 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold">✕ 取消編輯</button>' : ''}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div class="sm:col-span-6">
+              <label class="font-bold block mb-1 text-slate-700">主旨 <span class="text-rose-600">*</span></label>
+              <input id="znTitle" type="text" required maxlength="100" value="${C.escapeHtml(editingItem?.title || '')}" placeholder="例：【重要通知】接駁車發車時間與報到地點異動" class="w-full px-3 py-2 border rounded-xl bg-white text-xs sm:text-sm font-bold" />
+            </div>
+            <div class="sm:col-span-3">
+              <label class="font-bold block mb-1 text-slate-700">發布日期（起） <span class="text-rose-600">*</span></label>
+              <input id="znPublishDate" type="date" required value="${C.escapeHtml(editingItem?.publishDate ? String(editingItem.publishDate).slice(0, 10) : todayStr)}" class="w-full px-3 py-2 border rounded-xl bg-white mono text-xs sm:text-sm" />
+            </div>
+            <div class="sm:col-span-3">
+              <label class="font-bold block mb-1 text-slate-700">顯示截止日期（迄） <span class="text-rose-600">*</span></label>
+              <input id="znExpireDate" type="date" required value="${C.escapeHtml(editingItem?.expireDate ? String(editingItem.expireDate).slice(0, 10) : defaultExpire)}" class="w-full px-3 py-2 border rounded-xl bg-white mono text-xs sm:text-sm" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div class="sm:col-span-4">
+              <label class="font-bold block mb-1 text-slate-700">發布承辦人</label>
+              <input id="znPublisherName" type="text" value="${C.escapeHtml(editingItem?.publisherName || curUser.displayName || curUser.username)}" ${isSuper ? '' : 'readonly'} class="w-full px-3 py-2 border rounded-xl ${isSuper ? 'bg-white' : 'bg-slate-100 text-slate-600'} text-xs font-bold" />
+            </div>
+            <div class="sm:col-span-5">
+              <label class="font-bold block mb-1 text-slate-700">附帶快捷連結網址（選填）</label>
+              <input id="znLinkUrl" type="url" value="${C.escapeHtml(editingItem?.linkUrl || '')}" placeholder="https://..." class="w-full px-3 py-2 border rounded-xl bg-white mono text-xs" />
+            </div>
+            <div class="sm:col-span-3">
+              <label class="font-bold block mb-1 text-slate-700">連結按鈕文字（選填）</label>
+              <input id="znLinkLabel" type="text" maxlength="30" value="${C.escapeHtml(editingItem?.linkLabel || '')}" placeholder="例：查看簡章／交通指引" class="w-full px-3 py-2 border rounded-xl bg-white text-xs" />
+            </div>
+          </div>
+
+          <!-- 與活動簡章同款富文本編輯器 ＋ 插入超連結按鈕 -->
+          <div class="space-y-1">
+            <label class="font-bold block text-slate-700">訊息內容（支援文字排版、超連結按鈕，或直接貼上 https:// 網址自動變連結）</label>
+            <div class="rounded-xl border border-slate-300 overflow-hidden bg-white">
+              <div id="znToolbar" class="flex flex-wrap items-center gap-1 p-1.5 bg-slate-100 border-b border-slate-200 text-[11px]">
+                <select id="znRtSize" title="字級大小" class="px-1.5 py-1 border rounded bg-white font-bold text-slate-700">
+                  <option value="">字級</option>
+                  <option value="2">小字</option>
+                  <option value="3">標準</option>
+                  <option value="4">較大</option>
+                  <option value="5">大標題</option>
+                </select>
+                <button type="button" data-zn-cmd="bold" title="粗體" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 font-black">B</button>
+                <button type="button" data-zn-cmd="underline" title="底線" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 underline font-bold">U</button>
+                <button type="button" data-zn-cmd="italic" title="斜體" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 italic font-bold">I</button>
+                <span class="w-px h-4 bg-slate-300 mx-0.5"></span>
+                <button type="button" data-zn-color="#0f172a" title="黑色文字" class="w-5 h-5 rounded-full border border-slate-400" style="background:#0f172a;"></button>
+                <button type="button" data-zn-color="#dc2626" title="紅色強調" class="w-5 h-5 rounded-full border border-slate-400" style="background:#dc2626;"></button>
+                <button type="button" data-zn-color="#2563eb" title="藍色強調" class="w-5 h-5 rounded-full border border-slate-400" style="background:#2563eb;"></button>
+                <button type="button" data-zn-color="#15803d" title="綠色強調" class="w-5 h-5 rounded-full border border-slate-400" style="background:#15803d;"></button>
+                <button type="button" data-zn-color="#d97706" title="橘金強調" class="w-5 h-5 rounded-full border border-slate-400" style="background:#d97706;"></button>
+                <span class="w-px h-4 bg-slate-300 mx-0.5"></span>
+                <button type="button" data-zn-cmd="insertUnorderedList" title="項目符號條列" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 font-bold">• 條列</button>
+                <button type="button" data-zn-cmd="insertOrderedList" title="編號條列" class="px-2 py-1 rounded bg-white border hover:bg-slate-200 font-bold">1. 編號</button>
+                <button type="button" id="btnZnInsertLink" title="插入超連結" class="px-2.5 py-1 rounded bg-sky-100 border border-sky-300 hover:bg-sky-200 text-sky-900 font-black">🔗 插入連結</button>
+                <button type="button" data-zn-cmd="removeFormat" title="清除格式" class="px-2 py-1 rounded bg-white border hover:bg-rose-50 text-slate-600 font-bold ml-auto">清除格式</button>
+              </div>
+              <div id="znEditor" contenteditable="true" data-placeholder="請輸入消息詳細說明、注意事項或直接貼上網址連結…" class="brochure-rich min-h-[110px] max-h-[260px] overflow-y-auto p-3 text-xs sm:text-sm leading-relaxed text-slate-800 focus:outline-none">${C.renderBrochureHtml(editingItem?.contentHtml || '')}</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span class="text-[11px] text-slate-500">💡 過期後首頁自動隱藏；如需再次顯示，於下方明細點「✏️ 編輯」延長截止日即可。</span>
+            <button type="submit" id="btnZnSave" class="px-5 py-2 rounded-xl ${editingItem ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-sky-600 hover:bg-sky-500 text-white'} font-black shadow">
+              ${editingItem ? '💾 儲存修改並同步' : '🚀 立即發布至首頁'}
+            </button>
+          </div>
+        </form>
+
+        <!-- 區塊 B：承辦人最新消息明細（條列式，可編輯與自行刪除） -->
+        <div class="space-y-2.5 pt-1">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-black text-sm text-slate-900">📋 已發布消息明細（${isSuper ? '全站承辦人' : '本人發布'} · 共 ${sortedRows.length} 筆）</h3>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+              ${[
+                ['all', `全部 (${counts.all})`],
+                ['active', `🟢 顯示中 (${counts.active})`],
+                ['scheduled', `⏳ 排程 (${counts.scheduled})`],
+                ['expired', `⚫ 已過期 (${counts.expired})`]
+              ].map(([k, lbl]) => `
+                <button type="button" data-zn-filter="${k}" class="px-2.5 py-1 rounded-lg font-bold border ${znFilterStatus === k ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">${lbl}</button>
+              `).join('')}
+              <button type="button" id="btnZnSortToggle" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-bold">
+                📅 日期：${znSortOrder === 'asc' ? '舊→新 ↑' : '新→舊 ↓'}
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border rounded-xl">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-slate-900 text-white text-[11px]">
+                <tr>
+                  <th class="p-2 w-12 text-center">項目</th>
+                  <th class="p-2 w-24 whitespace-nowrap">發布日期</th>
+                  <th class="p-2 w-24 whitespace-nowrap">顯示期限</th>
+                  <th class="p-2 w-24 whitespace-nowrap">狀態</th>
+                  <th class="p-2">主旨</th>
+                  <th class="p-2 w-28 whitespace-nowrap">發布承辦人</th>
+                  <th class="p-2 w-32 text-center whitespace-nowrap">操作</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y bg-white text-xs">
+                ${sortedRows.length ? sortedRows.map((item, idx) => {
+                  const st = C.getAnnouncementStatus(item, todayStr);
+                  const hasLink = Boolean(C.sanitizeSafeUrl(item.linkUrl) || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
+                  return `
+                    <tr class="hover:bg-slate-50 ${st === 'expired' ? 'opacity-70 bg-slate-50/60' : ''}">
+                      <td class="p-2 text-center font-black mono text-slate-500">${idx + 1}</td>
+                      <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(String(item.publishDate || '').slice(0, 10))}</td>
+                      <td class="p-2 mono whitespace-nowrap ${st === 'expired' ? 'text-rose-600 font-bold' : 'text-slate-700'}">${C.escapeHtml(String(item.expireDate || '').slice(0, 10))}</td>
+                      <td class="p-2">${statusBadgeHtml(st)}</td>
+                      <td class="p-2">
+                        <div class="font-bold text-slate-900">${C.escapeHtml(item.title || '')} ${hasLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px]">🔗</span>' : ''}</div>
+                      </td>
+                      <td class="p-2 font-semibold text-slate-700 whitespace-nowrap">${C.escapeHtml(item.publisherName || item.publisherUsername || '-')}</td>
+                      <td class="p-2 text-center whitespace-nowrap">
+                        <div class="inline-flex items-center gap-1">
+                          <button type="button" data-zn-edit="${C.escapeHtml(item.newsId)}" class="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold">✏️ 編輯</button>
+                          <button type="button" data-zn-del="${C.escapeHtml(item.newsId)}" class="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold">🗑️ 刪除</button>
+                        </div>
+                      </td>
+                    </tr>`;
+                }).join('') : `
+                  <tr><td colspan="7" class="p-6 text-center text-slate-400">尚無符合條件之最新消息，請使用上方表單發布。</td></tr>
+                `}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>`;
+
+    // 富文本編輯器事件
+    const ed = $('#znEditor');
+    if (ed) {
+      $$('#znToolbar [data-zn-cmd]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.preventDefault();
+          ed.focus();
+          document.execCommand(btn.dataset.znCmd, false, null);
+        };
+      });
+      $$('#znToolbar [data-zn-color]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.preventDefault();
+          ed.focus();
+          document.execCommand('foreColor', false, btn.dataset.znColor);
+        };
+      });
+      const sizeSel = $('#znRtSize');
+      if (sizeSel) {
+        sizeSel.onchange = () => {
+          if (!sizeSel.value) return;
+          ed.focus();
+          document.execCommand('fontSize', false, sizeSel.value);
+          sizeSel.value = '';
+        };
+      }
+      const btnLink = $('#btnZnInsertLink');
+      if (btnLink) {
+        btnLink.onclick = () => {
+          const rawUrl = prompt('請輸入超連結網址（須為 https:// 或 http:// 開頭）：', 'https://');
+          if (!rawUrl) return;
+          const safeUrl = C.sanitizeSafeUrl(rawUrl);
+          if (!safeUrl) return App.toast('⚠️ 網址格式不合法，請輸入 https:// 或 http:// 開頭的網址', 'error');
+          ed.focus();
+          const sel = window.getSelection ? window.getSelection() : null;
+          const selectedText = sel ? String(sel.toString() || '').trim() : '';
+          const linkText = selectedText || prompt('請輸入顯示的連結文字（留空則顯示網址）：', safeUrl) || safeUrl;
+          const html = `<a href="${C.escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="text-sky-700 underline font-bold hover:text-sky-900">${C.escapeHtml(linkText)}</a>&nbsp;`;
+          document.execCommand('insertHTML', false, html);
+        };
+      }
+    }
+
+    if ($('#btnZnCancelEdit')) {
+      $('#btnZnCancelEdit').onclick = () => {
+        znEditId = '';
+        renderZoneNews(App);
+      };
+    }
+
+    $$('[data-zn-filter]').forEach((btn) => {
+      btn.onclick = () => {
+        znFilterStatus = btn.dataset.znFilter || 'all';
+        renderZoneNews(App);
+      };
+    });
+
+    if ($('#btnZnSortToggle')) {
+      $('#btnZnSortToggle').onclick = () => {
+        znSortOrder = (znSortOrder === 'asc') ? 'desc' : 'asc';
+        renderZoneNews(App);
+      };
+    }
+
+    // 發布／儲存最新消息
+    const form = $('#znForm');
+    if (form) {
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const title = String($('#znTitle')?.value || '').trim();
+        const publishDate = String($('#znPublishDate')?.value || '').trim().slice(0, 10);
+        const expireDate = String($('#znExpireDate')?.value || '').trim().slice(0, 10);
+        const publisherName = String($('#znPublisherName')?.value || '').trim() || curUser.displayName || curUser.username;
+        const rawLinkUrl = String($('#znLinkUrl')?.value || '').trim();
+        const linkUrl = rawLinkUrl ? C.sanitizeSafeUrl(rawLinkUrl) : '';
+        const linkLabel = String($('#znLinkLabel')?.value || '').trim();
+
+        if (!title) return App.toast('請輸入最新消息主旨', 'error');
+        if (!publishDate || !expireDate) return App.toast('請選擇發布日期與顯示截止日期', 'error');
+        if (expireDate < publishDate) return App.toast('⚠️ 顯示截止日期不可早於發布日期', 'error');
+        if (rawLinkUrl && !linkUrl) return App.toast('⚠️ 附帶快捷連結網址須以 https:// 或 http:// 開頭', 'error');
+
+        const rawHtml = ed ? ed.innerHTML : '';
+        const hasText = ed ? Boolean((ed.textContent || '').trim()) : false;
+        const contentHtml = hasText ? C.sanitizeBrochureHtml(rawHtml) : '';
+
+        const nowStr = C.formatDateTime();
+        const existing = editingItem || null;
+        const rec = {
+          newsId: existing ? existing.newsId : `NEWS-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+          publishDate,
+          expireDate,
+          title,
+          contentHtml,
+          linkUrl,
+          linkLabel,
+          publisherUsername: existing ? (existing.publisherUsername || curUser.username) : curUser.username,
+          publisherName,
+          createdAt: existing ? (existing.createdAt || nowStr) : nowStr,
+          updatedAt: nowStr
+        };
+
+        if (!Array.isArray(App.State.announcements)) App.State.announcements = [];
+        const idx = App.State.announcements.findIndex((x) => x.newsId === rec.newsId);
+        if (idx >= 0) App.State.announcements[idx] = rec;
+        else App.State.announcements.unshift(rec);
+
+        await C.TurDB.put('announcements', rec);
+        await App.enqueueSync('saveAnnouncement', { announcement: rec });
+        App.State._dataRev = (App.State._dataRev || 0) + 1;
+        znEditId = '';
+        renderZoneNews(App);
+
+        const st = C.getAnnouncementStatus(rec, C.getTodayDateStr());
+        const stTip = st === 'active' ? '已即時顯示於首頁最新消息' : (st === 'scheduled' ? `將於 ${rec.publishDate} 起自動顯示於首頁` : '目前截止日期已過，首頁將自動隱藏');
+        App.toast(`📢 ${existing ? '已更新' : '已發布'}「${rec.title}」（${stTip}）`, 'success');
+      };
+    }
+
+    // 編輯與刪除明細
+    $$('[data-zn-edit]').forEach((btn) => {
+      btn.onclick = () => {
+        znEditId = btn.dataset.znEdit || '';
+        renderZoneNews(App);
+        try { $('#znTitle')?.focus(); } catch (_) {}
+      };
+    });
+
+    $$('[data-zn-del]').forEach((btn) => {
+      btn.onclick = async () => {
+        const nid = btn.dataset.znDel || '';
+        const target = (App.State.announcements || []).find((a) => a.newsId === nid);
+        if (!target) return;
+        if (!isSuper && String(target.publisherUsername || '').trim().toLowerCase() !== curUn) {
+          return App.toast('⛔ 您僅能刪除自己發布之最新消息', 'error');
+        }
+        if (!confirm(`確定要永久刪除這則最新消息？\n\n主旨：${target.title}\n日期：${target.publishDate} ～ ${target.expireDate}`)) return;
+        App.State.announcements = (App.State.announcements || []).filter((a) => a.newsId !== nid);
+        if (znEditId === nid) znEditId = '';
+        if (App.State.portalNewsExpandedId === nid) App.State.portalNewsExpandedId = '';
+        await C.TurDB.remove('announcements', nid);
+        await App.enqueueSync('deleteAnnouncement', { newsId: nid });
+        App.State._dataRev = (App.State._dataRev || 0) + 1;
+        renderZoneNews(App);
+        App.toast(`🗑️ 已刪除最新消息「${target.title}」`, 'success');
+      };
+    });
+  }
+
+  global.TurZones = { renderZone1, renderZone1Tab, renderZ1Recon, renderZone2, renderZoneNews, renderZone3, renderZone4, renderZone5, buildDuvWorkbookData, buildDuvRows, buildDuvText, openDowngradeRunnerModal };
 })(window);

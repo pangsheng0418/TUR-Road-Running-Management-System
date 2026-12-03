@@ -66,7 +66,9 @@
 
   const State = {
     events: [], categories: [], stations: [], participants: [], timingLogs: [],
-    historyResults: [], members: [], users: [], globalConfig: [], syncQueue: [],
+    historyResults: [], members: [], users: [], globalConfig: [], announcements: [], syncQueue: [],
+    portalNewsSort: 'desc', // 'desc' (最新優先) | 'asc' (由舊到新)
+    portalNewsExpandedId: '',
     gasUrl: initGasUrl,
     syncMode: initSyncMode, // 'offline' (📴 單機離線) | 'cloud' (🌐 雲端連線)
     historyVersion: (localStorage.getItem('TUR_HISTORY_VER') || '').trim(),
@@ -402,7 +404,7 @@
   }
 
   async function applyCloudBootstrap(d, { silent = false, historySkipped = false, historyVersion = '' } = {}) {
-    const keys = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig'];
+    const keys = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements'];
     const dbWrites = [];
     for (const k of keys) {
       if (k === 'historyResults' && historySkipped) continue; // 歷屆版本未變更時完全跳過重寫 IndexedDB
@@ -552,6 +554,7 @@
       ['GlobalConfig', State.globalConfig],
       ['Users', State.users],
       ['Members', State.members || []],
+      ['Announcements', State.announcements || []],
       ['Events', State.events],
       ['Categories', State.categories],
       ['Stations', State.stations],
@@ -561,7 +564,7 @@
     ];
     let okCnt = 0;
     let totalRows = 0;
-    toast('📤 正在強制推送本機全 9 張資料表至雲端試算表...', 'info');
+    toast(`📤 正在強制推送本機全 ${pairs.length} 張資料表至雲端試算表...`, 'info');
     try {
       for (const [sheetName, rows] of pairs) {
         const res = await C.gasPost(State.gasUrl, {
@@ -803,6 +806,9 @@
     if (heroBannerIdx >= slides.length) heroBannerIdx = 0;
 
     const activeSlide = slides[heroBannerIdx] || { tag: '🏃 路跑賽事' };
+    const todayStr = C.getTodayDateStr();
+    const activeNews = C.getActiveAnnouncements(State.announcements || [], todayStr, State.portalNewsSort || 'desc');
+    const isDescSort = (State.portalNewsSort || 'desc') !== 'asc';
 
     box.innerHTML = `
       <div class="max-w-4xl mx-auto space-y-3 sm:space-y-4 py-1 sm:py-2">
@@ -1041,6 +1047,81 @@
           </button>
         </div>
 
+        <!-- 首頁最新消息（僅顯示有效期限內公告，過期自動隱藏；條列呈現並支援展開內文與超連結） -->
+        <div id="portalNewsBoard" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-2.5 bg-gradient-to-r from-slate-900 via-slate-800 to-sky-950 text-white flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-black text-sm sm:text-base tracking-wide">📢 最新消息</span>
+              <span class="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[11px] font-black">${activeNews.length} 則公告</span>
+            </div>
+            <div class="flex items-center gap-1.5 text-[11px]">
+              <button type="button" id="btnPortalNewsSort" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-sky-100 font-bold transition">
+                📅 日期：${isDescSort ? '新→舊 ↓' : '舊→新 ↑'}
+              </button>
+              ${isAdminOrOrg ? `<button type="button" id="btnPortalNewsManage" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition">✏️ 發布 / 管理</button>` : ''}
+            </div>
+          </div>
+
+          ${activeNews.length ? `
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs sm:text-sm border-collapse">
+                <thead class="bg-slate-50 border-b border-slate-200 text-[11px] sm:text-xs text-slate-600">
+                  <tr>
+                    <th class="py-2 px-3 w-14 text-center font-black whitespace-nowrap">項目</th>
+                    <th class="py-2 px-3 w-28 font-black whitespace-nowrap">日期</th>
+                    <th class="py-2 px-3 font-black">主旨（點擊展開內容）</th>
+                    <th class="py-2 px-3 w-32 sm:w-36 font-black whitespace-nowrap">發布承辦人</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${activeNews.map((item, idx) => {
+                    const isExpanded = State.portalNewsExpandedId === item.newsId;
+                    const safeLink = C.sanitizeSafeUrl(item.linkUrl);
+                    const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
+                    const hasInlineLink = Boolean(safeLink || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
+                    return `
+                      <tr data-news-toggle="${C.escapeHtml(item.newsId)}" class="hover:bg-sky-50/70 cursor-pointer transition ${isExpanded ? 'bg-sky-50/80' : ''}">
+                        <td class="py-2.5 px-3 text-center font-black mono text-slate-500">${idx + 1}</td>
+                        <td class="py-2.5 px-3 mono text-slate-600 whitespace-nowrap">${C.escapeHtml(String(item.publishDate || '').slice(0, 10))}</td>
+                        <td class="py-2.5 px-3">
+                          <div class="flex items-center gap-1.5 font-bold text-slate-900">
+                            <span class="text-sky-600 text-[11px] shrink-0">${isExpanded ? '▾' : '▸'}</span>
+                            <span class="break-words">${C.escapeHtml(item.title || '')}</span>
+                            ${hasInlineLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold shrink-0">🔗 含連結</span>' : ''}
+                          </div>
+                        </td>
+                        <td class="py-2.5 px-3 text-slate-700 font-semibold whitespace-nowrap">${C.escapeHtml(item.publisherName || item.publisherUsername || '-')}</td>
+                      </tr>
+                      ${isExpanded ? `
+                        <tr class="bg-slate-50/90">
+                          <td colspan="4" class="px-4 py-3.5 border-t border-sky-100">
+                            <div class="space-y-2.5">
+                              ${String(item.contentHtml || '').trim()
+                                ? `<div class="brochure-rich text-xs sm:text-sm text-slate-800 leading-relaxed">${C.renderBrochureHtml(item.contentHtml)}</div>`
+                                : (!hasBody ? '<div class="text-xs text-slate-500">（無附加詳細說明）</div>' : '')}
+                              ${safeLink ? `
+                                <div class="pt-1">
+                                  <a href="${C.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm transition">
+                                    🔗 ${C.escapeHtml(item.linkLabel || '前往相關連結')}
+                                  </a>
+                                </div>` : ''}
+                              <div class="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                                <span>發布承辦人：<b class="text-slate-700">${C.escapeHtml(item.publisherName || item.publisherUsername || '-')}</b></span>
+                                <span class="mono">顯示期限：${C.escapeHtml(String(item.publishDate || '').slice(0, 10))} ～ ${C.escapeHtml(String(item.expireDate || '').slice(0, 10))}</span>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>` : ''}
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : `
+            <div class="px-4 py-4 text-center text-xs text-slate-400">目前暫無有效期限內之最新消息</div>
+          `}
+        </div>
+
         <!-- 常態系統版本代號 -->
         <div class="pt-0.5 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
           <span>TUR 跑管家</span>
@@ -1076,6 +1157,23 @@
       dot.onclick = () => { setHeroSlide(Number(dot.dataset.heroDot)); restartHeroTimer(); };
     });
     restartHeroTimer();
+
+    if ($('#btnPortalNewsSort')) {
+      $('#btnPortalNewsSort').onclick = () => {
+        State.portalNewsSort = (State.portalNewsSort === 'asc') ? 'desc' : 'asc';
+        renderPortalHome();
+      };
+    }
+    if ($('#btnPortalNewsManage')) {
+      $('#btnPortalNewsManage').onclick = () => switchView('zone-news');
+    }
+    $$('[data-news-toggle]').forEach((row) => {
+      row.onclick = () => {
+        const nid = row.dataset.newsToggle || '';
+        State.portalNewsExpandedId = (State.portalNewsExpandedId === nid) ? '' : nid;
+        renderPortalHome();
+      };
+    });
 
     $$('[data-enter-pillar]').forEach((btn) => {
       btn.onclick = () => {
@@ -1164,6 +1262,7 @@
         pills = [
           ['zone1', '🏟️ 賽事作業區'],
           ['zone2', '📦 已結案區'],
+          ['zone-news', '📢 最新消息'],
           ['zone3', '👥 帳號管理'],
           ['zone4', '📚 歷年活動成績匯入'],
           ['zone5', '🗄️ 資料庫專區']
@@ -1172,6 +1271,7 @@
         pills = [
           ['zone1', '🏟️ 賽事作業區'],
           ['zone2', '📦 已結案區'],
+          ['zone-news', '📢 最新消息'],
           ['zone5', '🗄️ 資料庫同步']
         ];
       }
@@ -1209,7 +1309,7 @@
     if (role === 'operator' && ['zone1', 'zone2', 'zone3', 'zone4', 'zone5', 'host-ops', 'portal-home'].includes(viewId)) {
       toast('⛔ 權限不足：作業人員執勤中無法切換至其他畫面，請先登出', 'error');
       viewId = 'operator-station';
-    } else if (role === 'public' && ['zone1', 'zone2', 'zone3', 'zone4', 'zone5'].includes(viewId)) {
+    } else if (role === 'public' && ['zone1', 'zone2', 'zone-news', 'zone3', 'zone4', 'zone5'].includes(viewId)) {
       toast('🔒 請先登入管理員或承辦人帳號', 'warn');
       openLoginModal('organizer');
       return;
@@ -1249,6 +1349,7 @@
     else if (v === 'operator-station') renderOperatorStation();
     else if (v === 'zone1') Z.renderZone1(AppBridge);
     else if (v === 'zone2') Z.renderZone2(AppBridge);
+    else if (v === 'zone-news') Z.renderZoneNews(AppBridge);
     else if (v === 'zone3') Z.renderZone3(AppBridge);
     else if (v === 'zone4') Z.renderZone4(AppBridge);
     else if (v === 'zone5') Z.renderZone5(AppBridge);
@@ -5804,7 +5905,7 @@
    * -------------------------------------------------------------------------- */
   async function init() {
     await C.TurDB.open();
-    const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'syncQueue'];
+    const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements', 'syncQueue'];
     const loaded = await Promise.all(stores.map((s) => C.TurDB.getAll(s)));
     stores.forEach((s, i) => { State[s] = loaded[i] || []; });
     State.events = (State.events || []).map((e) => C.normalizeEventData({ ...e }));
