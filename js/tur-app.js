@@ -487,6 +487,14 @@
     if (State.currentMember) {
       const refMem = State.members.find((m) => m.memberId === State.currentMember.memberId);
       if (refMem) State.currentMember = refMem;
+    } else {
+      try {
+        const savedMem = JSON.parse(sessionStorage.getItem('TUR_MEMBER_SESSION') || 'null');
+        if (savedMem && savedMem.memberId) {
+          const foundMem = State.members.find((m) => m.memberId === savedMem.memberId);
+          if (foundMem) State.currentMember = foundMem;
+        }
+      } catch (_) {}
     }
     const cloudInited = (State.globalConfig || []).some((g) => g.configKey === 'platformInitialized' && String(g.configValue) === '1');
     if (cloudInited || (Array.isArray(d.events) && d.events.length === 0)) {
@@ -507,6 +515,10 @@
     // 背景同步時若使用者正在前台表單填寫，避免重繪清空尚未送出的加購與自訂欄位
     const editingFormViews = ['public-register', 'public-multi', 'public-lookup'];
     if (silent && editingFormViews.includes(State.activeView)) {
+      if (State.activeView === 'public-register' && State.currentMember && shouldAutoFillMemberOnRegForm() && !State._regMemberUnlockedManual && !($('#regName')?.value || '').trim()) {
+        applyMemberToRegForm(State.currentMember, 'reg');
+        renderMemberRegBars();
+      }
       updateNetworkBadge();
       return;
     }
@@ -2201,7 +2213,7 @@
     if (!isGroup) {
       $('#regGroupName').value = '';
       $('#err-regGroupName').textContent = '';
-      if ($('#regEmail')) {
+      if ($('#regEmail') && $('#regEmail').dataset.memberLocked !== '1') {
         $('#regEmail').readOnly = false;
         $('#regEmail').classList.remove('bg-amber-50', 'text-slate-600');
       }
@@ -2209,7 +2221,7 @@
     }
     updatePayMethodUI();
     renderGroupCart();
-    validateRegForm();
+    syncMemberAutoFillForRegForm();
   }
 
   function syncGroupRoleUI() {
@@ -2220,8 +2232,9 @@
     const emailEl = $('#regEmail');
     const emailHint = $('#regEmailHint');
     const addBtn = $('#btnAddToGroup');
+    const isMemLockedEmail = Boolean(emailEl && emailEl.dataset.memberLocked === '1');
     if (!isGroup) {
-      if (emailEl) {
+      if (emailEl && !isMemLockedEmail) {
         emailEl.readOnly = false;
         emailEl.classList.remove('bg-amber-50', 'text-slate-600');
       }
@@ -2235,7 +2248,7 @@
           banner.className = 'p-2.5 rounded-lg bg-indigo-100 border border-indigo-300 text-xs font-black text-indigo-950';
           banner.textContent = '👑 步驟 1（團長開團）— 您將為本團第 1 位參賽者，建表後立即產生專屬分享連結供各地團員自填！';
         }
-        if (emailEl) {
+        if (emailEl && !isMemLockedEmail) {
           emailEl.readOnly = false;
           emailEl.classList.remove('bg-amber-50', 'text-slate-600');
         }
@@ -2274,7 +2287,7 @@
         banner.className = 'p-2 rounded-lg bg-amber-200/80 border border-amber-400 text-xs font-black text-amber-950';
         banner.textContent = '👑 第 1 位（團長）— 統一收信、匯款與管理';
       }
-      if (emailEl) {
+      if (emailEl && !isMemLockedEmail) {
         emailEl.readOnly = false;
         emailEl.classList.remove('bg-amber-50', 'text-slate-600');
       }
@@ -2437,24 +2450,22 @@
     const bank = C.getEventBankInfo(ev, State.globalConfig);
     $('#bankAccountPreview').innerHTML = `銀行：(${C.escapeHtml(bank.bankCode || '004')}) ${C.escapeHtml(bank.bankName || '台灣銀行')}<br>指定帳號：<b>${C.escapeHtml(bank.bankAccount || '請洽主辦單位')}</b><br>戶名：${C.escapeHtml(bank.bankAccountName || '台灣超馬協會')}`;
 
-    renderMemberRegBars();
+    State._regMemberUnlockedManual = false;
     setRegMode(State.regMode);
     if (State.collabCtx?.prefillMember) {
       setMemberLockState('reg', false);
       prefillRegFormFromDraftMember(State.collabCtx.prefillMember);
       syncGroupRoleUI();
+      renderMemberRegBars();
       validateRegForm();
-    } else if (State.currentMember && (State.regMode === 'solo' || (State.regMode === 'group' && !State.collabCtx && State.groupCart.length === 0) || State.collabCtx?.mode === 'join')) {
-      applyMemberToRegForm(State.currentMember, 'reg');
+    } else if (State.collabCtx && State.collabCtx.mode === 'leader_add') {
+      setMemberLockState('reg', false);
+      clearRegFormInputsForNextMember();
       syncGroupRoleUI();
+      renderMemberRegBars();
       validateRegForm();
     } else {
-      setMemberLockState('reg', false);
-      if (State.collabCtx && State.collabCtx.mode === 'leader_add') {
-        clearRegFormInputsForNextMember();
-      }
-      syncGroupRoleUI();
-      validateRegForm();
+      syncMemberAutoFillForRegForm(true);
     }
   }
 
@@ -2544,10 +2555,8 @@
     checks.last5 = (payMethod === 'ONLINE_PAYUNi' || isGroupMode) ? '' : (/^\d{5}$/.test(last5) ? '' : '銀行轉帳必填 5 位數字匯款尾五碼');
     checks.consent = !consent ? '須勾選同意切結書' : (!isCollab && State.groupCart.length >= 50 ? '團報上限 50 人' : '');
 
-    // 團體模式額外檢核：團體名稱必填；個人報名跑團名稱為選填
+    // 團體模式額外檢核：團體名稱必填；個人報名免填跑團名稱
     const grpName = $('#regGroupName').value.trim();
-    const clubName = ($('#regClubName')?.value || '').trim();
-    if ($('#regClubWrap')) $('#regClubWrap').classList.toggle('hidden', isGroupMode);
     const grpErr = isGroupMode && grpName.length < 2 ? '團體報名請填寫團體名稱（至少 2 字）' : '';
     $('#err-regGroupName').textContent = grpErr;
     $('#regGroupName').classList.remove('input-valid', 'input-invalid');
@@ -2712,7 +2721,7 @@
       isValid,
       runner: {
         participantId: `TUR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(10000 + Math.random() * 90000)}`,
-        eventId: evId, catId, bibNumber: '', groupCode: '', groupName: isGroupMode ? grpName : clubName,
+        eventId: evId, catId, bibNumber: '', groupCode: '', groupName: isGroupMode ? grpName : '',
         groupRole: isGroupMode ? (State.groupCart.length === 0 ? 'leader' : 'member') : '',
         name, lastName: split.lastName, firstName: split.firstName, idCard, gender, birthday, age, nationality: nat,
         phone, email, city: String(customValues.address || '').trim(), emergencyName: emergName, emergencyPhone: emergPhone, diet, remark: finalRemark,
@@ -3204,6 +3213,8 @@
   }
 
   function clearRegFormInputsForNextMember() {
+    if ($('#regNationality')) $('#regNationality').value = 'TWN';
+    if ($('#regNationalityCustom')) { $('#regNationalityCustom').value = ''; $('#regNationalityCustom').classList.add('hidden'); }
     if ($('#regName')) $('#regName').value = '';
     if ($('#regIdCard')) $('#regIdCard').value = '';
     if ($('#regGender')) $('#regGender').value = '';
@@ -5035,21 +5046,49 @@
    * 模組二：會員管理與一鍵帶入（雙軌報名 ＋ 參賽資料快照原則）
    * -------------------------------------------------------------------------- */
   function setMemberLockState(prefix, locked) {
-    const textIds = [`#${prefix}Name`, `#${prefix}IdCard`, `#${prefix}Phone`, `#${prefix}Email`, `#${prefix}EmergName`, `#${prefix}EmergPhone`];
-    const selIds = [`#${prefix}Gender`, `#${prefix}BirthYear`, `#${prefix}BirthMonth`, `#${prefix}BirthDay`];
+    const textIds = [`#${prefix}Name`, `#${prefix}IdCard`, `#${prefix}Phone`, `#${prefix}Email`, `#${prefix}EmergName`, `#${prefix}EmergPhone`, `#${prefix}NationalityCustom`];
+    const selIds = [`#${prefix}Nationality`, `#${prefix}Gender`, `#${prefix}BirthYear`, `#${prefix}BirthMonth`, `#${prefix}BirthDay`];
     textIds.forEach((s) => {
       const el = $(s);
       if (!el) return;
       el.readOnly = locked;
+      el.dataset.memberLocked = locked ? '1' : '';
       el.classList.toggle('bg-emerald-50/70', locked);
       el.classList.toggle('text-slate-700', locked);
+      if (locked) el.classList.remove('bg-amber-50', 'text-slate-600');
     });
     selIds.forEach((s) => {
       const el = $(s);
       if (!el) return;
       el.disabled = locked;
+      el.dataset.memberLocked = locked ? '1' : '';
       el.classList.toggle('bg-emerald-50/70', locked);
     });
+  }
+
+  function shouldAutoFillMemberOnRegForm() {
+    if (!State.currentMember) return false;
+    if (State.collabCtx?.prefillMember) return false;
+    if (State.regMode === 'solo') return true;
+    if (State.regMode === 'group') {
+      const isCollab = isCollabFormActive();
+      if (!isCollab && State.groupCart.length === 0) return true; // 單機團報第 1 位團長
+      if (isCollab && !State.collabCtx) return true;              // 線上開團第 1 位團長
+      if (State.collabCtx?.mode === 'join') return true;          // 協作團報團員自助加入
+    }
+    return false;
+  }
+
+  function isGroupLeaderSlotActive() {
+    if (State.regMode !== 'group') return false;
+    const isCollab = isCollabFormActive();
+    return (!isCollab && State.groupCart.length === 0) || (isCollab && !State.collabCtx);
+  }
+
+  function isGroupMemberSlotActive() {
+    if (State.regMode !== 'group') return false;
+    const isCollab = isCollabFormActive();
+    return (!isCollab && State.groupCart.length > 0) || Boolean(State.collabCtx && State.collabCtx.mode === 'leader_add');
   }
 
   function applyMemberToRegForm(mem, prefix = 'reg') {
@@ -5058,6 +5097,19 @@
       return;
     }
     const setV = (id, val) => { const el = $(`#${prefix}${id}`); if (el) el.value = val || ''; };
+    const nat = String(mem.nationality || 'TWN').trim().toUpperCase() || 'TWN';
+    const natSel = $(`#${prefix}Nationality`);
+    const natCustom = $(`#${prefix}NationalityCustom`);
+    if (natSel) {
+      const hasOpt = Array.from(natSel.options).some((o) => o.value === nat);
+      if (hasOpt) {
+        natSel.value = nat;
+        if (natCustom) { natCustom.classList.add('hidden'); natCustom.value = ''; }
+      } else {
+        natSel.value = 'OTHER';
+        if (natCustom) { natCustom.classList.remove('hidden'); natCustom.value = nat; }
+      }
+    }
     setV('Name', mem.name);
     setV('IdCard', String(mem.idCard || '').toUpperCase());
     setV('Gender', mem.gender);
@@ -5068,36 +5120,87 @@
     setV('EmergName', mem.emergencyName);
     setV('EmergPhone', mem.emergencyPhone);
     setMemberLockState(prefix, true);
-    if (prefix === 'reg') validateRegForm();
-    else renderMultiSummaryAndValidate();
+    if (prefix === 'reg') {
+      State._regMemberUnlockedManual = false;
+      syncGroupRoleUI();
+      validateRegForm();
+    } else {
+      renderMultiSummaryAndValidate();
+    }
+  }
+
+  function syncMemberAutoFillForRegForm(force = false) {
+    if (State.collabCtx?.prefillMember) return;
+    if (shouldAutoFillMemberOnRegForm()) {
+      if (force || !State._regMemberUnlockedManual) {
+        applyMemberToRegForm(State.currentMember, 'reg');
+      } else {
+        syncGroupRoleUI();
+        validateRegForm();
+      }
+    } else {
+      setMemberLockState('reg', false);
+      syncGroupRoleUI();
+      validateRegForm();
+    }
+    renderMemberRegBars();
   }
 
   function renderMemberRegBars() {
     const mem = State.currentMember;
-    const html = mem
-      ? `
+    const isLeaderSlot = isGroupLeaderSlotActive();
+    const isMemberSlot = isGroupMemberSlotActive();
+    const nextMemberIdx = State.groupCart.length + 1;
+
+    const buildBarHtml = (isMulti) => {
+      if (!mem) {
+        return `
+          <div class="text-slate-700">
+            <b class="text-emerald-900">👤 雙軌報名：</b>會員登入可<b>一鍵帶入個資並鎖定唯讀</b>${!isMulti && isLeaderSlot ? '（團報第 1 位團長亦會自動帶入）' : ''}；非會員亦可免登入直接填寫下方表單。
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-mem-action="login" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">🔐 會員登入帶入</button>
+            <button type="button" data-mem-action="register" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-400 text-emerald-900 font-bold">✨ 註冊會員</button>
+          </div>`;
+      }
+      if (!isMulti && isMemberSlot) {
+        return `
+          <div class="flex flex-wrap items-center gap-2 text-sky-950">
+            <span class="px-2 py-0.5 rounded-full bg-sky-600 text-white font-black">👥 組員填寫模式</span>
+            <span class="font-black">目前登入：${C.escapeHtml(mem.name)}</span>
+            <span class="text-sky-800">（正在填寫第 ${nextMemberIdx} 位組員，已自動解鎖表單供輸入組員個資）</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-mem-action="profile" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-400 text-emerald-900 font-bold">✏️ 會員中心</button>
+            <button type="button" data-mem-action="logout" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 font-bold">登出</button>
+          </div>`;
+      }
+      const roleDesc = !isMulti && isLeaderSlot
+        ? (State._regMemberUnlockedManual
+          ? '（已暫時解鎖改填他人為團長；可隨時按「⚡ 帶入團長資料」還原）'
+          : '（👑 團報第 1 位團長：已自動一鍵帶入會員個資並鎖定唯讀）')
+        : '（已自動一鍵帶入個資並鎖定唯讀；送出後建立獨立賽事快照）';
+      return `
         <div class="flex flex-wrap items-center gap-2 text-emerald-950">
           <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-black">✅ 會員已登入</span>
           <span class="font-black">${C.escapeHtml(mem.name)}</span>
-          <span class="text-emerald-800">（已自動一鍵帶入個資並鎖定唯讀；送出後建立獨立賽事快照）</span>
+          <span class="text-emerald-800">${roleDesc}</span>
         </div>
         <div class="flex flex-wrap gap-1.5">
-          <button type="button" data-mem-action="autofill" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">⚡ 重新帶入</button>
+          <button type="button" data-mem-action="autofill" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">${!isMulti && isLeaderSlot ? '⚡ 帶入團長資料' : '⚡ 重新帶入'}</button>
+          ${!isMulti && isLeaderSlot && !State._regMemberUnlockedManual
+            ? '<button type="button" data-mem-action="unlock_other" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-bold">🔓 改填他人為團長</button>'
+            : ''}
           <button type="button" data-mem-action="profile" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-400 text-emerald-900 font-bold">✏️ 會員中心</button>
           <button type="button" data-mem-action="logout" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 font-bold">登出</button>
-        </div>`
-      : `
-        <div class="text-slate-700">
-          <b class="text-emerald-900">👤 雙軌報名：</b>會員登入可<b>一鍵帶入個資並鎖定唯讀</b>；非會員亦可免登入直接填寫下方表單。
-        </div>
-        <div class="flex flex-wrap gap-1.5">
-          <button type="button" data-mem-action="login" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">🔐 會員登入帶入</button>
-          <button type="button" data-mem-action="register" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-400 text-emerald-900 font-bold">✨ 註冊會員</button>
         </div>`;
+    };
+
     ['#regMemberBar', '#multiMemberBar'].forEach((sel) => {
       const box = $(sel);
       if (!box) return;
-      box.innerHTML = html;
+      const isMulti = sel === '#multiMemberBar';
+      box.innerHTML = buildBarHtml(isMulti);
       box.querySelectorAll('[data-mem-action]').forEach((btn) => {
         btn.onclick = () => {
           const act = btn.dataset.memAction;
@@ -5105,8 +5208,19 @@
           else if (act === 'register') openMemberModal('register');
           else if (act === 'profile') openMemberModal('profile');
           else if (act === 'autofill') {
-            applyMemberToRegForm(State.currentMember, sel === '#multiMemberBar' ? 'm' : 'reg');
+            if (!isMulti) State._regMemberUnlockedManual = false;
+            applyMemberToRegForm(State.currentMember, isMulti ? 'm' : 'reg');
+            if (!isMulti) renderMemberRegBars();
             toast('⚡ 已一鍵帶入會員個資並鎖定唯讀', 'success');
+          } else if (act === 'unlock_other') {
+            State._regMemberUnlockedManual = true;
+            setMemberLockState('reg', false);
+            clearRegFormInputsForNextMember();
+            if ($('#regEmail')) $('#regEmail').value = '';
+            syncGroupRoleUI();
+            renderMemberRegBars();
+            validateRegForm();
+            toast('🔓 已解鎖表單，請手動輸入團長資料（亦可隨時按「⚡ 帶入團長資料」還原）', 'info');
           } else if (act === 'logout') {
             logoutMember();
           }
@@ -6219,7 +6333,7 @@
         $('#memberModal').classList.add('hidden');
         renderNavAndHeader();
         renderMemberRegBars();
-        if (State.activeView === 'public-register') applyMemberToRegForm(found, 'reg');
+        if (State.activeView === 'public-register') syncMemberAutoFillForRegForm(true);
         else if (State.activeView === 'public-multi') applyMemberToRegForm(found, 'm');
         toast(`✅ 歡迎回來，${found.name}！已啟用一鍵帶入報名`, 'success');
       };
@@ -6243,6 +6357,7 @@
         if (!gender) return toast('請選擇性別', 'error');
         if (!birthday) return toast('請以年/月/日下拉選取出生年月日', 'error');
         if (!/^09\d{8}$/.test(phone)) return toast('手機號碼須為 09 開頭 10 碼', 'error');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return toast('請輸入有效的 Email 信箱（系統將寄發會員建立通知信）', 'error');
         if (!emergName || emergName === name) return toast('請填寫緊急聯絡人（不可同本人）', 'error');
         if (!/^0\d{8,9}$/.test(emergPhone) || emergPhone === phone) return toast('請填寫有效緊急聯絡電話（不可同本人）', 'error');
 
@@ -6273,15 +6388,48 @@
         if (idx >= 0) State.members[idx] = memberRec;
         else State.members.push(memberRec);
         await C.TurDB.put('members', memberRec);
-        await enqueueSync('saveMember', { member: memberRec });
+
+        const syncPayload = {
+          member: memberRec,
+          isNew: !isEdit,
+          sendWelcomeEmail: !isEdit,
+          plainPassword: !isEdit ? rawPw : '',
+          siteUrl: getPublicSiteUrl()
+        };
+        let mailStatusMsg = '';
+        if (!isEdit && State.syncMode === 'cloud' && C.validateGasUrl(State.gasUrl).ok) {
+          try {
+            const res = await C.gasPost(State.gasUrl, { action: 'saveMember', ...syncPayload });
+            if (res?.ok) {
+              mailStatusMsg = res.emailSent
+                ? `，已寄發會員登入資訊通知信至 ${memberRec.email}`
+                : '（已同步雲端，目前未開啟自動寄信或略過寄信）';
+            } else {
+              if (res?.error && /已註冊/.test(res.error)) {
+                State.members = State.members.filter((m) => m.memberId !== memberRec.memberId);
+                await C.TurDB.remove('members', memberRec.memberId);
+                return toast(res.error, 'warn');
+              }
+              await enqueueSync('saveMember', syncPayload);
+              mailStatusMsg = '（已排入雲端同步，連線後將自動寄發通知信）';
+            }
+          } catch (_) {
+            await enqueueSync('saveMember', syncPayload);
+            mailStatusMsg = '（已排入雲端同步，連線後將自動寄發通知信）';
+          }
+        } else {
+          await enqueueSync('saveMember', syncPayload);
+          if (!isEdit) mailStatusMsg = '（本機離線模式，連線雲端同步後將寄發通知信）';
+        }
+
         State.currentMember = memberRec;
         try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: memberRec.memberId })); } catch (_) {}
         $('#memberModal').classList.add('hidden');
         renderNavAndHeader();
         renderMemberRegBars();
-        if (State.activeView === 'public-register') applyMemberToRegForm(memberRec, 'reg');
+        if (State.activeView === 'public-register') syncMemberAutoFillForRegForm(true);
         else if (State.activeView === 'public-multi') applyMemberToRegForm(memberRec, 'm');
-        toast(isEdit ? '✅ 已更新會員中心個資（已報名歷史賽事快照不受影響）' : `🎉 歡迎加入會員，${memberRec.name}！`, 'success');
+        toast(isEdit ? '✅ 已更新會員中心個資（已報名歷史賽事快照不受影響）' : `🎉 歡迎加入會員，${memberRec.name}！${mailStatusMsg}`, 'success');
       };
     }
 
@@ -6479,23 +6627,27 @@
       res.runner.groupRole = isLeader ? 'leader' : 'member';
       if (!isLeader && State.groupCart[0]?.email) res.runner.email = State.groupCart[0].email;
       State.groupCart.push(res.runner);
-      renderGroupCart();
       setMemberLockState('reg', false);
-      $('#regName').value = ''; $('#regIdCard').value = ''; $('#regPhone').value = '';
-      $$('.reg-addon').forEach((cb) => { cb.checked = false; });
-      if ($('#regLodgingNoteWrap')) $('#regLodgingNoteWrap').classList.add('hidden');
-      if ($('#regLodgingAmount')) $('#regLodgingAmount').value = '';
-      if ($('#regLodgingNote')) $('#regLodgingNote').value = '';
-      if ($('#regGearNoteWrap')) $('#regGearNoteWrap').classList.add('hidden');
-      if ($('#regGearAmount')) $('#regGearAmount').value = '';
-      if ($('#regGearNote')) $('#regGearNote').value = '';
+      clearRegFormInputsForNextMember();
+      renderGroupCart();
+      renderMemberRegBars();
       validateRegForm();
       toast(isLeader
         ? `👑 已加入團長「${res.runner.name}」（第 1 位），請繼續填寫組員資料`
         : `👥 已加入組員「${res.runner.name}」（目前共 ${State.groupCart.length}/50 人）`, 'success');
     };
     $('#groupCartList').onclick = (e) => {
-      if (e.target.dataset.rmCart !== undefined) { State.groupCart.splice(Number(e.target.dataset.rmCart), 1); renderGroupCart(); validateRegForm(); }
+      if (e.target.dataset.rmCart !== undefined) {
+        State.groupCart.splice(Number(e.target.dataset.rmCart), 1);
+        renderGroupCart();
+        if (State.groupCart.length === 0) {
+          State._regMemberUnlockedManual = false;
+          syncMemberAutoFillForRegForm(true);
+        } else {
+          renderMemberRegBars();
+          validateRegForm();
+        }
+      }
     };
     $('#regForm').onsubmit = async (e) => {
       e.preventDefault();
@@ -6999,14 +7151,203 @@
         if (Z.renderZone1Tab) Z.renderZone1Tab(AppBridge, b.dataset.z1tab);
       };
     });
-    // 建立新活動 Modal（明確區分距離賽 vs 計時繞圈賽 ＋ 轉帳核對末五碼 vs 結合金流廠商）
+    // 建立新活動 Modal（先分組設定含一般價格，再連動各組早鳥價 ＋ 距離賽/繞圈賽 ＋ 轉帳/金流）
+    let newEvCatSeq = 0;
+    let newEvDraftCats = [];
+    const getDefaultNewEvPrefix = (idx, isLap) => {
+      if (isLap) return idx === 0 ? 'L' : `L${idx + 1}`;
+      return idx < 26 ? String.fromCharCode(65 + idx) : `G${idx + 1}`;
+    };
+    const createEmptyNewEvCat = (idx, isLap) => ({
+      uid: ++newEvCatSeq,
+      name: '',
+      distanceKm: '',
+      timeLimitHours: '',
+      fee: '',
+      earlyBirdFee: '',
+      bibPrefix: getDefaultNewEvPrefix(idx, isLap),
+      bibPrefixManual: false,
+      bibStartNum: '001',
+      quota: '300',
+      isWarrior800: false
+    });
+    const updateNewEvEarlyBirdRowSummary = (cat) => {
+      const row = document.getElementById(`newEvEbRow-${cat.uid}`);
+      if (!row) return;
+      const idx = newEvDraftCats.findIndex((x) => x.uid === cat.uid);
+      const titleEl = row.querySelector('[data-eb-title]');
+      const feeHintEl = row.querySelector('[data-eb-fee-hint]');
+      const inp = row.querySelector('input[data-eb-uid]');
+      const ebOn = Boolean($('#newEvEarlyBird')?.checked);
+      const feeTrim = String(cat.fee ?? '').trim();
+      const feeNum = feeTrim === '' ? NaN : Number(feeTrim);
+      const isFree = !isNaN(feeNum) && feeNum === 0;
+      if (titleEl) titleEl.textContent = `第 ${idx + 1} 組：${cat.name.trim() || '未命名分組'}`;
+      if (feeHintEl) {
+        if (feeTrim === '' || isNaN(feeNum) || feeNum < 0) {
+          feeHintEl.textContent = '請先於上方輸入一般價格';
+          feeHintEl.className = 'text-[11px] text-amber-700 font-bold';
+        } else if (isFree) {
+          feeHintEl.textContent = '一般 NT$0（免費組，免填早鳥）';
+          feeHintEl.className = 'text-[11px] text-slate-500';
+        } else {
+          feeHintEl.textContent = `一般 NT$${feeNum.toLocaleString()}（早鳥須小於此金額）`;
+          feeHintEl.className = 'text-[11px] text-emerald-800 font-bold';
+        }
+      }
+      if (inp) {
+        inp.disabled = !ebOn || isFree;
+        if (isFree) {
+          inp.value = '';
+          cat.earlyBirdFee = '';
+          inp.placeholder = '免費組免填';
+        } else {
+          inp.placeholder = (!isNaN(feeNum) && feeNum > 1) ? `須小於 ${feeNum}` : '請輸入早鳥金額';
+        }
+      }
+    };
+    const renderNewEvEarlyBirdRows = () => {
+      const box = $('#newEvEarlyBirdCatList');
+      if (!box) return;
+      const ebOn = Boolean($('#newEvEarlyBird')?.checked);
+      box.innerHTML = newEvDraftCats.map((cat, idx) => {
+        const feeTrim = String(cat.fee ?? '').trim();
+        const feeNum = feeTrim === '' ? NaN : Number(feeTrim);
+        const isFree = !isNaN(feeNum) && feeNum === 0;
+        const placeholder = isFree
+          ? '免費組免填'
+          : ((!isNaN(feeNum) && feeNum > 1) ? `須小於 ${feeNum}` : '請輸入早鳥金額');
+        return `
+          <div id="newEvEbRow-${cat.uid}" class="p-2.5 rounded-lg bg-white border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div data-eb-title class="font-bold text-slate-900 truncate">第 ${idx + 1} 組：${C.escapeHtml(cat.name.trim() || '未命名分組')}</div>
+              <div data-eb-fee-hint class="text-[11px] ${isFree ? 'text-slate-500' : (isNaN(feeNum) ? 'text-amber-700 font-bold' : 'text-emerald-800 font-bold')}">
+                ${feeTrim === '' || isNaN(feeNum) || feeNum < 0
+                  ? '請先於上方輸入一般價格'
+                  : (isFree ? '一般 NT$0（免費組，免填早鳥）' : `一般 NT$${feeNum.toLocaleString()}（早鳥須小於此金額）`)}
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[11px] font-bold text-emerald-900">早鳥 NT$</span>
+              <input type="number" min="1" step="1" data-eb-uid="${cat.uid}" value="${C.escapeHtml(isFree ? '' : String(cat.earlyBirdFee ?? ''))}" ${(!ebOn || isFree) ? 'disabled' : ''} placeholder="${C.escapeHtml(placeholder)}" class="w-36 px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-400 mono font-bold" />
+            </div>
+          </div>`;
+      }).join('');
+      box.querySelectorAll('input[data-eb-uid]').forEach((inp) => {
+        inp.oninput = () => {
+          const uid = Number(inp.dataset.ebUid);
+          const target = newEvDraftCats.find((c) => c.uid === uid);
+          if (target) target.earlyBirdFee = inp.value.trim();
+        };
+      });
+    };
+    const renderNewEvCategories = () => {
+      const box = $('#newEvCatList');
+      if (!box) return;
+      const isLap = $('#newEvRaceType').value === 'lap_timed';
+      const sec = $('#newEvCategoriesSection');
+      if (sec) {
+        sec.className = isLap
+          ? 'p-3.5 rounded-xl bg-indigo-50/70 border-2 border-indigo-300 space-y-2.5'
+          : 'p-3.5 rounded-xl bg-sky-50/70 border-2 border-sky-300 space-y-2.5';
+      }
+      if ($('#newEvCatModeHint')) {
+        $('#newEvCatModeHint').textContent = isLap
+          ? '繞圈賽：距離免填，每組必填名稱、比賽時長 (小時)、一般價格與配號前綴'
+          : '距離賽：每組必填名稱、距離 (km，至小數 3 位)、限時 (小時)、一般價格與配號前綴';
+      }
+      box.innerHTML = newEvDraftCats.map((cat, idx) => `
+        <div data-new-cat-uid="${cat.uid}" class="p-3 rounded-xl bg-white border ${isLap ? 'border-indigo-200' : 'border-sky-200'} space-y-2 shadow-xs">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
+            <span class="font-black text-slate-800">分組 #${idx + 1}</span>
+            <div class="flex items-center gap-2">
+              <label class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-950 cursor-pointer">
+                <input type="checkbox" data-cat-field="isWarrior800" data-uid="${cat.uid}" ${cat.isWarrior800 ? 'checked' : ''} class="accent-amber-600" />
+                <span>🏅 八百壯士組</span>
+              </label>
+              ${newEvDraftCats.length > 1
+                ? `<button type="button" data-del-new-cat="${cat.uid}" class="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-[11px]">🗑 移除</button>`
+                : ''}
+            </div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
+            <div class="col-span-2 sm:col-span-3">
+              <label class="font-bold text-[11px] text-slate-700">組別名稱 <span class="text-rose-600">*</span></label>
+              <input type="text" data-cat-field="name" data-uid="${cat.uid}" value="${C.escapeHtml(cat.name)}" placeholder="${isLap ? '例：12H 繞圈計時組' : '例：42.195K 全馬組'}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5" />
+            </div>
+            ${!isLap ? `
+              <div class="col-span-1 sm:col-span-2">
+                <label class="font-bold text-[11px] text-slate-700">距離 (km) <span class="text-rose-600">*</span></label>
+                <input type="number" step="0.001" min="0.001" data-cat-field="distanceKm" data-uid="${cat.uid}" value="${C.escapeHtml(cat.distanceKm)}" placeholder="例：42.195" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+              </div>` : ''}
+            <div class="${isLap ? 'col-span-2 sm:col-span-3' : 'col-span-1 sm:col-span-1'}">
+              <label class="font-bold text-[11px] text-slate-700">${isLap ? '比賽時長 (小時)' : '限時 (時)'} <span class="text-rose-600">*</span></label>
+              <input type="number" step="0.5" min="0.5" data-cat-field="timeLimitHours" data-uid="${cat.uid}" value="${C.escapeHtml(cat.timeLimitHours)}" placeholder="${isLap ? '例：12' : '例：8'}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+            </div>
+            <div class="col-span-2 sm:col-span-2">
+              <label class="font-bold text-[11px] text-slate-900">一般價格 (NT$) <span class="text-rose-600">*</span></label>
+              <input type="number" min="0" step="1" data-cat-field="fee" data-uid="${cat.uid}" value="${C.escapeHtml(cat.fee)}" placeholder="請輸入一般報名費" class="w-full px-2.5 py-1.5 border border-sky-400 rounded-lg bg-white mt-0.5 mono font-bold" />
+            </div>
+            <div class="col-span-1 sm:col-span-2">
+              <label class="font-bold text-[11px] text-slate-700">配號前綴 <span class="text-rose-600">*</span></label>
+              <input type="text" maxlength="4" data-cat-field="bibPrefix" data-uid="${cat.uid}" value="${C.escapeHtml(cat.bibPrefix)}" placeholder="${isLap ? 'L' : 'A'}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono uppercase" />
+            </div>
+            <div class="col-span-1 sm:col-span-1">
+              <label class="font-bold text-[11px] text-slate-700">起始號</label>
+              <input type="text" maxlength="5" data-cat-field="bibStartNum" data-uid="${cat.uid}" value="${C.escapeHtml(cat.bibStartNum)}" placeholder="001" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+            </div>
+            <div class="col-span-2 sm:col-span-1">
+              <label class="font-bold text-[11px] text-slate-700">限額</label>
+              <input type="number" min="1" step="1" data-cat-field="quota" data-uid="${cat.uid}" value="${C.escapeHtml(cat.quota)}" placeholder="300" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      box.querySelectorAll('[data-cat-field]').forEach((el) => {
+        const uid = Number(el.dataset.uid);
+        const field = el.dataset.catField;
+        const handler = () => {
+          const target = newEvDraftCats.find((c) => c.uid === uid);
+          if (!target) return;
+          if (field === 'isWarrior800') {
+            target.isWarrior800 = Boolean(el.checked);
+            return;
+          }
+          if (field === 'bibPrefix') {
+            target.bibPrefix = el.value.toUpperCase();
+            target.bibPrefixManual = true;
+            return;
+          }
+          target[field] = el.value;
+          if (field === 'name' || field === 'fee') {
+            updateNewEvEarlyBirdRowSummary(target);
+          }
+        };
+        if (el.type === 'checkbox') el.onchange = handler;
+        else el.oninput = handler;
+      });
+      box.querySelectorAll('[data-del-new-cat]').forEach((btn) => {
+        btn.onclick = () => {
+          if (newEvDraftCats.length <= 1) return toast('活動至少須保留 1 個分組', 'warn');
+          const uid = Number(btn.dataset.delNewCat);
+          newEvDraftCats = newEvDraftCats.filter((c) => c.uid !== uid);
+          renderNewEvCategories();
+          renderNewEvEarlyBirdRows();
+        };
+      });
+    };
+
     const setNewEventRaceType = (rt) => {
       const isLap = rt === 'lap_timed';
       $('#newEvRaceType').value = isLap ? 'lap_timed' : 'distance';
       $('#btnNewEvDistance').className = `p-3 rounded-xl border-2 text-left transition ${!isLap ? 'border-sky-600 bg-sky-50' : 'border-slate-200 bg-white hover:border-sky-400'}`;
       $('#btnNewEvLap').className = `p-3 rounded-xl border-2 text-left transition ${isLap ? 'border-indigo-600 bg-indigo-50' : 'border-slate-200 bg-white hover:border-indigo-400'}`;
-      $('#newEvDistanceFields').classList.toggle('hidden', isLap);
-      $('#newEvLapFields').classList.toggle('hidden', !isLap);
+      newEvDraftCats.forEach((c, idx) => {
+        if (!c.bibPrefixManual) c.bibPrefix = getDefaultNewEvPrefix(idx, isLap);
+      });
+      renderNewEvCategories();
+      renderNewEvEarlyBirdRows();
     };
     const setNewEventPayMode = (pm) => {
       const isPayuni = Boolean(C.PAYUNi_FEATURE_ENABLED && pm === 'ONLINE_PAYUNi');
@@ -7024,10 +7365,21 @@
     const syncNewEvEarlyBirdUI = (checked) => {
       $('#newEvEarlyBirdFields').classList.toggle('hidden', !checked);
       if ($('#newEvEarlyBirdEnd')) $('#newEvEarlyBirdEnd').disabled = !checked;
-      if ($('#newEvEarlyBirdFee')) $('#newEvEarlyBirdFee').disabled = !checked;
+      renderNewEvEarlyBirdRows();
     };
     $('#btnNewEvDistance').onclick = () => setNewEventRaceType('distance');
     $('#btnNewEvLap').onclick = () => setNewEventRaceType('lap_timed');
+    if ($('#btnNewEvAddCat')) {
+      $('#btnNewEvAddCat').onclick = () => {
+        const isLap = $('#newEvRaceType').value === 'lap_timed';
+        const nextCat = createEmptyNewEvCat(newEvDraftCats.length, isLap);
+        newEvDraftCats.push(nextCat);
+        renderNewEvCategories();
+        renderNewEvEarlyBirdRows();
+        const nameInp = document.querySelector(`[data-new-cat-uid="${nextCat.uid}"] input[data-cat-field="name"]`);
+        if (nameInp) nameInp.focus();
+      };
+    }
     $('#btnNewEvPayManual').onclick = () => setNewEventPayMode('MANUAL_ATM');
     $('#btnNewEvPayPayuni').onclick = () => {
       if (!C.PAYUNi_FEATURE_ENABLED) return toast('🔒 線上金流尚未開放，預設使用銀行轉帳', 'warn');
@@ -7038,9 +7390,9 @@
     $('#btnCancelNewEvent').onclick = () => $('#newEventModal').classList.add('hidden');
     $('#btnZ1NewEvent').onclick = () => {
       $('#newEvNameZh').value = '';
-      $('#newEvCatWarrior800').checked = false;
       $('#newEvEarlyBird').checked = false;
-      syncNewEvEarlyBirdUI(false);
+      newEvCatSeq = 0;
+      newEvDraftCats = [createEmptyNewEvCat(0, false)];
       if ($('#newEvBankCode')) $('#newEvBankCode').value = getConfigVal('bankCode', '004');
       if ($('#newEvBankName')) $('#newEvBankName').value = getConfigVal('bankName', '台灣銀行');
       if ($('#newEvBankAccount')) $('#newEvBankAccount').value = getConfigVal('bankAccount', '');
@@ -7055,6 +7407,7 @@
       if ($('#newEvNameEn')) { $('#newEvNameEn').value = ''; $('#newEvNameEn').dataset.manualEn = ''; }
       if ($('#newEvNameEnHint')) $('#newEvNameEnHint').textContent = '';
       setNewEventRaceType('distance');
+      syncNewEvEarlyBirdUI(false);
       setNewEventPayMode('MANUAL_ATM');
       $('#newEventModal').classList.remove('hidden');
       $('#newEvNameZh').focus();
@@ -7090,13 +7443,75 @@
         return toast('🏦 銀行轉帳模式必填「指定匯款帳號」', 'error');
       }
 
-      const raceStartNorm = rawStart.replace('T', ' ') + (rawStart.length === 16 ? ':00' : '');
       const isLap = raceType === 'lap_timed';
-      const baseFee = isLap ? 2200 : 1800;
-      const rawEbFee = ebOn ? Math.max(0, Number($('#newEvEarlyBirdFee')?.value || 0)) : 0;
-      if (ebOn && (!rawEbFee || rawEbFee <= 0 || rawEbFee >= baseFee)) {
-        return toast(`🐤 啟用早鳥價時，早鳥金額為必填且須小於一般費用 NT$${baseFee}`, 'error');
+      if (!newEvDraftCats.length) return toast('請至少設定 1 個活動分組', 'error');
+
+      // 逐組驗證分組設定與一般價格，再檢核早鳥價
+      const validatedCats = [];
+      let hasPaidCat = false;
+      for (let i = 0; i < newEvDraftCats.length; i++) {
+        const draft = newEvDraftCats[i];
+        const label = `分組 #${i + 1}`;
+        const catName = String(draft.name || '').trim();
+        const distRaw = String(draft.distanceKm ?? '').trim();
+        const hrsRaw = String(draft.timeLimitHours ?? '').trim();
+        const feeRaw = String(draft.fee ?? '').trim();
+        const prefix = String(draft.bibPrefix || '').trim().toUpperCase();
+        const startNum = String(draft.bibStartNum || '').trim() || '001';
+        const quotaRaw = String(draft.quota ?? '').trim();
+        const focusField = (field) => {
+          const el = document.querySelector(`[data-new-cat-uid="${draft.uid}"] [data-cat-field="${field}"]`);
+          if (el) el.focus();
+        };
+
+        if (!catName) { focusField('name'); return toast(`🏷️ 請輸入「${label}」的組別名稱`, 'error'); }
+        if (!isLap && (!distRaw || isNaN(Number(distRaw)) || Number(distRaw) <= 0)) {
+          focusField('distanceKm');
+          return toast(`🏷️ 請輸入「${catName}」正確的距離 (km，須大於 0)`, 'error');
+        }
+        if (!hrsRaw || isNaN(Number(hrsRaw)) || Number(hrsRaw) <= 0) {
+          focusField('timeLimitHours');
+          return toast(`🏷️ 請輸入「${catName}」正確的${isLap ? '比賽時長' : '限時'} (小時)`, 'error');
+        }
+        if (feeRaw === '' || isNaN(Number(feeRaw)) || Number(feeRaw) < 0) {
+          focusField('fee');
+          return toast(`💰 請輸入「${catName}」的一般價格 (NT$，必填且不可小於 0)`, 'error');
+        }
+        if (!prefix) {
+          focusField('bibPrefix');
+          return toast(`🏷️ 請輸入「${catName}」的配號前綴（例：A、B）`, 'error');
+        }
+
+        const feeNum = Math.round(Number(feeRaw));
+        if (feeNum > 0) hasPaidCat = true;
+        let ebFeeNum = 0;
+        if (ebOn && feeNum > 0) {
+          const ebRaw = String(draft.earlyBirdFee ?? '').trim();
+          ebFeeNum = ebRaw === '' ? 0 : Math.round(Number(ebRaw));
+          if (!ebFeeNum || isNaN(ebFeeNum) || ebFeeNum <= 0 || ebFeeNum >= feeNum) {
+            const ebInp = document.querySelector(`input[data-eb-uid="${draft.uid}"]`);
+            if (ebInp) ebInp.focus();
+            return toast(`🐤 啟用早鳥價時，「${catName}」早鳥金額為必填，且須大於 0 並小於一般價格 NT$${feeNum.toLocaleString()}`, 'error');
+          }
+        }
+        const quotaNum = quotaRaw === '' ? 300 : Math.max(1, Math.round(Number(quotaRaw) || 300));
+        validatedCats.push({
+          name: catName,
+          distanceKm: isLap ? 0 : Number(Number(distRaw).toFixed(3)),
+          timeLimitHours: Number(hrsRaw),
+          fee: feeNum,
+          earlyBirdFee: ebFeeNum,
+          bibPrefix: prefix,
+          bibStartNum: startNum,
+          quota: quotaNum,
+          isWarrior800: Boolean(draft.isWarrior800 || C.isEventNameWarrior800(nameZh))
+        });
       }
+      if (ebOn && !hasPaidCat) {
+        return toast('🐤 目前所有分組一般價格皆為 NT$0，無須啟用早鳥價', 'warn');
+      }
+
+      const raceStartNorm = rawStart.replace('T', ' ') + (rawStart.length === 16 ? ':00' : '');
       const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd(rawEbEnd) : '';
       const newSchema = C.defaultFormSchema(payMode);
       newSchema.earlyBirdEnabled = ebOn;
@@ -7125,13 +7540,21 @@
         brochureText: '',
         formSchemaJson: JSON.stringify(newSchema), certConfigJson: JSON.stringify(C.defaultCertConfig())
       };
-      const isW800Cat = Boolean($('#newEvCatWarrior800')?.checked || C.isEventNameWarrior800(nameZh));
-      const validEbFee = (ebOn && rawEbFee > 0 && rawEbFee < baseFee) ? rawEbFee : 0;
-      const distKmInput = Math.max(0.001, Number(Number($('#newEvDistKm').value || 42.195).toFixed(3)));
-      const cat = isLap
-        ? { catId: `CAT-${evId}`, eventId: evId, name: $('#newEvLapCatName').value.trim() || '12H 繞圈計時組', distanceKm: 0, timeLimitHours: Math.max(0.5, Number($('#newEvLapHrs').value || 12)), fee: baseFee, earlyBirdFee: validEbFee, bibPrefix: 'L', bibStartNum: '001', quota: 300, customRaceStart: '', isWarrior800: isW800Cat }
-        : { catId: `CAT-${evId}`, eventId: evId, name: $('#newEvDistCatName').value.trim() || '42.195K 全馬組', distanceKm: distKmInput, timeLimitHours: Math.max(0.5, Number($('#newEvDistHrs').value || 8)), fee: baseFee, earlyBirdFee: validEbFee, bibPrefix: 'A', bibStartNum: '001', quota: 300, customRaceStart: '', isWarrior800: isW800Cat };
-      const distKm = Number(cat.distanceKm || 42.195);
+      const cats = validatedCats.map((c, idx) => ({
+        catId: `CAT-${evId}-${idx + 1}`,
+        eventId: evId,
+        name: c.name,
+        distanceKm: c.distanceKm,
+        timeLimitHours: c.timeLimitHours,
+        fee: c.fee,
+        earlyBirdFee: c.earlyBirdFee,
+        bibPrefix: c.bibPrefix,
+        bibStartNum: c.bibStartNum,
+        quota: c.quota,
+        customRaceStart: '',
+        isWarrior800: c.isWarrior800
+      }));
+      const maxDistKm = Math.max(...cats.map((c) => Number(c.distanceKm || 0)), 42.195);
       const sts = isLap
         ? [
           { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
@@ -7139,18 +7562,19 @@
         ]
         : [
           { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((distKm / 2).toFixed(3)), stationType: 'checkpoint', orderIndex: 1 },
-          { stationId: `ST-${evId}-2`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: distKm, stationType: 'finish', orderIndex: 2 }
+          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((maxDistKm / 2).toFixed(3)), stationType: 'checkpoint', orderIndex: 1 },
+          { stationId: `ST-${evId}-2`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: maxDistKm, stationType: 'finish', orderIndex: 2 }
         ];
-      State.events.push(ev); State.categories.push(cat); State.stations.push(...sts);
-      await C.TurDB.put('events', ev); await C.TurDB.put('categories', cat); await C.TurDB.bulkPut('stations', sts);
-      await enqueueSync('saveEvent', { event: ev }); await enqueueSync('saveCategory', { category: cat });
+      State.events.push(ev); State.categories.push(...cats); State.stations.push(...sts);
+      await C.TurDB.put('events', ev); await C.TurDB.bulkPut('categories', cats); await C.TurDB.bulkPut('stations', sts);
+      await enqueueSync('saveEvent', { event: ev });
+      for (const c of cats) await enqueueSync('saveCategory', { category: c });
       for (const st of sts) await enqueueSync('saveStation', { station: st });
       State.z1EventId = evId;
       State.z1ViewMode = 'detail';
       $('#newEventModal').classList.add('hidden');
       renderAll();
-      toast(`✅ 已建立【${isLap ? '計時繞圈賽' : '一般距離賽'}】「${nameZh}」並配置標準站點與分組！`, 'success');
+      toast(`✅ 已建立【${isLap ? '計時繞圈賽' : '一般距離賽'}】「${nameZh}」（含 ${cats.length} 個分組）並配置標準站點！`, 'success');
     };
 
     // Operator Workspace Controls

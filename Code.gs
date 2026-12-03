@@ -774,6 +774,8 @@ function doPost(e) {
         result = handleTriggerGunStart(payload); break;
       case 'saveEvent':
         result = handleUpsertRow('Events', 'eventId', payload.event); break;
+      case 'deleteEvent':
+        result = handleDeleteEvent(payload); break;
       case 'saveCategory':
         result = handleUpsertRow('Categories', 'catId', payload.category); break;
       case 'deleteCategory':
@@ -787,7 +789,7 @@ function doPost(e) {
       case 'deleteUser':
         result = handleDeleteUser(payload); break;
       case 'saveMember':
-        result = handleUpsertRow('Members', 'memberId', payload.member); break;
+        result = handleSaveMember(payload); break;
       case 'deleteMember':
         result = handleDeleteMember(payload); break;
       case 'saveGlobalConfig':
@@ -2749,8 +2751,137 @@ function handleBatchUploadLogs(payload) {
 }
 
 /* ============================================================================
- * 9. 安全刪除（分組 / 站點 / 選手 / 帳號）與設定儲存
+ * 9. 安全刪除（活動 / 分組 / 站點 / 選手 / 帳號）與設定儲存
  * ============================================================================ */
+
+function parseServerDateTime(val) {
+  if (!val) return null;
+  if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) return val;
+  const s = String(val).trim();
+  if (!s) return null;
+  const m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  if (m) {
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+  }
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function deleteRowsByFieldValue(sheetName, fieldName, targetVal) {
+  const sheet = ensureSheet(sheetName);
+  const values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return 0;
+  const idx = values[0].indexOf(fieldName);
+  if (idx === -1) return 0;
+  let removed = 0;
+  for (let r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][idx]) === targetVal) {
+      sheet.deleteRow(r + 1);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+function handleDeleteEvent(payload) {
+  const eventId = String(payload.eventId || '').trim();
+  if (!eventId) return { ok: false, error: '缺少 eventId' };
+
+  const events = readSheetAsObjects('Events', 'eventId');
+  const ev = events.find(function (e) { return String(e.eventId) === eventId; });
+  if (!ev) return { ok: true, deleted: { events: 0 }, eventId: eventId, note: '雲端已無此活動' };
+
+  // 1. 權限檢核（僅活動建立者本人或 super_admin）
+  const opUser = String(payload.operatorUsername || '').trim();
+  const opRoleParam = String(payload.operatorRole || '').trim();
+  const users = readSheetAsObjects('Users', 'username');
+  const userObj = opUser ? users.find(function (u) { return String(u.username) === opUser; }) : null;
+  const isSuper = userObj ? (String(userObj.role) === 'super_admin') : (opRoleParam === 'super_admin');
+  const isOwner = Boolean(opUser && String(ev.ownerUsername || '') === opUser);
+  if (!isSuper && !isOwner) {
+    return { ok: false, error: '權限不足：僅活動建立者（承辦人本人）或最高管理員可刪除此活動' };
+  }
+
+  // 2. 狀態與開賽時間檢核（方案 B：已結案、已有計時紀錄或已過比賽起跑時間禁止刪除）
+  if (String(ev.status || '').toLowerCase() === 'finished') {
+    return { ok: false, error: '本活動已結案鎖定，為保護歷史成績禁止刪除' };
+  }
+  const raceStartDt = parseServerDateTime(ev.raceStart);
+  if (raceStartDt && new Date().getTime() > raceStartDt.getTime()) {
+    return { ok: false, error: '已超過活動比賽起跑時間（' + ev.raceStart + '），禁止刪除' };
+  }
+  const logs = readSheetAsObjects('TimingLogs', 'logId');
+  const validLogCnt = logs.filter(function (l) {
+    return String(l.eventId) === eventId && l.isValid !== false;
+  }).length;
+  if (validLogCnt > 0) {
+    return { ok: false, error: '本活動已有 ' + validLogCnt + ' 筆有效感應計時紀錄，禁止刪除' };
+  }
+
+  // 3. 有效報名防呆（有人報名禁止刪除，須先協調退款並全數轉為 CANCELLED）
+  const parts = readSheetAsObjects('Participants', 'participantId').filter(function (p) {
+    return String(p.eventId) === eventId;
+  });
+  const activeParts = parts.filter(function (p) {
+    return String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
+  });
+  if (activeParts.length > 0) {
+    const paidCnt = activeParts.filter(function (p) {
+      return String(p.payStatus || '').toUpperCase() === 'PAID';
+    }).length;
+    const unpaidCnt = activeParts.length - paidCnt;
+    return {
+      ok: false,
+      error: '本活動雲端尚有 ' + activeParts.length + ' 位有效報名者（已繳費 ' + paidCnt + ' 人、未繳費 ' + unpaidCnt + ' 人），禁止刪除！請先同步最新名單並協調退款、改為「已取消／已退款 (CANCELLED)」後再刪除。'
+    };
+  }
+  const cancelledCnt = parts.length;
+  if (cancelledCnt > 0 && payload.refundConfirmed !== true) {
+    return { ok: false, error: '本活動曾有 ' + cancelledCnt + ' 筆報名紀錄（已取消），請於刪除視窗勾選確認已完成協調退款。' };
+  }
+
+  // 4. 進行中之線上協作團報草稿檢核
+  const openDrafts = readSheetAsObjects('GroupDrafts', 'groupCode').filter(function (d) {
+    return String(d.eventId) === eventId && String(d.status || '').toUpperCase() === 'OPEN';
+  });
+  if (openDrafts.length > 0) {
+    return {
+      ok: false,
+      error: '本活動尚有 ' + openDrafts.length + ' 筆進行中的線上協作團報草稿（團碼：' + openDrafts.map(function (d) { return d.groupCode; }).join(', ') + '），請先請團長取消草稿後再刪除活動。'
+    };
+  }
+
+  // 5. 驗證全數通過，安全清理活動與關聯資料
+  const deleted = {
+    events: deleteRowsByFieldValue('Events', 'eventId', eventId),
+    categories: deleteRowsByFieldValue('Categories', 'eventId', eventId),
+    stations: deleteRowsByFieldValue('Stations', 'eventId', eventId),
+    participants: deleteRowsByFieldValue('Participants', 'eventId', eventId),
+    groupDrafts: deleteRowsByFieldValue('GroupDrafts', 'eventId', eventId),
+    groupDraftMembers: deleteRowsByFieldValue('GroupDraftMembers', 'eventId', eventId),
+    timingLogs: deleteRowsByFieldValue('TimingLogs', 'eventId', eventId)
+  };
+
+  // 6. 解除專屬此活動之晶片作業員綁定（保留帳號不誤刪）
+  const userSheet = ensureSheet('Users');
+  const uVals = userSheet.getDataRange().getValues();
+  if (uVals.length > 1) {
+    const uHdr = uVals[0];
+    const iRole = uHdr.indexOf('role');
+    const iEv = uHdr.indexOf('allowedEventId');
+    const iSt = uHdr.indexOf('allowedStation');
+    const iEn = uHdr.indexOf('enabled');
+    for (let r = 1; r < uVals.length; r++) {
+      if (String(uVals[r][iRole]) === 'operator' && String(uVals[r][iEv]) === eventId) {
+        if (iEv !== -1) userSheet.getRange(r + 1, iEv + 1).setValue('');
+        if (iSt !== -1) userSheet.getRange(r + 1, iSt + 1).setValue('');
+        if (iEn !== -1) userSheet.getRange(r + 1, iEn + 1).setValue(false);
+      }
+    }
+  }
+
+  return { ok: true, eventId: eventId, deleted: deleted };
+}
 
 function handleDeleteCategory(payload) {
   const catId = String(payload.catId || '');
@@ -2845,9 +2976,185 @@ function handleDeleteParticipant(payload) {
   return { ok: true, deleted: deleted, participantId: pid };
 }
 
+/**
+ * 產生跑者會員建立成功／密碼重設通知信（純文字＋手機友善 HTML 雙版本，含登入帳號與密碼）
+ */
+function buildTurMemberWelcomeEmail(opts) {
+  const member = opts && opts.member ? opts.member : null;
+  if (!member) return null;
+  const isReset = opts.kind === 'password_reset';
+  const plainPassword = String(opts.plainPassword || '').trim();
+  const siteUrl = isValidPublicSiteUrl(opts.siteUrl) ? String(opts.siteUrl).trim() : DEFAULT_PUBLIC_SITE_URL;
+  const name = String(member.name || '跑者').trim();
+  const idCard = String(member.idCard || '').trim().toUpperCase();
+  const genderLabel = String(member.gender || '') === 'F' ? '女 (F)' : '男 (M)';
+  const createdAt = String(member.createdAt || formatNow()).trim();
+  const updatedAt = String(member.updatedAt || formatNow()).trim();
+
+  const subject = isReset
+    ? '【TUR 跑管家】會員密碼重設通知（含新登入資訊）- ' + name
+    : '【TUR 跑管家】會員建立成功通知（含登入資訊）- ' + name;
+
+  const introLine = isReset
+    ? '管理員已協助您重設「TUR 跑管家」跑者會員密碼，以下為您更新後的登入資訊，請妥善保存。'
+    : '恭喜您已完成「TUR 跑管家」跑者會員註冊！以下為您的會員登入資訊與基本資料，請妥善保存以免忘記。';
+
+  const loginLines = [
+    '• 會員編號：' + String(member.memberId || '-'),
+    '• 登入帳號（身分證字號）：' + idCard,
+    plainPassword ? ('• ' + (isReset ? '新會員密碼' : '會員密碼') + '：' + plainPassword) : '',
+    '• ' + (isReset ? '更新時間' : '建立時間') + '：' + (isReset ? updatedAt : createdAt)
+  ].filter(Boolean);
+
+  const profileLines = [
+    '• 姓名：' + name + '（' + genderLabel + '）',
+    '• 出生年月日：' + String(member.birthday || '-'),
+    '• 手機：' + String(member.phone || '-'),
+    '• Email：' + String(member.email || '-'),
+    '• 飲食習慣：' + String(member.diet || '葷'),
+    '• 緊急聯絡人：' + String(member.emergencyName || '-') + '（' + String(member.emergencyPhone || '-') + '）'
+  ];
+
+  const textBody = [
+    name + ' 您好：',
+    '',
+    introLine,
+    '',
+    '========================================',
+    '🔐 一、您的會員登入資訊（請妥善保存）',
+    '========================================',
+    loginLines.join('\n'),
+    '',
+    '※ 安全提醒：本信件包含您的登入密碼，請妥善保管並切勿轉傳他人。',
+    '',
+    '========================================',
+    '📋 二、會員登記基本資料',
+    '========================================',
+    profileLines.join('\n'),
+    '',
+    '========================================',
+    '🌐 三、立即登入使用「一鍵帶入報名」',
+    '========================================',
+    '👉 官方網頁網址：' + siteUrl,
+    '1. 開啟上方網站，點擊右上方「👤 會員」→「🔐 會員登入」。',
+    '2. 輸入您的「身分證字號」與「會員密碼」即可登入。',
+    '3. 未來報名任何賽事時，系統將自動帶入您的基本資料，大幅縮短填表時間！',
+    '4. 參賽資料快照原則：日後於會員中心修改個資僅套用於新報名，不影響已報名的歷史賽事紀錄。',
+    '',
+    '祝您練跑愉快、場場破 PB！',
+    'TUR 台灣超馬協會｜跑管家賽事團隊 敬上'
+  ].join('\n');
+
+  const bannerBg = isReset ? '#b45309' : '#065f46';
+  const htmlBody =
+    '<div style="font-family:\'Noto Sans TC\',\'Microsoft JhengHei\',Arial,sans-serif;max-width:640px;margin:0 auto;color:#0f172a;background:#f8fafc;padding:16px;">' +
+    '<div style="background:' + bannerBg + ';color:#ffffff;padding:20px 24px;border-radius:14px 14px 0 0;">' +
+      '<div style="font-size:12px;color:#fde68a;font-weight:bold;letter-spacing:1px;">TUR 跑管家｜跑者會員服務通知</div>' +
+      '<h2 style="margin:6px 0 0;font-size:20px;line-height:1.35;">' + escapeHtmlServer(isReset ? '🔑 會員密碼重設通知' : '🎉 跑者會員建立成功通知') + '</h2>' +
+    '</div>' +
+    '<div style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 14px 14px;padding:22px 24px;line-height:1.7;font-size:14px;">' +
+      '<p style="margin:0 0 10px;"><b>' + escapeHtmlServer(name) + '</b> 您好：</p>' +
+      '<p style="margin:0 0 16px;color:#334155;">' + escapeHtmlServer(introLine) + '</p>' +
+
+      '<div style="background:#ecfdf5;border:2px solid #10b981;border-radius:12px;padding:16px;margin-bottom:16px;">' +
+        '<div style="font-weight:bold;color:#065f46;font-size:14px;margin-bottom:8px;">🔐 您的會員登入資訊（請妥善保存以免忘記）</div>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:14px;">' +
+          '<tr><td style="padding:5px 0;color:#475569;width:140px;">會員編號</td><td style="padding:5px 0;font-family:monospace;font-weight:bold;color:#0f172a;">' + escapeHtmlServer(String(member.memberId || '-')) + '</td></tr>' +
+          '<tr><td style="padding:5px 0;color:#475569;">登入帳號（身分證）</td><td style="padding:5px 0;font-family:monospace;font-weight:bold;font-size:16px;color:#065f46;">' + escapeHtmlServer(idCard) + '</td></tr>' +
+          (plainPassword ? '<tr><td style="padding:5px 0;color:#475569;">' + (isReset ? '新會員密碼' : '會員密碼') + '</td><td style="padding:5px 0;font-family:monospace;font-weight:bold;font-size:16px;color:#b45309;">' + escapeHtmlServer(plainPassword) + '</td></tr>' : '') +
+          '<tr><td style="padding:5px 0;color:#475569;">' + (isReset ? '更新時間' : '建立時間') + '</td><td style="padding:5px 0;font-family:monospace;color:#334155;">' + escapeHtmlServer(isReset ? updatedAt : createdAt) + '</td></tr>' +
+        '</table>' +
+        '<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #6ee7b7;font-size:12px;color:#047857;">⚠️ 安全提醒：本信件含您的登入密碼，請妥善保存或備份於個人密碼管理工具，切勿轉傳他人。</div>' +
+      '</div>' +
+
+      '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;margin-bottom:18px;">' +
+        '<div style="font-weight:bold;color:#0f172a;margin-bottom:6px;">📋 會員登記基本資料</div>' +
+        '<div style="font-size:13px;color:#334155;white-space:pre-line;">' + escapeHtmlServer(profileLines.join('\n')) + '</div>' +
+      '</div>' +
+
+      '<div style="text-align:center;margin:20px 0;padding:16px;background:#eff6ff;border:2px solid #38bdf8;border-radius:12px;">' +
+        '<div style="font-size:12px;font-weight:bold;color:#0369a1;margin-bottom:8px;">🌐 TUR 跑管家官方網站（會員登入・一鍵帶入報名）</div>' +
+        '<a href="' + escapeHtmlServer(siteUrl) + '" target="_blank" style="display:inline-block;background:#0f172a;color:#fbbf24;text-decoration:none;font-weight:bold;padding:11px 24px;border-radius:10px;font-size:14px;">👉 立即前往 TUR 跑管家</a>' +
+        '<div style="margin-top:8px;font-size:12px;color:#334155;word-break:break-all;">網址：<a href="' + escapeHtmlServer(siteUrl) + '" style="color:#0284c7;">' + escapeHtmlServer(siteUrl) + '</a></div>' +
+      '</div>' +
+
+      '<div style="font-size:12px;color:#64748b;line-height:1.6;">' +
+        '📌 <b>使用提示</b>：日後報名任何活動時，只要點擊右上角「👤 會員」登入，即可自動帶入個資並鎖定免重填；修改會員個資僅套用於未來新報名，不影響您先前已報名賽事紀錄。' +
+      '</div>' +
+      '<p style="margin:18px 0 0;font-size:13px;color:#334155;">祝您練跑愉快、場場破 PB！<br/><b>TUR 台灣超馬協會｜跑管家賽事團隊 敬上</b></p>' +
+    '</div></div>';
+
+  return { subject: subject, textBody: textBody, htmlBody: htmlBody };
+}
+
+function handleSaveMember(payload) {
+  const member = payload && payload.member ? payload.member : null;
+  if (!member || !member.memberId) return { ok: false, error: '缺少會員資料或 memberId' };
+  const mid = String(member.memberId).trim();
+  const idCard = String(member.idCard || '').trim().toUpperCase();
+  if (!idCard) return { ok: false, error: '缺少身分證字號' };
+
+  const existingList = readSheetAsObjects('Members', 'memberId');
+  const existingById = existingList.find(function (m) { return String(m.memberId || '').trim() === mid; });
+  const isNewRecord = !existingById;
+
+  // 防止身分證重複註冊或與其他會員衝突
+  const dupId = existingList.find(function (m) {
+    return String(m.memberId || '').trim() !== mid && String(m.idCard || '').trim().toUpperCase() === idCard;
+  });
+  if (dupId) {
+    return { ok: false, error: '此身分證字號已註冊過會員，請直接登入或聯繫管理員確認' };
+  }
+
+  const normalized = Object.assign({}, member, {
+    memberId: mid,
+    idCard: idCard,
+    updatedAt: String(member.updatedAt || formatNow())
+  });
+  if (isNewRecord && !normalized.createdAt) normalized.createdAt = formatNow();
+
+  const upsertRes = handleUpsertRow('Members', 'memberId', normalized);
+  if (!upsertRes || !upsertRes.ok) return upsertRes || { ok: false, error: '寫入會員資料失敗' };
+
+  let emailSent = false;
+  const shouldSendWelcome = isNewRecord && payload.sendWelcomeEmail !== false;
+  const shouldSendReset = !isNewRecord && payload.sendPasswordResetEmail === true && Boolean(String(payload.plainPassword || '').trim());
+  if ((shouldSendWelcome || shouldSendReset) && normalized.email) {
+    const cfg = readGlobalConfigMap();
+    const siteUrl = resolvePublicSiteUrl(payload, cfg);
+    const mail = buildTurMemberWelcomeEmail({
+      kind: shouldSendReset ? 'password_reset' : 'welcome',
+      member: normalized,
+      plainPassword: String(payload.plainPassword || '').trim(),
+      siteUrl: siteUrl
+    });
+    if (mail) {
+      emailSent = sendTurMailSafe(normalized.email, mail.subject, mail.textBody, mail.htmlBody);
+    }
+  }
+
+  return {
+    ok: true,
+    memberId: mid,
+    isNew: isNewRecord,
+    emailSent: emailSent
+  };
+}
+
 function handleDeleteMember(payload) {
   const mid = String(payload.memberId || '').trim();
   if (!mid) return { ok: false, error: '缺少 memberId' };
+
+  // 最高管理權限檢核
+  const opUser = String(payload.operatorUsername || '').trim();
+  const opRoleParam = String(payload.operatorRole || '').trim();
+  const users = readSheetAsObjects('Users', 'username');
+  const userObj = opUser ? users.find(function (u) { return String(u.username) === opUser; }) : null;
+  const isSuper = userObj ? (String(userObj.role) === 'super_admin') : (opRoleParam === 'super_admin');
+  if (!isSuper) {
+    return { ok: false, error: '權限不足：僅最高管理員可刪除跑者會員資料' };
+  }
+
   const sheet = ensureSheet('Members');
   const values = sheet.getDataRange().getValues();
   if (values.length <= 1) return { ok: true, deleted: 0 };

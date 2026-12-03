@@ -1373,6 +1373,67 @@
     };
   }
 
+  /**
+   * 評估活動是否符合安全刪除資格（方案 B）：
+   * 1. 權限：自建承辦人或最高管理員
+   * 2. 狀態：未結案、未超過比賽起跑時間、無有效感應計時紀錄
+   * 3. 報名防呆：有效報名人數（非 CANCELLED）必須為 0；
+   *    有人報名須先協調退款並全數轉為「已取消／已退款 (CANCELLED)」後才可刪除
+   */
+  function evaluateEventDeleteEligibility(ev, opts = {}) {
+    const user = opts.user || null;
+    const participants = Array.isArray(opts.participants) ? opts.participants : [];
+    const timingLogs = Array.isArray(opts.timingLogs) ? opts.timingLogs : [];
+    const nowDate = opts.now instanceof Date ? opts.now : new Date(opts.now || Date.now());
+    const refMs = nowDate.getTime();
+
+    const isSuper = user?.role === 'super_admin';
+    const isOwner = Boolean(user && ev?.ownerUsername && String(ev.ownerUsername) === String(user.username));
+    const isOwnerOrSuper = isSuper || isOwner;
+    const isFinished = String(ev?.status || '').toLowerCase() === 'finished';
+
+    const raceStartDt = parseDateTime(ev?.raceStart || '');
+    const regEndDt = parseDateTime(ev?.regEnd || '');
+    const isPastRaceStart = Boolean(raceStartDt && refMs > raceStartDt.getTime());
+    const isPastRegEnd = Boolean(regEndDt && refMs > regEndDt.getTime());
+
+    const evParts = ev ? participants.filter((p) => p.eventId === ev.eventId) : [];
+    const activeParts = evParts.filter((p) => String(p.payStatus || '').toUpperCase() !== 'CANCELLED');
+    const paidCount = activeParts.filter((p) => String(p.payStatus || '').toUpperCase() === 'PAID').length;
+    const unpaidCount = activeParts.length - paidCount;
+    const cancelledCount = evParts.length - activeParts.length;
+    const timingLogCount = ev ? timingLogs.filter((l) => l.eventId === ev.eventId && l.isValid !== false).length : 0;
+
+    const reasons = [];
+    if (!ev) reasons.push('找不到指定活動資料');
+    if (ev && !isOwnerOrSuper) reasons.push('僅活動建立者（承辦人本人）或最高管理員可刪除此活動');
+    if (isFinished) reasons.push('本活動已結案鎖定，為保護歷史成績資料禁止刪除');
+    if (timingLogCount > 0) reasons.push(`本活動已有 ${timingLogCount} 筆有效感應計時紀錄，禁止刪除`);
+    if (isPastRaceStart) reasons.push(`已超過活動比賽起跑時間（${ev.raceStart}），禁止刪除`);
+    if (activeParts.length > 0) {
+      reasons.push(`尚有 ${activeParts.length} 位有效報名者（已繳費 ${paidCount} 人、未繳費 ${unpaidCount} 人），禁止刪除。請先與報名者協調同意退款，並至「名單（手動匯入／對帳）」頁將其全數改為「已取消／已退款 (CANCELLED)」後再刪除活動。`);
+    }
+
+    const canDelete = reasons.length === 0;
+    return {
+      canDelete,
+      isSuper,
+      isOwner,
+      isOwnerOrSuper,
+      isFinished,
+      isPastRaceStart,
+      isPastRegEnd,
+      timingLogCount,
+      totalParticipants: evParts.length,
+      activeCount: activeParts.length,
+      paidCount,
+      unpaidCount,
+      cancelledCount,
+      needsRefundAck: canDelete && cancelledCount > 0,
+      reasons
+    };
+  }
+
   const CERT_CUSTOM_ELEMENTS = [
     { key: 'eventName', label: '1. 活動名稱', icon: '🏁', toggleKey: 'showEventName', minSize: 18, maxSize: 96, isLogo: false },
     { key: 'date', label: '2. 活動日期', icon: '📅', toggleKey: 'showDate', minSize: 14, maxSize: 56, isLogo: false },
@@ -5545,7 +5606,7 @@
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
-    getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, defaultCertConfig, parseJsonSafe,
+    getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,

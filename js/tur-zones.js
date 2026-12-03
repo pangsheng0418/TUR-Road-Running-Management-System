@@ -727,6 +727,21 @@
                       <button type="button" data-lobby-enter="${ev.eventId}" data-lobby-tab="setup" class="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">⚙️ 進入細部管理 →</button>
                       <button type="button" data-lobby-enter="${ev.eventId}" data-lobby-tab="ops" class="py-2 px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">🔑 作業員帳號設定</button>
                     </div>
+                    ${(() => {
+                      const delElig = C.evaluateEventDeleteEligibility(ev, {
+                        participants: App.State.participants,
+                        timingLogs: App.State.timingLogs,
+                        user: App.State.currentUser
+                      });
+                      if (!delElig.isOwnerOrSuper) return '';
+                      if (delElig.canDelete) {
+                        return `<button type="button" data-lobby-del-ev="${ev.eventId}" class="w-full py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px]">🗑️ 刪除自建活動${delElig.cancelledCount ? `（原有 ${delElig.cancelledCount} 筆已退款取消）` : '（目前無人報名）'}</button>`;
+                      }
+                      const lockBadge = delElig.activeCount > 0
+                        ? `🔒 已有 ${delElig.activeCount} 人報名，禁止刪除（點此看退款解除方式）`
+                        : (delElig.isPastRaceStart ? '🔒 已過開賽起跑時間，禁止刪除' : '🔒 目前不可刪除（點此查看原因）');
+                      return `<button type="button" data-lobby-del-ev="${ev.eventId}" class="w-full py-1.5 px-2.5 rounded-xl bg-slate-100 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-500 hover:text-amber-900 font-bold text-[11px]">${lockBadge}</button>`;
+                    })()}
                   </div>
                 </div>`;
             }).join('')}
@@ -775,12 +790,222 @@
     $$('[data-lobby-enter]').forEach((b) => {
       b.onclick = () => enterZ1EventDetail(App, b.dataset.lobbyEnter, b.dataset.lobbyTab || 'setup');
     });
+    $$('[data-lobby-del-ev]').forEach((b) => {
+      b.onclick = () => {
+        const target = App.State.events.find((e) => e.eventId === b.dataset.lobbyDelEv);
+        if (target) openDeleteEventModal(App, target);
+      };
+    });
     $$('[data-lobby-open-z2]').forEach((b) => {
       b.onclick = () => {
         App.State.z2EventId = b.dataset.lobbyOpenZ2;
         App.switchView('zone2');
       };
     });
+  }
+
+  function openDeleteEventModal(App, ev) {
+    const modal = $('#deleteEventModal');
+    if (!modal || !ev) return;
+    const elig = C.evaluateEventDeleteEligibility(ev, {
+      participants: App.State.participants,
+      timingLogs: App.State.timingLogs,
+      user: App.State.currentUser
+    });
+    const catCnt = App.State.categories.filter((c) => c.eventId === ev.eventId).length;
+    const stCnt = App.State.stations.filter((s) => s.eventId === ev.eventId).length;
+
+    const titleEl = $('#delEvModalTitle');
+    const bodyEl = $('#delEvModalBody');
+    const confirmBox = $('#delEvConfirmBox');
+    const refundWrap = $('#delEvRefundAckWrap');
+    const refundAck = $('#delEvRefundAck');
+    const refundText = $('#delEvRefundAckText');
+    const confirmInp = $('#delEvConfirmInput');
+    const btnGoRecon = $('#btnDelEvGoRecon');
+    const btnConfirm = $('#btnConfirmDelEv');
+    const closeModal = () => modal.classList.add('hidden');
+
+    if (titleEl) {
+      titleEl.textContent = elig.canDelete ? '🗑️ 確認永久刪除活動' : '🔒 此活動目前無法刪除（安全防呆）';
+      titleEl.className = `font-black text-base ${elig.canDelete ? 'text-rose-800' : 'text-amber-900'}`;
+    }
+
+    const chkRow = (ok, label, detail) => `
+      <div class="p-2.5 rounded-xl border ${ok ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950' : 'bg-rose-50/80 border-rose-300 text-rose-950'} flex items-start gap-2">
+        <span class="font-black shrink-0">${ok ? '✅' : '⛔'}</span>
+        <div class="min-w-0">
+          <div class="font-black">${label}</div>
+          <div class="text-[11px] opacity-90 mt-0.5 leading-relaxed">${detail}</div>
+        </div>
+      </div>`;
+
+    const statusOk = !elig.isFinished && !elig.isPastRaceStart && elig.timingLogCount === 0;
+    const statusDetail = statusOk
+      ? `活動尚未開賽起跑（起跑：${C.escapeHtml(ev.raceStart || '未設定')}）且無感應計時紀錄${elig.isPastRegEnd ? '（雖已過報名截止日，但因無人有效報名仍可刪除）' : ''}`
+      : [
+          elig.isFinished ? '活動已結案鎖定' : '',
+          elig.isPastRaceStart ? `已超過比賽起跑時間（${C.escapeHtml(ev.raceStart)}）` : '',
+          elig.timingLogCount > 0 ? `已有 ${elig.timingLogCount} 筆感應計時紀錄` : ''
+        ].filter(Boolean).join('；');
+
+    const regOk = elig.activeCount === 0;
+    const regDetail = regOk
+      ? (elig.cancelledCount > 0
+        ? `目前有效報名 0 人（原有 ${elig.cancelledCount} 筆報名皆已轉為「已取消／已退款」）`
+        : '目前無人報名（有效報名 0 人）')
+      : `尚有 <b>${elig.activeCount} 位有效報名者</b>（已繳費 ${elig.paidCount} 人、未繳費 ${elig.unpaidCount} 人）。依防呆規定不可刪除活動；須先協調報名者同意退款，並於「名單（手動匯入／對帳）」頁將其全數改為「<b>已取消／已退款 (CANCELLED)</b>」後，才可刪除此活動。`;
+
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div class="p-3 rounded-xl bg-slate-50 border space-y-1">
+          <div class="font-black text-sm text-slate-900">${C.escapeHtml(ev.nameZh)}</div>
+          <div class="text-[11px] text-slate-600 mono">代碼：${C.escapeHtml(ev.eventId)} · 分組 ${catCnt} 組 · 站點 ${stCnt} 站 · 承辦：${C.escapeHtml(ev.ownerUsername || '-')}</div>
+        </div>
+        <div class="space-y-2">
+          ${chkRow(elig.isOwnerOrSuper, '1. 身份權限檢核', elig.isOwnerOrSuper ? '符合（活動建立者本人或最高管理員）' : '僅活動建立者本人或最高管理員可刪除')}
+          ${chkRow(statusOk, '2. 開賽與計時狀態檢核', statusDetail)}
+          ${chkRow(regOk, '3. 報名名單防呆檢核', regDetail)}
+        </div>
+        ${elig.canDelete ? `
+          <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] leading-relaxed">
+            ⚠️ 刪除後將一併清除本活動的 <b>${catCnt} 個分組</b>、<b>${stCnt} 個站點</b>${elig.cancelledCount ? `、<b>${elig.cancelledCount} 筆已取消紀錄</b>` : ''}與草稿團報，且<b>無法復原</b>。
+          </div>` : ''}`;
+    }
+
+    if (confirmBox) confirmBox.classList.toggle('hidden', !elig.canDelete);
+    if (btnConfirm) btnConfirm.classList.toggle('hidden', !elig.canDelete);
+    if (btnGoRecon) {
+      const showRecon = !elig.canDelete && elig.activeCount > 0 && elig.isOwnerOrSuper;
+      btnGoRecon.classList.toggle('hidden', !showRecon);
+      btnGoRecon.onclick = () => {
+        closeModal();
+        enterZ1EventDetail(App, ev.eventId, 'recon');
+      };
+    }
+
+    if (elig.canDelete) {
+      if (refundWrap) refundWrap.classList.toggle('hidden', !elig.needsRefundAck);
+      if (refundAck) refundAck.checked = false;
+      if (refundText && elig.needsRefundAck) {
+        refundText.textContent = `我已確認與所有原報名者（共 ${elig.cancelledCount} 筆已取消／已退款紀錄）完成協調退款，同意永久刪除此活動。`;
+      }
+      if (confirmInp) confirmInp.value = '';
+      const syncConfirmBtn = () => {
+        if (!btnConfirm) return;
+        const txtOk = (confirmInp?.value || '').trim() === '確認刪除';
+        const ackOk = !elig.needsRefundAck || Boolean(refundAck?.checked);
+        btnConfirm.disabled = !(txtOk && ackOk);
+      };
+      if (confirmInp) confirmInp.oninput = syncConfirmBtn;
+      if (refundAck) refundAck.onchange = syncConfirmBtn;
+      syncConfirmBtn();
+      if (btnConfirm) {
+        btnConfirm.onclick = () => executeDeleteEvent(App, ev, elig);
+      }
+    }
+
+    if ($('#btnCloseDelEvModal')) $('#btnCloseDelEvModal').onclick = closeModal;
+    if ($('#btnCancelDelEvModal')) $('#btnCancelDelEvModal').onclick = closeModal;
+    modal.classList.remove('hidden');
+    if (elig.canDelete && confirmInp) confirmInp.focus();
+  }
+
+  async function executeDeleteEvent(App, ev, elig) {
+    const btnConfirm = $('#btnConfirmDelEv');
+    const prevTxt = btnConfirm ? btnConfirm.textContent : '';
+    if (btnConfirm) {
+      btnConfirm.disabled = true;
+      btnConfirm.textContent = '⏳ 檢核並刪除中…';
+    }
+    try {
+      const latestElig = C.evaluateEventDeleteEligibility(ev, {
+        participants: App.State.participants,
+        timingLogs: App.State.timingLogs,
+        user: App.State.currentUser
+      });
+      if (!latestElig.canDelete) {
+        App.toast(`🔒 刪除已阻擋：${latestElig.reasons[0] || '未符合刪除條件'}`, 'error');
+        openDeleteEventModal(App, ev);
+        return;
+      }
+
+      const isCloud = App.State.syncMode === 'cloud' && C.validateGasUrl(App.State.gasUrl).ok;
+      if (isCloud) {
+        const res = await C.gasPost(App.State.gasUrl, {
+          action: 'deleteEvent',
+          eventId: ev.eventId,
+          operatorUsername: App.State.currentUser?.username || '',
+          operatorRole: App.State.currentUser?.role || '',
+          refundConfirmed: Boolean(elig?.needsRefundAck)
+        });
+        if (!res?.ok) {
+          App.toast(`🔒 雲端驗證阻擋刪除：${res?.error || '伺服器拒絕刪除，請先同步最新名單確認'}`, 'error');
+          if (btnConfirm) {
+            btnConfirm.disabled = false;
+            btnConfirm.textContent = prevTxt;
+          }
+          return;
+        }
+      }
+
+      const evId = ev.eventId;
+      const catIds = App.State.categories.filter((c) => c.eventId === evId).map((c) => c.catId);
+      const stIds = App.State.stations.filter((s) => s.eventId === evId).map((s) => s.stationId);
+      const partIds = App.State.participants.filter((p) => p.eventId === evId).map((p) => p.participantId);
+      const logIds = App.State.timingLogs.filter((l) => l.eventId === evId).map((l) => l.logId);
+      const staleQids = (App.State.syncQueue || []).filter((q) => {
+        const p = q?.payload || {};
+        return p.eventId === evId || p.event?.eventId === evId || p.category?.eventId === evId || p.station?.eventId === evId || p.participant?.eventId === evId;
+      }).map((q) => q.qid);
+
+      App.State.events = App.State.events.filter((e) => e.eventId !== evId);
+      App.State.categories = App.State.categories.filter((c) => c.eventId !== evId);
+      App.State.stations = App.State.stations.filter((s) => s.eventId !== evId);
+      App.State.participants = App.State.participants.filter((p) => p.eventId !== evId);
+      App.State.timingLogs = App.State.timingLogs.filter((l) => l.eventId !== evId);
+      if (staleQids.length) {
+        const qSet = new Set(staleQids);
+        App.State.syncQueue = App.State.syncQueue.filter((q) => !qSet.has(q.qid));
+      }
+
+      // 專屬綁定此活動的作業員解除綁定（保留帳號不誤刪）
+      const boundOps = App.State.users.filter((u) => u.role === 'operator' && String(u.allowedEventId || '') === evId);
+      for (const op of boundOps) {
+        op.allowedEventId = '';
+        op.allowedStation = '';
+        op.enabled = false;
+        await C.TurDB.put('users', op);
+      }
+
+      await C.TurDB.remove('events', evId);
+      await C.TurDB.bulkRemove('categories', catIds);
+      await C.TurDB.bulkRemove('stations', stIds);
+      await C.TurDB.bulkRemove('participants', partIds);
+      await C.TurDB.bulkRemove('timingLogs', logIds);
+      await C.TurDB.bulkRemove('syncQueue', staleQids);
+
+      if (App.State.z1EventId === evId) {
+        App.State.z1EventId = '';
+        App.State.z1ViewMode = 'lobby';
+      }
+      if (App.State.regEventId === evId) App.State.regEventId = '';
+      if (App.State.opEventId === evId) App.State.opEventId = '';
+      if (App.State.z2EventId === evId) App.State.z2EventId = '';
+      if (App.State.publicScoreEventId === evId) App.State.publicScoreEventId = '';
+
+      if ($('#deleteEventModal')) $('#deleteEventModal').classList.add('hidden');
+      if (App.rebuildIndices) App.rebuildIndices();
+      App.renderAll();
+      App.toast(`🗑️ 已永久刪除活動「${ev.nameZh}」（含 ${catIds.length} 個分組、${stIds.length} 個站點）${isCloud ? '，並已同步雲端' : ''}`, 'success');
+    } catch (err) {
+      App.toast(`❌ 刪除失敗：${err?.message || err}`, 'error');
+    } finally {
+      if (btnConfirm) {
+        btnConfirm.disabled = false;
+        btnConfirm.textContent = prevTxt || '🗑️ 確認永久刪除';
+      }
+    }
   }
 
   function renderZone1(App) {
@@ -1303,7 +1528,58 @@
             </div>
           </div>
         </div>
-      </div>`;
+      </div>
+
+      ${(() => {
+        const delElig = C.evaluateEventDeleteEligibility(ev, {
+          participants: App.State.participants,
+          timingLogs: App.State.timingLogs,
+          user: App.State.currentUser
+        });
+        if (!delElig.isOwnerOrSuper) return '';
+        const statusOk = !delElig.isFinished && !delElig.isPastRaceStart && delElig.timingLogCount === 0;
+        const regOk = delElig.activeCount === 0;
+        return `
+          <div class="bg-white p-4 rounded-xl border-2 ${delElig.canDelete ? 'border-rose-300' : 'border-slate-200'} shadow-sm space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+              <div>
+                <h3 class="font-black text-sm ${delElig.canDelete ? 'text-rose-800' : 'text-slate-800'}">🗑️ 刪除自建活動管制區</h3>
+                <p class="text-[11px] text-slate-500 mt-0.5">無人報名且尚未開賽時可刪除；若已有人報名則防呆鎖定，須先協調退款並全數轉為「已取消／已退款」後始可刪除。</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                ${!delElig.canDelete && delElig.activeCount > 0 ? `
+                  <button type="button" id="btnZ1DelEvGoRecon" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow-sm">📋 前往名單頁協調退款 →</button>
+                ` : ''}
+                <button type="button" id="btnZ1DeleteEvent" class="px-3.5 py-1.5 rounded-xl font-black shadow-sm ${delElig.canDelete ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-slate-100 hover:bg-amber-50 border border-slate-300 text-slate-600'}">
+                  ${delElig.canDelete ? '🗑️ 永久刪除此活動' : '🔒 檢視刪除鎖定原因'}
+                </button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div class="p-2.5 rounded-lg border ${delElig.isOwnerOrSuper ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}">
+                <div class="font-black">${delElig.isOwnerOrSuper ? '✅' : '⛔'} 建立者權限</div>
+                <div class="text-[11px] mt-0.5">承辦：${C.escapeHtml(ev.ownerUsername || '-')}</div>
+              </div>
+              <div class="p-2.5 rounded-lg border ${statusOk ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}">
+                <div class="font-black">${statusOk ? '✅' : '⛔'} 開賽與計時檢核</div>
+                <div class="text-[11px] mt-0.5">${statusOk ? '尚未開賽且無計時紀錄' : (delElig.isFinished ? '已結案鎖定' : (delElig.isPastRaceStart ? '已過開賽時間' : `已有 ${delElig.timingLogCount} 筆計時`))}</div>
+              </div>
+              <div class="p-2.5 rounded-lg border ${regOk ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}">
+                <div class="font-black">${regOk ? '✅' : '🔒'} 報名防呆檢核</div>
+                <div class="text-[11px] mt-0.5">${regOk
+                  ? (delElig.cancelledCount > 0 ? `有效 0 人（已取消退款 ${delElig.cancelledCount} 筆）` : '目前無人報名（0 人）')
+                  : `尚有 ${delElig.activeCount} 人（已繳 ${delElig.paidCount}／未繳 ${delElig.unpaidCount}）`}</div>
+              </div>
+            </div>
+          </div>`;
+      })()}`;
+
+    if ($('#btnZ1DeleteEvent')) {
+      $('#btnZ1DeleteEvent').onclick = () => openDeleteEventModal(App, ev);
+    }
+    if ($('#btnZ1DelEvGoRecon')) {
+      $('#btnZ1DelEvGoRecon').onclick = () => enterZ1EventDetail(App, ev.eventId, 'recon');
+    }
 
     if ($('#z1EarlyBirdEnabled')) {
       $('#z1EarlyBirdEnabled').onchange = (e) => {
@@ -5899,12 +6175,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       return;
     }
 
-    const tab = ['super_admin', 'organizer', 'operator'].includes(App.State.z3Tab) ? App.State.z3Tab : 'organizer';
+    const tab = ['super_admin', 'organizer', 'operator', 'member'].includes(App.State.z3Tab) ? App.State.z3Tab : 'organizer';
     App.State.z3Tab = tab;
 
     const superList = App.State.users.filter((x) => x.role === 'super_admin');
     const orgList = App.State.users.filter((x) => x.role === 'organizer');
     const opList = App.State.users.filter((x) => x.role === 'operator');
+    const memberList = Array.isArray(App.State.members) ? App.State.members : [];
     const evNameMap = new Map(App.State.events.map((e) => [e.eventId, e.nameZh]));
     const stNameByEvCode = new Map();
     App.State.stations.forEach((s) => {
@@ -5924,10 +6201,16 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     const tabMeta = {
       super_admin: { label: '🛡️ 管理員', addTitle: '➕ 新增管理員', list: superList, activeCls: 'bg-rose-600 text-white shadow' },
       organizer: { label: '👤 承辦人', addTitle: '➕ 新增承辦人', list: orgList, activeCls: 'bg-amber-500 text-slate-950 shadow' },
-      operator: { label: '👷 作業人員', addTitle: '➕ 新增作業人員', list: opList, activeCls: 'bg-sky-600 text-white shadow' }
+      operator: { label: '👷 作業人員', addTitle: '➕ 新增作業人員', list: opList, activeCls: 'bg-sky-600 text-white shadow' },
+      member: { label: '🏃 跑者會員', addTitle: '✏️ 查看／修改跑者會員資料', list: memberList, activeCls: 'bg-emerald-600 text-white shadow' }
     };
     const activeList = tabMeta[tab].list;
     const allOpStations = [...new Set(opList.map((x) => x.allowedStation || 'ALL'))].sort();
+
+    if (tab === 'member') {
+      renderZone3MembersView(App, box, { tabMeta, superList, orgList, opList, memberList });
+      return;
+    }
 
     const buildOpStationOpts = (evId, selCode = '') => {
       const targetSts = App.State.stations
@@ -5957,7 +6240,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <h2 class="font-black text-base">👥 帳號與權責管制專區</h2>
             <span id="z3UsersCount" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold mono">${activeList.length} 筆</span>
           </div>
-          <span class="text-[11px] font-bold text-rose-700">🛡️ 管理員專用：管理管理員、承辦人及全平台作業人員帳密</span>
+          <span class="text-[11px] font-bold text-rose-700">🛡️ 管理員專用：管理管理員、承辦人、作業人員帳密與跑者會員個資</span>
         </div>
 
         <!-- 樹狀權責歸屬總覽 -->
@@ -5987,9 +6270,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           </div>
         </details>
 
-        <!-- 三大角色管制頁籤 -->
-        <div class="grid grid-cols-3 gap-2 p-1 rounded-xl bg-slate-100">
-          ${['super_admin', 'organizer', 'operator'].map((k) => `
+        <!-- 四大角色管制頁籤 -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 rounded-xl bg-slate-100">
+          ${['super_admin', 'organizer', 'operator', 'member'].map((k) => `
             <button type="button" data-z3-tab="${k}" class="py-2 px-3 rounded-lg font-black transition flex items-center justify-center gap-1.5 ${tab === k ? tabMeta[k].activeCls : 'text-slate-600 hover:bg-white'}">
               <span>${tabMeta[k].label}</span>
               <span class="px-1.5 py-0.5 rounded-full text-[10px] mono ${tab === k ? 'bg-black/15' : 'bg-slate-200 text-slate-700'}">${tabMeta[k].list.length}</span>
@@ -6343,6 +6626,411 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         renderZone3(App);
         App.toast(`✅ 已新增帳號 ${un}`, 'success');
       }
+    };
+  }
+
+  function renderZone3MembersView(App, box, { tabMeta, memberList }) {
+    const mFlt = App.State.z3MemberFilter || { q: '', gender: 'all', diet: 'all' };
+    App.State.z3MemberFilter = mFlt;
+
+    // 計算每位會員歷史有效報名場次數
+    const regCountByKey = new Map();
+    (App.State.participants || []).forEach((p) => {
+      if (String(p.payStatus || '').toUpperCase() === 'CANCELLED') return;
+      const mid = String(p.memberId || '').trim();
+      const idc = String(p.idCard || '').trim().toUpperCase();
+      if (mid) regCountByKey.set(`M:${mid}`, (regCountByKey.get(`M:${mid}`) || 0) + 1);
+      if (idc) regCountByKey.set(`I:${idc}`, (regCountByKey.get(`I:${idc}`) || 0) + 1);
+    });
+    const getMemberRegCount = (m) => {
+      const byMid = regCountByKey.get(`M:${String(m.memberId || '').trim()}`) || 0;
+      const byId = regCountByKey.get(`I:${String(m.idCard || '').trim().toUpperCase()}`) || 0;
+      return Math.max(byMid, byId);
+    };
+
+    box.innerHTML = `
+      <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-4 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+          <div class="flex items-center gap-2">
+            <h2 class="font-black text-base">👥 帳號與權責管制專區</h2>
+            <span id="z3MembersCount" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold mono">${memberList.length} 筆</span>
+          </div>
+          <span class="text-[11px] font-bold text-rose-700">🛡️ 最高管理員專用：查看、修改跑者會員個資與重設密碼</span>
+        </div>
+
+        <!-- 四大角色管制頁籤 -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 rounded-xl bg-slate-100">
+          ${['super_admin', 'organizer', 'operator', 'member'].map((k) => `
+            <button type="button" data-z3-tab="${k}" class="py-2 px-3 rounded-lg font-black transition flex items-center justify-center gap-1.5 ${k === 'member' ? tabMeta[k].activeCls : 'text-slate-600 hover:bg-white'}">
+              <span>${tabMeta[k].label}</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] mono ${k === 'member' ? 'bg-black/15' : 'bg-slate-200 text-slate-700'}">${tabMeta[k].list.length}</span>
+            </button>
+          `).join('')}
+        </div>
+
+        <!-- 查看／修改跑者會員面板（點擊列表編輯時展開） -->
+        <form id="z3MemberEditForm" autocomplete="off" class="hidden p-4 rounded-xl bg-emerald-50/70 border-2 border-emerald-400 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-2">
+            <div>
+              <div id="z3MemEditTitle" class="font-black text-sm text-emerald-950">✏️ 查看／修改跑者會員資料</div>
+              <div id="z3MemEditMeta" class="text-[11px] text-emerald-800 mono mt-0.5"></div>
+            </div>
+            <button type="button" id="btnZ3MemCancelEdit" class="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-slate-700 hover:bg-slate-50 font-bold">✕ 關閉編輯</button>
+          </div>
+          <input type="hidden" id="z3MemEditId" value="" />
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label class="font-bold text-[11px] text-slate-700">真實姓名 *</label>
+              <input id="z3MemName" type="text" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5" />
+            </div>
+            <div>
+              <label class="font-bold text-[11px] text-slate-700">身分證字號（10 碼登入帳號）*</label>
+              <input id="z3MemIdCard" type="text" maxlength="10" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 uppercase mono font-bold" />
+            </div>
+            <div>
+              <label class="font-bold text-[11px] text-slate-700">國籍（3 碼）</label>
+              <input id="z3MemNat" type="text" maxlength="3" placeholder="TWN" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 uppercase mono" />
+            </div>
+            <div>
+              <label class="font-bold text-[11px] text-slate-700">性別 *</label>
+              <select id="z3MemGender" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5">
+                <option value="M">男 (M)</option>
+                <option value="F">女 (F)</option>
+              </select>
+            </div>
+            <div>
+              <label class="font-bold text-[11px] text-slate-700">出生年月日 *</label>
+              <input id="z3MemBirthday" type="date" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+            </div>
+            <div>
+              <label class="font-bold text-[11px] text-slate-700">飲食習慣 *</label>
+              <select id="z3MemDiet" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5">
+                <option value="葷">葷</option>
+                <option value="素">素</option>
+              </select>
+            </div>
+            <div>
+              <label class="font-bold text-[11px] text-slate-700">手機電話 *</label>
+              <input id="z3MemPhone" type="tel" maxlength="10" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="font-bold text-[11px] text-slate-700">Email *</label>
+              <input id="z3MemEmail" type="email" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5" />
+            </div>
+            <div>
+              <label class="font-bold text-[11px] text-slate-700">緊急聯絡人 *</label>
+              <input id="z3MemEmergName" type="text" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5" />
+            </div>
+            <div>
+              <label class="font-bold text-[11px] text-slate-700">緊急聯絡電話 *</label>
+              <input id="z3MemEmergPhone" type="tel" maxlength="10" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+            </div>
+            <div>
+              <label class="font-bold text-[11px] text-amber-900">🔑 重設會員密碼（選填，留空不變）</label>
+              <input id="z3MemNewPass" type="text" autocomplete="off" placeholder="輸入新密碼（至少 4 碼）" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200">
+            <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-950 cursor-pointer">
+              <input id="z3MemNotifyPass" type="checkbox" checked class="accent-emerald-600" />
+              <span>📧 若有重設密碼，自動寄發登入帳號與新密碼通知信給會員</span>
+            </label>
+            <div class="flex items-center gap-2">
+              <button type="button" id="btnZ3MemCancelEdit2" class="px-3.5 py-1.5 rounded-lg bg-white border hover:bg-slate-50 font-bold text-slate-700">取消</button>
+              <button type="submit" id="btnZ3MemSave" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存會員資料</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- 搜尋篩選與匯出列 -->
+        <div class="flex flex-wrap items-center gap-2 bg-slate-50/70 p-2.5 rounded-xl border">
+          <input id="z3MemSearch" type="text" value="${C.escapeHtml(mFlt.q)}" placeholder="🔎 搜尋姓名 / 身分證 / 手機 / Email / 會員編號" class="flex-1 min-w-[220px] px-2.5 py-1.5 border rounded-lg bg-white" />
+          <select id="z3MemGenderFilter" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+            <option value="all" ${mFlt.gender === 'all' ? 'selected' : ''}>全部性別</option>
+            <option value="M" ${mFlt.gender === 'M' ? 'selected' : ''}>男 (M)</option>
+            <option value="F" ${mFlt.gender === 'F' ? 'selected' : ''}>女 (F)</option>
+          </select>
+          <select id="z3MemDietFilter" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+            <option value="all" ${mFlt.diet === 'all' ? 'selected' : ''}>全部飲食</option>
+            <option value="葷" ${mFlt.diet === '葷' ? 'selected' : ''}>葷</option>
+            <option value="素" ${mFlt.diet === '素' ? 'selected' : ''}>素</option>
+          </select>
+          <button type="button" id="btnZ3MemResetFilter" class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 font-bold text-slate-600">↺ 重設</button>
+          <button type="button" id="btnZ3MemExportXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-sm">📊 匯出會員 Excel</button>
+        </div>
+
+        <!-- 會員清冊表格 -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left">
+            <thead class="bg-slate-100">
+              <tr>
+                <th class="p-2">姓名 / 性別</th>
+                <th class="p-2">身分證字號</th>
+                <th class="p-2">出生年月日</th>
+                <th class="p-2">手機 / Email</th>
+                <th class="p-2">飲食 / 緊急聯絡</th>
+                <th class="p-2">報名數 / 建立時間</th>
+                <th class="p-2">操作</th>
+              </tr>
+            </thead>
+            <tbody id="z3MembersTbody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </div>`;
+
+    $$('[data-z3-tab]').forEach((b) => {
+      b.onclick = () => {
+        App.State.z3Tab = b.dataset.z3Tab;
+        renderZone3(App);
+      };
+    });
+
+    const closeEditCard = () => {
+      if ($('#z3MemberEditForm')) $('#z3MemberEditForm').classList.add('hidden');
+      if ($('#z3MemEditId')) $('#z3MemEditId').value = '';
+      if ($('#z3MemNewPass')) $('#z3MemNewPass').value = '';
+    };
+    if ($('#btnZ3MemCancelEdit')) $('#btnZ3MemCancelEdit').onclick = closeEditCard;
+    if ($('#btnZ3MemCancelEdit2')) $('#btnZ3MemCancelEdit2').onclick = closeEditCard;
+
+    const openEditMember = (m) => {
+      if (!m) return;
+      $('#z3MemEditId').value = m.memberId;
+      $('#z3MemEditTitle').textContent = `✏️ 查看／修改會員：${m.name}`;
+      $('#z3MemEditMeta').textContent = `會員編號：${m.memberId} · 建立：${m.createdAt || '-'} · 更新：${m.updatedAt || '-'} · 歷史有效報名：${getMemberRegCount(m)} 場`;
+      $('#z3MemName').value = m.name || '';
+      $('#z3MemIdCard').value = String(m.idCard || '').toUpperCase();
+      $('#z3MemNat').value = String(m.nationality || 'TWN').toUpperCase();
+      $('#z3MemGender').value = m.gender === 'F' ? 'F' : 'M';
+      $('#z3MemBirthday').value = String(m.birthday || '').slice(0, 10);
+      $('#z3MemDiet').value = C.normalizeDietValue(m.diet || '葷') || '葷';
+      $('#z3MemPhone').value = m.phone || '';
+      $('#z3MemEmail').value = m.email || '';
+      $('#z3MemEmergName').value = m.emergencyName || '';
+      $('#z3MemEmergPhone').value = m.emergencyPhone || '';
+      $('#z3MemNewPass').value = '';
+      if ($('#z3MemNotifyPass')) $('#z3MemNotifyPass').checked = true;
+      $('#z3MemberEditForm').classList.remove('hidden');
+      $('#z3MemberEditForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+
+    const getFilteredMembers = () => {
+      const q = String(mFlt.q || '').trim().toUpperCase();
+      return [...memberList]
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .filter((m) => {
+          if (mFlt.gender !== 'all' && String(m.gender || '') !== mFlt.gender) return false;
+          const dNorm = C.normalizeDietValue(m.diet || '葷') || '葷';
+          if (mFlt.diet !== 'all' && dNorm !== mFlt.diet) return false;
+          if (!q) return true;
+          return `${m.memberId || ''} ${m.name || ''} ${m.idCard || ''} ${m.phone || ''} ${m.email || ''} ${m.emergencyName || ''}`.toUpperCase().includes(q);
+        });
+    };
+
+    const renderMemberRows = () => {
+      const filtered = getFilteredMembers();
+      const cntEl = $('#z3MembersCount');
+      if (cntEl) cntEl.textContent = `${filtered.length} / ${memberList.length} 筆`;
+      const tb = $('#z3MembersTbody');
+      if (!tb) return;
+      tb.innerHTML = filtered.map((m) => {
+        const regCnt = getMemberRegCount(m);
+        const dNorm = C.normalizeDietValue(m.diet || '葷') || '葷';
+        return `
+          <tr class="hover:bg-emerald-50/40">
+            <td class="p-2">
+              <div class="font-black text-slate-900">${C.escapeHtml(m.name || '-')}</div>
+              <div class="text-[10px] text-slate-500 mono">${m.gender === 'F' ? '女 (F)' : '男 (M)'} · ${C.escapeHtml(m.nationality || 'TWN')}</div>
+            </td>
+            <td class="p-2 mono font-bold text-slate-800">${C.escapeHtml(m.idCard || '-')}</td>
+            <td class="p-2 mono">${C.escapeHtml(String(m.birthday || '-').slice(0, 10))}</td>
+            <td class="p-2">
+              <div class="mono font-bold">${C.escapeHtml(m.phone || '-')}</div>
+              <div class="text-[11px] text-slate-600 break-all">${C.escapeHtml(m.email || '-')}</div>
+            </td>
+            <td class="p-2">
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 font-bold text-[10px]">${C.escapeHtml(dNorm)}</span>
+              <div class="text-[11px] text-slate-600 mt-0.5">${C.escapeHtml(m.emergencyName || '-')} <span class="mono">${C.escapeHtml(m.emergencyPhone || '')}</span></div>
+            </td>
+            <td class="p-2">
+              <div class="font-bold text-emerald-800">${regCnt} 場報名</div>
+              <div class="text-[10px] text-slate-500 mono">${C.escapeHtml(m.createdAt || '-')}</div>
+            </td>
+            <td class="p-2 whitespace-nowrap">
+              <div class="flex items-center gap-1">
+                <button type="button" data-z3-edit-mem="${C.escapeHtml(m.memberId)}" class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold">✏️ 查看／修改</button>
+                <button type="button" data-z3-del-mem="${C.escapeHtml(m.memberId)}" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">🗑 刪除</button>
+              </div>
+            </td>
+          </tr>`;
+      }).join('') || `
+        <tr>
+          <td colspan="7" class="p-6 text-center text-slate-400">
+            ${memberList.length ? '查無符合篩選條件的跑者會員' : '目前尚無註冊跑者會員'}
+          </td>
+        </tr>`;
+
+      tb.querySelectorAll('[data-z3-edit-mem]').forEach((btn) => {
+        btn.onclick = () => {
+          const target = memberList.find((x) => x.memberId === btn.dataset.z3EditMem);
+          if (target) openEditMember(target);
+        };
+      });
+      tb.querySelectorAll('[data-z3-del-mem]').forEach((btn) => {
+        btn.onclick = async () => {
+          const mid = btn.dataset.z3DelMem;
+          const target = memberList.find((x) => x.memberId === mid);
+          if (!target) return;
+          if (!confirm(`⚠️ 確定刪除跑者會員「${target.name}（${target.idCard}）」嗎？\n\n已報名之歷史賽事參賽紀錄不會受影響，但此帳號將無法再登入一鍵帶入報名。`)) return;
+          App.State.members = App.State.members.filter((x) => x.memberId !== mid);
+          if (App.State.currentMember?.memberId === mid) {
+            App.State.currentMember = null;
+            try { sessionStorage.removeItem('TUR_MEMBER_SESSION'); } catch (_) {}
+          }
+          await C.TurDB.remove('members', mid);
+          await App.enqueueSync('deleteMember', {
+            memberId: mid,
+            operatorUsername: App.State.currentUser?.username || '',
+            operatorRole: App.State.currentUser?.role || ''
+          });
+          renderZone3(App);
+          App.toast(`🗑️ 已刪除跑者會員「${target.name}」`, 'warn');
+        };
+      });
+    };
+
+    renderMemberRows();
+
+    C.bindFastInput($('#z3MemSearch'), () => {
+      mFlt.q = $('#z3MemSearch').value;
+      renderMemberRows();
+    }, 80);
+    $('#z3MemGenderFilter').onchange = () => { mFlt.gender = $('#z3MemGenderFilter').value; renderMemberRows(); };
+    $('#z3MemDietFilter').onchange = () => { mFlt.diet = $('#z3MemDietFilter').value; renderMemberRows(); };
+    $('#btnZ3MemResetFilter').onclick = () => {
+      mFlt.q = ''; mFlt.gender = 'all'; mFlt.diet = 'all';
+      $('#z3MemSearch').value = '';
+      $('#z3MemGenderFilter').value = 'all';
+      $('#z3MemDietFilter').value = 'all';
+      renderMemberRows();
+    };
+    $('#btnZ3MemExportXlsx').onclick = async () => {
+      const list = getFilteredMembers();
+      if (!list.length) return App.toast('目前沒有可匯出的會員資料', 'warn');
+      try {
+        await C.ensureExternalLib('xlsx');
+        const rows = list.map((m, i) => ({
+          序號: i + 1,
+          會員編號: m.memberId || '',
+          姓名: m.name || '',
+          身分證字號: m.idCard || '',
+          國籍: m.nationality || 'TWN',
+          性別: m.gender === 'F' ? '女' : '男',
+          出生年月日: String(m.birthday || '').slice(0, 10),
+          手機: m.phone || '',
+          Email: m.email || '',
+          飲食習慣: C.normalizeDietValue(m.diet || '葷') || '葷',
+          緊急聯絡人: m.emergencyName || '',
+          緊急聯絡電話: m.emergencyPhone || '',
+          歷史報名場次: getMemberRegCount(m),
+          建立時間: m.createdAt || '',
+          最後更新時間: m.updatedAt || ''
+        }));
+        const wb = global.XLSX.utils.book_new();
+        const ws = global.XLSX.utils.json_to_sheet(rows);
+        global.XLSX.utils.book_append_sheet(wb, ws, '跑者會員名冊');
+        global.XLSX.writeFile(wb, `TUR_跑者會員名冊_${C.getTodayDateStr().replace(/-/g, '')}.xlsx`);
+        App.toast(`📊 已匯出 ${rows.length} 筆跑者會員名冊`, 'success');
+      } catch (err) {
+        App.toast(`匯出失敗：${err?.message || err}`, 'error');
+      }
+    };
+
+    $('#z3MemberEditForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const mid = ($('#z3MemEditId')?.value || '').trim();
+      const target = App.State.members.find((x) => x.memberId === mid);
+      if (!target) return App.toast('找不到要修改的會員紀錄', 'error');
+
+      const name = ($('#z3MemName')?.value || '').trim();
+      const idCard = ($('#z3MemIdCard')?.value || '').trim().toUpperCase();
+      const nationality = ($('#z3MemNat')?.value || 'TWN').trim().toUpperCase() || 'TWN';
+      const gender = ($('#z3MemGender')?.value || '').trim();
+      const birthday = ($('#z3MemBirthday')?.value || '').trim();
+      const diet = C.normalizeDietValue($('#z3MemDiet')?.value || '葷') || '葷';
+      const phone = ($('#z3MemPhone')?.value || '').trim();
+      const email = ($('#z3MemEmail')?.value || '').trim();
+      const emergName = ($('#z3MemEmergName')?.value || '').trim();
+      const emergPhone = ($('#z3MemEmergPhone')?.value || '').trim();
+      const newPass = ($('#z3MemNewPass')?.value || '').trim();
+      const notifyPass = Boolean($('#z3MemNotifyPass')?.checked && newPass);
+
+      if (name.length < 2) return App.toast('請輸入真實姓名（至少 2 字）', 'error');
+      if (!C.isValidIdCard10(idCard)) return App.toast('身分證字號須為 10 碼大寫英數字', 'error');
+      if (App.State.members.some((m) => m.memberId !== mid && String(m.idCard || '').toUpperCase() === idCard)) {
+        return App.toast('此身分證字號已被其他會員使用', 'error');
+      }
+      if (!gender) return App.toast('請選擇性別', 'error');
+      if (!birthday) return App.toast('請填寫出生年月日', 'error');
+      if (!/^09\d{8}$/.test(phone)) return App.toast('手機號碼須為 09 開頭 10 碼', 'error');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return App.toast('請輸入有效 Email 格式', 'error');
+      if (!emergName || emergName === name) return App.toast('請填寫緊急聯絡人（不可同本人）', 'error');
+      if (!/^0\d{8,9}$/.test(emergPhone) || emergPhone === phone) return App.toast('請填寫有效緊急聯絡電話（不可同本人）', 'error');
+      if (newPass) {
+        if (newPass.length < 4) return App.toast('新密碼至少須 4 碼', 'error');
+        if (C.isWeakSequentialPassword && C.isWeakSequentialPassword(newPass)) {
+          return App.toast('密碼強度不足：不可使用連續或相同數字（如 1234、0000）', 'error');
+        }
+      }
+
+      const pwHash = newPass ? await C.sha256Hex(newPass) : target.passwordHash;
+      const updated = {
+        ...target,
+        name, idCard, nationality, gender, birthday, diet, phone, email,
+        emergencyName: emergName, emergencyPhone: emergPhone,
+        passwordHash: pwHash,
+        updatedAt: C.formatDateTime()
+      };
+
+      const idx = App.State.members.findIndex((m) => m.memberId === mid);
+      if (idx >= 0) App.State.members[idx] = updated;
+      if (App.State.currentMember?.memberId === mid) App.State.currentMember = updated;
+      await C.TurDB.put('members', updated);
+
+      const syncPayload = {
+        member: updated,
+        isNew: false,
+        sendWelcomeEmail: false,
+        sendPasswordResetEmail: notifyPass,
+        plainPassword: notifyPass ? newPass : '',
+        siteUrl: App.getPublicSiteUrl ? App.getPublicSiteUrl() : '',
+        operatorUsername: App.State.currentUser?.username || '',
+        operatorRole: App.State.currentUser?.role || ''
+      };
+
+      let mailNote = '';
+      const isCloud = App.State.syncMode === 'cloud' && C.validateGasUrl(App.State.gasUrl).ok;
+      if (isCloud && notifyPass) {
+        try {
+          const res = await C.gasPost(App.State.gasUrl, { action: 'saveMember', ...syncPayload });
+          if (res?.ok) {
+            mailNote = res.emailSent ? `，已寄發新密碼通知信至 ${updated.email}` : '（已同步雲端，系統目前未開啟自動寄信或寄送略過）';
+          } else {
+            await App.enqueueSync('saveMember', syncPayload);
+            mailNote = '（已排入雲端同步）';
+          }
+        } catch (_) {
+          await App.enqueueSync('saveMember', syncPayload);
+          mailNote = '（已排入雲端同步，連線後補寄通知信）';
+        }
+      } else {
+        await App.enqueueSync('saveMember', syncPayload);
+        if (notifyPass) mailNote = '（本機離線模式，連線雲端後將自動寄送密碼通知信）';
+      }
+
+      closeEditCard();
+      renderZone3(App);
+      App.toast(`✅ 已更新會員「${updated.name}」資料${newPass ? '與密碼' : ''}${mailNote}`, 'success');
     };
   }
 
