@@ -199,7 +199,6 @@
     <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow">
       <h1 class="text-lg sm:text-xl font-black tracking-wide">🏁 開放報名賽事</h1>
       <div class="flex flex-wrap gap-2 text-xs sm:text-sm">
-        <button id="btnGoGroupHubFromHome" class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow">👥 協作團報中心</button>
         <button id="btnGoLookupFromHome" class="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 font-bold">🔍 查詢與修改</button>
       </div>
     </div>
@@ -207,270 +206,241 @@
   </section>
 
   <!-- ==================== 視圖 B：前台線上報名表單 (/register/:slug) ==================== -->
-  <section id="view-public-register" class="app-view hidden space-y-4">
-    <!-- 賽事動感橫幅 Hero（寬高比防切頭＋center 25% 構圖） -->
-    <div id="regBannerHero" class="rounded-2xl overflow-hidden shadow-md text-white p-5 flex flex-wrap items-end justify-between gap-3 min-h-[168px] sm:min-h-[200px]">
-      <div>
-        <button id="btnBackToHome" class="mb-2 px-3 py-1 rounded-lg bg-black/40 hover:bg-black/60 text-white text-xs font-bold backdrop-blur-sm">← 返回</button>
-        <div id="regEventTitle" class="font-black text-xl sm:text-2xl drop-shadow">-</div>
-        <div id="regEventMeta" class="text-xs sm:text-sm text-white/90 mt-0.5 drop-shadow">-</div>
+  <section id="view-public-register" class="app-view hidden space-y-2.5">
+    <!-- 精簡賽事標頭＋模式進度小方塊 -->
+    <div id="regBannerHero" class="rounded-2xl overflow-hidden shadow-md text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 min-h-[72px] sm:min-h-[82px]">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="btnBackToHome" class="px-2.5 py-1 rounded-lg bg-black/45 hover:bg-black/65 text-white text-xs font-bold backdrop-blur-sm shrink-0">← 返回</button>
+        <div class="min-w-0">
+          <div id="regEventTitle" class="font-black text-base sm:text-xl leading-tight drop-shadow truncate">-</div>
+          <div id="regEventMeta" class="text-[11px] sm:text-xs text-white/90 drop-shadow truncate">-</div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div id="regHeaderTags" class="flex flex-wrap items-center gap-1"></div>
+        <span id="regModeBadge" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-xs shadow border border-white/40 whitespace-nowrap">🏃 個人報名</span>
       </div>
     </div>
 
-    <!-- 賽制類型簡明提示 -->
-    <div id="regRaceTypeBanner" class="rounded-2xl border p-3 text-xs sm:text-sm shadow-sm"></div>
-
-    <!-- 📜 活動簡章（預設收合） -->
-    <details id="regBrochureBox" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-      <summary class="px-4 py-3 bg-slate-50 cursor-pointer font-bold text-sm text-slate-900 flex items-center justify-between">
-        <span class="flex items-center gap-2"><span class="acc-arrow inline-block text-slate-400">▶</span><span>📜 活動簡章</span></span>
-        <span class="text-xs font-semibold text-sky-700">展開</span>
+    <!-- 📜 活動簡章（預設收合・精簡條） -->
+    <details id="regBrochureBox" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <summary class="px-3 py-1.5 bg-slate-50 cursor-pointer font-bold text-xs text-slate-800 flex items-center justify-between">
+        <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>📜 活動簡章</span></span>
+        <span class="text-[11px] font-semibold text-sky-700">展開</span>
       </summary>
-      <div id="regBrochureContent" class="p-4 border-t text-sm text-slate-700 leading-relaxed brochure-rich"></div>
+      <div id="regBrochureContent" class="p-3 border-t text-xs sm:text-sm text-slate-700 leading-relaxed brochure-rich"></div>
     </details>
 
-    <!-- 會員一鍵帶入 / 免登入雙軌提示列 -->
-    <div id="regMemberBar" class="rounded-2xl border-2 border-emerald-300 bg-emerald-50/80 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
+    <!-- 會員一鍵帶入（精簡單行） -->
+    <div id="regMemberBar" class="rounded-xl border border-emerald-300 bg-emerald-50/80 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
 
     <!-- 協作團報專屬情境橫幅（團員自助加入 / 修改草稿 / 團長代填） -->
-    <div id="collabGroupBanner" class="hidden rounded-2xl border-2 border-indigo-400 bg-indigo-50 p-3.5 shadow-sm text-xs space-y-1.5"></div>
+    <div id="collabGroupBanner" class="hidden rounded-xl border-2 border-indigo-400 bg-indigo-50 px-3 py-2 shadow-sm text-xs"></div>
 
-    <!-- 個人 / 團報 切換卡 -->
-    <div id="regModeSwitchGrid" class="grid grid-cols-2 gap-3">
-      <button type="button" id="btnModeSolo" class="p-3.5 rounded-2xl border-2 border-slate-900 bg-slate-900 text-white text-left shadow transition">
-        <div class="font-black text-base flex items-center gap-2"><span>🏃 個人報名</span><span class="text-xs px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950">目前</span></div>
-      </button>
-      <button type="button" id="btnModeGroup" class="p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-amber-400 text-slate-800 text-left shadow-sm transition">
-        <div class="font-black text-base flex items-center gap-2"><span>👥 團體報名</span></div>
-        <div class="text-xs text-slate-500 mt-0.5">2～50 人・團長統一匯款與管理</div>
-      </button>
-    </div>
+    <!-- 重複報名警示（僅實際重複時顯示） -->
+    <div id="regDupAlert" class="hidden rounded-xl border-2 border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800"></div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start">
       <!-- 報名表單主區塊 -->
-      <div id="regFormCard" class="lg:col-span-3 bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-4">
-        <form id="regForm" class="space-y-3" novalidate>
-          <!-- 團體報名專屬設定區塊 -->
-          <div id="groupSettingsPanel" class="hidden p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-2.5">
-            <!-- 單機一次填寫 vs 線上開團邀請切換 -->
-            <div id="groupSubModeBar" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button type="button" id="btnGroupSubLocal" class="p-2.5 rounded-xl border-2 border-amber-600 bg-amber-500 text-slate-950 text-left transition shadow-sm">
+      <div id="regFormCard" class="lg:col-span-3 bg-white rounded-xl border border-slate-200 shadow-sm p-3 sm:p-3.5 space-y-2.5">
+        <form id="regForm" class="space-y-2.5" novalidate>
+          <!-- 團體報名專屬設定區塊（含單機填寫 / 線上開團 / 協作中心） -->
+          <div id="groupSettingsPanel" class="hidden p-2.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-2">
+            <div id="groupSubModeBar" class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              <button type="button" id="btnGroupSubLocal" class="px-2.5 py-2 rounded-lg border-2 border-amber-600 bg-amber-500 text-slate-950 text-left transition shadow-sm">
                 <div class="font-black text-xs">⚡ 單機一次填寫</div>
-                <div class="text-[11px] opacity-85 mt-0.5">由團長在此畫面逐位輸入全團名單並送出</div>
+                <div class="text-[11px] opacity-85 leading-tight mt-0.5">本頁逐位輸入全團名單</div>
               </button>
-              <button type="button" id="btnGroupSubCollab" class="p-2.5 rounded-xl border-2 border-amber-300 bg-white hover:border-indigo-500 text-slate-800 text-left transition">
-                <div class="font-black text-xs">🌐 線上開團（分享連結讓團員各地自填）</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">團長先建表取得連結，彙整後統一報名匯款</div>
+              <button type="button" id="btnGroupSubCollab" class="px-2.5 py-2 rounded-lg border-2 border-amber-300 bg-white hover:border-indigo-500 text-slate-800 text-left transition">
+                <div class="font-black text-xs">🌐 線上協作開團</div>
+                <div class="text-[11px] text-slate-500 leading-tight mt-0.5">產出連結讓團員各地自填</div>
+              </button>
+              <button type="button" id="btnOpenGroupHubFromGroup" class="px-2.5 py-2 rounded-lg border-2 border-indigo-300 bg-indigo-50 hover:bg-indigo-100 hover:border-indigo-500 text-indigo-950 text-left transition">
+                <div class="font-black text-xs">📋 協作團報中心</div>
+                <div class="text-[11px] text-indigo-800/80 leading-tight mt-0.5">查改／加入／管理已開團報</div>
               </button>
             </div>
-            <div>
-              <label class="block text-xs font-bold text-amber-950 mb-1">團體名稱 *</label>
-              <input id="regGroupName" type="text" placeholder="例：台北超馬跑團" class="w-full px-3 py-2 border rounded-lg text-sm bg-white" />
-              <p id="err-regGroupName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
-            </div>
-            <div id="groupRoleBanner" class="p-2 rounded-lg bg-amber-200/70 border border-amber-400 text-xs font-black text-amber-950">
-              👑 第 1 位（團長）— 統一收信、匯款與管理
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+              <div class="sm:col-span-5">
+                <input id="regGroupName" type="text" placeholder="團體名稱 *（例：台北超馬跑團，至少 2 字）" class="w-full px-2.5 py-1.5 border rounded-lg text-sm bg-white font-semibold" />
+              </div>
+              <div id="groupRoleBanner" class="sm:col-span-7 px-2.5 py-1.5 rounded-lg bg-amber-200/70 border border-amber-400 text-xs font-black text-amber-950 truncate">
+                👑 第 1 位（團長）— 統一收信與匯款
+              </div>
             </div>
           </div>
 
           <!-- 報名組別 -->
-          <div class="p-3 rounded-xl bg-slate-50 border">
-            <label class="block text-xs font-bold text-slate-700 mb-1">報名組別 <span class="text-rose-600 font-black">*</span></label>
-            <select id="regCatId" class="w-full px-3 py-2 border rounded-lg text-sm bg-white"></select>
-            <p id="err-regCatId" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+          <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-50 border">
+            <label class="text-xs font-black text-slate-700 shrink-0">報名組別 <span class="text-rose-600">*</span></label>
+            <select id="regCatId" class="flex-1 px-2.5 py-1.5 border rounded-lg text-sm bg-white font-semibold"></select>
           </div>
 
-          <div id="regBasicFieldsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div id="regBasicFieldsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-2.5 gap-y-2">
             <div data-reg-field="nationality">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>國籍 <span class="text-rose-600 font-black">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>國籍 <span class="text-rose-600 font-black">*</span></label>
               <div class="flex gap-1.5">
-                <select id="regNationality" class="flex-1 px-3 py-2 border rounded-lg text-sm">
+                <select id="regNationality" class="flex-1 px-2.5 py-1.5 border rounded-lg text-sm">
                   <option value="TWN" selected>TWN - 台灣</option><option value="JPN">JPN - 日本</option>
                   <option value="USA">USA - 美國</option><option value="HKG">HKG - 香港</option>
                   <option value="KOR">KOR - 韓國</option><option value="SGP">SGP - 新加坡</option>
                   <option value="MAS">MAS - 馬來西亞</option><option value="GBR">GBR - 英國</option>
                   <option value="OTHER">其他（3碼）</option>
                 </select>
-                <input id="regNationalityCustom" type="text" maxlength="3" placeholder="ITA" class="hidden w-20 px-2 py-2 border rounded-lg text-sm uppercase mono" />
+                <input id="regNationalityCustom" type="text" maxlength="3" placeholder="3碼(如ITA)" class="hidden w-24 px-2 py-1.5 border rounded-lg text-sm uppercase mono" />
               </div>
-              <p id="err-regNationality" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="name">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>姓名 <span class="text-rose-600 font-black">*</span></label>
-              <input id="regName" type="text" placeholder="真實姓名" class="w-full px-3 py-2 border rounded-lg text-sm" />
-              <p id="err-regName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>姓名 <span class="text-rose-600 font-black">*</span></label>
+              <input id="regName" type="text" placeholder="真實姓名（2~40字）" class="w-full px-2.5 py-1.5 border rounded-lg text-sm" />
             </div>
             <div data-reg-field="idCard">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>身分證字號（10 碼英數字） <span class="text-rose-600 font-black">*</span></label>
-              <input id="regIdCard" type="text" maxlength="10" placeholder="A123456789（強制 10 碼）" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono" />
-              <p id="err-regIdCard" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>身分證字號 <span class="text-rose-600 font-black">*</span></label>
+              <input id="regIdCard" type="text" maxlength="10" placeholder="A123456789（10碼英數）" class="w-full px-2.5 py-1.5 border rounded-lg text-sm uppercase mono" />
             </div>
             <div data-reg-field="gender">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>性別 <span class="text-rose-600 font-black">*</span></label>
-              <select id="regGender" class="w-full px-3 py-2 border rounded-lg text-sm">
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>性別 <span class="text-rose-600 font-black">*</span></label>
+              <select id="regGender" class="w-full px-2.5 py-1.5 border rounded-lg text-sm">
                 <option value="">請選擇</option>
                 <option value="M">男</option>
                 <option value="F">女</option>
               </select>
-              <p id="err-regGender" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="birthday">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>出生年月日（下拉選取） <span class="text-rose-600 font-black">*</span></label>
-              <div class="flex flex-wrap gap-1.5 items-center">
-                <select id="regBirthYear" class="flex-1 min-w-[82px] px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
-                <select id="regBirthMonth" class="w-20 px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
-                <select id="regBirthDay" class="w-20 px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>出生年月日 <span class="text-rose-600 font-black">*</span></label>
+              <div class="flex gap-1 items-center">
+                <select id="regBirthYear" class="flex-1 min-w-[74px] px-1.5 py-1.5 border rounded-lg text-sm bg-white mono"></select>
+                <select id="regBirthMonth" class="w-[64px] px-1.5 py-1.5 border rounded-lg text-sm bg-white mono"></select>
+                <select id="regBirthDay" class="w-[64px] px-1.5 py-1.5 border rounded-lg text-sm bg-white mono"></select>
                 <input id="regBirthday" type="hidden" value="" />
-                <span id="regAgeDisplay" class="px-2 py-2 rounded-lg bg-slate-100 text-xs font-bold min-w-[56px] text-center">-- 歲</span>
+                <span id="regAgeDisplay" class="px-1.5 py-1.5 rounded-lg bg-slate-100 text-[11px] font-bold min-w-[44px] text-center shrink-0">--歲</span>
               </div>
-              <p id="err-regBirthday" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div data-reg-field="phone">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>手機 <span class="text-rose-600 font-black">*</span></label>
-              <input id="regPhone" type="tel" maxlength="10" placeholder="0912345678" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
-              <p id="err-regPhone" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>手機 <span class="text-rose-600 font-black">*</span></label>
+              <input id="regPhone" type="tel" maxlength="10" placeholder="0912345678（10碼）" class="w-full px-2.5 py-1.5 border rounded-lg text-sm mono" />
             </div>
             <div data-reg-field="email">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>Email <span class="text-rose-600 font-black">*</span> <span id="regEmailHint" class="text-[10px] font-bold text-amber-700"></span></label>
-              <input id="regEmail" type="email" placeholder="runner@example.com" class="w-full px-3 py-2 border rounded-lg text-sm" />
-              <p id="err-regEmail" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>Email <span class="text-rose-600 font-black">*</span> <span id="regEmailHint" class="text-[10px] font-bold text-amber-700"></span></label>
+              <input id="regEmail" type="email" placeholder="runner@example.com" class="w-full px-2.5 py-1.5 border rounded-lg text-sm" />
             </div>
             <div data-reg-field="diet">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>飲食習慣 <span class="text-rose-600 font-black">*</span></label>
-              <select id="regDiet" class="w-full px-3 py-2 border rounded-lg text-sm">
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>飲食習慣 <span class="text-rose-600 font-black">*</span></label>
+              <select id="regDiet" class="w-full px-2.5 py-1.5 border rounded-lg text-sm">
                 <option value="">請選擇</option>
                 <option value="葷">葷</option>
                 <option value="素">素</option>
               </select>
-              <p id="err-regDiet" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
-            </div>
-            <div data-reg-field="remark">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>備註 <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-bold">選填</span></label>
-              <input id="regRemark" type="text" placeholder="選填" class="w-full px-3 py-2 border rounded-lg text-sm" />
             </div>
             <div data-reg-field="emergName">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>緊急聯絡人 <span class="text-rose-600 font-black">*</span></label>
-              <input id="regEmergName" type="text" placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm" />
-              <p id="err-regEmergName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>緊急聯絡人 <span class="text-rose-600 font-black">*</span></label>
+              <input id="regEmergName" type="text" placeholder="不可同本人" class="w-full px-2.5 py-1.5 border rounded-lg text-sm" />
             </div>
             <div data-reg-field="emergPhone">
-              <label class="block text-xs font-semibold text-slate-700 mb-1"><span class="reg-field-num"></span>緊急聯絡電話 <span class="text-rose-600 font-black">*</span></label>
-              <input id="regEmergPhone" type="tel" maxlength="10" placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
-              <p id="err-regEmergPhone" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>緊急聯絡電話 <span class="text-rose-600 font-black">*</span></label>
+              <input id="regEmergPhone" type="tel" maxlength="10" placeholder="09xxxxxxxx（不可同本人）" class="w-full px-2.5 py-1.5 border rounded-lg text-sm mono" />
+            </div>
+            <div data-reg-field="remark">
+              <label class="block text-xs font-semibold text-slate-700 mb-0.5"><span class="reg-field-num"></span>備註 <span class="text-[10px] text-slate-400">選填</span></label>
+              <input id="regRemark" type="text" placeholder="選填" class="w-full px-2.5 py-1.5 border rounded-lg text-sm" />
             </div>
           </div>
 
-          <!-- 承辦人自訂欄位 -->
-          <div id="regCustomFieldsSection" class="hidden p-3.5 bg-indigo-50/70 rounded-xl border-2 border-indigo-200 space-y-2.5">
+          <!-- 承辦人自訂欄位（相容備用容器） -->
+          <div id="regCustomFieldsSection" class="hidden p-2.5 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-2">
             <div class="text-xs font-black text-indigo-950">📝 其他欄位</div>
-            <div id="regCustomFieldsContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"></div>
+            <div id="regCustomFieldsContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs"></div>
           </div>
 
-          <!-- 動態加購項目區 -->
-          <div class="p-3 bg-slate-50 rounded-xl border space-y-2.5">
+          <!-- 動態加購項目區（無項目時自動隱藏） -->
+          <div id="regAddonsWrap" class="p-2.5 bg-slate-50 rounded-xl border space-y-2">
             <div class="text-xs font-bold text-slate-700">加購服務（選填）</div>
-            <div id="regAddonsContainer" class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs"></div>
-            <div id="regLodgingNoteWrap" class="hidden p-3 rounded-xl bg-amber-50 border-2 border-amber-300 space-y-2">
-              <div class="text-xs font-black text-amber-950">🏨 加購住宿費設定（金額自動併入報名總額）</div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div>
-                  <label class="block text-[11px] font-bold text-amber-950 mb-1">住宿總金額 (NT$) *</label>
-                  <input id="regLodgingAmount" type="number" min="0" step="1" placeholder="請輸入住宿總金額" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg text-xs mono font-black bg-white" />
-                </div>
-                <div class="sm:col-span-2">
-                  <label class="block text-[11px] font-bold text-amber-950 mb-1">房型明細備註（如：單人房 1 間、雙人房 1 間）</label>
-                  <input id="regLodgingNote" type="text" placeholder="例：單人房 1 間、雙人房 1 間（含同住人說明）" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg text-xs bg-white" />
-                </div>
+            <div id="regAddonsContainer" class="flex flex-wrap gap-2 text-xs"></div>
+            <div id="regLodgingNoteWrap" class="hidden p-2.5 rounded-lg bg-amber-50 border border-amber-300 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[11px] font-bold text-amber-950 mb-0.5">🏨 住宿總金額 (NT$) *</label>
+                <input id="regLodgingAmount" type="number" min="0" step="1" placeholder="輸入住宿總金額" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg text-xs mono font-black bg-white" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-amber-950 mb-0.5">房型明細備註</label>
+                <input id="regLodgingNote" type="text" placeholder="例：單人房 1 間、雙人房 1 間" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg text-xs bg-white" />
               </div>
             </div>
-            <div id="regGearNoteWrap" class="hidden p-3 rounded-xl bg-sky-50 border-2 border-sky-300 space-y-2">
-              <div class="text-xs font-black text-sky-950">🏃 加購體育／運動用品設定（金額自動併入報名總額）</div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div>
-                  <label class="block text-[11px] font-bold text-sky-950 mb-1">用品加購總金額 (NT$) *</label>
-                  <input id="regGearAmount" type="number" min="0" step="1" placeholder="請輸入加購總金額" class="w-full px-2.5 py-1.5 border border-sky-400 rounded-lg text-xs mono font-black bg-white" />
-                </div>
-                <div class="sm:col-span-2">
-                  <label class="block text-[11px] font-bold text-sky-950 mb-1">品項明細備註（如：排汗衣 L 號 1 件、運動襪 2 雙）</label>
-                  <input id="regGearNote" type="text" placeholder="例：排汗衣 L 號 1 件、機能襪 2 雙（請說明品項、尺寸與數量）" class="w-full px-2.5 py-1.5 border border-sky-300 rounded-lg text-xs bg-white" />
-                </div>
+            <div id="regGearNoteWrap" class="hidden p-2.5 rounded-lg bg-sky-50 border border-sky-300 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[11px] font-bold text-sky-950 mb-0.5">🏃 用品總金額 (NT$) *</label>
+                <input id="regGearAmount" type="number" min="0" step="1" placeholder="輸入用品總金額" class="w-full px-2.5 py-1.5 border border-sky-400 rounded-lg text-xs mono font-black bg-white" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-sky-950 mb-0.5">品項明細備註</label>
+                <input id="regGearNote" type="text" placeholder="例：排汗衣 L 號 1 件、機能襪 2 雙" class="w-full px-2.5 py-1.5 border border-sky-300 rounded-lg text-xs bg-white" />
               </div>
             </div>
           </div>
 
-          <!-- 繳費方式 -->
-          <div class="space-y-2.5 p-3.5 rounded-xl border-2 border-slate-200 bg-slate-50">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div id="regPayModeHeader" class="text-xs font-black text-slate-800">繳費方式</div>
-              <span id="regPayModeBadge" class="hidden text-[10px] px-2 py-0.5 rounded-full bg-slate-900 text-amber-300 font-bold"></span>
-            </div>
-            <div id="payGridWrap" class="grid grid-cols-1 gap-2.5">
-              <label id="payCardManual" class="p-3.5 rounded-xl border-2 border-amber-500 bg-amber-50/70 block">
-                <div class="flex items-center gap-2">
-                  <input type="radio" name="payMethod" value="MANUAL_ATM" checked />
-                  <span class="font-black text-xs text-slate-900">🏦 銀行轉帳</span>
+          <!-- 繳費方式＋切結＋送出（緊湊整合） -->
+          <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+            <div id="payGridWrap" class="space-y-1.5">
+              <div id="payCardManual" class="p-2.5 rounded-lg border border-amber-400 bg-amber-50/70 space-y-1.5">
+                <input type="radio" name="payMethod" value="MANUAL_ATM" checked class="hidden" />
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div id="bankAccountPreview" class="text-xs text-slate-800 mono font-semibold"></div>
+                  <div id="regLast5Wrap" class="flex items-center gap-1.5 shrink-0">
+                    <label class="text-xs font-black text-amber-950 whitespace-nowrap">匯款末 5 碼 <span class="text-rose-600">*</span></label>
+                    <input id="regLast5" type="text" maxlength="5" placeholder="5 碼數字" class="w-28 px-2.5 py-1 border border-amber-400 rounded-lg text-xs mono font-bold bg-white" />
+                  </div>
                 </div>
-                <div id="bankAccountPreview" class="text-[11px] text-slate-700 mt-1.5 mono leading-relaxed font-semibold"></div>
-                <div id="regLast5Wrap" class="mt-2">
-                  <label class="block text-[11px] font-black text-amber-950 mb-1">匯款帳號末 5 碼 <span class="text-rose-600">*</span></label>
-                  <input id="regLast5" type="text" maxlength="5" placeholder="必填：請輸入 5 碼數字" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg text-xs mono bg-white" />
-                  <p id="err-regLast5" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+                <div id="regLast5GroupNote" class="hidden text-[11px] font-bold text-amber-950">
+                  👥 整團統一匯款：名單加完後於右側填「整團匯款末 5 碼」一次送出。
                 </div>
-                <div id="regLast5GroupNote" class="hidden mt-2 p-2 rounded-lg bg-amber-100/90 border border-amber-300 text-[11px] font-bold text-amber-950">
-                  👥 整團統一匯款，請於右側必填整團「匯款末 5 碼」後送出。
+                <div id="regLast5CollabNote" class="hidden text-[11px] font-bold text-indigo-900">
+                  🌐 協作團報免填末 5 碼：名單彙整後由團長於管理頁統一匯款。
                 </div>
-                <div id="regLast5CollabNote" class="hidden mt-2 p-2 rounded-lg bg-indigo-100/90 border border-indigo-300 text-[11px] font-bold text-indigo-950">
-                  🌐 線上協作團報：名單彙整完成後，由團長於「團長管理頁」統一辦理匯款並填寫末 5 碼，本步驟無須填寫。
-                </div>
-              </label>
+              </div>
 
-              <label id="payCardPayuni" class="p-3.5 rounded-xl border-2 border-slate-200 bg-slate-100 opacity-65 block">
-                <div class="flex items-center gap-2">
-                  <input type="radio" name="payMethod" value="ONLINE_PAYUNi" disabled />
-                  <span class="font-black text-xs text-slate-600">💳 線上金流（未開放）</span>
-                </div>
-                <select id="payuniTypeSelect" disabled class="mt-2 w-full px-2.5 py-1.5 border rounded-lg text-xs bg-white font-semibold">
+              <div id="payCardPayuni" class="hidden p-2.5 rounded-lg border border-emerald-300 bg-emerald-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <input type="radio" name="payMethod" value="ONLINE_PAYUNi" disabled class="hidden" />
+                <span class="font-black text-emerald-950">💳 線上金流</span>
+                <select id="payuniTypeSelect" disabled class="px-2.5 py-1 border rounded-lg text-xs bg-white font-semibold">
                   <option value="CREDIT">信用卡</option>
                   <option value="ATM">虛擬 ATM</option>
                   <option value="CVS">超商代碼</option>
                 </select>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200">
+              <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input id="regConsent" type="checkbox" class="accent-emerald-600" />
+                <span>同意賽事簡章、個資聲明及健康切結 <span class="text-rose-600">*</span></span>
               </label>
-            </div>
-
-            <label class="flex items-start gap-2 text-xs text-slate-700 pt-1 cursor-pointer">
-              <input id="regConsent" type="checkbox" class="mt-0.5" />
-              <span>同意賽事簡章、個資聲明及健康切結 *</span>
-            </label>
-            <p id="err-regConsent" class="text-[11px] text-rose-600 min-h-[14px]"></p>
-          </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t">
-            <div>
-              <span class="text-xs text-slate-500">小計：</span>
-              <span id="regSingleTotal" class="text-xl font-black text-amber-600 mono">NT$ 0</span>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" id="btnAddToGroup" class="hidden px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-black shadow">➕ 加入名單</button>
-              <button type="button" id="btnSubmitCollabForm" class="hidden px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-black shadow">🚀 建立線上團報表</button>
-              <button type="submit" id="btnSubmitSingle" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-black shadow">✅ 送出報名</button>
+              <div class="flex flex-wrap items-center gap-2.5 ml-auto">
+                <div>
+                  <span class="text-xs text-slate-500">小計：</span>
+                  <span id="regSingleTotal" class="text-lg font-black text-amber-600 mono">NT$ 0</span>
+                </div>
+                <button type="button" id="btnAddToGroup" class="hidden px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-black shadow">➕ 加入名單</button>
+                <button type="button" id="btnSubmitCollabForm" class="hidden px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-black shadow">🚀 建立線上團報表</button>
+                <button type="submit" id="btnSubmitSingle" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-black shadow">✅ 送出報名</button>
+              </div>
             </div>
           </div>
         </form>
       </div>
 
       <!-- 右 1 欄：團報成員清單 -->
-      <div id="regRightCol" class="hidden space-y-4">
-        <div id="groupCartCard" class="hidden bg-white rounded-xl border-2 border-amber-400 shadow-sm p-4 space-y-3">
+      <div id="regRightCol" class="hidden space-y-3">
+        <div id="groupCartCard" class="hidden bg-white rounded-xl border-2 border-amber-400 shadow-sm p-3 space-y-2.5">
           <div class="flex items-center justify-between">
             <h3 class="font-black text-sm text-amber-950">👥 團報名單</h3>
             <span id="groupCountBadge" class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">0 / 50</span>
           </div>
-          <div id="groupCartList" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
-          <div id="groupUnifiedLast5Wrap" class="pt-2 border-t space-y-1">
-            <label class="block text-[11px] font-black text-amber-950">🏦 整團匯款末 5 碼 <span class="text-rose-600">*</span></label>
-            <input id="groupUnifiedLast5" type="text" maxlength="5" placeholder="必填：請輸入 5 碼數字" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg text-xs mono bg-amber-50/40" />
+          <div id="groupCartList" class="space-y-1.5 max-h-56 overflow-y-auto text-xs"></div>
+          <div id="groupUnifiedLast5Wrap" class="pt-2 border-t flex items-center gap-2">
+            <label class="text-[11px] font-black text-amber-950 whitespace-nowrap">🏦 末 5 碼 <span class="text-rose-600">*</span></label>
+            <input id="groupUnifiedLast5" type="text" maxlength="5" placeholder="整團 5 碼數字" class="flex-1 px-2.5 py-1.5 border border-amber-400 rounded-lg text-xs mono font-bold bg-amber-50/40" />
           </div>
-          <div class="border-t pt-3 flex items-center justify-between gap-2">
+          <div class="border-t pt-2.5 flex items-center justify-between gap-2">
             <div>
               <div class="text-[11px] text-slate-500">應繳總額</div>
               <div id="groupGrandTotal" class="text-lg font-black mono text-amber-700">NT$ 0</div>
@@ -483,39 +453,42 @@
   </section>
 
   <!-- ==================== 視圖 B2：多場聯合報名 ==================== -->
-  <section id="view-public-multi" class="app-view hidden space-y-4">
-    <div class="bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3 shadow">
-      <div>
-        <button type="button" id="btnBackFromMulti" class="mb-2 px-3 py-1 rounded-lg bg-black/35 hover:bg-black/55 text-white text-xs font-bold">← 返回</button>
-        <h1 class="text-xl sm:text-2xl font-black">🛒 聯合報名</h1>
-        <p class="text-xs sm:text-sm text-emerald-100/90 mt-0.5">同承辦人多場活動一次填表、合併繳費</p>
+  <section id="view-public-multi" class="app-view hidden space-y-2.5">
+    <div class="bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 text-white rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button type="button" id="btnBackFromMulti" class="px-2.5 py-1 rounded-lg bg-black/35 hover:bg-black/55 text-white text-xs font-bold shrink-0">← 返回</button>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-black leading-tight">🛒 聯合報名</h1>
+          <p class="text-[11px] text-emerald-100/90 truncate">同承辦人多場一次填表、合併繳費</p>
+        </div>
       </div>
+      <span class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-xs shadow whitespace-nowrap">🛒 多場合併</span>
     </div>
 
-    <!-- 承辦人與金流篩選列 -->
-    <div id="multiPayModeBar" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2"></div>
+    <!-- 承辦人與金流篩選列（精簡） -->
+    <div id="multiPayModeBar" class="bg-white rounded-xl border border-slate-200 p-2.5 shadow-sm"></div>
 
-    <!-- 會員一鍵帶入 / 免登入雙軌提示列 -->
-    <div id="multiMemberBar" class="rounded-2xl border-2 border-emerald-300 bg-emerald-50/80 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
+    <!-- 會員一鍵帶入（精簡單行） -->
+    <div id="multiMemberBar" class="rounded-xl border border-emerald-300 bg-emerald-50/80 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
 
     <!-- 合併報名完成確認卡 -->
-    <div id="multiReceiptBox" class="hidden bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-5 shadow-md space-y-3 text-sm"></div>
+    <div id="multiReceiptBox" class="hidden bg-emerald-50 border-2 border-emerald-500 rounded-xl p-4 shadow-md space-y-2.5 text-sm"></div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-      <div class="lg:col-span-2 space-y-4">
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
-          <h2 class="font-black text-base text-slate-900 border-b pb-2">勾選活動與組別</h2>
-          <div id="multiEventsList" class="space-y-3"></div>
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start">
+      <div class="lg:col-span-2 space-y-2.5">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-3 space-y-2">
+          <div class="font-black text-sm text-slate-900">1. 勾選活動與組別</div>
+          <div id="multiEventsList" class="space-y-2"></div>
         </div>
 
-        <form id="multiRegForm" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3" novalidate>
-          <h2 class="font-black text-base text-slate-900 border-b pb-2">選手資料</h2>
+        <form id="multiRegForm" class="bg-white rounded-xl border border-slate-200 shadow-sm p-3 space-y-2.5" novalidate>
+          <div class="font-black text-sm text-slate-900">2. 選手資料</div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-2.5 gap-y-2 text-xs">
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">國籍 <span class="text-rose-600 font-black">*</span></label>
-              <div class="flex gap-2">
-                <select id="mNationality" class="flex-1 px-3 py-2 border rounded-lg text-sm">
+              <label class="block font-semibold text-slate-700 mb-0.5">國籍 <span class="text-rose-600 font-black">*</span></label>
+              <div class="flex gap-1.5">
+                <select id="mNationality" class="flex-1 px-2.5 py-1.5 border rounded-lg text-sm">
                   <option value="TWN" selected>TWN - 台灣</option>
                   <option value="JPN">JPN - 日本</option>
                   <option value="USA">USA - 美國</option>
@@ -524,111 +497,99 @@
                   <option value="MYS">MYS - 馬來西亞</option>
                   <option value="OTHER">其他 (3碼)</option>
                 </select>
-                <input id="mNationalityCustom" type="text" maxlength="3" placeholder="3碼" class="hidden w-20 px-2 py-2 border rounded-lg text-sm uppercase mono" />
+                <input id="mNationalityCustom" type="text" maxlength="3" placeholder="3碼" class="hidden w-20 px-2 py-1.5 border rounded-lg text-sm uppercase mono" />
               </div>
-              <p id="err-mNationality" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">姓名 <span class="text-rose-600 font-black">*</span></label>
-              <input id="mName" type="text" placeholder="真實姓名" class="w-full px-3 py-2 border rounded-lg text-sm" />
-              <p id="err-mName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block font-semibold text-slate-700 mb-0.5">姓名 <span class="text-rose-600 font-black">*</span></label>
+              <input id="mName" type="text" placeholder="真實姓名（2~40字）" class="w-full px-2.5 py-1.5 border rounded-lg text-sm" />
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">身分證字號（10 碼英數字） <span class="text-rose-600 font-black">*</span></label>
-              <input id="mIdCard" type="text" maxlength="10" placeholder="A123456789（強制 10 碼）" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono" />
-              <p id="err-mIdCard" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block font-semibold text-slate-700 mb-0.5">身分證字號 <span class="text-rose-600 font-black">*</span></label>
+              <input id="mIdCard" type="text" maxlength="10" placeholder="A123456789（10碼英數）" class="w-full px-2.5 py-1.5 border rounded-lg text-sm uppercase mono" />
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">性別 <span class="text-rose-600 font-black">*</span></label>
-              <select id="mGender" class="w-full px-3 py-2 border rounded-lg text-sm">
+              <label class="block font-semibold text-slate-700 mb-0.5">性別 <span class="text-rose-600 font-black">*</span></label>
+              <select id="mGender" class="w-full px-2.5 py-1.5 border rounded-lg text-sm">
                 <option value="">請選擇</option>
                 <option value="M">男</option>
                 <option value="F">女</option>
               </select>
-              <p id="err-mGender" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">出生年月日（下拉選取） <span class="text-rose-600 font-black">*</span></label>
-              <div class="flex flex-wrap gap-1.5 items-center">
-                <select id="mBirthYear" class="flex-1 min-w-[82px] px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
-                <select id="mBirthMonth" class="w-20 px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
-                <select id="mBirthDay" class="w-20 px-2 py-2 border rounded-lg text-sm bg-white mono"></select>
+              <label class="block font-semibold text-slate-700 mb-0.5">出生年月日 <span class="text-rose-600 font-black">*</span></label>
+              <div class="flex gap-1 items-center">
+                <select id="mBirthYear" class="flex-1 min-w-[74px] px-1.5 py-1.5 border rounded-lg text-sm bg-white mono"></select>
+                <select id="mBirthMonth" class="w-[64px] px-1.5 py-1.5 border rounded-lg text-sm bg-white mono"></select>
+                <select id="mBirthDay" class="w-[64px] px-1.5 py-1.5 border rounded-lg text-sm bg-white mono"></select>
                 <input id="mBirthday" type="hidden" value="" />
-                <span id="mAgeDisplay" class="px-2 py-2 rounded-lg bg-slate-100 text-xs font-bold min-w-[56px] text-center">-- 歲</span>
+                <span id="mAgeDisplay" class="px-1.5 py-1.5 rounded-lg bg-slate-100 text-[11px] font-bold min-w-[44px] text-center shrink-0">--歲</span>
               </div>
-              <p id="err-mBirthday" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">手機 <span class="text-rose-600 font-black">*</span></label>
-              <input id="mPhone" type="tel" maxlength="10" placeholder="0912345678" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
-              <p id="err-mPhone" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block font-semibold text-slate-700 mb-0.5">手機 <span class="text-rose-600 font-black">*</span></label>
+              <input id="mPhone" type="tel" maxlength="10" placeholder="0912345678（10碼）" class="w-full px-2.5 py-1.5 border rounded-lg text-sm mono" />
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">Email <span class="text-rose-600 font-black">*</span></label>
-              <input id="mEmail" type="email" placeholder="runner@example.com" class="w-full px-3 py-2 border rounded-lg text-sm" />
-              <p id="err-mEmail" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block font-semibold text-slate-700 mb-0.5">Email <span class="text-rose-600 font-black">*</span></label>
+              <input id="mEmail" type="email" placeholder="runner@example.com" class="w-full px-2.5 py-1.5 border rounded-lg text-sm" />
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">飲食習慣 <span class="text-rose-600 font-black">*</span></label>
-              <select id="mDiet" class="w-full px-3 py-2 border rounded-lg text-sm">
+              <label class="block font-semibold text-slate-700 mb-0.5">飲食習慣 <span class="text-rose-600 font-black">*</span></label>
+              <select id="mDiet" class="w-full px-2.5 py-1.5 border rounded-lg text-sm">
                 <option value="">請選擇</option>
                 <option value="葷">葷</option>
                 <option value="素">素</option>
               </select>
-              <p id="err-mDiet" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">備註（選填）</label>
-              <input id="mRemark" type="text" placeholder="選填" class="w-full px-3 py-2 border rounded-lg text-sm" />
+              <label class="block font-semibold text-slate-700 mb-0.5">緊急聯絡人 <span class="text-rose-600 font-black">*</span></label>
+              <input id="mEmergName" type="text" placeholder="不可同本人" class="w-full px-2.5 py-1.5 border rounded-lg text-sm" />
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">緊急聯絡人 <span class="text-rose-600 font-black">*</span></label>
-              <input id="mEmergName" type="text" placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm" />
-              <p id="err-mEmergName" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block font-semibold text-slate-700 mb-0.5">緊急聯絡電話 <span class="text-rose-600 font-black">*</span></label>
+              <input id="mEmergPhone" type="tel" maxlength="10" placeholder="09xxxxxxxx（不可同本人）" class="w-full px-2.5 py-1.5 border rounded-lg text-sm mono" />
             </div>
             <div>
-              <label class="block font-semibold text-slate-700 mb-1">緊急聯絡電話 <span class="text-rose-600 font-black">*</span></label>
-              <input id="mEmergPhone" type="tel" maxlength="10" placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
-              <p id="err-mEmergPhone" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+              <label class="block font-semibold text-slate-700 mb-0.5">備註 <span class="text-[10px] text-slate-400">選填</span></label>
+              <input id="mRemark" type="text" placeholder="選填" class="w-full px-2.5 py-1.5 border rounded-lg text-sm" />
             </div>
           </div>
 
-          <!-- 合併付款欄位 -->
-          <div id="mLast5Wrap" class="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-1.5 text-xs">
-            <label class="block font-black text-amber-950">🏦 匯款末 5 碼 <span class="text-rose-600">*</span>（必填，5 碼數字）</label>
-            <input id="mLast5" type="text" maxlength="5" placeholder="必填：例 12345" class="w-full sm:w-80 px-3 py-2 border border-amber-400 rounded-lg text-sm mono bg-white" />
-            <p id="err-mLast5" class="text-[11px] text-rose-600 mt-0.5 min-h-[14px]"></p>
+          <!-- 合併付款＋切結（緊湊單列） -->
+          <div class="pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div id="mLast5Wrap" class="flex items-center gap-1.5">
+              <label class="font-black text-amber-950 whitespace-nowrap">🏦 匯款末 5 碼 <span class="text-rose-600">*</span></label>
+              <input id="mLast5" type="text" maxlength="5" placeholder="5 碼數字" class="w-32 px-2.5 py-1.5 border border-amber-400 rounded-lg text-xs mono font-bold bg-amber-50/50" />
+            </div>
+            <div id="mPayuniWrap" class="hidden flex items-center gap-1.5">
+              <label class="font-black text-emerald-950 whitespace-nowrap">💳 線上金流</label>
+              <select id="mPayuniType" class="px-2.5 py-1.5 border rounded-lg text-xs bg-white font-semibold">
+                <option value="CREDIT">信用卡</option>
+                <option value="ATM">虛擬 ATM</option>
+                <option value="CVS">超商代碼</option>
+              </select>
+            </div>
+            <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+              <input id="mConsent" type="checkbox" class="accent-emerald-600" />
+              <span>同意所選活動簡章、風險告知與合併計費 <span class="text-rose-600">*</span></span>
+            </label>
           </div>
-
-          <div id="mPayuniWrap" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-300 space-y-1.5 text-xs">
-            <label class="block font-black text-emerald-950">💳 線上金流方式</label>
-            <select id="mPayuniType" class="w-full sm:w-80 px-3 py-2 border rounded-lg text-sm bg-white font-semibold">
-              <option value="CREDIT">信用卡</option>
-              <option value="ATM">虛擬 ATM</option>
-              <option value="CVS">超商代碼</option>
-            </select>
-          </div>
-
-          <label class="flex items-start gap-2 text-xs text-slate-700 cursor-pointer pt-1">
-            <input id="mConsent" type="checkbox" class="mt-0.5 accent-emerald-600" />
-            <span>同意所選活動簡章、風險告知與合併計費 *</span>
-          </label>
-          <p id="err-mConsent" class="text-[11px] text-rose-600 min-h-[14px]"></p>
         </form>
       </div>
 
       <!-- 右 1 欄：結帳明細 -->
-      <div class="space-y-4 lg:sticky lg:top-24">
-        <div class="bg-white rounded-2xl border-2 border-emerald-500 shadow-md p-4 space-y-3 text-xs">
-          <h3 class="font-black text-sm text-emerald-950 border-b pb-2">🧾 結帳明細</h3>
-          <div id="multiCartSummary" class="space-y-2 max-h-72 overflow-y-auto"></div>
-          <div class="border-t pt-3 flex items-baseline justify-between">
+      <div class="space-y-3 lg:sticky lg:top-20">
+        <div class="bg-white rounded-xl border-2 border-emerald-500 shadow-md p-3 space-y-2.5 text-xs">
+          <h3 class="font-black text-sm text-emerald-950 border-b pb-1.5">🧾 結帳明細</h3>
+          <div id="multiCartSummary" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
+          <div class="border-t pt-2 flex items-baseline justify-between">
             <span class="font-bold text-slate-600">應繳總額</span>
-            <span id="multiGrandTotal" class="text-2xl font-black mono text-emerald-700">NT$ 0</span>
+            <span id="multiGrandTotal" class="text-xl font-black mono text-emerald-700">NT$ 0</span>
           </div>
-          <div id="multiBankInfoBox" class="p-2.5 rounded-xl bg-slate-50 border text-[11px] text-slate-700 leading-relaxed"></div>
-          <div id="multiValidationHint" class="text-[11px] font-bold text-rose-600 space-y-0.5"></div>
-          <button type="button" id="btnSubmitMulti" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black text-sm shadow transition">✅ 送出聯合報名</button>
+          <div id="multiBankInfoBox" class="p-2 rounded-lg bg-slate-50 border text-[11px] text-slate-700 leading-snug"></div>
+          <div id="multiBlockingAlert" class="hidden p-2 rounded-lg bg-rose-50 border border-rose-300 text-[11px] font-bold text-rose-700"></div>
+          <button type="button" id="btnSubmitMulti" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow transition">✅ 送出聯合報名</button>
         </div>
       </div>
     </div>
@@ -658,38 +619,41 @@
   </section>
 
   <!-- ==================== 視圖 C1B：協作團報中心 (#group/:code) ==================== -->
-  <section id="view-public-group-hub" class="app-view hidden space-y-4">
-    <div class="bg-gradient-to-r from-indigo-950 via-slate-900 to-amber-950 text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3 shadow">
-      <div>
-        <h1 class="text-xl sm:text-2xl font-black">👥 協作團報中心</h1>
-        <p class="text-xs sm:text-sm text-indigo-100/90 mt-0.5">團長先開團產生分享連結 → 各地團員自行增設資料 → 團長彙整統一報名與匯款</p>
+  <section id="view-public-group-hub" class="app-view hidden space-y-3">
+    <div class="bg-gradient-to-r from-indigo-950 via-slate-900 to-amber-950 text-white rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button type="button" id="btnBackFromGroupHub" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold shrink-0">← 返回</button>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-black leading-tight">📋 協作團報中心</h1>
+          <p class="text-[11px] text-indigo-100/90 truncate">輸入團報代碼加入或管理；團長彙整後統一報名匯款</p>
+        </div>
       </div>
-      <div class="flex flex-wrap gap-2 text-xs">
-        <button type="button" id="btnGroupHubStartNew" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow">🚀 我是團長：選賽事開新團</button>
+      <div class="flex flex-wrap gap-2 text-xs shrink-0">
+        <button type="button" id="btnGroupHubStartNew" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow">🚀 選賽事開新團</button>
       </div>
     </div>
 
     <!-- 查詢既有團報 / 團長登入管理 -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 text-xs">
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-3 space-y-2.5 text-xs">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
         <div class="md:col-span-4">
-          <label class="block font-black text-slate-800 mb-1">團報代碼 *</label>
-          <input id="groupHubCodeInput" type="text" autocomplete="off" placeholder="例：GRP26-8472" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm uppercase mono" />
+          <label class="block font-black text-slate-800 mb-0.5">團報代碼 *</label>
+          <input id="groupHubCodeInput" type="text" autocomplete="off" placeholder="例：GRP26-8472" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm uppercase mono" />
         </div>
         <div class="md:col-span-4">
-          <label class="block font-bold text-slate-700 mb-1">團長身分證字號 <span class="text-[11px] font-normal text-slate-500">（團員加入免填；團長管理必填）</span></label>
-          <input id="groupHubLeaderIdInput" type="text" autocomplete="off" maxlength="10" placeholder="團長驗證專用（10 碼）" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm uppercase mono" />
+          <label class="block font-bold text-slate-700 mb-0.5">團長身分證字號 <span class="text-[11px] font-normal text-slate-400">（團員免填；團長必填）</span></label>
+          <input id="groupHubLeaderIdInput" type="text" autocomplete="off" maxlength="10" placeholder="團長驗證專用（10 碼）" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm uppercase mono" />
         </div>
         <div class="md:col-span-4 flex flex-wrap gap-2">
-          <button type="button" id="btnGroupHubOpenPublic" class="flex-1 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow">👥 團員加入 / 看進度</button>
-          <button type="button" id="btnGroupHubOpenLeader" class="flex-1 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow">👑 團長管理 / 送單</button>
+          <button type="button" id="btnGroupHubOpenPublic" class="flex-1 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow">👥 團員加入 / 查詢</button>
+          <button type="button" id="btnGroupHubOpenLeader" class="flex-1 px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow">👑 團長管理</button>
         </div>
       </div>
       <div id="groupHubRecentBox" class="hidden pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5"></div>
     </div>
 
     <!-- 動態團報詳情與管理主容器 -->
-    <div id="groupHubDetailBox" class="space-y-4"></div>
+    <div id="groupHubDetailBox" class="space-y-3"></div>
   </section>
 
   <!-- ==================== 視圖 C2：一、報名 → 主辦作業（1.建立活動表格 2.核帳明細對帳） ==================== -->
@@ -1540,7 +1504,8 @@
     <div id="brochureModalBody" class="p-5 overflow-y-auto text-sm text-slate-800 leading-relaxed brochure-rich flex-1"></div>
     <div class="px-5 py-3 bg-slate-50 border-t flex items-center justify-end gap-2">
       <button type="button" id="btnCloseBrochureModalFooter" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs">關閉</button>
-      <button type="button" id="btnBrochureGoReg" class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs shadow">🏃 立即前往報名</button>
+      <button type="button" id="btnBrochureGoReg" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs shadow">🏃 個人報名</button>
+      <button type="button" id="btnBrochureGoGroup" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow">👥 團體報名</button>
     </div>
   </div>
 </div>
@@ -1623,6 +1588,6 @@
 <script src="js/tur-map.js?v=6.4-map"></script>
 <script src="js/tur-scores.js?v=6.4-map"></script>
 <script src="js/tur-zones.js?v=7.3-collab-r12"></script>
-<script src="js/tur-app.js?v=7.3-collab-r14"></script>
+<script src="js/tur-app.js?v=7.3-collab-r15"></script>
 </body>
 </html>
