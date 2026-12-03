@@ -930,17 +930,25 @@
         return;
       }
 
-      const isCloud = App.State.syncMode === 'cloud' && C.validateGasUrl(App.State.gasUrl).ok;
-      if (isCloud) {
+      const deletePayload = {
+        eventId: ev.eventId,
+        operatorUsername: App.State.currentUser?.username || '',
+        operatorRole: App.State.currentUser?.role || '',
+        refundConfirmed: Boolean(elig?.needsRefundAck)
+      };
+      const hasValidGas = C.isValidGasUrl(App.State.gasUrl);
+      const isCloudOnline = App.State.syncMode === 'cloud' && hasValidGas && navigator.onLine;
+      if (isCloudOnline) {
         const res = await C.gasPost(App.State.gasUrl, {
           action: 'deleteEvent',
-          eventId: ev.eventId,
-          operatorUsername: App.State.currentUser?.username || '',
-          operatorRole: App.State.currentUser?.role || '',
-          refundConfirmed: Boolean(elig?.needsRefundAck)
+          ...deletePayload
         });
         if (!res?.ok) {
-          App.toast(`🔒 雲端驗證阻擋刪除：${res?.error || '伺服器拒絕刪除，請先同步最新名單確認'}`, 'error');
+          const rawErr = String(res?.error || '');
+          const friendlyErr = /Unknown POST action/i.test(rawErr)
+            ? '雲端 Google Apps Script 尚未更新為新版 Code.gs！請先於 Apps Script 貼上最新 Code.gs 並「部署 → 管理部署作業 → 建立新版本」後再刪除，以免活動同步後再度出現。'
+            : (rawErr || '伺服器拒絕刪除，請先同步最新名單確認');
+          App.toast(`🔒 雲端驗證阻擋刪除：${friendlyErr}`, 'error');
           if (btnConfirm) {
             btnConfirm.disabled = false;
             btnConfirm.textContent = prevTxt;
@@ -985,6 +993,14 @@
       await C.TurDB.bulkRemove('timingLogs', logIds);
       await C.TurDB.bulkRemove('syncQueue', staleQids);
 
+      // 標記已由承辦人操作過清空/刪除，避免刪光所有活動重整頁面時被還原預設測試活動
+      try { localStorage.setItem('TUR_CLEAN_RESET', '1'); } catch (_) {}
+
+      // 若目前為離線/斷網模式但已綁定雲端 GAS，將 deleteEvent 排入待同步佇列，恢復連線時自動同步刪除雲端資料（防止復活）
+      if (!isCloudOnline && hasValidGas) {
+        await App.enqueueSync('deleteEvent', deletePayload);
+      }
+
       if (App.State.z1EventId === evId) {
         App.State.z1EventId = '';
         App.State.z1ViewMode = 'lobby';
@@ -997,7 +1013,10 @@
       if ($('#deleteEventModal')) $('#deleteEventModal').classList.add('hidden');
       if (App.rebuildIndices) App.rebuildIndices();
       App.renderAll();
-      App.toast(`🗑️ 已永久刪除活動「${ev.nameZh}」（含 ${catIds.length} 個分組、${stIds.length} 個站點）${isCloud ? '，並已同步雲端' : ''}`, 'success');
+      const syncHint = isCloudOnline
+        ? '，並已同步自 Google 試算表永久刪除'
+        : (hasValidGas ? '（離線模式：已排入待同步佇列，連線後將同步刪除雲端）' : '');
+      App.toast(`🗑️ 已永久刪除活動「${ev.nameZh}」（含 ${catIds.length} 個分組、${stIds.length} 個站點）${syncHint}`, 'success');
     } catch (err) {
       App.toast(`❌ 刪除失敗：${err?.message || err}`, 'error');
     } finally {
@@ -3461,9 +3480,9 @@
           `}
 
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <button type="button" id="btnZ1WriteNtag" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn nfc-sense-btn nfc-tone-emerald p-2.5 rounded-xl disabled:opacity-40 font-black ${App.State.z1ActiveNfcBtn === 'write' ? 'nfc-btn-active' : ''}">${App.State.z1ActiveNfcBtn === 'write' ? '📡 等待貼卡寫入中…' : '✍️ 寫入 NTAG<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>'}</button>
-            <button type="button" id="btnZ1VerifyChip" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn nfc-sense-btn nfc-tone-teal p-2.5 rounded-xl disabled:opacity-40 font-black ${App.State.z1ActiveNfcBtn === 'verify' ? 'nfc-btn-active' : ''}">${App.State.z1ActiveNfcBtn === 'verify' ? '📡 等待貼卡回讀中…' : '✅ 回讀驗證<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>'}</button>
-            <button type="button" id="btnZ1BindUid" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn nfc-sense-btn nfc-tone-sky p-2.5 rounded-xl disabled:opacity-40 font-black ${App.State.z1ActiveNfcBtn === 'uid' ? 'nfc-btn-active' : ''}">${App.State.z1ActiveNfcBtn === 'uid' ? '📡 等待讀取 UID…' : '🔗 綁定 UID<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>'}</button>
+            <button type="button" id="btnZ1WriteNtag" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn nfc-sense-btn nfc-tone-emerald p-2.5 rounded-xl disabled:opacity-40 font-black ${App.State.z1ActiveNfcBtn === 'write' ? 'nfc-btn-active' : ''}">${App.State.z1ActiveNfcBtn === 'write' ? '📡 請感應晶片<div class="text-[10px] font-bold mt-0.5">寫入 NTAG 中</div>' : '✍️ 寫入 NTAG<div class="text-[10px] font-bold opacity-85 mt-0.5">請先按此鈕啟動感應</div>'}</button>
+            <button type="button" id="btnZ1VerifyChip" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn nfc-sense-btn nfc-tone-teal p-2.5 rounded-xl disabled:opacity-40 font-black ${App.State.z1ActiveNfcBtn === 'verify' ? 'nfc-btn-active' : ''}">${App.State.z1ActiveNfcBtn === 'verify' ? '📡 請感應晶片<div class="text-[10px] font-bold mt-0.5">回讀驗證中</div>' : '✅ 回讀驗證<div class="text-[10px] font-bold opacity-85 mt-0.5">請先按此鈕啟動感應</div>'}</button>
+            <button type="button" id="btnZ1BindUid" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn nfc-sense-btn nfc-tone-sky p-2.5 rounded-xl disabled:opacity-40 font-black ${App.State.z1ActiveNfcBtn === 'uid' ? 'nfc-btn-active' : ''}">${App.State.z1ActiveNfcBtn === 'uid' ? '📡 請感應晶片<div class="text-[10px] font-bold mt-0.5">讀取 UID 中</div>' : '🔗 綁定 UID<div class="text-[10px] font-bold opacity-85 mt-0.5">請先按此鈕啟動感應</div>'}</button>
             <button type="button" id="btnZ1SimWrite" ${selRunner ? '' : 'disabled'} class="p-2.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 border border-indigo-300 disabled:opacity-40 text-indigo-900 font-bold transition">🧪 模擬寫卡</button>
           </div>
 
@@ -3674,18 +3693,18 @@
     const z1NfcBtnCfg = {
       write: {
         sel: '#btnZ1WriteNtag',
-        idle: '✍️ 寫入 NTAG<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>',
-        active: '📡 等待貼卡寫入中…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>'
+        idle: '✍️ 寫入 NTAG<div class="text-[10px] font-bold opacity-85 mt-0.5">請先按此鈕啟動感應</div>',
+        active: '📡 請感應晶片<div class="text-[10px] font-bold mt-0.5">寫入 NTAG 中</div>'
       },
       verify: {
         sel: '#btnZ1VerifyChip',
-        idle: '✅ 回讀驗證<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>',
-        active: '📡 等待貼卡回讀中…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>'
+        idle: '✅ 回讀驗證<div class="text-[10px] font-bold opacity-85 mt-0.5">請先按此鈕啟動感應</div>',
+        active: '📡 請感應晶片<div class="text-[10px] font-bold mt-0.5">回讀驗證中</div>'
       },
       uid: {
         sel: '#btnZ1BindUid',
-        idle: '🔗 綁定 UID<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>',
-        active: '📡 等待讀取 UID…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>'
+        idle: '🔗 綁定 UID<div class="text-[10px] font-bold opacity-85 mt-0.5">請先按此鈕啟動感應</div>',
+        active: '📡 請感應晶片<div class="text-[10px] font-bold mt-0.5">讀取 UID 中</div>'
       }
     };
     const markZ1NfcActive = (key) => {
@@ -3735,7 +3754,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-black text-sm">📡 現場晶片報到感應（不計成績與圈數）</div>
           <button type="button" id="btnZ1ChkToggleNfc" class="nfc-sense-btn nfc-tone-emerald px-3.5 py-1.5 rounded-lg font-black ${C.NFC.isScanning ? 'nfc-btn-active' : ''}">
-            ${C.NFC.isScanning ? '📡 NFC 報到感應中！請靠卡（點擊停止）' : '👆 點此啟動 NFC 報到感應'}
+            ${C.NFC.isScanning ? '📡 請感應晶片（點擊停止）' : '👆 請先按此鈕啟動感應'}
           </button>
         </div>
         <form id="z1ChkManualForm" class="flex flex-wrap gap-2">
@@ -4194,7 +4213,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-black text-sm">📡 總部即時站點感應／快刷</div>
           <button type="button" id="btnZ1TrackToggleNfc" class="nfc-sense-btn nfc-tone-emerald px-3.5 py-1.5 rounded-lg font-black ${C.NFC.isScanning ? 'nfc-btn-active' : ''}">
-            ${C.NFC.isScanning ? '📡 NFC 連續感應中！請靠卡（點擊停止）' : '👆 點此啟動該站 NFC 感應'}
+            ${C.NFC.isScanning ? '📡 請感應晶片（點擊停止）' : '👆 請先按此鈕啟動感應'}
           </button>
         </div>
         <form id="z1TrackSenseForm" class="flex flex-wrap gap-2">
@@ -7072,7 +7091,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       };
 
       let mailNote = '';
-      const isCloud = App.State.syncMode === 'cloud' && C.validateGasUrl(App.State.gasUrl).ok;
+      const isCloud = App.State.syncMode === 'cloud' && C.isValidGasUrl(App.State.gasUrl) && navigator.onLine;
       if (isCloud && notifyPass) {
         try {
           const res = await C.gasPost(App.State.gasUrl, { action: 'saveMember', ...syncPayload });

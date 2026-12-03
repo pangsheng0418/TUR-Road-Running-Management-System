@@ -1449,9 +1449,10 @@
   }
 
   /**
-   * 評估場次是否符合「晶片作業 / 報到」下拉資格（方案 A）：
+   * 評估場次是否符合「晶片感應作業 / 報到」下拉資格（選項 B 嚴格模式）：
    * - 未結案（status !== 'finished'）
-   * - 且「已完成最終配號確認」或「場內已有已繳費並配號之選手」
+   * - 已完成最終配號確認鎖定（bibConfirmed === true）
+   * - 且場內已有至少 1 位「完成報名繳費 (PAID) 且已排號 (bibNumber 非空)」之選手
    * - 報到／寫卡（CHECKIN / WRITER）可於報名前、開賽前提前開放
    * - 其餘管制站（CP* / LAP / FINISH）須達活動設定之開始日期與時間（raceStart）方可感應
    */
@@ -1479,7 +1480,7 @@
     const isBeforeReg = Boolean(regStartDt && nowMs < regStartDt.getTime());
     const isInReg = Boolean(regStartDt && regEndDt && nowMs >= regStartDt.getTime() && nowMs <= regEndDt.getTime());
 
-    const eligibleForCheckin = Boolean(ev && !isFinished && (bibConfirmed || paidBibCount > 0));
+    const eligibleForCheckin = Boolean(ev && !isFinished && bibConfirmed && paidBibCount > 0);
     let phaseBadge = '';
     if (isFinished) phaseBadge = '🔒 已結案';
     else if (!hasRaceStart) phaseBadge = '⚠️ 僅開放報到（未設開賽時間）';
@@ -1511,8 +1512,7 @@
     const st = statusInfo || evaluateChipEventStatus(ev);
     const rt = ev.raceType === 'lap_timed' ? '繞圈賽' : '距離賽';
     const startShort = st.raceStartStr ? st.raceStartStr.slice(0, 16) : '未設開賽時間';
-    const bibTag = st.bibConfirmed ? `配號 ${st.paidBibCount} / 報到 ${st.checkedInCount}` : `已配 ${st.paidBibCount} / 報到 ${st.checkedInCount}（配號未鎖）`;
-    return `${st.phaseBadge}｜${ev.nameZh}（${rt}）｜開賽 ${startShort}｜${bibTag}`;
+    return `${st.phaseBadge}｜${ev.nameZh}（${rt}）｜開賽 ${startShort}｜已繳排號 ${st.paidBibCount} 人 / 報到 ${st.checkedInCount}`;
   }
 
   /**
@@ -1862,6 +1862,14 @@
     if (!/^https?:\/\//i.test(url)) throw new Error('網址必須以 https:// 開頭');
     if (/\/dev(\?|$)/i.test(url)) throw new Error('請勿使用測試網址 (/dev)，請改貼正式部署的 /exec 網址');
     return url;
+  }
+
+  function isValidGasUrl(rawUrl) {
+    try {
+      return Boolean(validateGasUrl(rawUrl));
+    } catch (_) {
+      return false;
+    }
   }
 
   function buildGasQueryUrl(baseUrl, params = {}) {
@@ -5738,7 +5746,7 @@
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
     getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
-    TurDB, validateGasUrl, buildGasQueryUrl, gasGet, gasPost,
+    TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,

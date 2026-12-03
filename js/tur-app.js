@@ -396,7 +396,7 @@
       let lastError = '';
       try {
         // 1. 先執行建檔與結構寫入（registerRunner / saveEvent / saveCategory 等），確保列已存在於試算表
-        const mailActions = new Set(['registerRunner', 'updateParticipant', 'markBundlePaid', 'payuniConfirm']);
+        const mailActions = new Set(['registerRunner', 'updateParticipant', 'markBundlePaid', 'payuniConfirm', 'saveMember']);
         const pubSiteUrl = getPublicSiteUrl();
         for (const it of others) {
           const body = mailActions.has(it.action)
@@ -1458,7 +1458,7 @@
       State.nfcScanning = false;
       const scanBtn = $('#btnToggleNfcScan');
       if (scanBtn) {
-        scanBtn.textContent = '👆 點此啟動 NFC 感應';
+        scanBtn.textContent = '👆 請先按此鈕啟動感應';
         scanBtn.classList.remove('nfc-btn-active');
       }
     }
@@ -5374,8 +5374,8 @@
         uidVal = uidVal || res.nfcUid;
       } else {
         if (!('NDEFReader' in window)) return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬感應測試', 'warn');
-        setNfcBtnSensing('#btnSelfNfcWrite', true, '📡 感應中！請將空白晶片緊貼手機背面…');
-        toast('📡 NFC 已啟動（按鈕已亮深色黃框）！請將空白晶片卡緊貼背面感應區…', 'info');
+        setNfcBtnSensing('#btnSelfNfcWrite', true, '📡 請感應晶片');
+        toast('📡 已啟動感應（按鈕已變深色綠框），請感應晶片…', 'info');
         await C.NFC.writeChip({ name: target.name, idNumber: target.idCard });
         uidVal = uidVal || `SELF-NFC-${Date.now().toString(36).toUpperCase()}`;
       }
@@ -5431,8 +5431,8 @@
     } else {
       if (!('NDEFReader' in window)) return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬讀卡查詢', 'warn');
       try {
-        setNfcBtnSensing('#btnSelfNfcQuery', true, '📡 感應中！請將晶片緊貼手機背面…');
-        toast('📡 NFC 已啟動（按鈕已亮深色黃框）！請將晶片卡貼近手機背面感應區…', 'info');
+        setNfcBtnSensing('#btnSelfNfcQuery', true, '📡 請感應晶片');
+        toast('📡 已啟動感應（按鈕已變深色綠框），請感應晶片…', 'info');
         const tag = await C.NFC.readSingleTag();
         rawUid = tag.nfcUid || '';
         const idPart = String(tag.parsed?.idNumber || '').trim().toUpperCase();
@@ -5506,8 +5506,8 @@
         return toast('此手機不支援 Web NFC，請改按「🤝 無 NFC 代辦確認棄賽」或委託志工手機感應', 'warn');
       }
       try {
-        setNfcBtnSensing('#btnSelfNfcDnf', true, '📡 感應中！請將晶片緊貼手機背面確認棄賽…');
-        toast('📡 NFC 已啟動（按鈕已亮深色黃框）！請將棄賽選手晶片卡貼近手機感應確認…', 'info');
+        setNfcBtnSensing('#btnSelfNfcDnf', true, '📡 請感應晶片');
+        toast('📡 已啟動感應（按鈕已變深色綠框），請感應晶片確認棄賽…', 'info');
         const tag = await C.NFC.readSingleTag();
         const tagId = String(tag.parsed?.idNumber || '').trim().toUpperCase();
         const uidMatch = tag.nfcUid && target.chipUid && tag.nfcUid === target.chipUid;
@@ -5624,7 +5624,7 @@
     card.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-1.5">
         <span class="px-2 py-0.5 rounded-full font-black ${st.raceStarted ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-900'}">${C.escapeHtml(st.phaseBadge)}</span>
-        <span class="mono font-bold text-slate-700">已繳配號 <b>${st.paidBibCount}</b> 人 · 已寫卡 <b>${st.chippedCount}</b> · 已報到 <b class="text-emerald-700">${st.checkedInCount}</b></span>
+        <span class="mono font-bold text-slate-700">已繳排號 <b>${st.paidBibCount}</b> 人 · 已寫卡 <b>${st.chippedCount}</b> · 已報到 <b class="text-emerald-700">${st.checkedInCount}</b></span>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t border-slate-200/80">
         <div class="text-slate-700">📅 報名期間：<span class="mono font-bold">${C.escapeHtml(regRange || '未設定')}</span></div>
@@ -5668,7 +5668,7 @@
           const st = C.evaluateChipEventStatus(e, { participants: State.participants });
           return `<option value="${e.eventId}">${C.escapeHtml(C.formatChipEventOptionLabel(e, st))}</option>`;
         }).join('')
-          || '<option value="">目前無符合報到資格（已配號確認或已有配號選手）之進行中活動</option>';
+          || '<option value="">目前無「已完成報名繳費、已排號且完成配號確認」之場次</option>';
         if (prev && chipEvs.some((e) => e.eventId === prev)) sel.value = prev;
         State.opEventId = sel.value || '';
       }
@@ -5677,10 +5677,10 @@
       const hintEl = $('#opInlinePickedHint');
       if (hintEl && !chipEvs.length) {
         hintEl.textContent = unreadyCnt > 0
-          ? `⏳ 尚有 ${unreadyCnt} 場進行中活動尚未完成配號（尚無已繳費配號選手），請承辦人至核帳／名單區配號後再進行報到與晶片作業`
+          ? `⏳ 尚有 ${unreadyCnt} 場進行中活動尚未完成「繳費入帳、排號與最終配號確認」，請承辦人至名單／核帳區處理後再進行晶片感應作業`
           : '目前尚無可作業之進行中活動';
       } else if (hintEl && unreadyCnt > 0 && !State.pickedOpUser) {
-        hintEl.textContent = `已列出符合報到資格之 ${chipEvs.length} 場活動（另有 ${unreadyCnt} 場尚未配號）`;
+        hintEl.textContent = `僅列已完成報名繳費、已排號且確認配號之 ${chipEvs.length} 場活動（另有 ${unreadyCnt} 場尚在報名／核帳／配號階段）`;
       }
       renderOpInlineStationGrid();
       updateTimingWarRoomCard();
@@ -5915,9 +5915,9 @@
 
   function setActiveWriterBtn(mode) {
     const btnMap = {
-      write: { sel: '#btnNfcWriteNtag', html: '📡 等待貼卡寫入中…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>' },
-      verify: { sel: '#btnNfcVerifyWrite', html: '📡 等待貼卡回讀中…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>' },
-      uid: { sel: '#btnNfcBindUid', html: '📡 等待讀取 UID…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>' }
+      write: { sel: '#btnNfcWriteNtag', html: '📡 請感應晶片<div class="text-[10px] font-bold mt-0.5">寫入 NTAG 中</div>' },
+      verify: { sel: '#btnNfcVerifyWrite', html: '📡 請感應晶片<div class="text-[10px] font-bold mt-0.5">回讀驗證中</div>' },
+      uid: { sel: '#btnNfcBindUid', html: '📡 請感應晶片<div class="text-[10px] font-bold mt-0.5">讀取 UID 中</div>' }
     };
     $$('.nfc-action-btn').forEach((b) => setNfcBtnSensing(b, false));
     const cfg = btnMap[mode];
@@ -6307,7 +6307,7 @@
       const stInfo = C.evaluateChipEventStatus(e, { participants: State.participants });
       return `<option value="${e.eventId}">${C.escapeHtml(C.formatChipEventOptionLabel(e, stInfo))}</option>`;
     }).join('')
-      || '<option value="">目前無符合報到資格之進行中活動</option>';
+      || '<option value="">目前無「已完成報名繳費、已排號且完成配號確認」之場次</option>';
     renderOpStationCards();
     if (defaultTab === 'organizer') $('#loginModeOrg')?.click();
     else if (defaultTab === 'operator') $('#loginModeOp')?.click();
@@ -6526,7 +6526,7 @@
           siteUrl: getPublicSiteUrl()
         };
         let mailStatusMsg = '';
-        if (!isEdit && State.syncMode === 'cloud' && C.validateGasUrl(State.gasUrl).ok) {
+        if (!isEdit && State.syncMode === 'cloud' && C.isValidGasUrl(State.gasUrl) && navigator.onLine) {
           try {
             const res = await C.gasPost(State.gasUrl, { action: 'saveMember', ...syncPayload });
             if (res?.ok) {
@@ -7768,11 +7768,11 @@
       if (C.NFC.isScanning || State.nfcScanning) {
         C.NFC.stopScanning();
         State.nfcScanning = false;
-        btn.textContent = '👆 點此啟動 NFC 感應';
+        btn.textContent = '👆 請先按此鈕啟動感應';
         btn.classList.remove('nfc-btn-active');
         if (banner) {
           banner.className = 'p-5 rounded-xl bg-slate-100 border-2 border-slate-300 text-center';
-          banner.innerHTML = '<div class="text-xs font-bold text-slate-600">👆 請先點右上方「啟動 NFC 感應」按鈕（變深色黃框後再靠卡），或直接輸入號碼布</div><div class="text-2xl sm:text-3xl font-black text-slate-700 mt-1">待命（尚未啟動 NFC）</div>';
+          banner.innerHTML = '<div class="text-xs font-bold text-slate-600">👆 請先點右上方「請先按此鈕啟動感應」（變深色綠框並顯示「請感應晶片」後再靠卡），或直接輸入號碼布</div><div class="text-2xl sm:text-3xl font-black text-slate-700 mt-1">待命（尚未啟動感應）</div>';
         }
         return;
       }
@@ -7782,16 +7782,16 @@
           (err) => toast(err.message, 'error')
         );
         State.nfcScanning = true;
-        btn.textContent = '📡 NFC 感應中！請靠卡（點擊停止）';
+        btn.textContent = '📡 請感應晶片（點擊停止）';
         btn.classList.add('nfc-btn-active');
         if (banner) {
-          banner.className = 'p-5 rounded-xl bg-slate-900 border-2 border-amber-400 text-center text-amber-200 shadow-lg';
-          banner.innerHTML = '<div class="text-xs font-black text-amber-300">📡 NFC 連續感應已啟動（深色黃框）</div><div class="text-2xl sm:text-3xl font-black text-white mt-1">請將晶片貼近手機背面感應</div>';
+          banner.className = 'p-5 rounded-xl bg-slate-900 border-2 border-emerald-400 text-center text-white shadow-lg';
+          banner.innerHTML = '<div class="text-xs font-black text-emerald-300">📡 NFC 感應已啟動（深色綠框）</div><div class="text-2xl sm:text-3xl font-black text-white mt-1">請感應晶片</div>';
         }
-        toast('📡 已啟動實體 NFC 感應（按鈕已亮深色黃框，請靠卡感應）', 'success');
+        toast('📡 已啟動 NFC 感應（深色綠框），請感應晶片', 'success');
       } catch (err) {
         State.nfcScanning = false;
-        btn.textContent = '👆 點此啟動 NFC 感應';
+        btn.textContent = '👆 請先按此鈕啟動感應';
         btn.classList.remove('nfc-btn-active');
         toast(err.message, 'warn');
       }
