@@ -4676,7 +4676,7 @@
             </div>
             <div>
               <label class="font-bold text-[11px]">累計距離 (km)</label>
-              <input data-st-field="distanceKm" type="number" step="0.1" min="0" value="0" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+              <input data-st-field="distanceKm" type="text" inputmode="decimal" autocomplete="off" value="" placeholder="例：10、25 或 42.195" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono font-bold" />
             </div>
           </div>
           <div data-st-lock-hint class="hidden text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"></div>
@@ -4723,17 +4723,33 @@
     const lockHint = q('[data-st-lock-hint]');
     const edTitle = q('[data-st-ed-title]');
 
+    const normalizeKmInput = (raw) => {
+      // 支援全形數字與全形小數點自動轉半形，並僅保留單一小數點與數字（可自由輸入整數或小數公里數）
+      const half = String(raw ?? '')
+        .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+        .replace(/[．。]/g, '.')
+        .replace(/[^0-9.]/g, '');
+      const parts = half.split('.');
+      if (parts.length <= 1) return parts[0];
+      return `${parts[0] || '0'}.${parts.slice(1).join('').slice(0, 3)}`;
+    };
+
     const resetEditor = () => {
       fId.value = '';
       fCode.value = '';
       fCode.disabled = false;
       fName.value = '';
       fType.value = ev.raceType === 'lap_timed' ? 'lap' : 'checkpoint';
-      fKm.value = '0';
+      fKm.value = '';
       lockHint.classList.add('hidden');
       lockHint.textContent = '';
       edTitle.textContent = '➕ 新增管制站點';
       edBox.classList.add('hidden');
+    };
+
+    fKm.oninput = () => {
+      const cleaned = normalizeKmInput(fKm.value);
+      if (fKm.value !== cleaned) fKm.value = cleaned;
     };
 
     fCode.oninput = () => {
@@ -4784,7 +4800,13 @@
       const code = fCode.value.trim().toUpperCase().replace(/\s+/g, '');
       const name = fName.value.trim();
       const stationType = fType.value;
-      const distanceKm = Math.max(0, Number(fKm.value || 0));
+      const kmRaw = normalizeKmInput(fKm.value).trim();
+      const kmParsed = kmRaw === '' ? 0 : Number(kmRaw);
+      if (isNaN(kmParsed) || kmParsed < 0) {
+        fKm.focus();
+        return App.toast('請輸入正確的累計距離（km，例如 10、25 或 42.195）', 'error');
+      }
+      const distanceKm = Number(kmParsed.toFixed(3));
       if (!code) return App.toast('請填寫站點代碼（例：CP1、FINISH、LAP）', 'error');
       if (code === 'WRITER') return App.toast('WRITER 為系統保留之發卡站代碼，請使用其他代碼', 'error');
       if (!name) return App.toast('請填寫站點名稱', 'error');
