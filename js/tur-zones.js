@@ -7315,7 +7315,10 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-2.5 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
             <h3 class="font-black text-sm text-slate-900">📋 已匯入歷年活動場次（顯示 ${grpEvList.length} / 共 ${allGrpEvList.length} 場・${App.State.historyResults.length} 筆）</h3>
-            <span class="text-[11px] text-slate-500">預設顯示 ${currentYear} 年度，如需他年請下拉選取</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="btnZ4BatchDelEvents" class="hidden px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black shadow-sm">🗑️ 批次刪除已選場次 (0)</button>
+              <span class="text-[11px] text-slate-500">預設顯示 ${currentYear} 年度，可勾選多場一次刪除</span>
+            </div>
           </div>
           <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2.5 rounded-xl border">
             <select id="z4EvFilterYear" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
@@ -7338,6 +7341,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <table class="w-full text-left">
               <thead class="bg-slate-100 sticky top-0">
                 <tr>
+                  <th class="p-2 w-8 text-center"><input type="checkbox" id="z4EvSelectAll" class="accent-rose-600 cursor-pointer" title="全選目前篩選場次" /></th>
                   <th class="p-2">活動日期</th>
                   <th class="p-2">歷年活動名稱</th>
                   <th class="p-2 text-right">匯入 / 完賽</th>
@@ -7348,6 +7352,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               <tbody class="divide-y">
                 ${grpEvList.map((g) => `
                   <tr class="hover:bg-slate-50">
+                    <td class="p-2 text-center"><input type="checkbox" data-z4-ev-chk="1" data-ev-date="${C.escapeHtml(g.eventDate)}" data-ev-name="${C.escapeHtml(g.eventName)}" data-ev-cnt="${g.total}" class="accent-rose-600 cursor-pointer" /></td>
                     <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(g.eventDate)}</td>
                     <td class="p-2 font-black text-slate-900">${C.escapeHtml(g.eventName)}</td>
                     <td class="p-2 mono text-right font-bold">${g.total} / <span class="text-emerald-700">${g.finishCnt}</span></td>
@@ -7364,7 +7369,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                         <button type="button" data-his-del-event-date="${C.escapeHtml(g.eventDate)}" data-his-del-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 刪除整場</button>
                       </div>
                     </td>
-                  </tr>`).join('') || `<tr><td colspan="5" class="p-5 text-center text-slate-400">${z4EvFilter.year === 'all' ? '尚無歷年活動場次' : `${z4EvFilter.year} 年度尚無匯入場次（可切換上方年度查看歷屆）`}</td></tr>`}
+                  </tr>`).join('') || `<tr><td colspan="6" class="p-5 text-center text-slate-400">${z4EvFilter.year === 'all' ? '尚無歷年活動場次' : `${z4EvFilter.year} 年度尚無匯入場次（可切換上方年度查看歷屆）`}</td></tr>`}
               </tbody>
             </table>
           </div>
@@ -7574,14 +7579,11 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         App.State._dataRev = (App.State._dataRev || 0) + 1;
         await C.TurDB.bulkPut('historyResults', rowsToSave);
 
-        const CHUNK_SIZE = 400;
+        const CHUNK_SIZE = 1200;
         const totalChunks = Math.ceil(rowsToSave.length / CHUNK_SIZE);
         for (let i = 0; i < totalChunks; i++) {
           const chunk = rowsToSave.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-          await App.enqueueSync('batchImportHistory', { rows: chunk });
-          if (totalChunks > 1) {
-            App.toast(`📤 歷屆匯入分批排程中（第 ${i + 1} / ${totalChunks} 批，累計 ${Math.min((i + 1) * CHUNK_SIZE, rowsToSave.length)} / ${rowsToSave.length} 筆）…`, 'info');
-          }
+          await App.enqueueSync('batchImportHistory', { rows: chunk }, false);
         }
         // 自動切至剛匯入資料之年度以便立即檢視
         const importedYears = rowsToSave
@@ -7598,7 +7600,12 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         pendingHisRawMatrix = null;
         pendingHisFileName = '';
         renderZone4(App);
-        App.toast(`✅ 已存檔匯入 ${cnt} 筆歷年成績（可列印證書 ${finCnt} 筆／八百壯士 ${wCnt} 人）`, 'success');
+        App.toast(`✅ 本機已匯入 ${cnt} 筆（完賽 ${finCnt}／壯士 ${wCnt}），正背景快速同步雲端…`, 'success');
+        if (App.State.syncMode === 'cloud' && C.isValidGasUrl(App.State.gasUrl) && navigator.onLine) {
+          App.syncPushNow(true).then((r) => {
+            if (r?.ok) App.toast(`☁️ 已完成 ${cnt} 筆歷年成績雲端同步！`, 'success');
+          });
+        }
       };
     }
 
@@ -7676,31 +7683,91 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         for (const h of targets) {
           h.eventName = trimmed;
           if (autoW800) h.isWarrior800 = true;
-          await C.TurDB.put('historyResults', h);
         }
+        await C.TurDB.bulkPut('historyResults', targets);
         await App.enqueueSync('batchImportHistory', { rows: targets });
         renderZone4(App);
         App.toast(`✅ 已將整場活動更名為「${trimmed}」（共更新 ${targets.length} 筆${autoW800 ? '，並自動標示本場為八百壯士' : ''}）`, 'success');
       };
     });
 
-    $$('[data-his-del-event-name]').forEach((b) => {
-      b.onclick = async () => {
-        const evDate = b.dataset.hisDelEventDate || '';
-        const evName = b.dataset.hisDelEventName || '';
-        const targets = App.State.historyResults.filter((h) => {
-          const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '');
-          return (h.eventName || '') === evName && (!evDate || evDate === '-' || dStr === evDate || (h.eventDate || '') === evDate);
-        });
-        if (!targets.length) return;
-        if (!confirm(`⚠️ 確定要「刪除整場」歷年活動成績嗎？\n\n活動：${evDate} ${evName}\n即將刪除：${targets.length} 筆紀錄（含本機與雲端同步刪除）`)) return;
-        const delIds = new Set(targets.map((x) => x.historyId));
-        App.State.historyResults = App.State.historyResults.filter((h) => !delIds.has(h.historyId));
-        await C.TurDB.clearAndFill('historyResults', App.State.historyResults);
-        await App.enqueueSync('deleteHistoryEvent', { eventDate: evDate === '-' ? '' : evDate, eventName: evName });
-        renderZone4(App);
-        App.toast(`🗑️ 已刪除整場歷年活動「${evName}」（共 ${targets.length} 筆）`, 'warn');
+    const runDeleteHistoryEvents = async (eventTargets) => {
+      const cleanTargets = (Array.isArray(eventTargets) ? eventTargets : [])
+        .map((t) => ({
+          eventDate: String(t.eventDate || '').trim() === '-' ? '' : String(t.eventDate || '').trim(),
+          eventName: String(t.eventName || '').trim()
+        }))
+        .filter((t) => t.eventName);
+      if (!cleanTargets.length) return;
+
+      const matchRow = (h) => {
+        const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '').trim();
+        const nm = String(h.eventName || '').trim();
+        return cleanTargets.some((t) => nm === t.eventName && (!t.eventDate || dStr === t.eventDate || String(h.eventDate || '').trim() === t.eventDate));
       };
+      const matchedRows = App.State.historyResults.filter(matchRow);
+      if (!matchedRows.length) return;
+
+      const previewNames = cleanTargets.slice(0, 5).map((t) => `• ${t.eventDate || '-'} ${t.eventName}`).join('\n')
+        + (cleanTargets.length > 5 ? `\n…等共 ${cleanTargets.length} 場` : '');
+      if (!confirm(`⚠️ 確定要刪除以下 ${cleanTargets.length} 場歷年活動成績嗎？\n\n${previewNames}\n\n共將刪除 ${matchedRows.length} 筆紀錄（本機與雲端一次合併同步刪除）`)) return;
+
+      const delIds = matchedRows.map((x) => x.historyId).filter(Boolean);
+      const delIdSet = new Set(delIds);
+      App.State.historyResults = App.State.historyResults.filter((h) => !delIdSet.has(h.historyId));
+      App.State._dataRev = (App.State._dataRev || 0) + 1;
+      await C.TurDB.bulkRemove('historyResults', delIds);
+
+      // 立即抵銷待同步佇列中同場尚未上傳之匯入／修改項目，避免先上傳再刪除浪費時間
+      if (App.compactHistoryQueueForDeletion) {
+        await App.compactHistoryQueueForDeletion(cleanTargets);
+      }
+      await App.enqueueSync('batchDeleteHistoryEvents', { events: cleanTargets }, false);
+      renderZone4(App);
+      App.toast(`🗑️ 本機已刪除 ${cleanTargets.length} 場（${matchedRows.length} 筆），正合併送出雲端刪除…`, 'warn');
+
+      if (App.State.syncMode === 'cloud' && C.isValidGasUrl(App.State.gasUrl) && navigator.onLine) {
+        const t0 = performance.now();
+        App.syncPushNow(true).then((r) => {
+          const sec = ((performance.now() - t0) / 1000).toFixed(1);
+          if (r?.ok) App.toast(`☁️ 雲端已完成 ${cleanTargets.length} 場批次刪除同步（${sec}s）！`, 'success');
+          else App.toast(`⚠️ 雲端批次刪除尚未完成：${r?.error || '請稍後點雙向同步'}`, 'error');
+        });
+      }
+    };
+
+    const syncBatchDelBtn = () => {
+      const chks = $$('[data-z4-ev-chk]:checked');
+      const btn = $('#btnZ4BatchDelEvents');
+      if (!btn) return;
+      btn.classList.toggle('hidden', chks.length === 0);
+      const totalRows = chks.reduce((s, el) => s + Number(el.dataset.evCnt || 0), 0);
+      btn.textContent = `🗑️ 批次刪除已選 (${chks.length} 場・${totalRows} 筆)`;
+    };
+    if ($('#z4EvSelectAll')) {
+      $('#z4EvSelectAll').onchange = (e) => {
+        $$('[data-z4-ev-chk]').forEach((cb) => { cb.checked = e.target.checked; });
+        syncBatchDelBtn();
+      };
+    }
+    $$('[data-z4-ev-chk]').forEach((cb) => {
+      cb.onchange = syncBatchDelBtn;
+    });
+    if ($('#btnZ4BatchDelEvents')) {
+      $('#btnZ4BatchDelEvents').onclick = () => {
+        const picked = $$('[data-z4-ev-chk]:checked').map((cb) => ({
+          eventDate: cb.dataset.evDate || '',
+          eventName: cb.dataset.evName || ''
+        }));
+        runDeleteHistoryEvents(picked);
+      };
+    }
+
+    $$('[data-his-del-event-name]').forEach((b) => {
+      b.onclick = () => runDeleteHistoryEvents([{
+        eventDate: b.dataset.hisDelEventDate || '',
+        eventName: b.dataset.hisDelEventName || ''
+      }]);
     });
   }
 
@@ -7791,6 +7858,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           <button type="button" id="btnZ5TestGas" class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black">💾 儲存並測試</button>
           <button type="button" id="btnZ5Pull" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🔄 立即雙向同步</button>
           <button type="button" id="btnZ5Push" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">☁️ 僅上傳佇列 (${App.State.syncQueue.length})</button>
+          ${App.State.syncQueue.length > 0 ? `<button type="button" id="btnZ5ClearQueue" class="px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700 font-bold" title="若舊同步項目卡住，可清空本機佇列後以雲端為準重新拉取">🧹 清空卡住佇列</button>` : ''}
         </div>
 
         <div class="pt-3 border-t space-y-2">
@@ -8025,6 +8093,16 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     };
     $('#btnZ5Pull').onclick = () => App.syncBidirectional(false);
     $('#btnZ5Push').onclick = () => App.syncPushNow(false);
+    if ($('#btnZ5ClearQueue')) {
+      $('#btnZ5ClearQueue').onclick = async () => {
+        const cnt = App.State.syncQueue.length;
+        if (!cnt) return;
+        if (!confirm(`確定清空本機待同步佇列（共 ${cnt} 筆）？\n\n清空後這些尚未上傳的暫存項目將不再送往雲端；若需還原雲端最新資料，請接著按「🔄 立即雙向同步」。`)) return;
+        if (App.clearSyncQueueLocal) await App.clearSyncQueueLocal();
+        renderZone5(App);
+        App.toast(`🧹 已清空 ${cnt} 筆待同步佇列，可按「🔄 立即雙向同步」以雲端為準同步`, 'info');
+      };
+    }
     if ($('#btnZ5UseCurUrl')) {
       $('#btnZ5UseCurUrl').onclick = () => {
         const u = `${window.location.origin}${String(window.location.pathname || '/').replace(/index\.html$/i, '')}`;

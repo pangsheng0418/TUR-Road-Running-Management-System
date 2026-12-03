@@ -276,6 +276,91 @@
     if (State.activeView === 'zone5') Z.renderZone5(AppBridge);
   }
 
+  function matchHistoryEventTarget(row, targets) {
+    if (!row || !Array.isArray(targets) || !targets.length) return false;
+    const rName = String(row.eventName || '').trim();
+    const rDate = C.normalizeExcelDate(row.eventDate) || String(row.eventDate || '').trim();
+    return targets.some((t) => {
+      const tName = String(t.eventName || '').trim();
+      const tDate = String(t.eventDate || '').trim();
+      if (!tName || rName !== tName) return false;
+      return !tDate || tDate === '-' || rDate === tDate || String(row.eventDate || '').trim() === tDate;
+    });
+  }
+
+  /**
+   * 佇列即時抵銷：刪除歷年場次時，先從待同步佇列剔除尚未上傳之同場匯入／修改項目，
+   * 避免「先浪費數十秒上傳、再送刪除」造成卡頓與未同步堆積。
+   */
+  async function compactHistoryQueueForDeletion(targetEvents = []) {
+    const targets = (Array.isArray(targetEvents) ? targetEvents : [])
+      .map((t) => ({
+        eventDate: String(t?.eventDate || '').trim() === '-' ? '' : String(t?.eventDate || '').trim(),
+        eventName: String(t?.eventName || '').trim()
+      }))
+      .filter((t) => t.eventName);
+    if (!targets.length || !State.syncQueue.length) return { removedItems: 0, prunedRows: 0 };
+
+    let removedItems = 0;
+    let prunedRows = 0;
+    const nextQueue = [];
+    const removeQids = [];
+    const updatedItems = [];
+
+    for (const q of State.syncQueue) {
+      if (q.action === 'saveHistory' && matchHistoryEventTarget(q.payload?.history, targets)) {
+        removeQids.push(q.qid);
+        removedItems++;
+        prunedRows++;
+        continue;
+      }
+      if (q.action === 'batchImportHistory' && Array.isArray(q.payload?.rows)) {
+        const before = q.payload.rows.length;
+        const kept = q.payload.rows.filter((r) => !matchHistoryEventTarget(r, targets));
+        const diff = before - kept.length;
+        if (diff > 0) {
+          prunedRows += diff;
+          if (kept.length === 0) {
+            removeQids.push(q.qid);
+            removedItems++;
+            continue;
+          }
+          const updated = { ...q, payload: { ...q.payload, rows: kept } };
+          updatedItems.push(updated);
+          nextQueue.push(updated);
+          continue;
+        }
+      }
+      nextQueue.push(q);
+    }
+
+    if (removeQids.length || updatedItems.length) {
+      State.syncQueue = nextQueue;
+      if (removeQids.length) await C.TurDB.bulkRemove('syncQueue', removeQids);
+      if (updatedItems.length) await C.TurDB.bulkPut('syncQueue', updatedItems);
+      updateQueueBadge();
+    }
+    return { removedItems, prunedRows };
+  }
+
+  async function clearSyncQueueLocal() {
+    const cnt = State.syncQueue.length;
+    State.syncQueue = [];
+    await C.TurDB.clear('syncQueue');
+    updateNetworkBadge();
+    return cnt;
+  }
+
+  function adoptHistoryVersionFromRes(res) {
+    if (!res || !res.ok || !res.historyVersion) return;
+    const prevVer = String(res.prevHistoryVersion || '');
+    const nextVer = String(res.historyVersion || '');
+    if (nextVer && State.historyVersion && prevVer && State.historyVersion === prevVer) {
+      State.historyVersion = nextVer;
+      try { localStorage.setItem('TUR_HISTORY_VER', nextVer); } catch (_) {}
+    }
+  }
+
   async function enqueueSync(action, payload, immediate = true) {
     const item = { qid: `Q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, action, payload, createdAt: Date.now() };
     State.syncQueue.push(item);
@@ -285,7 +370,7 @@
     // 📴 單機離線模式或無網路／無 GAS 時，只安全暫存於本機佇列，絕不自動上傳
     if (!isCloudSyncEnabled()) return;
 
-    // 賽道高頻刷卡採 12 秒背景批次合併上傳（不阻塞 <15ms 感應）；報名/對帳/設定則立即寫入雲端
+    // 賽道高頻刷卡採 12 秒背景批次合併上傳（不阻塞 <15ms 感應）
     if (action === 'addTimingLog' && !immediate) {
       if (!batchTimer) {
         batchTimer = setTimeout(() => {
@@ -293,9 +378,11 @@
           if (isCloudSyncEnabled()) syncPushNow(true);
         }, 12000);
       }
-    } else {
-      syncPushNow(true);
+      return;
     }
+    // 其他批次排入若指定 immediate = false，僅靜默入列，由呼叫端排完後統一呼叫一次 syncPushNow
+    if (!immediate) return;
+    syncPushNow(true);
   }
 
   function shouldShowSyncControls() {
@@ -385,11 +472,45 @@
 
     const runPush = async () => {
       const snap = [...State.syncQueue];
-      const logItems = [], logQids = [], partUpd = [], partQids = [], others = [];
+      const logItems = [], logQids = [];
+      const partUpd = [], partQids = [];
+      const hisDelMap = new Map(), hisDelQids = [];
+      const hisUpsertMap = new Map(), hisUpsertQids = [];
+      const others = [];
+
       for (const q of snap) {
-        if (q.action === 'addTimingLog') { logItems.push(q.payload); logQids.push(q.qid); }
-        else if (q.action === 'updateParticipant') { partUpd.push(q.payload); partQids.push(q.qid); }
-        else others.push(q);
+        if (q.action === 'addTimingLog') {
+          logItems.push(q.payload);
+          logQids.push(q.qid);
+        } else if (q.action === 'updateParticipant') {
+          partUpd.push(q.payload);
+          partQids.push(q.qid);
+        } else if (q.action === 'deleteHistoryEvent') {
+          const evDate = String(q.payload?.eventDate || '').trim();
+          const evName = String(q.payload?.eventName || '').trim();
+          if (evName) hisDelMap.set(`${evDate}::${evName}`, { eventDate: evDate, eventName: evName });
+          hisDelQids.push(q.qid);
+        } else if (q.action === 'batchDeleteHistoryEvents') {
+          const evs = Array.isArray(q.payload?.events) ? q.payload.events : [];
+          evs.forEach((ev) => {
+            const evDate = String(ev?.eventDate || '').trim();
+            const evName = String(ev?.eventName || '').trim();
+            if (evName) hisDelMap.set(`${evDate}::${evName}`, { eventDate: evDate, eventName: evName });
+          });
+          hisDelQids.push(q.qid);
+        } else if (q.action === 'saveHistory') {
+          const h = q.payload?.history;
+          if (h && h.historyId) hisUpsertMap.set(String(h.historyId), h);
+          hisUpsertQids.push(q.qid);
+        } else if (q.action === 'batchImportHistory') {
+          const rows = Array.isArray(q.payload?.rows) ? q.payload.rows : [];
+          rows.forEach((h) => {
+            if (h && h.historyId) hisUpsertMap.set(String(h.historyId), h);
+          });
+          hisUpsertQids.push(q.qid);
+        } else {
+          others.push(q);
+        }
       }
 
       let uploaded = 0;
@@ -416,11 +537,55 @@
             }
             throw new Error(errMsg);
           }
+          adoptHistoryVersionFromRes(res);
           await C.TurDB.remove('syncQueue', it.qid);
           State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
           uploaded++;
         }
-        // 2. 再批次更新選手狀態 / 配號 / 晶片
+
+        // 2. 合併執行多場歷年活動刪除（1 次 batchDeleteHistoryEvents 取代 N 次整表重寫；自動向下相容舊版 Code.gs）
+        if (hisDelQids.length) {
+          const delEvents = [...hisDelMap.values()];
+          if (delEvents.length) {
+            let res = await C.gasPost(State.gasUrl, { action: 'batchDeleteHistoryEvents', events: delEvents }, { timeoutMs: 60000 });
+            if (res && !res.ok && /Unknown POST action/i.test(String(res.error || ''))) {
+              // 雲端 Code.gs 尚未更新時自動降級逐場呼叫 deleteHistoryEvent
+              for (const ev of delEvents) {
+                const subRes = await C.gasPost(State.gasUrl, { action: 'deleteHistoryEvent', eventDate: ev.eventDate, eventName: ev.eventName }, { timeoutMs: 60000 });
+                if (!subRes || !subRes.ok) throw new Error((subRes && subRes.error) || `刪除歷年活動「${ev.eventName}」失敗`);
+                adoptHistoryVersionFromRes(subRes);
+              }
+            } else if (!res || !res.ok) {
+              throw new Error((res && res.error) || '批次刪除歷年活動失敗');
+            } else {
+              adoptHistoryVersionFromRes(res);
+            }
+          }
+          const delQidSet = new Set(hisDelQids);
+          await C.TurDB.bulkRemove('syncQueue', hisDelQids);
+          State.syncQueue = State.syncQueue.filter((x) => !delQidSet.has(x.qid));
+          uploaded += delEvents.length || hisDelQids.length;
+          updateQueueBadge();
+        }
+
+        // 3. 合併執行歷年成績匯入與單筆標示（依 historyId 去重後每 1,200 筆一批，搭配後端 Fast-Append 秒級寫入）
+        if (hisUpsertQids.length) {
+          const mergedRows = [...hisUpsertMap.values()];
+          const HIS_CHUNK = 1200;
+          for (let i = 0; i < mergedRows.length; i += HIS_CHUNK) {
+            const chunk = mergedRows.slice(i, i + HIS_CHUNK);
+            const res = await C.gasPost(State.gasUrl, { action: 'batchImportHistory', rows: chunk }, { timeoutMs: 60000 });
+            if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳歷年成績失敗');
+            adoptHistoryVersionFromRes(res);
+          }
+          const upQidSet = new Set(hisUpsertQids);
+          await C.TurDB.bulkRemove('syncQueue', hisUpsertQids);
+          State.syncQueue = State.syncQueue.filter((x) => !upQidSet.has(x.qid));
+          uploaded += mergedRows.length || hisUpsertQids.length;
+          updateQueueBadge();
+        }
+
+        // 4. 批次更新選手狀態 / 配號 / 晶片
         if (partUpd.length) {
           const res = await C.gasPost(State.gasUrl, { action: 'batchUpdateParticipants', updates: partUpd, sendMail: true, siteUrl: pubSiteUrl });
           if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
@@ -429,7 +594,7 @@
           State.syncQueue = State.syncQueue.filter((x) => !partIdSet.has(x.qid));
           uploaded += partUpd.length;
         }
-        // 3. 最後批次寫入高頻感應紀錄（伺服器端自動依 logId 去重）
+        // 5. 最後批次寫入高頻感應紀錄（伺服器端自動依 logId 去重）
         if (logItems.length) {
           const res = await C.gasPost(State.gasUrl, { action: 'batchUploadLogs', timingLogs: logItems });
           if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳感應紀錄失敗');
@@ -449,7 +614,7 @@
         syncPromise = null;
         if (syncAgainAfter && State.syncQueue.length > 0 && isCloudSyncEnabled()) {
           syncAgainAfter = false;
-          setTimeout(() => syncPushNow(true), 600);
+          setTimeout(() => syncPushNow(true), 300);
         }
       }
       return lastError ? { ok: false, error: lastError, uploaded } : { ok: true, uploaded };
@@ -8055,7 +8220,8 @@
   }
 
   const AppBridge = {
-    State, toast, enqueueSync, syncPushNow, syncPullFromGas, syncBidirectional,
+    State, toast, enqueueSync, compactHistoryQueueForDeletion, clearSyncQueueLocal,
+    syncPushNow, syncPullFromGas, syncBidirectional,
     syncPullOnlyFromCloud, syncForcePushAllToCloud, setSyncMode, buildConfigJsContent,
     updateNetworkBadge, autoAssignBibsForEvent, reassignAllBibsForEvent, confirmFinalBibsForEvent, unlockBibConfirmation,
     rebuildIndices, renderAll, switchView, openLoginModal, saveNavState, isActiveDuplicateIdCard,

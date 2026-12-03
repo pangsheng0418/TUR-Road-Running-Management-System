@@ -806,6 +806,8 @@ function doPost(e) {
         result = handleUpsertRow('HistoryResults', 'historyId', payload.history); break;
       case 'deleteHistoryEvent':
         result = handleDeleteHistoryEvent(payload); break;
+      case 'batchDeleteHistoryEvents':
+        result = handleBatchDeleteHistoryEvents(payload); break;
       case 'adminBatchUpdateSheet':
         result = handleAdminBatchUpdateSheet(payload); break;
       case 'clearTestSuiteData':
@@ -821,11 +823,15 @@ function doPost(e) {
         action === 'batchImportHistory' ||
         action === 'saveHistory' ||
         action === 'deleteHistoryEvent' ||
+        action === 'batchDeleteHistoryEvents' ||
         action === 'clearTestSuiteData' ||
         action === 'resetCleanPlatform' ||
         (action === 'adminBatchUpdateSheet' && String(payload.sheetName || '').trim() === 'HistoryResults')
       ) {
-        bumpHistoryVersion();
+        const prevHisVer = getHistoryVersion();
+        const nextHisVer = bumpHistoryVersion();
+        result.prevHistoryVersion = prevHisVer;
+        result.historyVersion = nextHisVer;
       }
     }
     return jsonResponse(result);
@@ -3234,36 +3240,126 @@ function handleSaveGlobalConfig(payload) {
 
 function handleBatchImportHistory(payload) {
   const rows = Array.isArray(payload.rows) ? payload.rows : [];
-  if (!rows.length) return { ok: true, imported: 0 };
-  return handleAdminBatchUpdateSheet({ sheetName: 'HistoryResults', rows: rows, mode: 'upsert' });
+  if (!rows.length) return { ok: true, imported: 0, mode: 'noop' };
+
+  const sheet = ensureSheet('HistoryResults');
+  const lastRow = sheet.getLastRow();
+  const lastCol = Math.max(sheet.getLastColumn(), SHEET_SCHEMAS.HistoryResults.length);
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h || '').trim(); });
+  const keyIdx = headers.indexOf('historyId');
+
+  // 先將本批資料依 historyId 去重（保留最後一筆）
+  const dedupMap = {};
+  const dedupOrder = [];
+  rows.forEach(function (item) {
+    if (!item || typeof item !== 'object') return;
+    const k = String(item.historyId || '').trim();
+    if (!k) return;
+    if (!dedupMap[k]) dedupOrder.push(k);
+    dedupMap[k] = item;
+  });
+  const dedupRows = dedupOrder.map(function (k) { return dedupMap[k]; });
+  if (!dedupRows.length) return { ok: true, imported: 0, mode: 'noop' };
+
+  // 快速檢查是否全為全新 historyId：僅讀取第 1 欄（keyIdx），免讀整表 6000+ 列
+  let hasOverlap = false;
+  if (lastRow > 1 && keyIdx >= 0) {
+    const existingKeys = sheet.getRange(2, keyIdx + 1, lastRow - 1, 1).getValues();
+    const keySet = {};
+    for (let i = 0; i < existingKeys.length; i++) {
+      const ek = String(existingKeys[i][0] || '').trim();
+      if (ek) keySet[ek] = true;
+    }
+    for (let j = 0; j < dedupOrder.length; j++) {
+      if (keySet[dedupOrder[j]]) {
+        hasOverlap = true;
+        break;
+      }
+    }
+  }
+
+  // Fast-Append：全為新匯入紀錄時，直接尾端追加（零重寫舊列，提速 10 倍以上）
+  if (!hasOverlap) {
+    const matrix = dedupRows.map(function (item) {
+      return headers.map(function (col) { return formatWriteCell(col, item[col]); });
+    });
+    sheet.getRange(lastRow + 1, 1, matrix.length, headers.length).setValues(matrix);
+    return { ok: true, sheetName: 'HistoryResults', mode: 'fast_append', imported: matrix.length, updatedRows: Math.max(0, lastRow - 1) + matrix.length };
+  }
+
+  // 含既有紀錄修改（例如改名／標示八百壯士）時走單次 Upsert 寫回
+  return handleAdminBatchUpdateSheet({ sheetName: 'HistoryResults', rows: dedupRows, mode: 'upsert' });
 }
 
 function handleDeleteHistoryEvent(payload) {
-  const targetDate = String(payload.eventDate || '').trim();
-  const targetName = String(payload.eventName || '').trim();
-  if (!targetName) return { ok: false, error: '缺少欲刪除之歷年活動名稱' };
+  return handleBatchDeleteHistoryEvents({
+    events: [{
+      eventDate: String(payload.eventDate || '').trim(),
+      eventName: String(payload.eventName || '').trim()
+    }]
+  });
+}
+
+function handleBatchDeleteHistoryEvents(payload) {
+  const rawEvents = Array.isArray(payload.events) ? payload.events : [];
+  const targets = rawEvents
+    .map(function (it) {
+      return {
+        targetDate: String((it && it.eventDate) || '').trim(),
+        targetName: String((it && it.eventName) || '').trim()
+      };
+    })
+    .filter(function (it) { return Boolean(it.targetName); });
+
+  if (!targets.length) return { ok: false, error: '缺少欲刪除之歷年活動名稱' };
+
   const sheet = ensureSheet('HistoryResults');
   const lastRow = sheet.getLastRow();
-  if (lastRow <= 1) return { ok: true, deleted: 0 };
+  if (lastRow <= 1) return { ok: true, deleted: 0, remaining: 0, eventCount: targets.length };
+
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h || '').trim(); });
   const dateIdx = headers.indexOf('eventDate');
   const nameIdx = headers.indexOf('eventName');
   const vals = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+
+  // 以活動名稱建快速索引，O(1) 比對多場刪除條件
+  const targetByName = {};
+  targets.forEach(function (t) {
+    if (!targetByName[t.targetName]) targetByName[t.targetName] = [];
+    targetByName[t.targetName].push(t.targetDate);
+  });
+
   const kept = [];
   let deleted = 0;
-  vals.forEach(function (row) {
-    const rDate = dateIdx >= 0 ? formatDateValue(row[dateIdx], false) : '';
+  for (let i = 0; i < vals.length; i++) {
+    const row = vals[i];
     const rName = nameIdx >= 0 ? String(row[nameIdx] || '').trim() : '';
-    const matchName = rName === targetName;
-    const matchDate = !targetDate || rDate === targetDate;
-    if (matchName && matchDate) deleted++;
+    const dateConds = targetByName[rName];
+    let hit = false;
+    if (dateConds) {
+      const rDate = dateIdx >= 0 ? formatDateValue(row[dateIdx], false) : '';
+      for (let j = 0; j < dateConds.length; j++) {
+        if (!dateConds[j] || rDate === dateConds[j]) {
+          hit = true;
+          break;
+        }
+      }
+    }
+    if (hit) deleted++;
     else kept.push(row);
-  });
-  sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
-  if (kept.length > 0) {
-    sheet.getRange(2, 1, kept.length, headers.length).setValues(kept);
   }
-  return { ok: true, deleted: deleted, remaining: kept.length };
+
+  if (deleted > 0) {
+    if (kept.length > 0) {
+      sheet.getRange(2, 1, kept.length, headers.length).setValues(kept);
+    }
+    const tailStart = 2 + kept.length;
+    const tailCount = (lastRow - 1) - kept.length;
+    if (tailCount > 0) {
+      sheet.getRange(tailStart, 1, tailCount, headers.length).clearContent();
+    }
+  }
+  return { ok: true, deleted: deleted, remaining: kept.length, eventCount: targets.length };
 }
 
 function handleAdminBatchUpdateSheet(payload) {
