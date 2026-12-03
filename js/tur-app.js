@@ -1116,14 +1116,63 @@
           </div>
 
           ${activeNews.length ? `
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs sm:text-sm border-collapse">
-                <thead class="bg-slate-50 border-b border-slate-200 text-[11px] sm:text-xs text-slate-600">
+            <!-- 手機版：寬敞條列卡片（項目＋日期＋承辦人置頂同列，主旨獨佔整行限 2 行，點擊展開完整內文與連結） -->
+            <div class="sm:hidden divide-y divide-slate-100">
+              ${activeNews.map((item, idx) => {
+                const isExpanded = State.portalNewsExpandedId === item.newsId;
+                const safeLink = C.sanitizeSafeUrl(item.linkUrl);
+                const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
+                const hasInlineLink = Boolean(safeLink || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
+                const pubName = item.publisherName || item.publisherUsername || '-';
+                const pubDate = String(item.publishDate || '').slice(0, 10);
+                return `
+                  <div class="${isExpanded ? 'bg-sky-50/70' : 'bg-white'}">
+                    <div data-news-toggle="${C.escapeHtml(item.newsId)}" class="px-3.5 py-2.5 cursor-pointer active:bg-sky-50 transition space-y-1.5">
+                      <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-black mono shrink-0">#${idx + 1}</span>
+                          <span class="mono font-semibold text-slate-600 shrink-0">${C.escapeHtml(pubDate)}</span>
+                          <span class="text-slate-300 shrink-0">·</span>
+                          <span class="font-semibold text-slate-600 truncate">${C.escapeHtml(pubName)}</span>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          ${hasInlineLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold">🔗</span>' : ''}
+                          <span class="text-sky-600 font-black text-xs">${isExpanded ? '▾' : '▸'}</span>
+                        </div>
+                      </div>
+                      <div class="text-[13px] font-bold text-slate-900 leading-snug ${isExpanded ? 'break-words' : 'line-clamp-2'}">
+                        ${C.escapeHtml(item.title || '')}
+                      </div>
+                    </div>
+                    ${isExpanded ? `
+                      <div class="px-3.5 pb-3 pt-2 border-t border-sky-100 bg-slate-50/90 space-y-2.5">
+                        ${String(item.contentHtml || '').trim()
+                          ? `<div class="brochure-rich text-xs text-slate-800 leading-relaxed break-words">${C.renderBrochureHtml(item.contentHtml)}</div>`
+                          : (!hasBody ? '<div class="text-xs text-slate-500">（無附加詳細說明）</div>' : '')}
+                        ${safeLink ? `
+                          <div class="pt-0.5">
+                            <a href="${C.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm transition">
+                              🔗 ${C.escapeHtml(item.linkLabel || '前往相關連結')}
+                            </a>
+                          </div>` : ''}
+                        <div class="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500">
+                          <span>承辦：<b class="text-slate-700">${C.escapeHtml(pubName)}</b></span>
+                          <span class="mono">期限：${C.escapeHtml(pubDate)} ～ ${C.escapeHtml(String(item.expireDate || '').slice(0, 10))}</span>
+                        </div>
+                      </div>` : ''}
+                  </div>`;
+              }).join('')}
+            </div>
+
+            <!-- 桌機／平板版：標準四欄條列（項目｜日期｜主旨｜發布承辦人），主旨收合時限 2 行保持版面精煉 -->
+            <div class="hidden sm:block overflow-x-auto">
+              <table class="w-full text-left text-sm border-collapse">
+                <thead class="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
                   <tr>
                     <th class="py-2 px-3 w-14 text-center font-black whitespace-nowrap">項目</th>
                     <th class="py-2 px-3 w-28 font-black whitespace-nowrap">日期</th>
                     <th class="py-2 px-3 font-black">主旨（點擊展開內容）</th>
-                    <th class="py-2 px-3 w-32 sm:w-36 font-black whitespace-nowrap">發布承辦人</th>
+                    <th class="py-2 px-3 w-36 font-black whitespace-nowrap">發布承辦人</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -1136,10 +1185,10 @@
                       <tr data-news-toggle="${C.escapeHtml(item.newsId)}" class="hover:bg-sky-50/70 cursor-pointer transition ${isExpanded ? 'bg-sky-50/80' : ''}">
                         <td class="py-2.5 px-3 text-center font-black mono text-slate-500">${idx + 1}</td>
                         <td class="py-2.5 px-3 mono text-slate-600 whitespace-nowrap">${C.escapeHtml(String(item.publishDate || '').slice(0, 10))}</td>
-                        <td class="py-2.5 px-3">
-                          <div class="flex items-center gap-1.5 font-bold text-slate-900">
-                            <span class="text-sky-600 text-[11px] shrink-0">${isExpanded ? '▾' : '▸'}</span>
-                            <span class="break-words">${C.escapeHtml(item.title || '')}</span>
+                        <td class="py-2.5 px-3 max-w-md">
+                          <div class="flex items-start gap-1.5 font-bold text-slate-900">
+                            <span class="text-sky-600 text-[11px] shrink-0 mt-0.5">${isExpanded ? '▾' : '▸'}</span>
+                            <span class="${isExpanded ? 'break-words' : 'line-clamp-2'}">${C.escapeHtml(item.title || '')}</span>
                             ${hasInlineLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold shrink-0">🔗 含連結</span>' : ''}
                           </div>
                         </td>
@@ -1150,7 +1199,7 @@
                           <td colspan="4" class="px-4 py-3.5 border-t border-sky-100">
                             <div class="space-y-2.5">
                               ${String(item.contentHtml || '').trim()
-                                ? `<div class="brochure-rich text-xs sm:text-sm text-slate-800 leading-relaxed">${C.renderBrochureHtml(item.contentHtml)}</div>`
+                                ? `<div class="brochure-rich text-sm text-slate-800 leading-relaxed">${C.renderBrochureHtml(item.contentHtml)}</div>`
                                 : (!hasBody ? '<div class="text-xs text-slate-500">（無附加詳細說明）</div>' : '')}
                               ${safeLink ? `
                                 <div class="pt-1">

@@ -7959,7 +7959,39 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             </div>
           </div>
 
-          <div class="overflow-x-auto border rounded-xl">
+          <!-- 手機版明細卡片（避免 7 欄表格壓縮主旨過窄變超長） -->
+          <div class="sm:hidden border rounded-xl divide-y bg-white">
+            ${sortedRows.length ? sortedRows.map((item, idx) => {
+              const st = C.getAnnouncementStatus(item, todayStr);
+              const hasLink = Boolean(C.sanitizeSafeUrl(item.linkUrl) || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
+              return `
+                <div class="p-3 space-y-2 ${st === 'expired' ? 'opacity-75 bg-slate-50/70' : ''}">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-black mono text-[11px]">#${idx + 1}</span>
+                      ${statusBadgeHtml(st)}
+                      ${hasLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold">🔗</span>' : ''}
+                    </div>
+                    <span class="text-[11px] font-semibold text-slate-600 truncate">${C.escapeHtml(item.publisherName || item.publisherUsername || '-')}</span>
+                  </div>
+                  <div class="text-[13px] font-bold text-slate-900 leading-snug line-clamp-2">${C.escapeHtml(item.title || '')}</div>
+                  <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                    <span class="mono text-[11px] ${st === 'expired' ? 'text-rose-600 font-bold' : 'text-slate-500'}">
+                      ${C.escapeHtml(String(item.publishDate || '').slice(0, 10))} ～ ${C.escapeHtml(String(item.expireDate || '').slice(0, 10))}
+                    </span>
+                    <div class="inline-flex items-center gap-1.5 shrink-0">
+                      <button type="button" data-zn-edit="${C.escapeHtml(item.newsId)}" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-[11px]">✏️ 編輯</button>
+                      <button type="button" data-zn-del="${C.escapeHtml(item.newsId)}" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-[11px]">🗑️ 刪除</button>
+                    </div>
+                  </div>
+                </div>`;
+            }).join('') : `
+              <div class="p-6 text-center text-slate-400">尚無符合條件之最新消息，請使用上方表單發布。</div>
+            `}
+          </div>
+
+          <!-- 桌機／平板版明細表 -->
+          <div class="hidden sm:block overflow-x-auto border rounded-xl">
             <table class="w-full text-left border-collapse">
               <thead class="bg-slate-900 text-white text-[11px]">
                 <tr>
@@ -7967,7 +7999,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                   <th class="p-2 w-24 whitespace-nowrap">發布日期</th>
                   <th class="p-2 w-24 whitespace-nowrap">顯示期限</th>
                   <th class="p-2 w-24 whitespace-nowrap">狀態</th>
-                  <th class="p-2">主旨</th>
+                  <th class="p-2 min-w-[200px]">主旨</th>
                   <th class="p-2 w-28 whitespace-nowrap">發布承辦人</th>
                   <th class="p-2 w-32 text-center whitespace-nowrap">操作</th>
                 </tr>
@@ -7982,8 +8014,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                       <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(String(item.publishDate || '').slice(0, 10))}</td>
                       <td class="p-2 mono whitespace-nowrap ${st === 'expired' ? 'text-rose-600 font-bold' : 'text-slate-700'}">${C.escapeHtml(String(item.expireDate || '').slice(0, 10))}</td>
                       <td class="p-2">${statusBadgeHtml(st)}</td>
-                      <td class="p-2">
-                        <div class="font-bold text-slate-900">${C.escapeHtml(item.title || '')} ${hasLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px]">🔗</span>' : ''}</div>
+                      <td class="p-2 max-w-[360px]">
+                        <div class="font-bold text-slate-900 line-clamp-2">${C.escapeHtml(item.title || '')} ${hasLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px]">🔗</span>' : ''}</div>
                       </td>
                       <td class="p-2 font-semibold text-slate-700 whitespace-nowrap">${C.escapeHtml(item.publisherName || item.publisherUsername || '-')}</td>
                       <td class="p-2 text-center whitespace-nowrap">
