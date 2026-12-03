@@ -2452,9 +2452,9 @@
       setMemberLockState('reg', false);
       if (State.collabCtx && State.collabCtx.mode === 'leader_add') {
         clearRegFormInputsForNextMember();
-        syncGroupRoleUI();
-        validateRegForm();
       }
+      syncGroupRoleUI();
+      validateRegForm();
     }
   }
 
@@ -3195,7 +3195,7 @@
         if (method === 'GET') {
           return await C.gasGet(State.gasUrl, { action, ...params });
         }
-        return await C.gasPost(State.gasUrl, { action, ...params, siteUrl: getPublicSiteUrlForEmail() });
+        return await C.gasPost(State.gasUrl, { action, ...params, siteUrl: getPublicSiteUrl() });
       } catch (err) {
         return { ok: false, error: `雲端連線失敗：${err.message || err}` };
       }
@@ -3580,9 +3580,12 @@
         ? '<span class="px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 font-black">✅ 已由團長完成正式報名</span>'
         : '<span class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 font-black">⚪ 已取消草稿</span>');
 
-    // 各組目前剩餘名額即時提示
+    // 各組目前剩餘名額即時提示（單次 O(N) 掃描取代多層 filter）
+    const activeEvParts = State.participants.filter((p) => p.eventId === draftMeta.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED');
+    const usedByCatMap = new Map();
+    activeEvParts.forEach((p) => usedByCatMap.set(p.catId, (usedByCatMap.get(p.catId) || 0) + 1));
     const quotaChips = evCats.map((c) => {
-      const used = State.participants.filter((p) => p.eventId === draftMeta.eventId && p.catId === c.catId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+      const used = usedByCatMap.get(c.catId) || 0;
       const rem = Number(c.quota) > 0 ? Math.max(0, Number(c.quota) - used) : 9999;
       return `<span class="px-2 py-0.5 rounded-full border ${rem <= 5 ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-slate-50 border-slate-200 text-slate-700'} font-bold">${C.escapeHtml(c.name)}：剩 ${Number(c.quota) > 0 ? `${rem}/${c.quota}` : '不限'}</span>`;
     }).join('');
@@ -3596,10 +3599,10 @@
       const isManual = payMode === 'MANUAL_ATM';
       const canSubmit = isOpen && evWin.open && members.length >= 2 && members.length <= 50;
 
-      // 檢查各組是否超過目前剩餘名額
+      // 檢查各組是否超過目前剩餘名額（複用 O(N) 預計算 Map）
       const quotaWarnings = [];
       if (isOpen && ev) {
-        const activeEvCnt = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+        const activeEvCnt = activeEvParts.length;
         if (Number(ev.maxQuota || 0) > 0 && activeEvCnt + members.length > Number(ev.maxQuota)) {
           quotaWarnings.push(`活動總名額不足（剩 ${Math.max(0, Number(ev.maxQuota) - activeEvCnt)} 人，本團 ${members.length} 人）`);
         }
@@ -3608,7 +3611,7 @@
         Object.entries(needByCat).forEach(([cid, need]) => {
           const cObj = evCats.find((c) => c.catId === cid);
           if (cObj && Number(cObj.quota || 0) > 0) {
-            const usedC = State.participants.filter((p) => p.eventId === ev.eventId && p.catId === cid && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+            const usedC = usedByCatMap.get(cid) || 0;
             const rem = Math.max(0, Number(cObj.quota) - usedC);
             if (need > rem) quotaWarnings.push(`「${cObj.name}」剩餘名額 ${rem} 人，但本團選填 ${need} 人`);
           }

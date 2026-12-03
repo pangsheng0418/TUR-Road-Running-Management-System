@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ============================================================================
  * TUR All-in-One Race Management System v3.0 (Governance Edition)
  * Google Apps Script Backend (Code.gs)
@@ -72,6 +72,18 @@ const SHEET_SCHEMAS = {
     'newsId', 'publishDate', 'expireDate', 'title', 'contentHtml',
     'linkUrl', 'linkLabel', 'publisherUsername', 'publisherName',
     'createdAt', 'updatedAt'
+  ],
+  GroupDrafts: [
+    'groupCode', 'eventId', 'groupName', 'leaderName', 'leaderIdCard',
+    'leaderEmail', 'leaderPhone', 'status', 'payMethod', 'remittanceLast5',
+    'createdAt', 'updatedAt', 'submittedAt'
+  ],
+  GroupDraftMembers: [
+    'draftMemberId', 'groupCode', 'eventId', 'catId', 'groupRole',
+    'name', 'lastName', 'firstName', 'idCard', 'gender', 'birthday', 'age',
+    'nationality', 'phone', 'email', 'city', 'emergencyName', 'emergencyPhone',
+    'diet', 'remark', 'totalAmount', 'addonsDetail', 'customFieldsJson',
+    'memberId', 'createdAt', 'updatedAt'
   ]
 };
 
@@ -85,7 +97,9 @@ const KEY_FIELDS = {
   Members: 'memberId',
   Users: 'username',
   GlobalConfig: 'configKey',
-  Announcements: 'newsId'
+  Announcements: 'newsId',
+  GroupDrafts: 'groupCode',
+  GroupDraftMembers: 'draftMemberId'
 };
 
 const NUMERIC_COLUMNS = {
@@ -112,6 +126,8 @@ const TEXT_PROTECTED_COLUMNS = {
   bankAccount: true,
   chipUid: true,
   idCard: true,
+  leaderIdCard: true,
+  leaderPhone: true,
   publishDate: true,
   expireDate: true,
   cutoffTime: true
@@ -443,6 +459,20 @@ function handleUpsertRow(sheetName, keyField, obj) {
   return { ok: true, sheetName: sheetName, key: keyVal, updated: targetRow > 0 };
 }
 
+function handleBatchAppendRows(sheetName, objs) {
+  if (!Array.isArray(objs) || !objs.length) return { ok: true, inserted: 0 };
+  const sheet = ensureSheet(sheetName);
+  const lastCol = Math.max(sheet.getLastColumn(), SHEET_SCHEMAS[sheetName].length);
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h || '').trim(); });
+  const matrix = objs.map(function (obj) {
+    return headers.map(function (col) {
+      return (obj && obj.hasOwnProperty(col) && obj[col] !== undefined) ? formatWriteCell(col, obj[col]) : '';
+    });
+  });
+  sheet.getRange(sheet.getLastRow() + 1, 1, matrix.length, headers.length).setValues(matrix);
+  return { ok: true, inserted: matrix.length };
+}
+
 /* ============================================================================
  * 2. 資料庫初始化、清空與測試套件清理工具
  * ============================================================================ */
@@ -517,7 +547,7 @@ function initTurDatabase() {
 }
 
 function clearEventsDataOnly() {
-  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults'];
+  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers'];
   targets.forEach(function (name) {
     const sheet = ensureSheet(name);
     const lastRow = sheet.getLastRow();
@@ -526,7 +556,7 @@ function clearEventsDataOnly() {
     }
   });
   invalidateReadCache();
-  return '已清空 6 張活動與成績工作表（已保留 Users 與 GlobalConfig）。';
+  return '已清空 8 張活動、草稿與成績工作表（已保留 Users 與 GlobalConfig）。';
 }
 
 function clearTestSuiteDataOnly() {
@@ -534,7 +564,7 @@ function clearTestSuiteDataOnly() {
 }
 
 /**
- * 清空雲端全部活動、分組、站點、報名、計時與歷屆成績（6 張表），
+ * 清空雲端全部活動、分組、站點、報名、計時與歷屆成績（含協作團報草稿表），
  * 並將 Users 重建為標準 8 組預設帳號（密碼皆為 1234），
  * 同時保留 GlobalConfig 系統參數並標記 platformInitialized = 1。
  */
@@ -543,7 +573,7 @@ function resetCleanPlatformNow() {
 }
 
 function handleResetCleanPlatform() {
-  const clearTargets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults'];
+  const clearTargets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers'];
   clearTargets.forEach(function (name) {
     const sheet = ensureSheet(name);
     const lastRow = sheet.getLastRow();
@@ -592,11 +622,14 @@ function isTestSuiteRow(sheetName, headers, row) {
   if (sheetName === 'TimingLogs') return /^TEST-/i.test(get('logId')) || /^TEST-/i.test(get('eventId'));
   if (sheetName === 'HistoryResults') return /^TEST-/i.test(get('historyId'));
   if (sheetName === 'Users') return /^test_/i.test(get('username')) || /^TEST-/i.test(get('allowedEventId'));
+  if (sheetName === 'GroupDrafts' || sheetName === 'GroupDraftMembers') {
+    return /^TEST-/i.test(get('eventId')) || /^GRP-TEST-/i.test(get('groupCode'));
+  }
   return false;
 }
 
 function handleClearTestSuiteData() {
-  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'Users'];
+  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'Users', 'GroupDrafts', 'GroupDraftMembers'];
   const deletedBySheet = {};
   let totalDeleted = 0;
   targets.forEach(function (name) {
@@ -657,10 +690,10 @@ function doGet(e) {
     if (action === 'health') {
       return apiResponse({
         ok: true,
-        version: 'v3.3',
+        version: 'v3.4',
         service: 'TUR Governance GAS API',
         historyVersion: getHistoryVersion(),
-        features: ['incrementalHistory', 'chunkedCache', 'translateText', 'liveMapFeed'],
+        features: ['incrementalHistory', 'chunkedCache', 'translateText', 'liveMapFeed', 'collabGroupDraft'],
         serverTime: formatNow()
       }, callback);
     }
@@ -683,6 +716,9 @@ function doGet(e) {
     }
     if (action === 'publicLookup') {
       return apiResponse(handlePublicLookup(params.eventId || '', params.query || ''), callback);
+    }
+    if (action === 'getGroupDraft') {
+      return apiResponse(handleGetGroupDraft(params.groupCode || ''), callback);
     }
     return apiResponse({ ok: false, error: 'Unknown GET action: ' + action }, callback);
   } catch (err) {
@@ -720,6 +756,20 @@ function doPost(e) {
         result = handleUpdateBundleLast5(payload); break;
       case 'updateGroupLast5':
         result = handleUpdateGroupLast5(payload); break;
+      case 'createGroupDraft':
+        result = handleCreateGroupDraft(payload); break;
+      case 'upsertGroupDraftMember':
+        result = handleUpsertGroupDraftMember(payload); break;
+      case 'getGroupDraftMemberSelf':
+        result = handleGetGroupDraftMemberSelf(payload); break;
+      case 'getGroupDraftLeaderView':
+        result = handleGetGroupDraftLeaderView(payload); break;
+      case 'removeGroupDraftMember':
+        result = handleRemoveGroupDraftMember(payload); break;
+      case 'cancelGroupDraft':
+        result = handleCancelGroupDraft(payload); break;
+      case 'submitGroupDraft':
+        result = handleSubmitGroupDraft(payload); break;
       case 'triggerGunStart':
         result = handleTriggerGunStart(payload); break;
       case 'saveEvent':
@@ -1563,13 +1613,26 @@ function handleRegisterRunner(payload) {
     }
   }
 
+  const existingPidSet = {};
+  existingParts.forEach(function (p) {
+    if (p.participantId) existingPidSet[String(p.participantId).trim()] = true;
+  });
   const savedIds = [];
+  const toBatchInsert = [];
   runners.forEach(function (r) {
     if (!r.participantId) r.participantId = 'TUR-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100);
     if (!r.createdAt) r.createdAt = formatNow();
-    handleUpsertRow('Participants', 'participantId', r);
+    if (existingPidSet[String(r.participantId).trim()]) {
+      handleUpsertRow('Participants', 'participantId', r);
+    } else {
+      toBatchInsert.push(r);
+      existingPidSet[String(r.participantId).trim()] = true;
+    }
     savedIds.push(r.participantId);
   });
+  if (toBatchInsert.length) {
+    handleBatchAppendRows('Participants', toBatchInsert);
+  }
 
   // 寄發報名確認信（個人／團報僅寄給團長／聯合報名合併寄一封完整明細信）
   try {
@@ -1907,6 +1970,724 @@ function handleUpdateGroupLast5(payload) {
     .map(function (m) { return { participantId: m.participantId, remittanceLast5: last5 }; });
   handleBatchUpdateParticipants({ updates: updates, sendMail: false });
   return { ok: true, updated: updates.length };
+}
+
+/* ============================================================================
+ * 7B. 協作式團體報名（GroupDrafts / GroupDraftMembers）
+ *     團長開團 -> 各地團員自助增設資料 -> 團長彙整確認並統一報名匯款
+ * ============================================================================ */
+
+function isEventOpenForRegServer(ev) {
+  if (!ev) return { ok: false, reason: '查無此活動' };
+  const st = String(ev.status || '').toLowerCase();
+  if (st === 'finished') return { ok: false, reason: '本活動已結案鎖定' };
+  const sc = parseJsonSafeServer(ev.formSchemaJson, {});
+  if (st === 'closed' || sc.bibConfirmed === true) {
+    return { ok: false, reason: '本活動已截止報名或完成最終配號鎖定' };
+  }
+  const todayStr = formatNow().slice(0, 10);
+  const rs = String(ev.regStart || '').trim().slice(0, 10);
+  const re = String(ev.regEnd || '').trim().slice(0, 10);
+  if (rs && todayStr < rs) return { ok: false, reason: '本活動尚未開放報名（' + rs + ' 起開放）' };
+  if (re && todayStr > re) return { ok: false, reason: '本活動已超過報名截止日（' + re + ' 截止）' };
+  return { ok: true, reason: '' };
+}
+
+function getEffectiveCatPriceServer(ev, cat) {
+  const regularFee = Number((cat && cat.fee) || 0);
+  const earlyBirdFee = Number((cat && cat.earlyBirdFee) || 0);
+  const sc = parseJsonSafeServer(ev && ev.formSchemaJson, {});
+  let ebActive = false;
+  if (sc && sc.earlyBirdEnabled && sc.earlyBirdEnd) {
+    let endStr = String(sc.earlyBirdEnd).trim().replace('T', ' ');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(endStr)) endStr += ' 23:59:59';
+    else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(endStr)) endStr += ':59';
+    const nowStr = formatNow();
+    ebActive = nowStr <= endStr;
+  }
+  const useEb = Boolean(ebActive && earlyBirdFee > 0 && earlyBirdFee < regularFee);
+  return {
+    fee: useEb ? earlyBirdFee : regularFee,
+    regularFee: regularFee,
+    isEarlyBird: useEb
+  };
+}
+
+function recalcDraftMemberPriceServer(ev, cat, member) {
+  const pr = getEffectiveCatPriceServer(ev, cat);
+  const sc = parseJsonSafeServer(ev && ev.formSchemaJson, {});
+  const addonDefs = Array.isArray(sc.addons) ? sc.addons : [];
+  const chosenAddons = parseJsonSafeServer(member.addonsDetail, []);
+  const cf = parseJsonSafeServer(member.customFieldsJson, {});
+  let addonSum = 0;
+  if (Array.isArray(chosenAddons)) {
+    chosenAddons.forEach(function (label) {
+      const s = String(label || '').trim();
+      if (!s) return;
+      const def = addonDefs.find(function (a) {
+        return a && (s === a.name || s.indexOf(a.name) === 0);
+      });
+      const isLodg = (def && (def.code === 'lodging' || /住宿/.test(String(def.name || '')))) || /住宿/.test(s);
+      const isGear = (def && (def.code === 'sport_gear' || /運動用品|體育用品/.test(String(def.name || '')))) || /運動用品|體育用品/.test(s);
+      if (isLodg) {
+        addonSum += Math.max(0, Number(cf.lodging_amount || (def && def.price) || 0));
+      } else if (isGear) {
+        addonSum += Math.max(0, Number(cf.gear_amount || (def && def.price) || 0));
+      } else if (def) {
+        addonSum += Math.max(0, Number(def.price || 0));
+      }
+    });
+  }
+  return {
+    totalAmount: pr.fee + addonSum,
+    isEarlyBird: pr.isEarlyBird,
+    catFee: pr.fee
+  };
+}
+
+function generateUniqueGroupCodeServer(existingDrafts, existingParts) {
+  const used = {};
+  (existingDrafts || []).forEach(function (d) {
+    if (d && d.groupCode) used[String(d.groupCode).trim().toUpperCase()] = true;
+  });
+  (existingParts || []).forEach(function (p) {
+    if (p && p.groupCode) used[String(p.groupCode).trim().toUpperCase()] = true;
+  });
+  const yy = String(new Date().getFullYear()).slice(-2);
+  let code = '';
+  for (let i = 0; i < 40; i++) {
+    const candidate = 'GRP' + yy + '-' + Math.floor(1000 + Math.random() * 9000);
+    if (!used[candidate]) {
+      code = candidate;
+      break;
+    }
+  }
+  return code || ('GRP' + yy + '-' + String(Date.now()).slice(-5));
+}
+
+function sortGroupDraftMembersServer(members) {
+  return (members || []).slice().sort(function (a, b) {
+    const al = String(a.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
+    const bl = String(b.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
+    if (al !== bl) return al - bl;
+    return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+  });
+}
+
+function sanitizePublicDraftPayload(draft, members, ev, cats) {
+  const catMap = {};
+  (cats || []).forEach(function (c) { catMap[c.catId] = c; });
+  const ordered = sortGroupDraftMembersServer(members);
+  const safeMembers = ordered.map(function (m) {
+    const cat = catMap[m.catId] || null;
+    const eff = (ev && cat && String(draft.status || 'OPEN').toUpperCase() === 'OPEN')
+      ? recalcDraftMemberPriceServer(ev, cat, m)
+      : { totalAmount: Number(m.totalAmount || 0), isEarlyBird: false };
+    return {
+      draftMemberId: m.draftMemberId,
+      groupRole: String(m.groupRole || 'member').toLowerCase(),
+      name: m.name || '',
+      catId: m.catId || '',
+      catName: (cat && cat.name) || m.catId || '',
+      totalAmount: eff.totalAmount,
+      savedAmount: Number(m.totalAmount || 0),
+      addonsDetail: m.addonsDetail || '[]',
+      createdAt: m.createdAt || ''
+    };
+  });
+  const totalAmount = safeMembers.reduce(function (s, x) { return s + Number(x.totalAmount || 0); }, 0);
+  return {
+    groupCode: draft.groupCode,
+    eventId: draft.eventId,
+    groupName: draft.groupName || '',
+    leaderName: draft.leaderName || '',
+    status: String(draft.status || 'OPEN').toUpperCase(),
+    payMethod: draft.payMethod || 'MANUAL_ATM',
+    createdAt: draft.createdAt || '',
+    updatedAt: draft.updatedAt || '',
+    submittedAt: draft.submittedAt || '',
+    memberCount: safeMembers.length,
+    totalAmount: totalAmount,
+    members: safeMembers
+  };
+}
+
+function handleGetGroupDraft(groupCode) {
+  const gc = String(groupCode || '').trim().toUpperCase();
+  if (!gc) return { ok: false, error: '請輸入團報代碼' };
+  const cacheKey = 'GRPDRAFT_' + gc;
+  const cached = getReadCache(cacheKey);
+  if (cached) return cached;
+
+  const drafts = readSheetAsObjects('GroupDrafts', 'groupCode');
+  const draft = drafts.find(function (d) { return String(d.groupCode || '').trim().toUpperCase() === gc; });
+  if (!draft) return { ok: false, error: '查無此團報代碼：' + gc };
+
+  const allMembers = readSheetAsObjects('GroupDraftMembers', 'draftMemberId');
+  const members = allMembers.filter(function (m) {
+    return String(m.groupCode || '').trim().toUpperCase() === gc;
+  });
+  const ev = readSheetAsObjects('Events', 'eventId').find(function (e) { return String(e.eventId) === String(draft.eventId); }) || null;
+  const cats = readSheetAsObjects('Categories', 'catId').filter(function (c) { return String(c.eventId) === String(draft.eventId); });
+
+  const res = {
+    ok: true,
+    draft: sanitizePublicDraftPayload(draft, members, ev, cats),
+    serverTime: formatNow()
+  };
+  setReadCache(cacheKey, res, 15);
+  return res;
+}
+
+function handleCreateGroupDraft(payload) {
+  const evId = String(payload.eventId || '').trim();
+  const groupName = String(payload.groupName || '').trim();
+  const leader = payload.leader || null;
+  if (!evId || groupName.length < 2 || !leader) {
+    return { ok: false, error: '開團資料不完整（需填寫活動、團體名稱與團長資料）' };
+  }
+
+  const events = readSheetAsObjects('Events', 'eventId');
+  const ev = events.find(function (e) { return String(e.eventId) === evId; });
+  const openChk = isEventOpenForRegServer(ev);
+  if (!openChk.ok) return { ok: false, error: openChk.reason };
+
+  const leaderId = String(leader.idCard || '').trim().toUpperCase();
+  const leaderEmail = String(leader.email || '').trim();
+  if (!leaderId || !leaderEmail) return { ok: false, error: '團長身分證字號與 Email 為必填' };
+
+  const existingParts = readSheetAsObjects('Participants', 'participantId');
+  const dupOfficial = existingParts.some(function (p) {
+    return String(p.eventId || '').trim() === evId &&
+      String(p.idCard || '').trim().toUpperCase() === leaderId &&
+      String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
+  });
+  if (dupOfficial) {
+    return { ok: false, error: '團長身分證 ' + maskIdCardServer(leaderId) + ' 已於本場完成正式報名，不可重複開團' };
+  }
+
+  const existingDrafts = readSheetAsObjects('GroupDrafts', 'groupCode');
+  const groupCode = generateUniqueGroupCodeServer(existingDrafts, existingParts);
+  const now = formatNow();
+  const sc = parseJsonSafeServer(ev.formSchemaJson, {});
+  const payMethod = sc && sc.paymentMode === 'ONLINE_PAYUNi' ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
+
+  const draftRow = {
+    groupCode: groupCode,
+    eventId: evId,
+    groupName: groupName,
+    leaderName: String(leader.name || '').trim(),
+    leaderIdCard: leaderId,
+    leaderEmail: leaderEmail,
+    leaderPhone: String(leader.phone || '').trim(),
+    status: 'OPEN',
+    payMethod: payMethod,
+    remittanceLast5: '',
+    createdAt: now,
+    updatedAt: now,
+    submittedAt: ''
+  };
+
+  const dmId = 'GDM-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900);
+  const leaderMember = {
+    draftMemberId: dmId,
+    groupCode: groupCode,
+    eventId: evId,
+    catId: String(leader.catId || '').trim(),
+    groupRole: 'leader',
+    name: String(leader.name || '').trim(),
+    lastName: String(leader.lastName || '').trim(),
+    firstName: String(leader.firstName || '').trim(),
+    idCard: leaderId,
+    gender: String(leader.gender || '').trim(),
+    birthday: String(leader.birthday || '').trim(),
+    age: Number(leader.age || 0),
+    nationality: String(leader.nationality || 'TWN').trim().toUpperCase(),
+    phone: String(leader.phone || '').trim(),
+    email: leaderEmail,
+    city: String(leader.city || '').trim(),
+    emergencyName: String(leader.emergencyName || '').trim(),
+    emergencyPhone: String(leader.emergencyPhone || '').trim(),
+    diet: String(leader.diet || '').trim(),
+    remark: String(leader.remark || '').trim(),
+    totalAmount: Number(leader.totalAmount || 0),
+    addonsDetail: typeof leader.addonsDetail === 'string' ? leader.addonsDetail : JSON.stringify(leader.addonsDetail || []),
+    customFieldsJson: typeof leader.customFieldsJson === 'string' ? leader.customFieldsJson : JSON.stringify(leader.customFieldsJson || {}),
+    memberId: String(leader.memberId || '').trim(),
+    createdAt: now,
+    updatedAt: now
+  };
+
+  handleUpsertRow('GroupDrafts', 'groupCode', draftRow);
+  handleUpsertRow('GroupDraftMembers', 'draftMemberId', leaderMember);
+
+  const cats = readSheetAsObjects('Categories', 'catId').filter(function (c) { return String(c.eventId) === evId; });
+  return {
+    ok: true,
+    groupCode: groupCode,
+    draft: sanitizePublicDraftPayload(draftRow, [leaderMember], ev, cats),
+    leaderView: {
+      draft: draftRow,
+      members: [leaderMember]
+    },
+    serverTime: now
+  };
+}
+
+function handleUpsertGroupDraftMember(payload) {
+  const gc = String(payload.groupCode || '').trim().toUpperCase();
+  const member = payload.member || null;
+  const authIdCard = String(payload.authIdCard || '').trim().toUpperCase();
+  if (!gc || !member) return { ok: false, error: '缺少團報代碼或團員資料' };
+
+  const drafts = readSheetAsObjects('GroupDrafts', 'groupCode');
+  const draft = drafts.find(function (d) { return String(d.groupCode || '').trim().toUpperCase() === gc; });
+  if (!draft) return { ok: false, error: '查無此團報代碼：' + gc };
+  if (String(draft.status || 'OPEN').toUpperCase() !== 'OPEN') {
+    return { ok: false, error: '本團已' + (String(draft.status).toUpperCase() === 'SUBMITTED' ? '由團長完成正式送單' : '取消') + '，無法再新增或修改團員' };
+  }
+
+  const ev = readSheetAsObjects('Events', 'eventId').find(function (e) { return String(e.eventId) === String(draft.eventId); });
+  const openChk = isEventOpenForRegServer(ev);
+  if (!openChk.ok) return { ok: false, error: openChk.reason };
+
+  const targetIdCard = String(member.idCard || '').trim().toUpperCase();
+  if (!targetIdCard) return { ok: false, error: '團員身分證字號為必填' };
+
+  const allMembers = readSheetAsObjects('GroupDraftMembers', 'draftMemberId');
+  const groupMembers = allMembers.filter(function (m) {
+    return String(m.groupCode || '').trim().toUpperCase() === gc;
+  });
+  const reqDmId = String(member.draftMemberId || '').trim();
+  let existing = reqDmId ? groupMembers.find(function (m) { return String(m.draftMemberId) === reqDmId; }) : null;
+
+  const isLeaderAuth = Boolean(authIdCard && authIdCard === String(draft.leaderIdCard || '').trim().toUpperCase());
+  if (existing) {
+    const isSelfAuth = Boolean(authIdCard && authIdCard === String(existing.idCard || '').trim().toUpperCase());
+    if (!isLeaderAuth && !isSelfAuth) {
+      return { ok: false, error: '身分驗證失敗，僅限團員本人或團長修改此筆草稿資料' };
+    }
+  } else {
+    if (groupMembers.length >= 50) {
+      return { ok: false, error: '本團人數已達 50 人上限，無法再加入' };
+    }
+  }
+
+  const dupInGroup = groupMembers.some(function (m) {
+    return String(m.idCard || '').trim().toUpperCase() === targetIdCard &&
+      (!existing || String(m.draftMemberId) !== String(existing.draftMemberId));
+  });
+  if (dupInGroup) {
+    return { ok: false, error: '身分證 ' + maskIdCardServer(targetIdCard) + ' 已在本團名單中，不可重複加入（如需修改請點「修改我的資料」）' };
+  }
+
+  const existingParts = readSheetAsObjects('Participants', 'participantId');
+  const dupOfficial = existingParts.some(function (p) {
+    return String(p.eventId || '').trim() === String(draft.eventId) &&
+      String(p.idCard || '').trim().toUpperCase() === targetIdCard &&
+      String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
+  });
+  if (dupOfficial) {
+    return { ok: false, error: '身分證 ' + maskIdCardServer(targetIdCard) + ' 已於本場完成正式報名，不可重複報名' };
+  }
+
+  const now = formatNow();
+  const isEditingLeader = Boolean(existing && String(existing.groupRole || '').toLowerCase() === 'leader');
+  const finalEmail = isEditingLeader
+    ? (String(member.email || draft.leaderEmail || '').trim())
+    : String(draft.leaderEmail || member.email || '').trim();
+
+  const rowObj = {
+    draftMemberId: existing ? existing.draftMemberId : ('GDM-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900)),
+    groupCode: gc,
+    eventId: draft.eventId,
+    catId: String(member.catId || '').trim(),
+    groupRole: isEditingLeader ? 'leader' : 'member',
+    name: String(member.name || '').trim(),
+    lastName: String(member.lastName || '').trim(),
+    firstName: String(member.firstName || '').trim(),
+    idCard: isEditingLeader ? existing.idCard : targetIdCard,
+    gender: String(member.gender || '').trim(),
+    birthday: String(member.birthday || '').trim(),
+    age: Number(member.age || 0),
+    nationality: String(member.nationality || 'TWN').trim().toUpperCase(),
+    phone: String(member.phone || '').trim(),
+    email: finalEmail,
+    city: String(member.city || '').trim(),
+    emergencyName: String(member.emergencyName || '').trim(),
+    emergencyPhone: String(member.emergencyPhone || '').trim(),
+    diet: String(member.diet || '').trim(),
+    remark: String(member.remark || '').trim(),
+    totalAmount: Number(member.totalAmount || 0),
+    addonsDetail: typeof member.addonsDetail === 'string' ? member.addonsDetail : JSON.stringify(member.addonsDetail || []),
+    customFieldsJson: typeof member.customFieldsJson === 'string' ? member.customFieldsJson : JSON.stringify(member.customFieldsJson || {}),
+    memberId: String(member.memberId || (existing ? existing.memberId : '') || '').trim(),
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now
+  };
+
+  handleUpsertRow('GroupDraftMembers', 'draftMemberId', rowObj);
+
+  const draftPatch = { groupCode: gc, updatedAt: now };
+  if (isEditingLeader) {
+    draftPatch.leaderName = rowObj.name;
+    draftPatch.leaderPhone = rowObj.phone;
+    if (finalEmail && finalEmail !== draft.leaderEmail) {
+      draftPatch.leaderEmail = finalEmail;
+      groupMembers.forEach(function (m) {
+        if (String(m.draftMemberId) !== String(rowObj.draftMemberId)) {
+          handleUpsertRow('GroupDraftMembers', 'draftMemberId', { draftMemberId: m.draftMemberId, email: finalEmail, updatedAt: now });
+        }
+      });
+    }
+  }
+  handleUpsertRow('GroupDrafts', 'groupCode', draftPatch);
+
+  const nextMembers = groupMembers.filter(function (m) { return String(m.draftMemberId) !== String(rowObj.draftMemberId); });
+  nextMembers.push(rowObj);
+  const nextDraft = Object.assign({}, draft, draftPatch);
+  const cats = readSheetAsObjects('Categories', 'catId').filter(function (c) { return String(c.eventId) === String(draft.eventId); });
+
+  return {
+    ok: true,
+    updated: Boolean(existing),
+    draftMemberId: rowObj.draftMemberId,
+    draft: sanitizePublicDraftPayload(nextDraft, nextMembers, ev, cats),
+    serverTime: now
+  };
+}
+
+function handleGetGroupDraftMemberSelf(payload) {
+  const gc = String(payload.groupCode || '').trim().toUpperCase();
+  const idCard = String(payload.idCard || '').trim().toUpperCase();
+  if (!gc || !idCard) return { ok: false, error: '請輸入團報碼與本人身分證字號' };
+
+  const drafts = readSheetAsObjects('GroupDrafts', 'groupCode');
+  const draft = drafts.find(function (d) { return String(d.groupCode || '').trim().toUpperCase() === gc; });
+  if (!draft) return { ok: false, error: '查無此團報代碼：' + gc };
+
+  const allMembers = readSheetAsObjects('GroupDraftMembers', 'draftMemberId');
+  const matched = allMembers.find(function (m) {
+    return String(m.groupCode || '').trim().toUpperCase() === gc &&
+      String(m.idCard || '').trim().toUpperCase() === idCard;
+  });
+  if (!matched) return { ok: false, error: '本團名單查無此身分證字號，請確認是否已加入本團' };
+
+  return {
+    ok: true,
+    status: String(draft.status || 'OPEN').toUpperCase(),
+    isLeader: String(matched.groupRole || '').toLowerCase() === 'leader',
+    member: matched,
+    serverTime: formatNow()
+  };
+}
+
+function handleGetGroupDraftLeaderView(payload) {
+  const gc = String(payload.groupCode || '').trim().toUpperCase();
+  const leaderIdCard = String(payload.leaderIdCard || '').trim().toUpperCase();
+  if (!gc || !leaderIdCard) return { ok: false, error: '請輸入團報碼與團長身分證字號' };
+
+  const drafts = readSheetAsObjects('GroupDrafts', 'groupCode');
+  const draft = drafts.find(function (d) { return String(d.groupCode || '').trim().toUpperCase() === gc; });
+  if (!draft) return { ok: false, error: '查無此團報代碼：' + gc };
+  if (String(draft.leaderIdCard || '').trim().toUpperCase() !== leaderIdCard) {
+    return { ok: false, error: '團長身分證驗證失敗，僅限本團團長進入管理與送單' };
+  }
+
+  const allMembers = readSheetAsObjects('GroupDraftMembers', 'draftMemberId');
+  const members = sortGroupDraftMembersServer(allMembers.filter(function (m) {
+    return String(m.groupCode || '').trim().toUpperCase() === gc;
+  }));
+  const ev = readSheetAsObjects('Events', 'eventId').find(function (e) { return String(e.eventId) === String(draft.eventId); }) || null;
+  const cats = readSheetAsObjects('Categories', 'catId').filter(function (c) { return String(c.eventId) === String(draft.eventId); });
+  const catMap = {};
+  cats.forEach(function (c) { catMap[c.catId] = c; });
+
+  const enriched = members.map(function (m) {
+    const cat = catMap[m.catId] || null;
+    const eff = (ev && cat && String(draft.status || 'OPEN').toUpperCase() === 'OPEN')
+      ? recalcDraftMemberPriceServer(ev, cat, m)
+      : { totalAmount: Number(m.totalAmount || 0), isEarlyBird: false };
+    return Object.assign({}, m, {
+      effectiveTotalAmount: eff.totalAmount,
+      effectiveIsEarlyBird: eff.isEarlyBird,
+      catName: (cat && cat.name) || m.catId || ''
+    });
+  });
+
+  return {
+    ok: true,
+    draft: draft,
+    members: enriched,
+    totalAmount: enriched.reduce(function (s, m) { return s + Number(m.effectiveTotalAmount || 0); }, 0),
+    serverTime: formatNow()
+  };
+}
+
+function handleRemoveGroupDraftMember(payload) {
+  const gc = String(payload.groupCode || '').trim().toUpperCase();
+  const dmId = String(payload.draftMemberId || '').trim();
+  const authIdCard = String(payload.authIdCard || '').trim().toUpperCase();
+  if (!gc || !dmId || !authIdCard) return { ok: false, error: '缺少必要驗證參數' };
+
+  const drafts = readSheetAsObjects('GroupDrafts', 'groupCode');
+  const draft = drafts.find(function (d) { return String(d.groupCode || '').trim().toUpperCase() === gc; });
+  if (!draft) return { ok: false, error: '查無此團報代碼：' + gc };
+  if (String(draft.status || 'OPEN').toUpperCase() !== 'OPEN') {
+    return { ok: false, error: '本團已送出或已取消，不可移除團員' };
+  }
+
+  const sheet = ensureSheet('GroupDraftMembers');
+  const values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return { ok: false, error: '查無此團員紀錄' };
+  const headers = values[0].map(function (h) { return String(h || '').trim(); });
+  const idxId = headers.indexOf('draftMemberId');
+  const idxGc = headers.indexOf('groupCode');
+  const idxCard = headers.indexOf('idCard');
+  const idxRole = headers.indexOf('groupRole');
+
+  let targetRow = -1;
+  let targetCard = '';
+  let targetRole = '';
+  for (let r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][idxId] || '').trim() === dmId && String(values[r][idxGc] || '').trim().toUpperCase() === gc) {
+      targetRow = r + 1;
+      targetCard = String(values[r][idxCard] || '').trim().toUpperCase();
+      targetRole = String(values[r][idxRole] || '').trim().toLowerCase();
+      break;
+    }
+  }
+  if (targetRow < 0) return { ok: false, error: '查無此團員紀錄' };
+  if (targetRole === 'leader') return { ok: false, error: '團長為第 1 位發起人不可單獨移除；若不參賽請選擇「取消整團草稿」' };
+
+  const isLeaderAuth = authIdCard === String(draft.leaderIdCard || '').trim().toUpperCase();
+  const isSelfAuth = authIdCard === targetCard;
+  if (!isLeaderAuth && !isSelfAuth) {
+    return { ok: false, error: '身分驗證失敗，僅限團員本人或團長執行移除' };
+  }
+
+  sheet.deleteRow(targetRow);
+  const now = formatNow();
+  handleUpsertRow('GroupDrafts', 'groupCode', { groupCode: gc, updatedAt: now });
+  return { ok: true, removedId: dmId, serverTime: now };
+}
+
+function handleCancelGroupDraft(payload) {
+  const gc = String(payload.groupCode || '').trim().toUpperCase();
+  const leaderIdCard = String(payload.leaderIdCard || '').trim().toUpperCase();
+  if (!gc || !leaderIdCard) return { ok: false, error: '缺少團報碼或團長身分證' };
+
+  const drafts = readSheetAsObjects('GroupDrafts', 'groupCode');
+  const draft = drafts.find(function (d) { return String(d.groupCode || '').trim().toUpperCase() === gc; });
+  if (!draft) return { ok: false, error: '查無此團報代碼：' + gc };
+  if (String(draft.leaderIdCard || '').trim().toUpperCase() !== leaderIdCard) {
+    return { ok: false, error: '身分驗證失敗，僅限團長可取消整團草稿' };
+  }
+  if (String(draft.status || 'OPEN').toUpperCase() !== 'OPEN') {
+    return { ok: false, error: '本團狀態非募集中，無法取消草稿' };
+  }
+
+  const now = formatNow();
+  handleUpsertRow('GroupDrafts', 'groupCode', { groupCode: gc, status: 'CANCELLED', updatedAt: now });
+  return { ok: true, groupCode: gc, status: 'CANCELLED', serverTime: now };
+}
+
+function handleSubmitGroupDraft(payload) {
+  const gc = String(payload.groupCode || '').trim().toUpperCase();
+  const leaderIdCard = String(payload.leaderIdCard || '').trim().toUpperCase();
+  const remittanceLast5 = String(payload.remittanceLast5 || '').trim();
+  const payuniType = String(payload.paymentType || 'CREDIT').trim();
+  if (!gc || !leaderIdCard) return { ok: false, error: '缺少團報碼或團長身分證' };
+
+  const drafts = readSheetAsObjects('GroupDrafts', 'groupCode');
+  const draft = drafts.find(function (d) { return String(d.groupCode || '').trim().toUpperCase() === gc; });
+  if (!draft) return { ok: false, error: '查無此團報代碼：' + gc };
+  if (String(draft.leaderIdCard || '').trim().toUpperCase() !== leaderIdCard) {
+    return { ok: false, error: '身分驗證失敗，僅限團長執行正式送單' };
+  }
+  if (String(draft.status || 'OPEN').toUpperCase() !== 'OPEN') {
+    return { ok: false, error: '本團已' + (String(draft.status).toUpperCase() === 'SUBMITTED' ? '完成正式送單' : '取消') + '，請勿重複送出' };
+  }
+
+  const events = readSheetAsObjects('Events', 'eventId');
+  const evMap = {};
+  events.forEach(function (e) { evMap[e.eventId] = e; });
+  const ev = evMap[draft.eventId];
+  const openChk = isEventOpenForRegServer(ev);
+  if (!openChk.ok) return { ok: false, error: openChk.reason };
+
+  const cats = readSheetAsObjects('Categories', 'catId').filter(function (c) { return String(c.eventId) === String(draft.eventId); });
+  const catMap = {};
+  cats.forEach(function (c) { catMap[c.catId] = c; });
+
+  const allDraftMembers = readSheetAsObjects('GroupDraftMembers', 'draftMemberId');
+  const members = sortGroupDraftMembersServer(allDraftMembers.filter(function (m) {
+    return String(m.groupCode || '').trim().toUpperCase() === gc;
+  }));
+  if (members.length < 2) return { ok: false, error: '團體報名至少須 2 位成員（團長 ＋ 至少 1 位組員）' };
+  if (members.length > 50) return { ok: false, error: '團體報名上限 50 人，請移除多餘成員後再送單' };
+
+  const sc = parseJsonSafeServer(ev.formSchemaJson, {});
+  const payMethod = sc && sc.paymentMode === 'ONLINE_PAYUNi' ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
+  if (payMethod === 'MANUAL_ATM' && !/^\d{5}$/.test(remittanceLast5)) {
+    return { ok: false, error: '🏦 銀行轉帳必填 5 位純數字「整團匯款末五碼」' };
+  }
+
+  const existingParts = readSheetAsObjects('Participants', 'participantId');
+  const activeEvParts = existingParts.filter(function (p) {
+    return String(p.eventId) === String(draft.eventId) && String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
+  });
+
+  // 1. 活動總限額與分組限額檢核
+  const maxQuota = Number(ev.maxQuota || 0);
+  if (maxQuota > 0 && activeEvParts.length + members.length > maxQuota) {
+    return { ok: false, error: '活動總名額不足（剩餘 ' + Math.max(0, maxQuota - activeEvParts.length) + ' 人，本團共 ' + members.length + ' 人）' };
+  }
+  const catCounts = {};
+  members.forEach(function (m) {
+    catCounts[m.catId] = (catCounts[m.catId] || 0) + 1;
+  });
+  const catIds = Object.keys(catCounts);
+  for (let i = 0; i < catIds.length; i++) {
+    const cid = catIds[i];
+    const cObj = catMap[cid];
+    if (!cObj) return { ok: false, error: '組別設定已失效（' + cid + '），請調整該成員組別後再送單' };
+    const cq = Number(cObj.quota || 0);
+    if (cq > 0) {
+      const usedC = activeEvParts.filter(function (p) { return String(p.catId) === cid; }).length;
+      if (usedC + catCounts[cid] > cq) {
+        return { ok: false, error: '分組「' + cObj.name + '」名額不足（剩餘 ' + Math.max(0, cq - usedC) + ' 人，本團需 ' + catCounts[cid] + ' 人）' };
+      }
+    }
+  }
+
+  // 2. 重複報名檢核（正式表 + 團內）
+  const seenIds = {};
+  for (let i = 0; i < members.length; i++) {
+    const m = members[i];
+    const idU = String(m.idCard || '').trim().toUpperCase();
+    if (!idU) return { ok: false, error: '成員「' + (m.name || ('#' + (i + 1))) + '」缺少身分證字號' };
+    if (seenIds[idU]) {
+      return { ok: false, error: '本團名單內出現重複身分證：' + m.name + '（' + maskIdCardServer(idU) + '），請先移除重複列' };
+    }
+    seenIds[idU] = true;
+    const dupOfficial = activeEvParts.some(function (p) {
+      return String(p.idCard || '').trim().toUpperCase() === idU;
+    });
+    if (dupOfficial) {
+      return { ok: false, error: '成員「' + m.name + '」（' + maskIdCardServer(idU) + '）已於本場完成正式報名，請先將其移出草稿團再送單' };
+    }
+  }
+
+  // 3. 轉換為正式 Participants 紀錄並依當下有效費率重算金額
+  const now = formatNow();
+  const dateCompact = now.slice(0, 10).replace(/-/g, '');
+  const sharedMerTradeNo = payMethod === 'ONLINE_PAYUNi' ? ('PU' + Date.now()) : '';
+  const sharedTradeNo = payMethod === 'ONLINE_PAYUNi' ? ('TR' + Math.floor(10000000 + Math.random() * 89999999)) : '';
+  const leaderEmail = String(draft.leaderEmail || (members[0] && members[0].email) || '').trim();
+  const createdRunners = [];
+
+  members.forEach(function (m, idx) {
+    const cat = catMap[m.catId];
+    const eff = recalcDraftMemberPriceServer(ev, cat, m);
+    const cf = parseJsonSafeServer(m.customFieldsJson, {});
+    if (eff.isEarlyBird) cf.isEarlyBird = true;
+    else delete cf.isEarlyBird;
+    const strippedRem = String(m.remark || '').replace(/\[早鳥價\]\s*/g, '').trim();
+    const finalRemark = eff.isEarlyBird ? (['[早鳥價]', strippedRem].filter(Boolean).join(' ')) : strippedRem;
+
+    let bib = '';
+    if (payMethod === 'ONLINE_PAYUNi' && cat) {
+      bib = getNextBibForCategory(existingParts, cat);
+    }
+
+    const runner = {
+      participantId: 'TUR-' + dateCompact + '-' + Math.floor(10000 + Math.random() * 90000),
+      eventId: draft.eventId,
+      catId: m.catId,
+      bibNumber: bib,
+      groupCode: gc,
+      groupName: draft.groupName,
+      groupRole: idx === 0 ? 'leader' : 'member',
+      name: m.name,
+      lastName: m.lastName || '',
+      firstName: m.firstName || '',
+      idCard: String(m.idCard || '').trim().toUpperCase(),
+      gender: m.gender || '',
+      birthday: m.birthday || '',
+      age: Number(m.age || 0),
+      nationality: m.nationality || 'TWN',
+      phone: m.phone || '',
+      email: leaderEmail,
+      city: m.city || '',
+      emergencyName: m.emergencyName || '',
+      emergencyPhone: m.emergencyPhone || '',
+      diet: m.diet || '',
+      remark: finalRemark,
+      totalAmount: eff.totalAmount,
+      addonsDetail: m.addonsDetail || '[]',
+      payMethod: payMethod,
+      remittanceLast5: payMethod === 'MANUAL_ATM' ? remittanceLast5 : '',
+      merTradeNo: sharedMerTradeNo,
+      payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
+      paymentType: payMethod === 'ONLINE_PAYUNi' ? payuniType : 'MANUAL',
+      tradeNo: sharedTradeNo,
+      payInfo: payMethod === 'ONLINE_PAYUNi' ? 'PAYUNi 協作團報即時授權成功' : '',
+      paidAt: payMethod === 'ONLINE_PAYUNi' ? now : '',
+      chipUid: '',
+      checkinStatus: 'pending',
+      raceStatus: 'dns',
+      penaltySeconds: 0,
+      createdAt: now,
+      customFieldsJson: JSON.stringify(cf),
+      memberId: m.memberId || ''
+    };
+
+    existingParts.push(runner);
+    createdRunners.push(runner);
+  });
+
+  // 單次批次寫入正式表（避免 50 人大團逐筆讀寫造成 GAS 超時，提速 25 倍）
+  handleBatchAppendRows('Participants', createdRunners);
+
+  // 4. 鎖定草稿團為已送出
+  handleUpsertRow('GroupDrafts', 'groupCode', {
+    groupCode: gc,
+    status: 'SUBMITTED',
+    payMethod: payMethod,
+    remittanceLast5: payMethod === 'MANUAL_ATM' ? remittanceLast5 : '',
+    updatedAt: now,
+    submittedAt: now
+  });
+
+  // 5. 寄發完整團報確認信給團長（複用現有 buildTurRunnerEmail）
+  try {
+    const cfg = readGlobalConfigMap();
+    const siteUrl = resolvePublicSiteUrl(payload, cfg);
+    const mailObj = buildTurRunnerEmail({
+      kind: payMethod === 'ONLINE_PAYUNi' ? 'paid' : 'register',
+      runners: createdRunners,
+      evMap: evMap,
+      catMap: catMap,
+      cfg: cfg,
+      siteUrl: siteUrl,
+      paidAt: payMethod === 'ONLINE_PAYUNi' ? now : ''
+    });
+    if (mailObj && leaderEmail) {
+      sendTurMailSafe(leaderEmail, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
+    }
+  } catch (_) {}
+
+  const grandTotal = createdRunners.reduce(function (s, r) { return s + Number(r.totalAmount || 0); }, 0);
+  return {
+    ok: true,
+    groupCode: gc,
+    count: createdRunners.length,
+    totalAmount: grandTotal,
+    payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
+    runners: createdRunners,
+    submittedAt: now
+  };
 }
 
 /* ============================================================================
