@@ -5304,13 +5304,13 @@
     const isSelf = State.timingEntryMode === 'self';
     if ($('#btnTimingModeSelf')) {
       $('#btnTimingModeSelf').className = isSelf
-        ? 'p-3.5 rounded-2xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 text-left shadow-sm transition'
-        : 'p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-emerald-400 text-slate-800 text-left transition';
+        ? 'py-2 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 text-center font-black text-sm shadow-sm transition'
+        : 'py-2 px-3 rounded-xl border-2 border-slate-200 bg-white hover:border-emerald-400 text-slate-800 text-center font-black text-sm transition';
     }
     if ($('#btnTimingModeStaff')) {
       $('#btnTimingModeStaff').className = !isSelf
-        ? 'p-3.5 rounded-2xl border-2 border-indigo-500 bg-indigo-50 text-indigo-950 text-left shadow-sm transition'
-        : 'p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-slate-800 text-left transition';
+        ? 'py-2 px-3 rounded-xl border-2 border-indigo-500 bg-indigo-50 text-indigo-950 text-center font-black text-sm shadow-sm transition'
+        : 'py-2 px-3 rounded-xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-slate-800 text-center font-black text-sm transition';
     }
     if ($('#timingSelfServicePanel')) $('#timingSelfServicePanel').classList.toggle('hidden', !isSelf);
     if ($('#opInlineLoginCard')) $('#opInlineLoginCard').classList.toggle('hidden', isSelf);
@@ -5604,49 +5604,15 @@
   function renderOpSelectedEventDetailCard() {
     const card = $('#opSelectedEventDetailCard');
     if (!card) return;
-    const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
-    const ev = State.events.find((e) => e.eventId === evId) || null;
-    if (!ev) {
-      card.classList.add('hidden');
-      card.innerHTML = '';
-      return;
-    }
-    const st = C.evaluateChipEventStatus(ev, { participants: State.participants });
-    const evCats = State.categories.filter((c) => c.eventId === ev.eventId);
-    const customStarts = evCats.filter((c) => String(c.customRaceStart || '').trim()).map((c) => `${c.name} ${c.customRaceStart}`);
-    const regRange = [String(ev.regStart || '').slice(0, 10), String(ev.regEnd || '').slice(0, 10)].filter(Boolean).join(' ～ ');
-    const ctrlStatusHtml = !st.hasRaceStart
-      ? '<span class="text-amber-800 font-black">🔒 尚未設定開賽時間（防呆鎖定中）</span>'
-      : (st.raceStarted
-        ? '<span class="text-emerald-700 font-black">🟢 已達開賽時間，全管制站開放感應</span>'
-        : `<span class="text-amber-800 font-black">🔒 須達開賽時間後開放（尚餘 ${C.escapeHtml(st.remainToStartText)}）</span>`);
-    card.className = 'p-3 rounded-xl border bg-slate-50/90 border-slate-200 space-y-1.5 text-[11px]';
-    card.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-1.5">
-        <span class="px-2 py-0.5 rounded-full font-black ${st.raceStarted ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-900'}">${C.escapeHtml(st.phaseBadge)}</span>
-        <span class="mono font-bold text-slate-700">已繳排號 <b>${st.paidBibCount}</b> 人 · 已寫卡 <b>${st.chippedCount}</b> · 已報到 <b class="text-emerald-700">${st.checkedInCount}</b></span>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t border-slate-200/80">
-        <div class="text-slate-700">📅 報名期間：<span class="mono font-bold">${C.escapeHtml(regRange || '未設定')}</span></div>
-        <div class="text-slate-700">🏁 活動開始日期與時間：<span class="mono font-black text-slate-900">${C.escapeHtml(st.raceStartStr || '尚未設定')}</span></div>
-        <div class="text-emerald-800 font-bold">📋 報到／寫卡 (CHECKIN / WRITER)：🟢 開放中（報名前／開賽前皆可提前報到）</div>
-        <div>⏱️ 其餘管制站 (CP / LAP / FINISH)：${ctrlStatusHtml}</div>
-      </div>
-      ${customStarts.length ? `<div class="text-[10px] text-indigo-800 mono">組別獨立開賽：${C.escapeHtml(customStarts.join(' ｜ '))}</div>` : ''}`;
-    card.classList.remove('hidden');
+    card.classList.add('hidden');
+    card.innerHTML = '';
   }
 
   function updateTimingWarRoomCard() {
     const btn = $('#btnTimingWarRoom');
-    const lbl = $('#timingWarRoomEventLabel');
     const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
     const ev = State.events.find((e) => e.eventId === evId) || null;
     if (btn) btn.disabled = !ev;
-    if (lbl) {
-      lbl.textContent = ev
-        ? `直達「${ev.nameZh}」即時成績、排名與各站通過進度（免重選場次）`
-        : '請先於上方選擇一場符合報到作業之進行中活動';
-    }
     renderOpSelectedEventDetailCard();
   }
 
@@ -5660,28 +5626,16 @@
 
     if (!isOp) {
       const chipEvs = getChipReadyEvents();
-      const unreadyCnt = State.events.filter((e) => e.status !== 'finished' && !chipEvs.some((c) => c.eventId === e.eventId)).length;
       const sel = $('#opInlineEventSelect');
       if (sel) {
         const prev = sel.value || State.opEventId;
-        sel.innerHTML = chipEvs.map((e) => {
-          const st = C.evaluateChipEventStatus(e, { participants: State.participants });
-          return `<option value="${e.eventId}">${C.escapeHtml(C.formatChipEventOptionLabel(e, st))}</option>`;
-        }).join('')
-          || '<option value="">目前無「已完成報名繳費、已排號且完成配號確認」之場次</option>';
+        sel.innerHTML = chipEvs.map((e) => `<option value="${e.eventId}">${C.escapeHtml(C.formatChipEventOptionLabel(e))}</option>`).join('')
+          || '<option value="">目前無可作業場次</option>';
         if (prev && chipEvs.some((e) => e.eventId === prev)) sel.value = prev;
         State.opEventId = sel.value || '';
       }
       setTimingEntryMode(State.timingEntryMode || 'self');
       setSelfServiceTab(State.selfServiceTab || 'write');
-      const hintEl = $('#opInlinePickedHint');
-      if (hintEl && !chipEvs.length) {
-        hintEl.textContent = unreadyCnt > 0
-          ? `⏳ 尚有 ${unreadyCnt} 場進行中活動尚未完成「繳費入帳、排號與最終配號確認」，請承辦人至名單／核帳區處理後再進行晶片感應作業`
-          : '目前尚無可作業之進行中活動';
-      } else if (hintEl && unreadyCnt > 0 && !State.pickedOpUser) {
-        hintEl.textContent = `僅列已完成報名繳費、已排號且確認配號之 ${chipEvs.length} 場活動（另有 ${unreadyCnt} 場尚在報名／核帳／配號階段）`;
-      }
       renderOpInlineStationGrid();
       updateTimingWarRoomCard();
       return;
@@ -6307,7 +6261,7 @@
       const stInfo = C.evaluateChipEventStatus(e, { participants: State.participants });
       return `<option value="${e.eventId}">${C.escapeHtml(C.formatChipEventOptionLabel(e, stInfo))}</option>`;
     }).join('')
-      || '<option value="">目前無「已完成報名繳費、已排號且完成配號確認」之場次</option>';
+      || '<option value="">目前無可作業場次</option>';
     renderOpStationCards();
     if (defaultTab === 'organizer') $('#loginModeOrg')?.click();
     else if (defaultTab === 'operator') $('#loginModeOp')?.click();

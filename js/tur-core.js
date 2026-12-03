@@ -1507,12 +1507,9 @@
     };
   }
 
-  function formatChipEventOptionLabel(ev, statusInfo) {
+  function formatChipEventOptionLabel(ev) {
     if (!ev) return '';
-    const st = statusInfo || evaluateChipEventStatus(ev);
-    const rt = ev.raceType === 'lap_timed' ? '繞圈賽' : '距離賽';
-    const startShort = st.raceStartStr ? st.raceStartStr.slice(0, 16) : '未設開賽時間';
-    return `${st.phaseBadge}｜${ev.nameZh}（${rt}）｜開賽 ${startShort}｜已繳排號 ${st.paidBibCount} 人 / 報到 ${st.checkedInCount}`;
+    return String(ev.nameZh || ev.eventId || '').trim();
   }
 
   /**

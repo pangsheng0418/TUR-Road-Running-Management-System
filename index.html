@@ -699,107 +699,86 @@
   <section id="view-scores" class="app-view hidden space-y-4"></section>
 
   <!-- ==================== 視圖 D：晶片計時（雙軌入口：選手自助作業 / 作業人員登入 ＋ 晶片感應作業） ==================== -->
-  <section id="view-operator-station" class="app-view hidden space-y-4">
+  <section id="view-operator-station" class="app-view hidden space-y-2.5">
     <!-- 雙軌分流入口（選定場次後分為「選手自助作業」與「作業人員登入」） -->
-    <div id="timingEntryGateway" class="hidden max-w-3xl mx-auto space-y-4 text-xs">
-      <div class="bg-white rounded-2xl border-2 border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+    <div id="timingEntryGateway" class="hidden max-w-3xl mx-auto space-y-2.5 text-xs">
+      <div class="bg-white rounded-2xl border-2 border-slate-200 shadow-sm p-3 sm:p-4 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-lg font-black text-slate-900">📡 晶片計時作業中心</h2>
-          <span id="opInlineSyncBadge" class="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800">🌐 雲端連線</span>
+          <h2 class="text-base sm:text-lg font-black text-slate-900">📡 晶片計時作業中心</h2>
+          <span id="opInlineSyncBadge" class="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800">🌐 雲端連線</span>
         </div>
-        <div class="space-y-1.5">
-          <label class="block font-black text-sm text-slate-800">請先選擇場次 <span class="text-[11px] font-bold text-slate-500">（僅列已完成報名繳費、已排號且完成配號確認之場次）</span></label>
-          <select id="opInlineEventSelect" class="w-full px-3 py-2.5 border-2 border-slate-300 rounded-xl text-sm font-bold bg-slate-50"></select>
-          <div id="opSelectedEventDetailCard" class="hidden"></div>
+        <div class="space-y-1">
+          <label class="block font-black text-sm text-slate-800">請先選場次</label>
+          <select id="opInlineEventSelect" class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl text-sm font-bold bg-slate-50"></select>
         </div>
-        <!-- 醒目直達入口：【賽道戰情室】自動繼承上方已選場次，免重複選取 -->
-        <button type="button" id="btnTimingWarRoom" class="w-full p-3.5 rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-slate-950 via-sky-950 to-slate-900 hover:from-slate-900 hover:via-sky-900 hover:to-slate-800 text-left shadow-md hover:shadow-lg transition flex items-center justify-between gap-3 group">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="w-11 h-11 rounded-xl bg-amber-400/20 border border-amber-400/60 flex items-center justify-center text-2xl shrink-0">⚡</div>
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-black text-sm sm:text-base text-amber-300 tracking-wide">賽道戰情室</span>
-                <span class="px-2 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/50 text-sky-200 text-[10px] font-black">LIVE 即時賽況</span>
-              </div>
-              <div id="timingWarRoomEventLabel" class="text-[11px] text-slate-200/90 mt-0.5 truncate">點擊直達本場即時成績與站點通過進度（自動帶入場次）</div>
-            </div>
+        <!-- 醒目直達入口：【賽道戰情室】精簡單行 ＋ 橘色「進入」按鈕 -->
+        <button type="button" id="btnTimingWarRoom" class="w-full px-3 py-2.5 rounded-xl border-2 border-orange-400 bg-gradient-to-r from-slate-950 via-sky-950 to-slate-900 hover:from-slate-900 hover:via-sky-900 hover:to-slate-800 text-left shadow-sm hover:shadow transition flex items-center justify-between gap-2 group">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-lg shrink-0">⚡</span>
+            <span class="font-black text-sm sm:text-base text-amber-300 tracking-wide truncate">賽道戰情室</span>
+            <span class="px-2 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/50 text-sky-200 text-[10px] font-black whitespace-nowrap shrink-0">LIVE 即時賽況</span>
           </div>
-          <span class="px-3 py-1.5 rounded-xl bg-amber-400 group-hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0 shadow">進入戰情室 ›</span>
+          <span class="px-4 py-1.5 rounded-lg bg-orange-500 group-hover:bg-orange-400 text-white font-black text-xs shrink-0 shadow">進入</span>
         </button>
-        <div class="grid grid-cols-2 gap-2.5 pt-1">
-          <button type="button" id="btnTimingModeSelf" class="p-3.5 rounded-2xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 text-left shadow-sm transition">
-            <div class="font-black text-sm sm:text-base">🏃 選手自助作業</div>
-            <div class="text-[11px] text-emerald-800 mt-0.5">免帳密：自助寫卡報到 / 查詢晶片 / 棄賽回報</div>
-          </button>
-          <button type="button" id="btnTimingModeStaff" class="p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-slate-800 text-left transition">
-            <div class="font-black text-sm sm:text-base">🔐 作業人員登入</div>
-            <div class="text-[11px] text-slate-500 mt-0.5">需帳密：站點權限寫卡、感應計時、手動補登</div>
-          </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="btnTimingModeSelf" class="py-2 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 text-center font-black text-sm shadow-sm transition">🏃 選手自助作業</button>
+          <button type="button" id="btnTimingModeStaff" class="py-2 px-3 rounded-xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-slate-800 text-center font-black text-sm transition">🔐 作業人員登入</button>
         </div>
       </div>
 
       <!-- 選手自助作業區（免帳密） -->
-      <div id="timingSelfServicePanel" class="bg-white rounded-2xl border-2 border-emerald-400 shadow-sm p-4 sm:p-5 space-y-4">
-        <div class="grid grid-cols-3 gap-2">
-          <button type="button" data-self-tab="write" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-emerald-600 text-white shadow">✍️ 自助寫卡/報到</button>
-          <button type="button" data-self-tab="query" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">🔍 自助查詢晶片</button>
-          <button type="button" data-self-tab="dnf" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">🛑 棄賽回報</button>
+      <div id="timingSelfServicePanel" class="bg-white rounded-2xl border-2 border-emerald-400 shadow-sm p-3 sm:p-4 space-y-2.5">
+        <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" data-self-tab="write" class="py-2 px-2 rounded-xl font-black text-xs sm:text-sm bg-emerald-600 text-white shadow">✍️ 自助寫卡/報到</button>
+          <button type="button" data-self-tab="query" class="py-2 px-2 rounded-xl font-black text-xs sm:text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">🔍 自助查詢晶片</button>
+          <button type="button" data-self-tab="dnf" class="py-2 px-2 rounded-xl font-black text-xs sm:text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">🛑 棄賽回報</button>
         </div>
 
         <!-- 子功能 1：自助寫卡 / 報到 -->
-        <div id="selfTabWrite" class="space-y-3">
-          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 leading-relaxed">
-            <b>📱 操作步驟：</b>① 輸入您的<b>姓名</b>與<b>身分證字號</b> → ② <b>請先按下方淡色按鈕啟動感應</b>（變為<b>綠框黑大字</b>並顯示「<b>請感應晶片</b>」）→ ③ 將空白晶片卡緊貼手機背面感應寫卡並報到。
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div id="selfTabWrite" class="space-y-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label class="block font-bold text-slate-700 mb-1">選手姓名 *</label>
-              <input id="selfWriteName" type="text" placeholder="請輸入報名真實姓名" class="w-full px-3 py-2.5 border rounded-xl text-sm font-bold" />
+              <label class="block font-bold text-slate-700 mb-0.5">選手姓名 *</label>
+              <input id="selfWriteName" type="text" placeholder="請輸入報名真實姓名" class="w-full px-3 py-2 border rounded-xl text-sm font-bold" />
             </div>
             <div>
-              <label class="block font-bold text-slate-700 mb-1">身分證字號 *</label>
-              <input id="selfWriteId" type="text" maxlength="10" placeholder="A123456789" class="w-full px-3 py-2.5 border rounded-xl text-sm mono uppercase font-bold" />
+              <label class="block font-bold text-slate-700 mb-0.5">身分證字號 *</label>
+              <input id="selfWriteId" type="text" maxlength="10" placeholder="A123456789" class="w-full px-3 py-2 border rounded-xl text-sm mono uppercase font-bold" />
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button type="button" id="btnSelfNfcWrite" class="nfc-sense-btn nfc-tone-emerald flex-1 min-w-[200px] py-3 px-4 rounded-xl font-black text-sm shadow-sm">👆 請先按此鈕啟動感應（寫卡並報到）</button>
-            <button type="button" id="btnSelfSimWrite" class="py-3 px-3.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold text-xs">🧪 模擬感應測試</button>
+            <button type="button" id="btnSelfNfcWrite" class="nfc-sense-btn nfc-tone-emerald flex-1 min-w-[200px] py-2.5 px-4 rounded-xl font-black text-sm shadow-sm">👆 請先按此鈕啟動感應（寫卡並報到）</button>
+            <button type="button" id="btnSelfSimWrite" class="py-2.5 px-3 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold text-xs">🧪 模擬測試</button>
           </div>
-          <div id="selfWriteResult" class="hidden p-4 rounded-xl border-2 text-sm"></div>
+          <div id="selfWriteResult" class="hidden p-3 rounded-xl border-2 text-sm"></div>
         </div>
 
         <!-- 子功能 2：自助查詢晶片 -->
-        <div id="selfTabQuery" class="hidden space-y-3">
-          <div class="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-950">
-            <b>🔍 操作步驟：</b>① <b>請先按下方淡色按鈕啟動感應</b>（變為<b>綠框黑大字</b>並顯示「<b>請感應晶片</b>」）→ ② 再將手機背面貼近晶片卡感應，即可查詢卡片資料與報到狀態。
-          </div>
+        <div id="selfTabQuery" class="hidden space-y-2.5">
           <div class="flex flex-wrap gap-2">
-            <button type="button" id="btnSelfNfcQuery" class="nfc-sense-btn nfc-tone-sky flex-1 min-w-[200px] py-3 px-4 rounded-xl font-black text-sm shadow-sm">👆 請先按此鈕啟動感應（查詢晶片）</button>
-            <button type="button" id="btnSelfSimQuery" class="py-3 px-3.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold text-xs">🧪 模擬讀卡查詢</button>
+            <button type="button" id="btnSelfNfcQuery" class="nfc-sense-btn nfc-tone-sky flex-1 min-w-[200px] py-2.5 px-4 rounded-xl font-black text-sm shadow-sm">👆 請先按此鈕啟動感應（查詢晶片）</button>
+            <button type="button" id="btnSelfSimQuery" class="py-2.5 px-3 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold text-xs">🧪 模擬查詢</button>
           </div>
-          <div id="selfQueryResult" class="hidden p-4 rounded-xl border-2 text-sm"></div>
+          <div id="selfQueryResult" class="hidden p-3 rounded-xl border-2 text-sm"></div>
         </div>
 
         <!-- 子功能 3：棄賽回報（DNF） -->
-        <div id="selfTabDnf" class="hidden space-y-3">
-          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 leading-relaxed">
-            <b>🛑 棄賽回報（DNF）：</b>① 輸入身分證字號 → ② <b>請先按下方淡色按鈕啟動感應</b>（變為<b>綠框黑大字</b>並顯示「<b>請感應晶片</b>」）→ ③ 再靠卡感應確認棄賽；無 NFC 手機可改按「🤝 無 NFC 代辦確認棄賽」。
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div id="selfTabDnf" class="hidden space-y-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label class="block font-bold text-slate-700 mb-1">棄賽跑者身分證字號 *</label>
-              <input id="selfDnfId" type="text" maxlength="10" placeholder="A123456789" class="w-full px-3 py-2.5 border rounded-xl text-sm mono uppercase font-bold" />
+              <label class="block font-bold text-slate-700 mb-0.5">棄賽跑者身分證字號 *</label>
+              <input id="selfDnfId" type="text" maxlength="10" placeholder="A123456789" class="w-full px-3 py-2 border rounded-xl text-sm mono uppercase font-bold" />
             </div>
             <div>
-              <label class="block font-bold text-slate-700 mb-1">棄賽原因 / 位置備註（選填）</label>
-              <input id="selfDnfNote" type="text" placeholder="例：CP2 抽筋退賽（由志工代辦）" class="w-full px-3 py-2.5 border rounded-xl text-sm" />
+              <label class="block font-bold text-slate-700 mb-0.5">棄賽原因 / 位置備註（選填）</label>
+              <input id="selfDnfNote" type="text" placeholder="例：CP2 抽筋退賽（由志工代辦）" class="w-full px-3 py-2 border rounded-xl text-sm" />
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button type="button" id="btnSelfNfcDnf" class="nfc-sense-btn nfc-tone-rose flex-1 min-w-[200px] py-3 px-4 rounded-xl font-black text-sm shadow-sm">👆 請先按此鈕啟動感應（確認棄賽 DNF）</button>
-            <button type="button" id="btnSelfManualDnf" class="py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow">🤝 無 NFC 代辦確認棄賽</button>
+            <button type="button" id="btnSelfNfcDnf" class="nfc-sense-btn nfc-tone-rose flex-1 min-w-[200px] py-2.5 px-4 rounded-xl font-black text-sm shadow-sm">👆 請先按此鈕啟動感應（確認棄賽 DNF）</button>
+            <button type="button" id="btnSelfManualDnf" class="py-2.5 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow">🤝 無 NFC 代辦棄賽</button>
           </div>
-          <div id="selfDnfResult" class="hidden p-4 rounded-xl border-2 text-sm"></div>
+          <div id="selfDnfResult" class="hidden p-3 rounded-xl border-2 text-sm"></div>
         </div>
       </div>
 
@@ -1640,10 +1619,10 @@
 
 <script src="config.js?v=6.4-map"></script>
 <script src="js/tur-logo.js?v=6.3-clean"></script>
-<script src="js/tur-core.js?v=7.3-collab-r11"></script>
+<script src="js/tur-core.js?v=7.3-collab-r14"></script>
 <script src="js/tur-map.js?v=6.4-map"></script>
 <script src="js/tur-scores.js?v=6.4-map"></script>
 <script src="js/tur-zones.js?v=7.3-collab-r12"></script>
-<script src="js/tur-app.js?v=7.3-collab-r13"></script>
+<script src="js/tur-app.js?v=7.3-collab-r14"></script>
 </body>
 </html>
