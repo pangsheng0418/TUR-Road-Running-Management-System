@@ -36,14 +36,15 @@ const SHEET_SCHEMAS = {
     'eventId', 'ownerUsername', 'nameZh', 'nameEn', 'organizerZh', 'organizerEn',
     'location', 'raceType', 'lapDistanceKm', 'debounceSeconds', 'status',
     'regStart', 'regEnd', 'raceStart', 'maxQuota', 'bannerUrl',
-    'brochureText', 'formSchemaJson', 'certConfigJson'
+    'brochureText', 'formSchemaJson', 'certConfigJson', 'routeConfigJson'
   ],
   Categories: [
     'catId', 'eventId', 'name', 'distanceKm', 'timeLimitHours',
     'fee', 'bibPrefix', 'bibStartNum', 'quota', 'customRaceStart', 'isWarrior800', 'earlyBirdFee'
   ],
   Stations: [
-    'stationId', 'eventId', 'stationCode', 'name', 'distanceKm', 'stationType', 'orderIndex'
+    'stationId', 'eventId', 'stationCode', 'name', 'distanceKm', 'stationType', 'orderIndex',
+    'lat', 'lng', 'routeKm', 'cutoffTime'
   ],
   TimingLogs: [
     'logId', 'eventId', 'stationCode', 'bibNumber', 'idCardHash', 'sensedTime',
@@ -91,7 +92,8 @@ const NUMERIC_COLUMNS = {
   age: true, totalAmount: true, penaltySeconds: true,
   lapDistanceKm: true, debounceSeconds: true, maxQuota: true,
   distanceKm: true, timeLimitHours: true, fee: true, quota: true, earlyBirdFee: true,
-  orderIndex: true, lapCount: true, overallRank: true, catRank: true
+  orderIndex: true, lapCount: true, overallRank: true, catRank: true,
+  lat: true, lng: true, routeKm: true
 };
 
 const BOOLEAN_COLUMNS = {
@@ -111,7 +113,8 @@ const TEXT_PROTECTED_COLUMNS = {
   chipUid: true,
   idCard: true,
   publishDate: true,
-  expireDate: true
+  expireDate: true,
+  cutoffTime: true
 };
 
 /* ============================================================================
@@ -654,10 +657,10 @@ function doGet(e) {
     if (action === 'health') {
       return apiResponse({
         ok: true,
-        version: 'v3.2',
+        version: 'v3.3',
         service: 'TUR Governance GAS API',
         historyVersion: getHistoryVersion(),
-        features: ['incrementalHistory', 'chunkedCache', 'translateText'],
+        features: ['incrementalHistory', 'chunkedCache', 'translateText', 'liveMapFeed'],
         serverTime: formatNow()
       }, callback);
     }
@@ -666,6 +669,10 @@ function doGet(e) {
       const clientHistoryVer = String(params.historyVer || '').trim();
       const skipHistory = String(params.skipHistory || '') === '1';
       return apiResponse(handleGetBootstrapData(params.eventId || '', noCache, clientHistoryVer, skipHistory), callback);
+    }
+    if (action === 'getLiveMapFeed') {
+      const noCache = String(params.nocache || '') === '1';
+      return apiResponse(handleGetLiveMapFeed(params.eventId || '', noCache), callback);
     }
     if (action === 'getHistoryData') {
       const noCache = String(params.nocache || '') === '1';
@@ -942,6 +949,98 @@ function handleGetHistoryData(noCache) {
     serverTime: formatNow()
   };
   setReadCache(cacheKey, res, 60);
+  return res;
+}
+
+/* ============================================================================
+ * 5A-2. 輕量公開即時地圖動態 Feed（單場去個資精簡包＋20秒高併發快取）
+ * ============================================================================ */
+function handleGetLiveMapFeed(eventId, noCache) {
+  const evId = String(eventId || '').trim();
+  if (!evId) return { ok: false, error: '缺少 eventId 參數' };
+  const cacheKey = 'LIVEMAP_' + evId;
+  if (!noCache) {
+    const cached = getReadCache(cacheKey);
+    if (cached) return cached;
+  }
+
+  const allEvents = readSheetAsObjects('Events', 'eventId');
+  const ev = allEvents.find(function (e) { return String(e.eventId) === evId; });
+  if (!ev) return { ok: false, error: '找不到指定活動：' + evId };
+
+  const categories = readSheetAsObjects('Categories', 'catId')
+    .filter(function (c) { return String(c.eventId) === evId; })
+    .map(function (c) {
+      return {
+        catId: c.catId, eventId: c.eventId, name: c.name,
+        distanceKm: Number(c.distanceKm || 0), timeLimitHours: Number(c.timeLimitHours || 0),
+        customRaceStart: c.customRaceStart || ''
+      };
+    });
+
+  const stations = readSheetAsObjects('Stations', 'stationId')
+    .filter(function (s) { return String(s.eventId) === evId; })
+    .map(function (s) {
+      return {
+        stationId: s.stationId, eventId: s.eventId, stationCode: s.stationCode,
+        name: s.name, distanceKm: Number(s.distanceKm || 0), stationType: s.stationType || 'checkpoint',
+        orderIndex: Number(s.orderIndex || 0),
+        lat: s.lat !== '' && s.lat !== undefined ? Number(s.lat) : '',
+        lng: s.lng !== '' && s.lng !== undefined ? Number(s.lng) : '',
+        routeKm: s.routeKm !== '' && s.routeKm !== undefined ? Number(s.routeKm) : '',
+        cutoffTime: String(s.cutoffTime || '')
+      };
+    });
+
+  // 嚴格去個資：僅回傳已繳費且已配號之正式選手公開欄位
+  const participants = readSheetAsObjects('Participants', 'participantId')
+    .filter(function (p) {
+      return String(p.eventId) === evId &&
+        String(p.payStatus || '').toUpperCase() === 'PAID' &&
+        Boolean(String(p.bibNumber || '').trim());
+    })
+    .map(function (p) {
+      return {
+        participantId: p.participantId, eventId: p.eventId, catId: p.catId,
+        bibNumber: String(p.bibNumber || ''), groupName: p.groupName || '',
+        name: p.name || '', gender: p.gender || '', nationality: p.nationality || 'TWN',
+        payStatus: 'PAID',
+        checkinStatus: String(p.checkinStatus || '').toLowerCase() === 'checked_in' ? 'checked_in' : 'pending',
+        raceStatus: p.raceStatus || 'dns',
+        penaltySeconds: Number(p.penaltySeconds || 0)
+      };
+    });
+
+  const timingLogs = readSheetAsObjects('TimingLogs', 'logId')
+    .filter(function (l) {
+      return String(l.eventId) === evId &&
+        l.isValid !== false &&
+        String(l.stationCode || '').toUpperCase() !== 'CHECKIN';
+    })
+    .map(function (l) {
+      return {
+        logId: l.logId, eventId: l.eventId, stationCode: l.stationCode,
+        bibNumber: String(l.bibNumber || ''), sensedTime: l.sensedTime,
+        lapCount: Number(l.lapCount || 0), source: l.source || 'nfc', isValid: true
+      };
+    });
+
+  const res = {
+    ok: true,
+    eventId: evId,
+    event: {
+      eventId: ev.eventId, nameZh: ev.nameZh, nameEn: ev.nameEn || '',
+      location: ev.location || '', raceType: ev.raceType || 'distance',
+      lapDistanceKm: Number(ev.lapDistanceKm || 0), status: ev.status || 'open',
+      raceStart: ev.raceStart || '', routeConfigJson: ev.routeConfigJson || ''
+    },
+    categories: categories,
+    stations: stations,
+    participants: participants,
+    timingLogs: timingLogs,
+    serverTime: formatNow()
+  };
+  setReadCache(cacheKey, res, 20);
   return res;
 }
 

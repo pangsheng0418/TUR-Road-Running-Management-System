@@ -1,0 +1,2066 @@
+/**
+ * ============================================================================
+ * 跑管家｜即時賽道地圖與軌跡佈置引擎 (js/tur-map.js)
+ * ----------------------------------------------------------------------------
+ * 核心能力：
+ *  1. GPX / KML / GeoJSON 純前端解析 + Douglas-Peucker 簡化 + Google Polyline 壓縮
+ *  2. 雙引擎地圖轉接器：Google Maps JS API（主力）＋ Leaflet / OSM 台灣圖資（零費用備援）
+ *     - 按需動態載入（未點開地圖頁不下載任何外部 SDK，對既有頁面零負擔）
+ *     - Google API Key 失效／額度滿時自動無縫降級回免費圖資，永不開天窗
+ *  3. 晶片感應插值推估引擎（同時支援距離賽 distance 與繞圈賽 lap_timed，內建站前 80m 防超前鎖定）
+ *  4. 後台「賽道軌跡與站點佈置器」（專區 1）＋ 前台「公開即時動態地圖」（免登入）＋ 戰情室版
+ * ============================================================================
+ */
+(function (global) {
+  'use strict';
+
+  const C = global.TurCore;
+
+  /* ==========================================================================
+   * 1. 幾何、軌跡簡化與 Encoded Polyline 編解碼引擎
+   * ========================================================================== */
+  const Geo = (() => {
+    const R_KM = 6371.0088;
+
+    function toRad(deg) { return (deg * Math.PI) / 180; }
+
+    function haversineKm(lat1, lng1, lat2, lng2) {
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R_KM * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+    }
+
+    function encodeSignedNumber(num) {
+      let sgn = num << 1;
+      if (num < 0) sgn = ~sgn;
+      let out = '';
+      while (sgn >= 0x20) {
+        out += String.fromCharCode((0x20 | (sgn & 0x1f)) + 63);
+        sgn >>= 5;
+      }
+      out += String.fromCharCode(sgn + 63);
+      return out;
+    }
+
+    function encodePolyline(points) {
+      let lastLat = 0;
+      let lastLng = 0;
+      let result = '';
+      for (let i = 0; i < points.length; i++) {
+        const lat = Math.round(Number(points[i].lat) * 1e5);
+        const lng = Math.round(Number(points[i].lng) * 1e5);
+        result += encodeSignedNumber(lat - lastLat) + encodeSignedNumber(lng - lastLng);
+        lastLat = lat;
+        lastLng = lng;
+      }
+      return result;
+    }
+
+    function decodePolyline(str) {
+      if (!str || typeof str !== 'string') return [];
+      const points = [];
+      let index = 0;
+      let lat = 0;
+      let lng = 0;
+      while (index < str.length) {
+        let b;
+        let shift = 0;
+        let result = 0;
+        do {
+          b = str.charCodeAt(index++) - 63;
+          result |= (b & 0x1f) << shift;
+          shift += 5;
+        } while (b >= 0x20 && index < str.length);
+        const dlat = (result & 1) ? ~(result >> 1) : (result >> 1);
+        lat += dlat;
+
+        shift = 0;
+        result = 0;
+        do {
+          b = str.charCodeAt(index++) - 63;
+          result |= (b & 0x1f) << shift;
+          shift += 5;
+        } while (b >= 0x20 && index < str.length);
+        const dlng = (result & 1) ? ~(result >> 1) : (result >> 1);
+        lng += dlng;
+
+        points.push({ lat: lat / 1e5, lng: lng / 1e5 });
+      }
+      return points;
+    }
+
+    function perpDistSq(p, a, b) {
+      let x = a.lng;
+      let y = a.lat;
+      let dx = b.lng - x;
+      let dy = b.lat - y;
+      if (dx !== 0 || dy !== 0) {
+        const t = ((p.lng - x) * dx + (p.lat - y) * dy) / (dx * dx + dy * dy);
+        if (t > 1) { x = b.lng; y = b.lat; }
+        else if (t > 0) { x += dx * t; y += dy * t; }
+      }
+      dx = p.lng - x;
+      dy = p.lat - y;
+      return dx * dx + dy * dy;
+    }
+
+    function douglasPeucker(pts, eps) {
+      if (pts.length <= 2) return pts.slice();
+      const sqEps = eps * eps;
+      const keep = new Uint8Array(pts.length);
+      keep[0] = 1;
+      keep[pts.length - 1] = 1;
+      const stack = [[0, pts.length - 1]];
+      while (stack.length) {
+        const [first, last] = stack.pop();
+        let maxSq = 0;
+        let idx = -1;
+        for (let i = first + 1; i < last; i++) {
+          const d = perpDistSq(pts[i], pts[first], pts[last]);
+          if (d > maxSq) { maxSq = d; idx = i; }
+        }
+        if (maxSq > sqEps && idx > first) {
+          keep[idx] = 1;
+          stack.push([first, idx], [idx, last]);
+        }
+      }
+      const out = [];
+      for (let i = 0; i < pts.length; i++) if (keep[i]) out.push(pts[i]);
+      return out;
+    }
+
+    // 自動簡化軌跡至 Google Sheets 單格安全容量內（預設最多 900 點）
+    function simplifyPoints(rawPts, maxPoints = 900) {
+      const clean = [];
+      for (let i = 0; i < rawPts.length; i++) {
+        const lat = Number(rawPts[i].lat);
+        const lng = Number(rawPts[i].lng);
+        if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+        if (clean.length) {
+          const prev = clean[clean.length - 1];
+          if (Math.abs(prev.lat - lat) < 1e-6 && Math.abs(prev.lng - lng) < 1e-6) continue;
+        }
+        clean.push({ lat, lng });
+      }
+      if (clean.length <= maxPoints) return clean;
+      let eps = 0.00004; // 約 4 公尺起跳
+      let out = clean;
+      for (let attempt = 0; attempt < 12 && out.length > maxPoints; attempt++) {
+        out = douglasPeucker(clean, eps);
+        eps *= 1.65;
+      }
+      if (out.length > maxPoints) {
+        const step = (out.length - 1) / (maxPoints - 1);
+        const sampled = [];
+        for (let i = 0; i < maxPoints; i++) sampled.push(out[Math.round(i * step)]);
+        out = sampled;
+      }
+      return out;
+    }
+
+    function hydratePoints(pts) {
+      if (!Array.isArray(pts) || !pts.length) {
+        return { points: [], totalKm: 0, bounds: null };
+      }
+      let cum = 0;
+      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      const out = pts.map((p, i) => {
+        const lat = Number(p.lat);
+        const lng = Number(p.lng);
+        if (i > 0) cum += haversineKm(pts[i - 1].lat, pts[i - 1].lng, lat, lng);
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+        return { lat, lng, cumKm: Number(cum.toFixed(4)) };
+      });
+      return {
+        points: out,
+        totalKm: Number(cum.toFixed(3)),
+        bounds: { minLat, maxLat, minLng, maxLng, centerLat: (minLat + maxLat) / 2, centerLng: (minLng + maxLng) / 2 }
+      };
+    }
+
+    function pointAtKm(hydratedPts, targetKm) {
+      if (!hydratedPts || !hydratedPts.length) return null;
+      if (hydratedPts.length === 1 || targetKm <= 0) {
+        return { lat: hydratedPts[0].lat, lng: hydratedPts[0].lng, km: 0 };
+      }
+      const last = hydratedPts[hydratedPts.length - 1];
+      if (targetKm >= last.cumKm) {
+        return { lat: last.lat, lng: last.lng, km: Number(last.cumKm.toFixed(3)) };
+      }
+      // Binary search
+      let lo = 0;
+      let hi = hydratedPts.length - 1;
+      while (lo < hi - 1) {
+        const mid = (lo + hi) >> 1;
+        if (hydratedPts[mid].cumKm <= targetKm) lo = mid;
+        else hi = mid;
+      }
+      const a = hydratedPts[lo];
+      const b = hydratedPts[hi];
+      const span = Math.max(1e-6, b.cumKm - a.cumKm);
+      const t = Math.max(0, Math.min(1, (targetKm - a.cumKm) / span));
+      return {
+        lat: Number((a.lat + (b.lat - a.lat) * t).toFixed(6)),
+        lng: Number((a.lng + (b.lng - a.lng) * t).toFixed(6)),
+        km: Number(targetKm.toFixed(3))
+      };
+    }
+
+    function snapToRoute(hydratedPts, lat, lng) {
+      if (!hydratedPts || !hydratedPts.length) {
+        return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)), routeKm: 0, distMeters: 0 };
+      }
+      if (hydratedPts.length === 1) {
+        return {
+          lat: hydratedPts[0].lat,
+          lng: hydratedPts[0].lng,
+          routeKm: 0,
+          distMeters: Math.round(haversineKm(lat, lng, hydratedPts[0].lat, hydratedPts[0].lng) * 1000)
+        };
+      }
+      const cosLat = Math.cos(toRad(lat));
+      let bestDistKm = Infinity;
+      let best = { lat: hydratedPts[0].lat, lng: hydratedPts[0].lng, routeKm: 0 };
+      for (let i = 1; i < hydratedPts.length; i++) {
+        const a = hydratedPts[i - 1];
+        const b = hydratedPts[i];
+        const ax = a.lng * cosLat, ay = a.lat;
+        const bx = b.lng * cosLat, by = b.lat;
+        const px = lng * cosLat, py = lat;
+        const dx = bx - ax, dy = by - ay;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+        const slat = a.lat + (b.lat - a.lat) * t;
+        const slng = a.lng + (b.lng - a.lng) * t;
+        const dKm = haversineKm(lat, lng, slat, slng);
+        if (dKm < bestDistKm) {
+          bestDistKm = dKm;
+          best = {
+            lat: Number(slat.toFixed(6)),
+            lng: Number(slng.toFixed(6)),
+            routeKm: Number((a.cumKm + (b.cumKm - a.cumKm) * t).toFixed(2))
+          };
+        }
+      }
+      return { ...best, distMeters: Math.round(bestDistKm * 1000) };
+    }
+
+    function parseGpxOrKml(rawText, fileName = '') {
+      const text = String(rawText || '').trim();
+      if (!text) throw new Error('檔案內容為空');
+      const lower = String(fileName || '').toLowerCase();
+
+      // GeoJSON
+      if (lower.endsWith('.json') || lower.endsWith('.geojson') || text.startsWith('{')) {
+        const obj = JSON.parse(text);
+        const pts = [];
+        const collectCoords = (coords) => {
+          if (!Array.isArray(coords)) return;
+          if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+            pts.push({ lng: coords[0], lat: coords[1] });
+          } else {
+            coords.forEach(collectCoords);
+          }
+        };
+        const walk = (g) => {
+          if (!g) return;
+          if (g.type === 'FeatureCollection') (g.features || []).forEach(walk);
+          else if (g.type === 'Feature') walk(g.geometry);
+          else if (g.type === 'LineString' || g.type === 'MultiLineString') collectCoords(g.coordinates);
+          else if (g.type === 'GeometryCollection') (g.geometries || []).forEach(walk);
+        };
+        walk(obj);
+        if (pts.length < 2) throw new Error('GeoJSON 中找不到有效的路線折線 (LineString)');
+        return { points: pts, waypoints: [], format: 'GeoJSON' };
+      }
+
+      const parser = new DOMParser();
+      const xml = parser.parseFromString(text, 'application/xml');
+      if (xml.getElementsByTagName('parsererror').length) {
+        throw new Error('XML 格式解析失敗，請確認檔案為有效的 GPX 或 KML');
+      }
+
+      // GPX
+      const trkpts = Array.from(xml.getElementsByTagName('trkpt'));
+      const rtepts = trkpts.length ? [] : Array.from(xml.getElementsByTagName('rtept'));
+      const gpxNodes = trkpts.length ? trkpts : rtepts;
+      if (gpxNodes.length >= 2) {
+        const pts = gpxNodes.map((n) => ({
+          lat: Number(n.getAttribute('lat')),
+          lng: Number(n.getAttribute('lon'))
+        })).filter((p) => isFinite(p.lat) && isFinite(p.lng));
+        const waypoints = Array.from(xml.getElementsByTagName('wpt')).map((w) => ({
+          name: (w.getElementsByTagName('name')[0]?.textContent || '').trim(),
+          lat: Number(w.getAttribute('lat')),
+          lng: Number(w.getAttribute('lon'))
+        })).filter((w) => isFinite(w.lat) && isFinite(w.lng));
+        return { points: pts, waypoints, format: 'GPX' };
+      }
+
+      // KML
+      const coordNodes = Array.from(xml.getElementsByTagName('coordinates'));
+      if (coordNodes.length) {
+        let bestPts = [];
+        const waypoints = [];
+        coordNodes.forEach((cn) => {
+          const tokens = String(cn.textContent || '').trim().split(/\s+/).filter(Boolean);
+          const arr = tokens.map((tok) => {
+            const parts = tok.split(',');
+            return { lng: Number(parts[0]), lat: Number(parts[1]) };
+          }).filter((p) => isFinite(p.lat) && isFinite(p.lng));
+          if (arr.length === 1) {
+            const pm = cn.closest?.('Placemark');
+            const nm = (pm?.getElementsByTagName('name')[0]?.textContent || '').trim();
+            waypoints.push({ name: nm, lat: arr[0].lat, lng: arr[0].lng });
+          } else if (arr.length > bestPts.length) {
+            bestPts = arr;
+          }
+        });
+        if (bestPts.length >= 2) {
+          return { points: bestPts, waypoints, format: 'KML' };
+        }
+      }
+
+      throw new Error('找不到路線軌跡點（請確認 GPX 含 trkpt/rtept，或 KML 含 LineString coordinates）');
+    }
+
+    // 內建 2 條台灣真實座標示範賽道（供承辦人無檔案時一鍵測試）
+    function getDemoRoutePoints(kind = 'distance') {
+      if (kind === 'lap') {
+        // 台北大佳河濱公園環狀繞圈示範路線（約 3.4 km 封閉圈）
+        return [
+          { lat: 25.0726, lng: 121.5335 }, { lat: 25.0744, lng: 121.5378 },
+          { lat: 25.0762, lng: 121.5426 }, { lat: 25.0774, lng: 121.5482 },
+          { lat: 25.0768, lng: 121.5528 }, { lat: 25.0749, lng: 121.5524 },
+          { lat: 25.0736, lng: 121.5472 }, { lat: 25.0725, lng: 121.5415 },
+          { lat: 25.0717, lng: 121.5364 }, { lat: 25.0726, lng: 121.5335 }
+        ];
+      }
+      // 台北大佳河濱 → 圓山 → 百齡 → 關渡 → 社子島折返 → 美堤 → 大佳（真實河濱路線）
+      return [
+        { lat: 25.0726, lng: 121.5335 }, { lat: 25.0734, lng: 121.5270 },
+        { lat: 25.0755, lng: 121.5218 }, { lat: 25.0802, lng: 121.5194 },
+        { lat: 25.0865, lng: 121.5162 }, { lat: 25.0932, lng: 121.5105 },
+        { lat: 25.1008, lng: 121.5032 }, { lat: 25.1085, lng: 121.4945 },
+        { lat: 25.1156, lng: 121.4820 }, { lat: 25.1210, lng: 121.4695 },
+        { lat: 25.1248, lng: 121.4615 }, { lat: 25.1172, lng: 121.4648 },
+        { lat: 25.1086, lng: 121.4730 }, { lat: 25.1004, lng: 121.4842 },
+        { lat: 25.0938, lng: 121.4975 }, { lat: 25.0890, lng: 121.5110 },
+        { lat: 25.0842, lng: 121.5245 }, { lat: 25.0808, lng: 121.5380 },
+        { lat: 25.0792, lng: 121.5522 }, { lat: 25.0772, lng: 121.5638 },
+        { lat: 25.0748, lng: 121.5540 }, { lat: 25.0734, lng: 121.5428 },
+        { lat: 25.0726, lng: 121.5335 }
+      ];
+    }
+
+    function parseEventRouteConfig(ev) {
+      const cfg = C.parseJsonSafe(ev?.routeConfigJson, null);
+      if (!cfg || typeof cfg !== 'object') return null;
+      let pts = [];
+      if (cfg.polyline) pts = decodePolyline(cfg.polyline);
+      else if (Array.isArray(cfg.points)) pts = cfg.points;
+      if (pts.length < 2) return null;
+      const hydrated = hydratePoints(pts);
+      return {
+        ...cfg,
+        points: hydrated.points,
+        routeTotalKm: hydrated.totalKm,
+        bounds: hydrated.bounds
+      };
+    }
+
+    function buildEventRouteConfig(rawPts, meta = {}) {
+      const simplified = simplifyPoints(rawPts, 900);
+      if (simplified.length < 2) throw new Error('有效軌跡點不足 2 點');
+      const hydrated = hydratePoints(simplified);
+      const polyline = encodePolyline(simplified);
+      return {
+        version: 1,
+        name: String(meta.name || '賽道主軌跡').trim(),
+        source: String(meta.source || 'gpx').trim(),
+        color: String(meta.color || '#0284c7').trim(),
+        pointCount: simplified.length,
+        rawPointCount: rawPts.length,
+        routeTotalKm: hydrated.totalKm,
+        center: hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : [25.0726, 121.5335],
+        updatedAt: C.formatDateTime(),
+        polyline
+      };
+    }
+
+    return {
+      haversineKm, encodePolyline, decodePolyline, simplifyPoints,
+      hydratePoints, pointAtKm, snapToRoute, parseGpxOrKml,
+      getDemoRoutePoints, parseEventRouteConfig, buildEventRouteConfig
+    };
+  })();
+
+  /* ==========================================================================
+   * 2. 地圖 SDK 按需載入器（Leaflet 免費備援 + Google Maps JS API 主力）
+   * ========================================================================== */
+  const SdkLoader = (() => {
+    let leafletPromise = null;
+    let googlePromise = null;
+    let googleLoadedKey = '';
+    let googleAuthFailed = false;
+
+    function loadCss(href) {
+      return new Promise((resolve) => {
+        if (document.querySelector(`link[href="${href}"]`)) return resolve();
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = href;
+        link.onload = () => resolve();
+        link.onerror = () => resolve();
+        document.head.appendChild(link);
+      });
+    }
+
+    function loadScript(src, timeoutMs = 10000) {
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector(`script[src="${src}"]`);
+        if (existing && existing.dataset.loaded === '1') return resolve();
+        const s = document.createElement('script');
+        s.src = src;
+        s.async = true;
+        s.defer = true;
+        const timer = setTimeout(() => {
+          s.remove();
+          reject(new Error('載入超時：' + src));
+        }, timeoutMs);
+        s.onload = () => {
+          clearTimeout(timer);
+          s.dataset.loaded = '1';
+          resolve();
+        };
+        s.onerror = () => {
+          clearTimeout(timer);
+          s.remove();
+          reject(new Error('無法載入：' + src));
+        };
+        document.head.appendChild(s);
+      });
+    }
+
+    async function loadLeaflet() {
+      if (global.L && global.L.map) return global.L;
+      if (leafletPromise) return leafletPromise;
+      leafletPromise = (async () => {
+        const cdns = [
+          {
+            css: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+            js: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+          },
+          {
+            css: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
+            js: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'
+          }
+        ];
+        for (const cdn of cdns) {
+          try {
+            await loadCss(cdn.css);
+            await loadScript(cdn.js, 9000);
+            if (global.L && global.L.map) return global.L;
+          } catch (_) {}
+        }
+        leafletPromise = null;
+        throw new Error('無法載入免費地圖套件 (Leaflet)，請確認網路連線');
+      })();
+      return leafletPromise;
+    }
+
+    async function loadGoogleMaps(apiKey) {
+      const key = String(apiKey || '').trim();
+      if (!key) throw new Error('未設定 Google Maps API Key');
+      if (googleAuthFailed && googleLoadedKey === key) {
+        throw new Error('Google Maps API Key 驗證失敗或額度不足');
+      }
+      if (global.google && global.google.maps && global.google.maps.Map && googleLoadedKey === key) {
+        return global.google.maps;
+      }
+      if (googlePromise && googleLoadedKey === key) return googlePromise;
+      googleLoadedKey = key;
+      googleAuthFailed = false;
+      const prevHandler = global.gm_authFailure;
+      global.gm_authFailure = () => {
+        googleAuthFailed = true;
+        if (typeof prevHandler === 'function') prevHandler();
+        global.dispatchEvent(new CustomEvent('tur-gmaps-auth-failed'));
+      };
+      googlePromise = (async () => {
+        const url = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&language=zh-TW&region=TW`;
+        await loadScript(url, 9000);
+        if (googleAuthFailed || !(global.google && global.google.maps && global.google.maps.Map)) {
+          throw new Error('Google Maps 初始化失敗');
+        }
+        return global.google.maps;
+      })().catch((err) => {
+        googlePromise = null;
+        throw err;
+      });
+      return googlePromise;
+    }
+
+    return { loadLeaflet, loadGoogleMaps, isGoogleAuthFailed: () => googleAuthFailed };
+  })();
+
+  /* ==========================================================================
+   * 3. 統一雙引擎地圖封裝 (UnifiedMap: Leaflet & Google Maps)
+   * ========================================================================== */
+  class UnifiedMap {
+    constructor(containerEl, opts = {}) {
+      this.container = containerEl;
+      this.opts = opts;
+      this.engine = 'osm'; // 'google' | 'osm'
+      this.map = null;
+      this.fallbackReason = '';
+      this._routeLayer = null;
+      this._mileMarkers = [];
+      this._stationMarkers = [];
+      this._runnerMarkers = [];
+      this._osmTileLayers = {};
+      this._currentTile = 'road';
+      this._onClickCb = null;
+      this._gAuthListener = null;
+    }
+
+    async init(preferredEngine, apiKey, initialCenter = [25.0726, 121.5335], initialZoom = 13) {
+      this.destroy();
+      this.container.innerHTML = '';
+      const wantGoogle = (preferredEngine === 'google' || (preferredEngine === 'auto' && Boolean(apiKey))) && Boolean(apiKey);
+      if (wantGoogle) {
+        try {
+          await SdkLoader.loadGoogleMaps(apiKey);
+          this._initGoogle(initialCenter, initialZoom);
+          this.engine = 'google';
+          this._gAuthListener = () => {
+            if (this.engine === 'google') {
+              this.fallbackReason = 'Google API Key 驗證失敗或額度不足，已自動切換為免費地圖';
+              if (this.opts.onFallback) this.opts.onFallback(this.fallbackReason);
+            }
+          };
+          global.addEventListener('tur-gmaps-auth-failed', this._gAuthListener);
+          return this.engine;
+        } catch (err) {
+          this.fallbackReason = `Google 地圖暫無法載入（${err.message || '連線異常'}），已自動啟用免費台灣/OSM 圖資`;
+          if (this.opts.onFallback) this.opts.onFallback(this.fallbackReason);
+        }
+      }
+      await SdkLoader.loadLeaflet();
+      this._initLeaflet(initialCenter, initialZoom);
+      this.engine = 'osm';
+      return this.engine;
+    }
+
+    _initLeaflet(center, zoom) {
+      const L = global.L;
+      const map = L.map(this.container, { zoomControl: true, preferCanvas: true }).setView(center, zoom);
+      const road = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      });
+      const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18,
+        attribution: 'Tiles &copy; Esri'
+      });
+      const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+        maxZoom: 17,
+        attribution: '&copy; OpenTopoMap'
+      });
+      road.addTo(map);
+      this._osmTileLayers = { road, sat, topo };
+      this._currentTile = 'road';
+      map.on('click', (e) => {
+        if (this._onClickCb) this._onClickCb(e.latlng.lat, e.latlng.lng);
+      });
+      this.map = map;
+      setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 120);
+    }
+
+    _initGoogle(center, zoom) {
+      const g = global.google.maps;
+      const map = new g.Map(this.container, {
+        center: { lat: center[0], lng: center[1] },
+        zoom,
+        mapTypeId: 'roadmap',
+        streetViewControl: false,
+        fullscreenControl: true,
+        mapTypeControl: false
+      });
+      map.addListener('click', (e) => {
+        if (this._onClickCb && e.latLng) this._onClickCb(e.latLng.lat(), e.latLng.lng());
+      });
+      this.map = map;
+    }
+
+    setLayerStyle(style) {
+      this._currentTile = style;
+      if (!this.map) return;
+      if (this.engine === 'google') {
+        const mapType = style === 'sat' ? 'hybrid' : (style === 'topo' ? 'terrain' : 'roadmap');
+        this.map.setMapTypeId(mapType);
+      } else {
+        Object.values(this._osmTileLayers).forEach((tl) => {
+          if (this.map.hasLayer(tl)) this.map.removeLayer(tl);
+        });
+        const next = this._osmTileLayers[style] || this._osmTileLayers.road;
+        if (next) next.addTo(this.map);
+      }
+    }
+
+    onClick(cb) { this._onClickCb = cb; }
+
+    panTo(lat, lng, zoom = null) {
+      if (!this.map || !isFinite(lat) || !isFinite(lng)) return;
+      if (this.engine === 'google') {
+        this.map.panTo({ lat, lng });
+        if (zoom !== null) this.map.setZoom(zoom);
+      } else {
+        if (zoom !== null) this.map.setView([lat, lng], zoom, { animate: true });
+        else this.map.panTo([lat, lng], { animate: true });
+      }
+    }
+
+    fitPoints(pts) {
+      if (!this.map || !pts || !pts.length) return;
+      if (this.engine === 'google') {
+        const g = global.google.maps;
+        const bounds = new g.LatLngBounds();
+        pts.forEach((p) => bounds.extend({ lat: p.lat, lng: p.lng }));
+        this.map.fitBounds(bounds, 44);
+      } else {
+        const latlngs = pts.map((p) => [p.lat, p.lng]);
+        this.map.fitBounds(latlngs, { padding: [36, 36], maxZoom: 16 });
+      }
+    }
+
+    setRoute(points, opts = {}) {
+      if (!this.map) return;
+      const color = opts.color || '#0284c7';
+      const dashed = Boolean(opts.dashed);
+      // 清除舊軌跡與里程標
+      if (this._routeLayer) {
+        if (this.engine === 'google') {
+          this._routeLayer.forEach((pl) => pl.setMap(null));
+        } else {
+          this._routeLayer.remove();
+        }
+        this._routeLayer = null;
+      }
+      this._clearArray(this._mileMarkers);
+
+      if (!points || points.length < 2) return;
+      if (this.engine === 'google') {
+        const g = global.google.maps;
+        const path = points.map((p) => ({ lat: p.lat, lng: p.lng }));
+        const glow = new g.Polyline({
+          path, strokeColor: color, strokeOpacity: 0.28, strokeWeight: 10, map: this.map, clickable: false
+        });
+        const line = new g.Polyline({
+          path,
+          strokeColor: color,
+          strokeOpacity: 0.95,
+          strokeWeight: 4.5,
+          map: this.map,
+          clickable: false,
+          icons: dashed ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, scale: 3 }, offset: '0', repeat: '14px' }] : undefined
+        });
+        this._routeLayer = [glow, line];
+      } else {
+        const L = global.L;
+        const latlngs = points.map((p) => [p.lat, p.lng]);
+        const glow = L.polyline(latlngs, { color, weight: 10, opacity: 0.22, interactive: false });
+        const line = L.polyline(latlngs, { color, weight: 4.5, opacity: 0.95, dashArray: dashed ? '10 6' : null, interactive: false });
+        this._routeLayer = L.layerGroup([glow, line]).addTo(this.map);
+      }
+
+      // 里程標記（依路線總長自動決定間隔：<=8km 每 1K、<=30km 每 5K、其餘每 10K）
+      if (opts.showMileTicks !== false && points[points.length - 1].cumKm > 1) {
+        const totalKm = points[points.length - 1].cumKm;
+        const step = totalKm <= 8 ? 1 : (totalKm <= 35 ? 5 : 10);
+        for (let km = step; km < totalKm - step * 0.4; km += step) {
+          const pt = Geo.pointAtKm(points, km);
+          if (!pt) continue;
+          const m = this._createDotLabel(pt.lat, pt.lng, `${km}K`, '#0f172a', '#e2e8f0', 10, false);
+          if (m) this._mileMarkers.push(m);
+        }
+      }
+    }
+
+    setStations(stationItems, onSelect) {
+      this._clearArray(this._stationMarkers);
+      if (!this.map || !stationItems || !stationItems.length) return;
+      stationItems.forEach((st) => {
+        if (!isFinite(st.lat) || !isFinite(st.lng)) return;
+        const color = st.stationType === 'finish'
+          ? '#e11d48'
+          : (st.stationType === 'lap' ? '#6366f1' : (st.stationCode === 'START' ? '#10b981' : '#0284c7'));
+        const label = st.badgeText || st.stationCode;
+        const m = this._createBadgeMarker(st.lat, st.lng, {
+          text: label,
+          bg: st.selected ? '#f59e0b' : color,
+          fg: st.selected ? '#0f172a' : '#ffffff',
+          border: st.selected ? '#fef08a' : '#ffffff',
+          zIndex: st.selected ? 700 : 400,
+          pulse: Boolean(st.selected),
+          title: `${st.stationCode} ${st.name} (${st.kmLabel || ''})`,
+          onClick: () => { if (onSelect) onSelect(st); }
+        });
+        if (m) this._stationMarkers.push(m);
+      });
+    }
+
+    setRunners(runnerItems, onSelect) {
+      this._clearArray(this._runnerMarkers);
+      if (!this.map || !runnerItems || !runnerItems.length) return;
+      const dense = runnerItems.length > 80;
+      runnerItems.forEach((r) => {
+        if (!isFinite(r.lat) || !isFinite(r.lng)) return;
+        const showLabel = r.selected || r.pinned || r.isLeader || !dense;
+        const color = r.status === 'finished'
+          ? '#10b981'
+          : (r.status === 'dnf' ? '#ef4444' : (r.selected || r.pinned ? '#f59e0b' : (r.isLeader ? '#eab308' : '#0ea5e9')));
+        const z = r.selected ? 950 : (r.pinned ? 880 : (r.isLeader ? 820 : 500));
+        const m = showLabel
+          ? this._createBadgeMarker(r.lat, r.lng, {
+              text: `${r.bib}${r.pinned ? '★' : ''}`,
+              bg: color,
+              fg: (r.selected || r.pinned || r.isLeader) ? '#0f172a' : '#ffffff',
+              border: '#ffffff',
+              zIndex: z,
+              pulse: Boolean(r.selected || r.pinned),
+              small: true,
+              title: `${r.bib} ${r.name} (${r.estKm}km)`,
+              onClick: () => { if (onSelect) onSelect(r); }
+            })
+          : this._createSimpleDot(r.lat, r.lng, color, z, `${r.bib} ${r.name}`, () => { if (onSelect) onSelect(r); });
+        if (m) this._runnerMarkers.push(m);
+      });
+    }
+
+    _createDotLabel(lat, lng, text, fg, bg) {
+      if (this.engine === 'google') {
+        const g = global.google.maps;
+        return new g.Marker({
+          position: { lat, lng },
+          map: this.map,
+          clickable: false,
+          icon: { path: g.SymbolPath.CIRCLE, scale: 4, fillColor: '#ffffff', fillOpacity: 1, strokeColor: '#0284c7', strokeWeight: 2 },
+          label: { text, color: fg, fontSize: '11px', fontWeight: '700', className: 'tur-gmap-km-label' },
+          zIndex: 100
+        });
+      }
+      const L = global.L;
+      const icon = L.divIcon({
+        className: 'tur-map-km-tick',
+        html: `<div style="display:inline-flex;align-items:center;gap:3px;transform:translate(-6px,-8px);pointer-events:none;">
+          <span style="width:8px;height:8px;border-radius:999px;background:#fff;border:2px solid #0284c7;display:inline-block;"></span>
+          <span style="background:${bg};color:${fg};padding:0 4px;border-radius:4px;font-size:10px;font-weight:800;border:1px solid #cbd5e1;white-space:nowrap;">${C.escapeHtml(text)}</span>
+        </div>`,
+        iconSize: [0, 0]
+      });
+      return L.marker([lat, lng], { icon, interactive: false, zIndexOffset: 50 }).addTo(this.map);
+    }
+
+    _createSimpleDot(lat, lng, color, zIndex, title, onClick) {
+      if (this.engine === 'google') {
+        const g = global.google.maps;
+        const m = new g.Marker({
+          position: { lat, lng },
+          map: this.map,
+          title,
+          zIndex,
+          icon: { path: g.SymbolPath.CIRCLE, scale: 6, fillColor: color, fillOpacity: 0.95, strokeColor: '#ffffff', strokeWeight: 2 }
+        });
+        if (onClick) m.addListener('click', onClick);
+        return m;
+      }
+      const L = global.L;
+      const m = L.circleMarker([lat, lng], {
+        radius: 6, fillColor: color, fillOpacity: 0.95, color: '#ffffff', weight: 2
+      }).addTo(this.map);
+      if (title) m.bindTooltip(title, { direction: 'top', offset: [0, -6] });
+      if (onClick) m.on('click', onClick);
+      return m;
+    }
+
+    _createBadgeMarker(lat, lng, opt) {
+      if (this.engine === 'google') {
+        const g = global.google.maps;
+        const m = new g.Marker({
+          position: { lat, lng },
+          map: this.map,
+          title: opt.title || opt.text,
+          zIndex: opt.zIndex || 500,
+          icon: {
+            path: g.SymbolPath.CIRCLE,
+            scale: opt.small ? 9 : 11,
+            fillColor: opt.bg,
+            fillOpacity: 1,
+            strokeColor: opt.border || '#ffffff',
+            strokeWeight: opt.pulse ? 3.5 : 2
+          },
+          label: {
+            text: String(opt.text || '').slice(0, 10),
+            color: opt.fg || '#ffffff',
+            fontSize: opt.small ? '10px' : '11px',
+            fontWeight: '800'
+          }
+        });
+        if (opt.onClick) m.addListener('click', opt.onClick);
+        return m;
+      }
+      const L = global.L;
+      const pad = opt.small ? '1px 6px' : '2px 8px';
+      const fs = opt.small ? '11px' : '11px';
+      const shadow = opt.pulse
+        ? `0 0 0 4px rgba(245,158,11,0.45), 0 3px 10px rgba(15,23,42,0.45)`
+        : `0 2px 6px rgba(15,23,42,0.35)`;
+      const icon = L.divIcon({
+        className: 'tur-map-badge-wrap',
+        html: `<div style="transform:translate(-50%,-50%);display:inline-flex;align-items:center;justify-content:center;padding:${pad};border-radius:999px;background:${opt.bg};color:${opt.fg};border:2px solid ${opt.border};font-size:${fs};font-weight:900;white-space:nowrap;box-shadow:${shadow};cursor:pointer;font-family:ui-monospace,monospace;">${C.escapeHtml(opt.text)}</div>`,
+        iconSize: [0, 0]
+      });
+      const m = L.marker([lat, lng], { icon, zIndexOffset: opt.zIndex || 500 }).addTo(this.map);
+      if (opt.title) m.bindTooltip(opt.title, { direction: 'top', offset: [0, -10] });
+      if (opt.onClick) m.on('click', opt.onClick);
+      return m;
+    }
+
+    _clearArray(arr) {
+      while (arr.length) {
+        const item = arr.pop();
+        try {
+          if (this.engine === 'google') item.setMap(null);
+          else item.remove();
+        } catch (_) {}
+      }
+    }
+
+    destroy() {
+      if (this._gAuthListener) {
+        global.removeEventListener('tur-gmaps-auth-failed', this._gAuthListener);
+        this._gAuthListener = null;
+      }
+      this._clearArray(this._mileMarkers);
+      this._clearArray(this._stationMarkers);
+      this._clearArray(this._runnerMarkers);
+      if (this._routeLayer) {
+        try {
+          if (this.engine === 'google') this._routeLayer.forEach((p) => p.setMap(null));
+          else this._routeLayer.remove();
+        } catch (_) {}
+        this._routeLayer = null;
+      }
+      if (this.map) {
+        try {
+          if (this.engine === 'osm') this.map.remove();
+        } catch (_) {}
+        this.map = null;
+      }
+    }
+  }
+
+  /* ==========================================================================
+   * 4. 晶片感應即時動態推估引擎（完全對齊 TurCore.computeLeaderboard）
+   * ========================================================================== */
+  function computeLiveMapModel({ event, categories, stations, participants, timingLogs, mode = 'estimated', nowMs = Date.now() }) {
+    const route = Geo.parseEventRouteConfig(event);
+    const hasRoute = Boolean(route && route.points.length >= 2);
+    const routeTotalKm = hasRoute ? route.routeTotalKm : 0;
+    const isLap = event.raceType === 'lap_timed';
+
+    const officialParts = (participants || []).filter((p) =>
+      p.eventId === event.eventId &&
+      String(p.payStatus || '').toUpperCase() === 'PAID' &&
+      Boolean(String(p.bibNumber || '').trim())
+    );
+    const evCats = (categories || []).filter((c) => c.eventId === event.eventId);
+    const evRaceStations = (stations || [])
+      .filter((s) => s.eventId === event.eventId && String(s.stationCode).toUpperCase() !== 'CHECKIN')
+      .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
+
+    const maxCatDist = evCats.reduce((m, c) => Math.max(m, Number(c.distanceKm || 0)), 0);
+    const refTotalKm = Math.max(routeTotalKm, maxCatDist, evRaceStations.reduce((m, s) => Math.max(m, Number(s.distanceKm || 0)), 0), 1);
+
+    // 將每個站點映射至 (lat, lng, routeKm)
+    const mapStations = [];
+    if (hasRoute) {
+      const hasExplicitStart = evRaceStations.some((s) => String(s.stationCode).toUpperCase() === 'START' || Number(s.routeKm ?? s.distanceKm ?? -1) === 0);
+      if (!hasExplicitStart) {
+        mapStations.push({
+          stationId: '__START__',
+          stationCode: 'START',
+          name: '起跑點',
+          stationType: 'start',
+          distanceKm: 0,
+          routeKm: 0,
+          lat: route.points[0].lat,
+          lng: route.points[0].lng,
+          cutoffTime: '',
+          passedCount: 0,
+          headingCount: 0,
+          atCount: 0,
+          recentRunners: [],
+          isVirtualStart: true
+        });
+      }
+    }
+
+    evRaceStations.forEach((st) => {
+      const explicitLat = Number(st.lat);
+      const explicitLng = Number(st.lng);
+      const hasCoord = st.lat !== '' && st.lat !== undefined && st.lat !== null && isFinite(explicitLat) &&
+        st.lng !== '' && st.lng !== undefined && st.lng !== null && isFinite(explicitLng) &&
+        (Math.abs(explicitLat) > 0.001 || Math.abs(explicitLng) > 0.001);
+      const rawDistKm = Number(st.distanceKm || 0);
+      let routeKm = (st.routeKm !== '' && st.routeKm !== undefined && st.routeKm !== null && isFinite(Number(st.routeKm)))
+        ? Number(st.routeKm)
+        : (hasRoute ? Math.min(routeTotalKm, (rawDistKm / refTotalKm) * routeTotalKm) : rawDistKm);
+      let lat = hasCoord ? explicitLat : null;
+      let lng = hasCoord ? explicitLng : null;
+      if (hasRoute && !hasCoord) {
+        const pt = Geo.pointAtKm(route.points, isLap ? 0 : routeKm);
+        if (pt) { lat = pt.lat; lng = pt.lng; routeKm = pt.km; }
+      }
+      mapStations.push({
+        ...st,
+        distanceKm: rawDistKm,
+        routeKm: Number(routeKm.toFixed(2)),
+        lat,
+        lng,
+        cutoffTime: String(st.cutoffTime || ''),
+        passedCount: 0,
+        headingCount: 0,
+        atCount: 0,
+        recentRunners: []
+      });
+    });
+
+    const stByCode = new Map(mapStations.map((s) => [String(s.stationCode).toUpperCase(), s]));
+    const lbRows = C.computeLeaderboard({
+      event, categories: evCats, stations: evRaceStations, participants: officialParts, timingLogs
+    });
+    const analytics = C.computeEventProgressAnalytics({
+      event, categories: evCats, stations: evRaceStations, participants: officialParts, timingLogs
+    });
+    const anaByPid = new Map(analytics.runners.map((r) => [r.participant.participantId, r]));
+
+    // 計算組別平均配速作為沒有個人區段配速時的參考值
+    const DEFAULT_PACE_SEC_PER_KM = 420; // 7'00"/km
+    const runnerModels = lbRows.map((lb, idx) => {
+      const p = lb.participant;
+      const cat = lb.category;
+      const ana = anaByPid.get(p.participantId);
+      const stage = ana ? ana.stage : lb.status;
+      const startDt = C.parseDateTime(lb.effectiveStartStr);
+      const startMs = startDt ? startDt.getTime() : null;
+
+      let lastStationCode = '';
+      let lastStationName = '尚未通過計時站';
+      let lastStationTimeStr = '';
+      let lastSensedMs = startMs;
+      let lastRouteKm = 0;
+      let lastOfficialKm = 0;
+      let nextStation = null;
+      let estRouteKm = 0;
+      let estDisplayKm = 0;
+      let waitingNextStation = false;
+      let stalledMinutes = 0;
+      let paceSecPerKm = DEFAULT_PACE_SEC_PER_KM;
+
+      // 取得有效配速（安全夾制於 3'00" ~ 20'00"/km）
+      const clampPace = (sec) => Math.max(180, Math.min(1200, Math.round(sec)));
+
+      if (isLap) {
+        const lapDist = Math.max(0.1, Number(event.lapDistanceKm || routeTotalKm || 1));
+        const lastSp = lb.splitDetails.length ? lb.splitDetails[lb.splitDetails.length - 1] : null;
+        if (lastSp) {
+          lastStationCode = 'LAP';
+          lastStationName = `第 ${lb.lapCount} 圈完成`;
+          lastStationTimeStr = lastSp.time;
+          const dt = C.parseDateTime(lastSp.fullTime);
+          if (dt) lastSensedMs = dt.getTime();
+          if (lastSp.segSec > 0) paceSecPerKm = clampPace(lastSp.segSec / lapDist);
+          else if (lb.avgLapSec > 0) paceSecPerKm = clampPace(lb.avgLapSec / lapDist);
+          lastOfficialKm = lb.totalDistanceKm;
+        }
+        const lapSt = stByCode.get('LAP') || mapStations[0] || null;
+        nextStation = lapSt;
+
+        if (stage === 'finished' || stage === 'dnf') {
+          estRouteKm = 0;
+          estDisplayKm = lb.totalDistanceKm;
+        } else if (stage === 'on_track' && mode === 'estimated' && lastSensedMs && nowMs > lastSensedMs) {
+          const dtSec = (nowMs - lastSensedMs) / 1000;
+          stalledMinutes = Math.floor(dtSec / 60);
+          const rawInLapKm = dtSec / paceSecPerKm;
+          const maxInLap = Math.max(0.05, lapDist - 0.05);
+          if (rawInLapKm >= maxInLap) {
+            waitingNextStation = true;
+            estRouteKm = hasRoute ? (maxInLap / lapDist) * routeTotalKm : maxInLap;
+            estDisplayKm = Number((lastOfficialKm + maxInLap).toFixed(2));
+          } else {
+            estRouteKm = hasRoute ? (rawInLapKm / lapDist) * routeTotalKm : rawInLapKm;
+            estDisplayKm = Number((lastOfficialKm + rawInLapKm).toFixed(2));
+          }
+        } else {
+          estRouteKm = 0;
+          estDisplayKm = lb.totalDistanceKm;
+        }
+        if (lapSt && lb.lapCount > 0) {
+          lapSt.passedCount++;
+          if (stage === 'on_track') lapSt.atCount++;
+          lapSt.recentRunners.push({ bib: p.bibNumber, name: p.name, time: lastStationTimeStr, km: lb.totalDistanceKm });
+        }
+      } else {
+        // 距離賽：找出最後通過站點與下一站
+        const lastSp = lb.splitDetails.length ? lb.splitDetails[lb.splitDetails.length - 1] : null;
+        let lastIdxInMap = 0;
+        if (lastSp) {
+          lastStationCode = lastSp.code;
+          lastStationName = lastSp.name;
+          lastStationTimeStr = lastSp.time;
+          const dt = C.parseDateTime(lastSp.fullTime);
+          if (dt) lastSensedMs = dt.getTime();
+          const stObj = stByCode.get(String(lastSp.code).toUpperCase());
+          if (stObj) {
+            lastRouteKm = stObj.routeKm;
+            lastIdxInMap = mapStations.indexOf(stObj);
+          }
+          lastOfficialKm = lb.totalDistanceKm;
+          if (lastSp.segSec > 0 && lastSp.segPace && lastSp.segPace !== '--:--') {
+            const m = String(lastSp.segPace).match(/^(\d+):(\d+)/);
+            if (m) paceSecPerKm = clampPace(Number(m[1]) * 60 + Number(m[2]));
+          } else if (lastSp.cumSec > 0 && lastOfficialKm > 0) {
+            paceSecPerKm = clampPace(lastSp.cumSec / lastOfficialKm);
+          }
+        } else {
+          lastStationCode = 'START';
+          lastStationName = startMs && nowMs >= startMs ? '已起跑（尚未過首站）' : '起跑待機';
+        }
+
+        // 累計各站通過人數
+        lb.splitDetails.forEach((sp) => {
+          const stObj = stByCode.get(String(sp.code).toUpperCase());
+          if (stObj) {
+            stObj.passedCount++;
+            stObj.recentRunners.push({ bib: p.bibNumber, name: p.name, time: sp.time, km: stObj.distanceKm });
+          }
+        });
+
+        nextStation = (lastIdxInMap >= 0 && lastIdxInMap + 1 < mapStations.length)
+          ? mapStations[lastIdxInMap + 1]
+          : null;
+
+        if (stage === 'finished') {
+          const finSt = stByCode.get('FINISH') || mapStations[mapStations.length - 1];
+          estRouteKm = finSt ? finSt.routeKm : routeTotalKm;
+          estDisplayKm = lb.totalDistanceKm;
+        } else if (stage === 'dnf') {
+          estRouteKm = lastRouteKm;
+          estDisplayKm = lastOfficialKm;
+        } else if (stage === 'on_track') {
+          const curStObj = stByCode.get(String(lastStationCode).toUpperCase()) || mapStations[0];
+          if (curStObj) curStObj.atCount++;
+          if (nextStation) nextStation.headingCount++;
+
+          if (mode === 'estimated' && lastSensedMs && nowMs > lastSensedMs) {
+            const dtSec = (nowMs - lastSensedMs) / 1000;
+            stalledMinutes = Math.floor(dtSec / 60);
+            const deltaKm = dtSec / paceSecPerKm;
+            const rawOfficialKm = lastOfficialKm + deltaKm;
+            const scale = (hasRoute && refTotalKm > 0) ? (routeTotalKm / refTotalKm) : 1;
+            const rawRouteKm = lastRouteKm + deltaKm * scale;
+
+            if (nextStation && nextStation.routeKm > lastRouteKm) {
+              const capRouteKm = Math.max(lastRouteKm, nextStation.routeKm - 0.08);
+              if (rawRouteKm >= capRouteKm) {
+                waitingNextStation = true;
+                estRouteKm = capRouteKm;
+                const nextOff = Number(nextStation.distanceKm || nextStation.routeKm);
+                estDisplayKm = Number(Math.max(lastOfficialKm, nextOff - 0.08).toFixed(2));
+              } else {
+                estRouteKm = rawRouteKm;
+                estDisplayKm = Number(rawOfficialKm.toFixed(2));
+              }
+            } else {
+              estRouteKm = hasRoute ? Math.min(routeTotalKm, rawRouteKm) : rawRouteKm;
+              estDisplayKm = Number(Math.min(Number(cat.distanceKm || refTotalKm), rawOfficialKm).toFixed(2));
+            }
+          } else {
+            estRouteKm = lastRouteKm;
+            estDisplayKm = lastOfficialKm;
+          }
+        } else {
+          estRouteKm = 0;
+          estDisplayKm = 0;
+        }
+      }
+
+      // 轉換為地圖經緯度（同點多人微幅散開，避免完全重疊點不到）
+      let lat = null;
+      let lng = null;
+      if (hasRoute) {
+        const pt = Geo.pointAtKm(route.points, estRouteKm);
+        if (pt) {
+          lat = pt.lat;
+          lng = pt.lng;
+        }
+      } else {
+        const stFallback = stByCode.get(String(lastStationCode).toUpperCase()) || mapStations[0];
+        if (stFallback && isFinite(stFallback.lat) && isFinite(stFallback.lng)) {
+          lat = stFallback.lat;
+          lng = stFallback.lng;
+        }
+      }
+      if (lat !== null && lng !== null && (mode === 'exact' || stage === 'finished' || stage === 'checked_in' || waitingNextStation)) {
+        const angle = (idx * 2.39996) % (Math.PI * 2);
+        const radius = 0.00018 * (1 + (idx % 3) * 0.45);
+        lat = Number((lat + Math.cos(angle) * radius).toFixed(6));
+        lng = Number((lng + Math.sin(angle) * radius).toFixed(6));
+      }
+
+      // 異常停滯警示（戰情室專用：在途且距上次感應超過 150 分鐘）
+      const isStalledAlert = stage === 'on_track' && stalledMinutes >= 150;
+
+      return {
+        participantId: p.participantId,
+        bib: String(p.bibNumber),
+        name: p.name,
+        gender: p.gender || '',
+        groupName: p.groupName || '',
+        catId: p.catId,
+        catName: cat.name,
+        catDistanceKm: Number(cat.distanceKm || 0),
+        status: stage,
+        liveOverallRank: ana ? ana.liveOverallRank : null,
+        liveCatRank: ana ? ana.liveCatRank : null,
+        lapCount: lb.lapCount || 0,
+        lastStationCode,
+        lastStationName,
+        lastStationTime: lastStationTimeStr,
+        nextStationCode: nextStation ? nextStation.stationCode : '',
+        nextStationName: nextStation ? nextStation.name : '',
+        estKm: Number(estDisplayKm.toFixed(2)),
+        estRouteKm: Number(estRouteKm.toFixed(2)),
+        officialKm: Number(lastOfficialKm.toFixed(2)),
+        paceStr: C.formatPace(paceSecPerKm, 1),
+        etaTimeStr: lb.etaTimeStr || '',
+        waitingNextStation,
+        stalledMinutes,
+        isStalledAlert,
+        lat,
+        lng,
+        splitDetails: lb.splitDetails || []
+      };
+    });
+
+    // 各站最新過站名單依時間倒序
+    mapStations.forEach((st) => {
+      st.recentRunners.sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
+    });
+
+    return {
+      route,
+      hasRoute,
+      routeTotalKm,
+      refTotalKm,
+      isLap,
+      stations: mapStations,
+      runners: runnerModels,
+      summary: analytics.summary,
+      categories: evCats
+    };
+  }
+
+  /* ==========================================================================
+   * 5. 公開即時地圖與戰情室地圖元件 (mountPublicLiveMap)
+   * ========================================================================== */
+  const _activeInstances = new WeakMap();
+
+  function loadPinnedSet(eventId) {
+    try {
+      const arr = JSON.parse(localStorage.getItem(`TUR_MAP_PINS_${eventId}`) || '[]');
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch (_) { return new Set(); }
+  }
+  function savePinnedSet(eventId, set) {
+    try { localStorage.setItem(`TUR_MAP_PINS_${eventId}`, JSON.stringify([...set])); } catch (_) {}
+  }
+
+  function mountPublicLiveMap(App, hostEl, { event, categories, stations, participants, timingLogs, warRoom = false }) {
+    if (!hostEl || !event) return;
+    // 銷毀同容器前一個實例與計時器
+    const prev = _activeInstances.get(hostEl);
+    if (prev && prev.cleanup) prev.cleanup();
+
+    const mapCfg = App.getMapSettings ? App.getMapSettings() : { enableLiveMap: true, mapProvider: 'auto', googleMapsApiKey: '', allowPublicMapSwitch: true, mapPollSeconds: 30 };
+    const localState = {
+      mode: 'estimated', // 'estimated' | 'exact'
+      catId: 'all',
+      statusFilter: 'all',
+      search: '',
+      layerStyle: 'road',
+      provider: mapCfg.mapProvider || 'auto',
+      autoRefresh: true,
+      focusType: 'runner', // 'runner' | 'station'
+      focusId: '',
+      pinned: loadPinnedSet(event.eventId),
+      lastFeedTime: C.formatDateTime().slice(11),
+      liveFeed: { event, categories, stations, participants, timingLogs }
+    };
+
+    const routeCheck = Geo.parseEventRouteConfig(event);
+    const hasCoords = Boolean(routeCheck) || (stations || []).some((s) => s.eventId === event.eventId && s.lat !== '' && isFinite(Number(s.lat)) && Number(s.lat) !== 0);
+
+    const canSwitchProvider = Boolean(mapCfg.googleMapsApiKey && mapCfg.allowPublicMapSwitch !== false);
+    const dark = !warRoom; // 前台即時成績頁為深色主題，戰情室為淺色卡片主題
+
+    hostEl.innerHTML = `
+      <div class="${dark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'} border rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs shadow-sm">
+        <!-- 頂部控制列 -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b ${dark ? 'border-slate-800' : 'border-slate-200'}">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">${warRoom ? '🗺️ 賽道管制即時戰情地圖' : '🗺️ 賽道即時動態地圖'}</span>
+            <span data-lm-engine-badge class="px-2 py-0.5 rounded-full text-[11px] font-bold ${dark ? 'bg-slate-800 text-sky-300' : 'bg-sky-50 text-sky-800 border border-sky-200'}">載入地圖中…</span>
+            <span data-lm-sync-time class="mono text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}">更新 ${localState.lastFeedTime}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <div class="inline-flex rounded-lg p-0.5 ${dark ? 'bg-slate-950 border border-slate-700' : 'bg-slate-100 border border-slate-200'}">
+              <button type="button" data-lm-mode="estimated" class="px-2.5 py-1 rounded-md font-black bg-amber-400 text-slate-950">🏃 動態推估</button>
+              <button type="button" data-lm-mode="exact" class="px-2.5 py-1 rounded-md font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">📍 僅精準過站</button>
+            </div>
+            <button type="button" data-lm-toggle-auto class="px-2.5 py-1.5 rounded-lg font-bold ${dark ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-emerald-50 text-emerald-800 border border-emerald-300'}">🟢 自動刷新 (${mapCfg.mapPollSeconds || 30}s)</button>
+            <button type="button" data-lm-refresh class="px-2.5 py-1.5 rounded-lg font-black bg-emerald-500 hover:bg-emerald-400 text-slate-950">🔄 立即刷新</button>
+            ${!warRoom ? '<button type="button" data-lm-share class="px-2.5 py-1.5 rounded-lg font-bold bg-sky-600 hover:bg-sky-500 text-white">🔗 分享地圖連結</button>' : ''}
+          </div>
+        </div>
+
+        <!-- 篩選列 -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <select data-lm-cat class="px-2.5 py-1.5 rounded-lg font-bold border ${dark ? 'bg-slate-950 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-300 text-slate-900'}">
+              <option value="all">全部組別</option>
+              ${(categories || []).filter((c) => c.eventId === event.eventId).map((c) => `<option value="${C.escapeHtml(c.catId)}">${C.escapeHtml(c.name)} (${c.distanceKm}K)</option>`).join('')}
+            </select>
+            <select data-lm-status class="px-2.5 py-1.5 rounded-lg font-bold border ${dark ? 'bg-slate-950 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-300 text-slate-900'}">
+              <option value="all">全部狀態</option>
+              <option value="on_track">🏃 進行中</option>
+              <option value="finished">🏁 已完賽</option>
+              <option value="dnf">🛑 DNF</option>
+              <option value="pinned">⭐ 僅看釘選追蹤</option>
+            </select>
+            <button type="button" data-lm-fit class="px-2.5 py-1.5 rounded-lg font-bold border ${dark ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700' : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'}">🎯 縮放全賽道</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <div class="inline-flex rounded-lg p-0.5 ${dark ? 'bg-slate-950 border border-slate-700' : 'bg-slate-100 border border-slate-200'}">
+              <button type="button" data-lm-layer="road" class="px-2 py-1 rounded font-bold bg-sky-600 text-white">街道</button>
+              <button type="button" data-lm-layer="sat" class="px-2 py-1 rounded font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">衛星</button>
+              <button type="button" data-lm-layer="topo" class="px-2 py-1 rounded font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">地形</button>
+            </div>
+            ${canSwitchProvider ? `
+              <div class="inline-flex rounded-lg p-0.5 ${dark ? 'bg-slate-950 border border-slate-700' : 'bg-slate-100 border border-slate-200'}">
+                <button type="button" data-lm-prov="google" class="px-2 py-1 rounded font-bold">Google</button>
+                <button type="button" data-lm-prov="osm" class="px-2 py-1 rounded font-bold">免費圖資</button>
+              </div>` : ''}
+          </div>
+        </div>
+
+        <div data-lm-fallback-banner class="hidden p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-300 font-bold"></div>
+
+        <!-- 主視窗：左地圖 + 右追蹤與詳情 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <div class="lg:col-span-8 space-y-2">
+            ${hasCoords ? `
+              <div class="relative rounded-2xl overflow-hidden border ${dark ? 'border-slate-700 bg-slate-950' : 'border-slate-300 bg-slate-100'}" style="height: 460px;">
+                <div data-lm-canvas class="w-full h-full"></div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}">
+                <div class="flex flex-wrap items-center gap-3">
+                  <span><b style="color:#f59e0b;">●</b> 領先 / 釘選</span>
+                  <span><b style="color:#0ea5e9;">●</b> 賽道進行中</span>
+                  <span><b style="color:#10b981;">●</b> 已完賽</span>
+                  <span><b style="color:#ef4444;">●</b> DNF</span>
+                </div>
+                <span data-lm-mode-note>動態推估依最新晶片過站＋配速沿軌跡計算（未刷下站前鎖定站前 80m）</span>
+              </div>
+            ` : `
+              <div data-lm-linear-fallback class="p-4 rounded-2xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-3"></div>
+            `}
+          </div>
+
+          <div class="lg:col-span-4 space-y-2.5 flex flex-col">
+            <!-- 焦點資訊卡 -->
+            <div data-lm-focus-card class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2"></div>
+
+            <!-- 選手搜尋與追蹤清單 -->
+            <div class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2 flex-1 flex flex-col">
+              <div class="flex items-center justify-between">
+                <span class="font-black ${dark ? 'text-amber-300' : 'text-slate-900'}">🏃 選手即時動態（點擊定位）</span>
+                <span data-lm-count class="mono ${dark ? 'text-slate-400' : 'text-slate-500'}">0 人</span>
+              </div>
+              <input data-lm-search type="text" placeholder="搜尋號碼布 / 姓名 / 隊伍…"
+                class="w-full px-2.5 py-1.5 rounded-lg border ${dark ? 'bg-slate-900 border-slate-700 text-white placeholder:text-slate-500' : 'bg-white border-slate-300 text-slate-900'}" />
+              <div data-lm-list class="space-y-1 max-h-[250px] overflow-y-auto pr-1"></div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    const q = (sel) => hostEl.querySelector(sel);
+    const qAll = (sel) => Array.from(hostEl.querySelectorAll(sel));
+
+    let uMap = null;
+    let pollTimer = null;
+    let tickTimer = null;
+    let destroyed = false;
+
+    const getModel = () => computeLiveMapModel({
+      ...localState.liveFeed,
+      mode: localState.mode,
+      nowMs: Date.now()
+    });
+
+    const getFilteredRunners = (model) => {
+      const kw = localState.search.trim().toLowerCase();
+      return model.runners.filter((r) => {
+        if (localState.catId !== 'all' && r.catId !== localState.catId) return false;
+        if (localState.statusFilter === 'pinned' && !localState.pinned.has(r.bib)) return false;
+        else if (['on_track', 'finished', 'dnf'].includes(localState.statusFilter) && r.status !== localState.statusFilter) return false;
+        if (kw && !`${r.bib} ${r.name} ${r.groupName} ${r.catName}`.toLowerCase().includes(kw)) return false;
+        return true;
+      });
+    };
+
+    const renderLinearFallback = (model) => {
+      const box = q('[data-lm-linear-fallback]');
+      if (!box) return;
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">📏 尚未佈置賽道 GPX 軌跡（自動切換為站點分布示意軸）</div>
+            <div class="text-[11px] ${dark ? 'text-slate-400' : 'text-slate-600'} mt-0.5">承辦人於「專區 1 → 晶片管制 → 起跑與站點」匯入 GPX 軌跡並擺放站點後，此處即自動顯示真實 Google / 台灣地圖。</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+          ${model.stations.map((st) => `
+            <button type="button" data-linear-st="${C.escapeHtml(st.stationCode)}" class="text-left p-2.5 rounded-xl border transition ${dark ? 'bg-slate-900 border-slate-700 hover:border-amber-400' : 'bg-white border-slate-200 hover:border-sky-400'}">
+              <div class="flex items-center justify-between">
+                <span class="mono font-black ${dark ? 'text-amber-300' : 'text-sky-700'}">${C.escapeHtml(st.stationCode)}</span>
+                <span class="mono text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}">${st.distanceKm}K</span>
+              </div>
+              <div class="font-bold truncate mt-0.5">${C.escapeHtml(st.name)}</div>
+              <div class="mono text-[11px] mt-1 ${dark ? 'text-emerald-300' : 'text-emerald-700'}">累計通過 ${st.passedCount} 人</div>
+            </button>`).join('') || '<div class="col-span-full text-center py-6 text-slate-400">尚無站點資料</div>'}
+        </div>`;
+      box.querySelectorAll('[data-linear-st]').forEach((b) => {
+        b.onclick = () => {
+          localState.focusType = 'station';
+          localState.focusId = b.dataset.linearSt;
+          updateUI(false);
+        };
+      });
+    };
+
+    const renderFocusAndList = (model, filtered) => {
+      const card = q('[data-lm-focus-card]');
+      const list = q('[data-lm-list]');
+      const cntEl = q('[data-lm-count]');
+      if (cntEl) cntEl.textContent = `${filtered.length} 人`;
+
+      // 焦點卡片
+      if (card) {
+        if (localState.focusType === 'station') {
+          const st = model.stations.find((s) => s.stationCode === localState.focusId) || model.stations[0];
+          if (st) {
+            card.innerHTML = `
+              <div class="flex items-center justify-between gap-2 pb-1.5 border-b ${dark ? 'border-slate-800' : 'border-slate-200'}">
+                <div>
+                  <span class="px-2 py-0.5 rounded bg-sky-600 text-white font-black mono">${C.escapeHtml(st.stationCode)}</span>
+                  <b class="ml-1.5">${C.escapeHtml(st.name)}</b>
+                </div>
+                <span class="mono font-bold ${dark ? 'text-amber-300' : 'text-slate-700'}">${st.distanceKm || st.routeKm} km</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5 text-center mono">
+                <div class="p-1.5 rounded-lg ${dark ? 'bg-slate-900' : 'bg-white border'}"><div class="text-[10px] opacity-70">累計通過</div><div class="font-black text-emerald-400 text-sm">${st.passedCount}</div></div>
+                <div class="p-1.5 rounded-lg ${dark ? 'bg-slate-900' : 'bg-white border'}"><div class="text-[10px] opacity-70">正前往本站</div><div class="font-black text-sky-400 text-sm">${st.headingCount || 0}</div></div>
+                <div class="p-1.5 rounded-lg ${dark ? 'bg-slate-900' : 'bg-white border'}"><div class="text-[10px] opacity-70">關門時間</div><div class="font-black text-sm">${C.escapeHtml(st.cutoffTime || '-')}</div></div>
+              </div>
+              <div class="text-[11px] ${dark ? 'text-slate-300' : 'text-slate-600'}">
+                最新過站：${st.recentRunners.slice(0, 5).map((x) => `<span class="inline-block mr-1.5 font-bold">${C.escapeHtml(x.bib)} ${C.escapeHtml(x.name)} (${C.escapeHtml(x.time)})</span>`).join('') || '尚無人通過'}
+              </div>`;
+          }
+        } else {
+          const r = model.runners.find((x) => x.bib === localState.focusId) || filtered[0] || model.runners[0];
+          if (!r) {
+            card.innerHTML = `<div class="text-center py-4 opacity-60">目前尚無正式出賽選手</div>`;
+          } else {
+            localState.focusId = r.bib;
+            const isPinned = localState.pinned.has(r.bib);
+            const stText = r.status === 'finished' ? '🏁 已完賽' : (r.status === 'dnf' ? '🛑 DNF' : (r.status === 'on_track' ? '🏃 進行中' : '⏳ 待起跑'));
+            card.innerHTML = `
+              <div class="flex items-center justify-between gap-2 pb-1.5 border-b ${dark ? 'border-slate-800' : 'border-slate-200'}">
+                <div class="min-w-0 truncate">
+                  <span class="px-2 py-0.5 rounded ${dark ? 'bg-slate-800 text-amber-300' : 'bg-slate-900 text-amber-300'} mono font-black">${C.escapeHtml(r.bib)}</span>
+                  <b class="ml-1.5">${C.escapeHtml(r.name)}</b>
+                  <span class="opacity-70 ml-1">${C.escapeHtml(r.catName)}</span>
+                </div>
+                <button type="button" data-lm-pin="${C.escapeHtml(r.bib)}" class="px-2 py-1 rounded-lg font-bold border ${isPinned ? 'bg-amber-400 text-slate-950 border-amber-500' : (dark ? 'border-slate-700 text-slate-200' : 'border-slate-300 text-slate-700')}">
+                  ${isPinned ? '⭐ 追蹤中' : '☆ 釘選'}
+                </button>
+              </div>
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-bold">${stText}${r.liveOverallRank ? ` · 即時總排 #${r.liveOverallRank}` : ''}</span>
+                <span class="mono opacity-80">配速 ${C.escapeHtml(r.paceStr)}/km</span>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div class="p-2 rounded-lg ${dark ? 'bg-slate-900' : 'bg-white border'}">
+                  <div class="text-[10px] opacity-70">最後確認過站</div>
+                  <div class="font-bold truncate">${C.escapeHtml(r.lastStationCode)} ${C.escapeHtml(r.lastStationName)}</div>
+                  <div class="mono opacity-75">${C.escapeHtml(r.lastStationTime || '-')}</div>
+                </div>
+                <div class="p-2 rounded-lg ${dark ? 'bg-slate-900' : 'bg-white border'}">
+                  <div class="text-[10px] opacity-70">${localState.mode === 'estimated' ? '推估目前進度' : '已確認進度'}</div>
+                  <div class="mono font-black text-sky-400 text-sm">${r.estKm} km${model.isLap ? ` (${r.lapCount}圈)` : ''}</div>
+                  <div class="text-[10px] opacity-80 truncate">${r.waitingNextStation ? `⏳ 候刷 ${C.escapeHtml(r.nextStationCode)}` : (r.etaTimeStr ? `預估完賽 ${C.escapeHtml(r.etaTimeStr)}` : (r.status === 'finished' ? '已衝線完賽' : '-'))}</div>
+                </div>
+              </div>
+              ${warRoom && r.isStalledAlert ? `<div class="p-1.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-800 font-bold text-[11px]">⚠️ 戰情警示：已超過 ${r.stalledMinutes} 分鐘未過下一站，請確認選手安全或是否遺漏感應。</div>` : ''}`;
+            const pinBtn = card.querySelector('[data-lm-pin]');
+            if (pinBtn) {
+              pinBtn.onclick = () => {
+                if (localState.pinned.has(r.bib)) localState.pinned.delete(r.bib);
+                else localState.pinned.add(r.bib);
+                savePinnedSet(event.eventId, localState.pinned);
+                updateUI(false);
+              };
+            }
+          }
+        }
+      }
+
+      // 選手清單
+      if (list) {
+        const sorted = [...filtered].sort((a, b) => {
+          const ap = localState.pinned.has(a.bib) ? 1 : 0;
+          const bp = localState.pinned.has(b.bib) ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          return b.estKm - a.estKm;
+        });
+        list.innerHTML = sorted.slice(0, 120).map((r) => {
+          const isFocus = localState.focusType === 'runner' && localState.focusId === r.bib;
+          const isPin = localState.pinned.has(r.bib);
+          return `
+            <button type="button" data-lm-pick="${C.escapeHtml(r.bib)}"
+              class="w-full text-left px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 transition ${isFocus
+                ? (dark ? 'bg-slate-800 border-amber-400 text-white font-bold' : 'bg-sky-50 border-sky-500 text-slate-900 font-bold')
+                : (dark ? 'bg-slate-900/60 border-slate-800 hover:bg-slate-800' : 'bg-white border-slate-200 hover:bg-slate-100')}">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="mono font-black ${dark ? 'text-amber-300' : 'text-sky-800'}">${C.escapeHtml(r.bib)}</span>
+                <span class="truncate">${C.escapeHtml(r.name)}</span>
+                ${isPin ? '<span>⭐</span>' : ''}
+                ${warRoom && r.isStalledAlert ? '<span title="長時間未過站">⚠️</span>' : ''}
+              </div>
+              <div class="mono text-[11px] shrink-0 ${dark ? 'text-slate-300' : 'text-slate-600'}">
+                <b>${r.estKm}K</b> <span class="opacity-70">${C.escapeHtml(r.lastStationCode)}</span>
+              </div>
+            </button>`;
+        }).join('') || '<div class="text-center py-6 opacity-60">無符合篩選條件的選手</div>';
+
+        list.querySelectorAll('[data-lm-pick]').forEach((b) => {
+          b.onclick = () => {
+            localState.focusType = 'runner';
+            localState.focusId = b.dataset.lmPick;
+            const target = model.runners.find((x) => x.bib === b.dataset.lmPick);
+            if (uMap && target && isFinite(target.lat) && isFinite(target.lng)) {
+              uMap.panTo(target.lat, target.lng, 15);
+            }
+            updateUI(false);
+          };
+        });
+      }
+    };
+
+    const updateUI = (shouldFit = false) => {
+      if (destroyed) return;
+      const model = getModel();
+      const filtered = getFilteredRunners(model);
+      renderFocusAndList(model, filtered);
+      if (!hasCoords) {
+        renderLinearFallback(model);
+        return;
+      }
+      if (!uMap || !uMap.map) return;
+
+      if (model.hasRoute && shouldFit) {
+        uMap.setRoute(model.route.points, { color: model.route.color || '#0284c7', dashed: model.isLap, showMileTicks: true });
+        uMap.fitPoints(model.route.points);
+      } else if (shouldFit) {
+        const pts = model.stations.filter((s) => isFinite(s.lat) && isFinite(s.lng));
+        if (pts.length) uMap.fitPoints(pts);
+      }
+
+      const stItems = model.stations.map((s) => ({
+        ...s,
+        kmLabel: `${s.distanceKm || s.routeKm}K`,
+        badgeText: localState.mode === 'exact' ? `${s.stationCode}(${s.atCount || s.passedCount})` : s.stationCode,
+        selected: localState.focusType === 'station' && localState.focusId === s.stationCode
+      }));
+      uMap.setStations(stItems, (st) => {
+        localState.focusType = 'station';
+        localState.focusId = st.stationCode;
+        updateUI(false);
+      });
+
+      const leaderBib = filtered.find((r) => r.status === 'on_track')?.bib || '';
+      const runnerItems = filtered.map((r) => ({
+        ...r,
+        pinned: localState.pinned.has(r.bib),
+        isLeader: r.bib === leaderBib,
+        selected: localState.focusType === 'runner' && localState.focusId === r.bib
+      }));
+      uMap.setRunners(runnerItems, (r) => {
+        localState.focusType = 'runner';
+        localState.focusId = r.bib;
+        updateUI(false);
+      });
+    };
+
+    const pullFreshFeed = async (manual = false) => {
+      if (destroyed) return;
+      const gasUrl = App.State.gasUrl;
+      if (App.State.syncMode === 'cloud' && gasUrl && navigator.onLine) {
+        try {
+          const res = await C.gasGet(gasUrl, { action: 'getLiveMapFeed', eventId: event.eventId, ...(manual ? { nocache: '1' } : {}) }, { timeoutMs: 12000 });
+          if (res && res.ok && res.event) {
+            localState.liveFeed = {
+              event: res.event,
+              categories: res.categories || [],
+              stations: res.stations || [],
+              participants: res.participants || [],
+              timingLogs: res.timingLogs || []
+            };
+          } else if (manual && App.syncBidirectional) {
+            await App.syncBidirectional(true);
+            localState.liveFeed = {
+              event: App.State.events.find((e) => e.eventId === event.eventId) || event,
+              categories: App.State.categories,
+              stations: App.State.stations,
+              participants: App.State.participants,
+              timingLogs: App.State.timingLogs
+            };
+          }
+        } catch (_) {
+          // 舊版 GAS 尚未部署 getLiveMapFeed 時平滑退回 App.State
+          if (manual && App.syncBidirectional) {
+            try { await App.syncBidirectional(true); } catch (_) {}
+          }
+          localState.liveFeed = {
+            event: App.State.events.find((e) => e.eventId === event.eventId) || event,
+            categories: App.State.categories,
+            stations: App.State.stations,
+            participants: App.State.participants,
+            timingLogs: App.State.timingLogs
+          };
+        }
+      } else {
+        localState.liveFeed = {
+          event: App.State.events.find((e) => e.eventId === event.eventId) || event,
+          categories: App.State.categories,
+          stations: App.State.stations,
+          participants: App.State.participants,
+          timingLogs: App.State.timingLogs
+        };
+      }
+      localState.lastFeedTime = C.formatDateTime().slice(11);
+      const tEl = q('[data-lm-sync-time]');
+      if (tEl) tEl.textContent = `更新 ${localState.lastFeedTime}`;
+      updateUI(false);
+      if (manual) App.toast(`🗺️ 已更新最新即時地圖感應資料（${localState.lastFeedTime}）`, 'success');
+    };
+
+    const bootMapEngine = async (provOverride = null) => {
+      if (!hasCoords) {
+        const eb = q('[data-lm-engine-badge]');
+        if (eb) eb.textContent = '線性站點模式';
+        updateUI(false);
+        return;
+      }
+      const canvasEl = q('[data-lm-canvas]');
+      if (!canvasEl) return;
+      const useProv = provOverride || localState.provider;
+      const fbBanner = q('[data-lm-fallback-banner]');
+      if (fbBanner) fbBanner.classList.add('hidden');
+      if (uMap) uMap.destroy();
+      uMap = new UnifiedMap(canvasEl, {
+        onFallback: (msg) => {
+          if (fbBanner) { fbBanner.textContent = `ℹ️ ${msg}`; fbBanner.classList.remove('hidden'); }
+          const eb = q('[data-lm-engine-badge]');
+          if (eb) eb.textContent = '免費台灣/OSM 圖資（自動備援）';
+        }
+      });
+      const initCenter = routeCheck?.center || [25.0726, 121.5335];
+      try {
+        const actual = await uMap.init(useProv, mapCfg.googleMapsApiKey || '', initCenter, 13);
+        const eb = q('[data-lm-engine-badge]');
+        if (eb) eb.textContent = actual === 'google' ? 'Google 地圖引擎' : '免費台灣/OSM 圖資';
+        qAll('[data-lm-prov]').forEach((b) => {
+          const active = b.dataset.lmProv === actual;
+          b.className = `px-2 py-1 rounded font-bold ${active ? 'bg-amber-400 text-slate-950' : (dark ? 'text-slate-300' : 'text-slate-600')}`;
+        });
+        uMap.setLayerStyle(localState.layerStyle);
+        updateUI(true);
+      } catch (err) {
+        const eb = q('[data-lm-engine-badge]');
+        if (eb) eb.textContent = '地圖載入失敗';
+        if (fbBanner) { fbBanner.textContent = `⚠️ ${err.message}`; fbBanner.classList.remove('hidden'); }
+      }
+    };
+
+    // 綁定控制項
+    qAll('[data-lm-mode]').forEach((b) => {
+      b.onclick = () => {
+        localState.mode = b.dataset.lmMode;
+        qAll('[data-lm-mode]').forEach((x) => {
+          const on = x.dataset.lmMode === localState.mode;
+          x.className = `px-2.5 py-1 rounded-md font-black ${on ? 'bg-amber-400 text-slate-950' : (dark ? 'text-slate-300' : 'text-slate-600')}`;
+        });
+        const note = q('[data-lm-mode-note]');
+        if (note) {
+          note.textContent = localState.mode === 'estimated'
+            ? '動態推估依最新晶片過站＋配速沿軌跡計算（未刷下站前鎖定站前 80m）'
+            : '精準過站模式：僅依各管制站點實際刷卡確認人數呈現';
+        }
+        updateUI(false);
+      };
+    });
+
+    qAll('[data-lm-layer]').forEach((b) => {
+      b.onclick = () => {
+        localState.layerStyle = b.dataset.lmLayer;
+        qAll('[data-lm-layer]').forEach((x) => {
+          x.className = `px-2 py-1 rounded font-bold ${x.dataset.lmLayer === localState.layerStyle ? 'bg-sky-600 text-white' : (dark ? 'text-slate-300' : 'text-slate-600')}`;
+        });
+        if (uMap) uMap.setLayerStyle(localState.layerStyle);
+      };
+    });
+
+    qAll('[data-lm-prov]').forEach((b) => {
+      b.onclick = () => {
+        localState.provider = b.dataset.lmProv;
+        bootMapEngine(localState.provider);
+      };
+    });
+
+    if (q('[data-lm-cat]')) q('[data-lm-cat]').onchange = (e) => { localState.catId = e.target.value; updateUI(false); };
+    if (q('[data-lm-status]')) q('[data-lm-status]').onchange = (e) => { localState.statusFilter = e.target.value; updateUI(false); };
+    if (q('[data-lm-search]')) q('[data-lm-search]').oninput = (e) => { localState.search = e.target.value; updateUI(false); };
+    if (q('[data-lm-fit]')) q('[data-lm-fit]').onclick = () => updateUI(true);
+    if (q('[data-lm-refresh]')) q('[data-lm-refresh]').onclick = () => pullFreshFeed(true);
+
+    if (q('[data-lm-share]')) {
+      q('[data-lm-share]').onclick = async () => {
+        const base = App.getPublicSiteUrl ? App.getPublicSiteUrl().replace(/#.*$/, '') : `${location.origin}${location.pathname}`;
+        const shareUrl = `${base}#scores/live/map/${encodeURIComponent(event.eventId)}`;
+        try {
+          await navigator.clipboard.writeText(shareUrl);
+          App.toast('🔗 已複製公開即時地圖分享網址！', 'success');
+        } catch (_) {
+          prompt('請複製以下公開即時地圖分享網址：', shareUrl);
+        }
+      };
+    }
+
+    const pollSec = Math.max(15, Math.min(180, Number(mapCfg.mapPollSeconds || 30)));
+    if (q('[data-lm-toggle-auto]')) {
+      q('[data-lm-toggle-auto]').onclick = () => {
+        localState.autoRefresh = !localState.autoRefresh;
+        const btn = q('[data-lm-toggle-auto]');
+        btn.textContent = localState.autoRefresh ? `🟢 自動刷新 (${pollSec}s)` : '⏸ 已暫停自動刷新';
+      };
+    }
+
+    // 背景錯峰輪詢（分頁隱藏時不請求）＋ 本機每 2 秒平滑更新推估位置
+    const jitterMs = Math.floor(Math.random() * 4000);
+    pollTimer = setInterval(() => {
+      if (!destroyed && localState.autoRefresh && document.visibilityState === 'visible') {
+        pullFreshFeed(false);
+      }
+    }, pollSec * 1000 + jitterMs);
+
+    tickTimer = setInterval(() => {
+      if (!destroyed && localState.mode === 'estimated' && document.visibilityState === 'visible') {
+        updateUI(false);
+      }
+    }, 2500);
+
+    const cleanup = () => {
+      destroyed = true;
+      if (pollTimer) clearInterval(pollTimer);
+      if (tickTimer) clearInterval(tickTimer);
+      if (uMap) uMap.destroy();
+    };
+    _activeInstances.set(hostEl, { cleanup });
+
+    bootMapEngine();
+  }
+
+  /* ==========================================================================
+   * 6. 後台承辦人「賽道軌跡與站點地圖佈置器」 (mountAdminRouteEditor)
+   * ========================================================================== */
+  function mountAdminRouteEditor(App, ev, hostEl, onSaved) {
+    if (!hostEl || !ev) return;
+    const prev = _activeInstances.get(hostEl);
+    if (prev && prev.cleanup) prev.cleanup();
+
+    const mapCfg = App.getMapSettings ? App.getMapSettings() : { enableLiveMap: true, mapProvider: 'auto', googleMapsApiKey: '' };
+    const existingRoute = Geo.parseEventRouteConfig(ev);
+
+    const ed = {
+      points: existingRoute ? existingRoute.points.map((p) => ({ lat: p.lat, lng: p.lng })) : [],
+      routeMeta: existingRoute ? { name: existingRoute.name, source: existingRoute.source, color: existingRoute.color || '#0284c7' } : { name: `${ev.nameZh} 主賽道`, source: 'manual', color: '#0284c7' },
+      drawMode: false,
+      selectedStationId: '',
+      syncOfficialKm: true,
+      dirty: false
+    };
+
+    const getEvStations = () => App.State.stations
+      .filter((s) => s.eventId === ev.eventId && String(s.stationCode).toUpperCase() !== 'CHECKIN')
+      .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
+
+    const stsInit = getEvStations();
+    if (stsInit.length) ed.selectedStationId = stsInit[0].stationId;
+
+    hostEl.innerHTML = `
+      <div class="bg-white border-2 border-sky-200 rounded-2xl p-4 space-y-3 text-xs shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+          <div>
+            <h3 class="font-black text-sm text-slate-900">🗺️ 賽道軌跡與管制站點地圖佈置（民眾即時動態來源）</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">① 匯入 GPX/KML（或手動繪製）→ ② 點選右側站點後點擊地圖自動吸附 → ③ 儲存同步雲端即可公開顯示即時動態。</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <label class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black cursor-pointer shadow">
+              📥 匯入 GPX / KML / GeoJSON
+              <input data-am-file type="file" accept=".gpx,.kml,.json,.geojson" class="hidden" />
+            </label>
+            <button type="button" data-am-draw class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border font-bold text-slate-800">✏️ 手動點畫路線</button>
+            <button type="button" data-am-demo class="px-3 py-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-300 text-violet-900 font-bold">🎯 載入台灣示範軌跡</button>
+            <button type="button" data-am-clear-route class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">清除軌跡</button>
+          </div>
+        </div>
+
+        <div data-am-draw-bar class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-amber-950">✏️ 手動繪製路線中：請依序在地圖上點擊起點 → 轉折點 → 終點</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-am-undo class="px-2.5 py-1 rounded bg-white border font-bold">↩️ 復原上一點</button>
+            <button type="button" data-am-draw-done class="px-3 py-1 rounded bg-amber-500 text-slate-950 font-black">✅ 完成繪製</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <div class="lg:col-span-8 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span data-am-hint class="font-bold text-sky-800">👆 選擇右側任一站點後，直接點擊地圖即可吸附至最近賽道並填入座標與里程。</span>
+              <span data-am-stats class="mono text-slate-500">尚未載入軌跡</span>
+            </div>
+            <div class="relative rounded-xl overflow-hidden border border-slate-300 bg-slate-100" style="height: 410px;">
+              <div data-am-canvas class="w-full h-full"></div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-4 flex flex-col gap-2.5">
+            <div class="p-3 rounded-xl bg-slate-50 border space-y-2 flex-1 flex flex-col">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-black text-slate-900">📍 站點座標佈置清單</span>
+                <button type="button" data-am-auto-place class="px-2 py-1 rounded bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 font-bold text-[11px]" title="依現有站點 distanceKm 自動沿軌跡排佈">⚡ 依里程自動排佈</button>
+              </div>
+              <label class="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                <input data-am-sync-km type="checkbox" checked class="rounded" />
+                <span>點擊吸附地圖時同步更新站點「累計距離 (km)」</span>
+              </label>
+              <div data-am-st-list class="space-y-1.5 max-h-[260px] overflow-y-auto pr-1"></div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-am-save class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存賽道軌跡與站點座標</button>
+              <button type="button" data-am-copy-link class="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🔗 公開地圖網址</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    const q = (sel) => hostEl.querySelector(sel);
+    let uMap = null;
+    let destroyed = false;
+
+    const renderStationList = () => {
+      const sts = getEvStations();
+      const box = q('[data-am-st-list]');
+      if (!box) return;
+      if (!sts.length) {
+        box.innerHTML = '<div class="text-center py-6 text-slate-400">請先於上方「管制點與站點配置」新增站點（如 CP1、FINISH、LAP）。</div>';
+        return;
+      }
+      if (!ed.selectedStationId || !sts.some((s) => s.stationId === ed.selectedStationId)) {
+        ed.selectedStationId = sts[0].stationId;
+      }
+      box.innerHTML = sts.map((s) => {
+        const isSel = s.stationId === ed.selectedStationId;
+        const hasCoord = s.lat !== '' && s.lat !== undefined && isFinite(Number(s.lat)) && Number(s.lat) !== 0;
+        return `
+          <div data-am-pick-st="${C.escapeHtml(s.stationId)}"
+            class="cursor-pointer p-2 rounded-lg border transition ${isSel ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-200' : 'bg-white border-slate-200 hover:bg-slate-100'}">
+            <div class="flex items-center justify-between gap-1">
+              <div class="truncate">
+                <span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 font-black mono text-[10px]">${C.escapeHtml(s.stationCode)}</span>
+                <b class="ml-1 text-slate-900">${C.escapeHtml(s.name)}</b>
+              </div>
+              <span class="mono font-bold text-[11px] ${hasCoord ? 'text-emerald-700' : 'text-rose-600'}">${hasCoord ? `${Number(s.routeKm ?? s.distanceKm ?? 0)}K ✓` : '未放點'}</span>
+            </div>
+            <div class="mt-1 flex items-center justify-between gap-1 text-[10px] text-slate-500 mono">
+              <span>${hasCoord ? `${Number(s.lat).toFixed(5)}, ${Number(s.lng).toFixed(5)}` : '點選後再點地圖放置'}</span>
+              <input type="text" data-am-cutoff="${C.escapeHtml(s.stationId)}" value="${C.escapeHtml(s.cutoffTime || '')}" placeholder="關門 HH:mm" class="w-20 px-1.5 py-0.5 border rounded bg-white text-slate-800 text-[10px]" onclick="event.stopPropagation()" />
+            </div>
+          </div>`;
+      }).join('');
+
+      box.querySelectorAll('[data-am-pick-st]').forEach((el) => {
+        el.onclick = () => {
+          ed.selectedStationId = el.dataset.amPickSt;
+          ed.drawMode = false;
+          q('[data-am-draw-bar]')?.classList.add('hidden');
+          const chosen = sts.find((x) => x.stationId === ed.selectedStationId);
+          if (chosen && q('[data-am-hint]')) {
+            q('[data-am-hint]').textContent = `👆 正在擺放【${chosen.stationCode} ${chosen.name}】：點擊地圖任一位置即可吸附至賽道！`;
+          }
+          redrawMap(false);
+          renderStationList();
+        };
+      });
+      box.querySelectorAll('[data-am-cutoff]').forEach((inp) => {
+        inp.onchange = () => {
+          const stObj = App.State.stations.find((x) => x.stationId === inp.dataset.amCutoff);
+          if (stObj) { stObj.cutoffTime = inp.value.trim(); ed.dirty = true; }
+        };
+      });
+    };
+
+    const redrawMap = (shouldFit = false) => {
+      if (!uMap || !uMap.map || destroyed) return;
+      const hydrated = Geo.hydratePoints(ed.points);
+      const statsEl = q('[data-am-stats]');
+      if (statsEl) {
+        if (hydrated.points.length >= 2) {
+          const polyLen = Geo.encodePolyline(Geo.simplifyPoints(ed.points, 900)).length;
+          statsEl.textContent = `軌跡總長 ${hydrated.totalKm} km ｜ ${hydrated.points.length} 點（壓縮約 ${(polyLen / 1024).toFixed(1)} KB）`;
+        } else {
+          statsEl.textContent = '尚未載入賽道軌跡';
+        }
+      }
+      uMap.setRoute(hydrated.points, { color: ed.routeMeta.color || '#0284c7', dashed: ev.raceType === 'lap_timed', showMileTicks: true });
+      if (shouldFit && hydrated.points.length >= 2) uMap.fitPoints(hydrated.points);
+
+      const stItems = getEvStations()
+        .filter((s) => s.lat !== '' && s.lat !== undefined && isFinite(Number(s.lat)) && Number(s.lat) !== 0)
+        .map((s) => ({
+          ...s,
+          lat: Number(s.lat),
+          lng: Number(s.lng),
+          kmLabel: `${Number(s.routeKm ?? s.distanceKm ?? 0)}K`,
+          selected: s.stationId === ed.selectedStationId
+        }));
+      uMap.setStations(stItems, (st) => {
+        ed.selectedStationId = st.stationId;
+        renderStationList();
+        redrawMap(false);
+      });
+    };
+
+    // 綁定檔案匯入
+    q('[data-am-file]').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const text = await f.text();
+        const parsed = Geo.parseGpxOrKml(text, f.name);
+        ed.points = Geo.simplifyPoints(parsed.points, 900);
+        ed.routeMeta = { name: f.name.replace(/\.(gpx|kml|geojson|json)$/i, ''), source: parsed.format, color: '#0284c7' };
+        ed.dirty = true;
+        redrawMap(true);
+        App.toast(`📥 已匯入 ${parsed.format} 軌跡（原始 ${parsed.points.length} 點 → 精簡 ${ed.points.length} 點）`, 'success');
+      } catch (err) {
+        App.toast(`軌跡匯入失敗：${err.message}`, 'error');
+      } finally {
+        e.target.value = '';
+      }
+    };
+
+    q('[data-am-demo]').onclick = () => {
+      const demoPts = Geo.getDemoRoutePoints(ev.raceType === 'lap_timed' ? 'lap' : 'distance');
+      ed.points = demoPts;
+      ed.routeMeta = { name: ev.raceType === 'lap_timed' ? '大佳河濱繞圈示範線' : '台北河濱示範賽道', source: 'demo', color: '#0284c7' };
+      ed.dirty = true;
+      redrawMap(true);
+      App.toast('🎯 已載入台灣河濱示範軌跡！可接著按「⚡ 依里程自動排佈」快速放站', 'success');
+    };
+
+    q('[data-am-clear-route]').onclick = () => {
+      if (!ed.points.length) return;
+      if (!confirm('確定清除本活動的賽道軌跡線嗎？（儲存後生效）')) return;
+      ed.points = [];
+      ed.dirty = true;
+      redrawMap(false);
+    };
+
+    q('[data-am-draw]').onclick = () => {
+      ed.drawMode = !ed.drawMode;
+      q('[data-am-draw-bar]')?.classList.toggle('hidden', !ed.drawMode);
+      if (ed.drawMode && q('[data-am-hint]')) {
+        q('[data-am-hint]').textContent = '✏️ 繪製模式：依序點擊地圖畫出賽道，畫完點「✅ 完成繪製」。';
+      }
+    };
+    q('[data-am-undo]').onclick = () => {
+      if (ed.points.length) { ed.points.pop(); ed.dirty = true; redrawMap(false); }
+    };
+    q('[data-am-draw-done]').onclick = () => {
+      ed.drawMode = false;
+      q('[data-am-draw-bar]')?.classList.add('hidden');
+      if (q('[data-am-hint]')) q('[data-am-hint]').textContent = '👆 選擇右側任一站點後，直接點擊地圖即可吸附至最近賽道！';
+      App.toast(`✅ 已完成路線繪製（共 ${ed.points.length} 個節點）`, 'success');
+    };
+
+    q('[data-am-sync-km]').onchange = (e) => { ed.syncOfficialKm = Boolean(e.target.checked); };
+
+    // 依站點既有的 distanceKm 自動沿軌跡排佈
+    q('[data-am-auto-place]').onclick = () => {
+      if (ed.points.length < 2) return App.toast('請先匯入 GPX 軌跡或載入示範軌跡', 'warn');
+      const hydrated = Geo.hydratePoints(ed.points);
+      const sts = getEvStations();
+      if (!sts.length) return App.toast('尚未建立任何管制站點', 'warn');
+      const maxStKm = Math.max(sts.reduce((m, s) => Math.max(m, Number(s.distanceKm || 0)), 0), hydrated.totalKm, 1);
+      sts.forEach((st, idx) => {
+        let targetKm = 0;
+        if (ev.raceType === 'lap_timed') {
+          targetKm = st.stationCode === 'LAP' ? 0 : (hydrated.totalKm * (idx / Math.max(1, sts.length)));
+        } else if (String(st.stationCode).toUpperCase() === 'FINISH') {
+          targetKm = hydrated.totalKm;
+        } else {
+          targetKm = Math.min(hydrated.totalKm, (Number(st.distanceKm || 0) / maxStKm) * hydrated.totalKm);
+        }
+        const pt = Geo.pointAtKm(hydrated.points, targetKm);
+        if (pt) {
+          st.lat = pt.lat;
+          st.lng = pt.lng;
+          st.routeKm = Number(pt.km.toFixed(2));
+        }
+      });
+      ed.dirty = true;
+      renderStationList();
+      redrawMap(true);
+      App.toast(`⚡ 已自動將 ${sts.length} 個站點依里程排佈到軌跡上！記得點擊下方「💾 儲存」`, 'success');
+    };
+
+    q('[data-am-save]').onclick = async () => {
+      try {
+        if (ed.points.length >= 2) {
+          const cfgObj = Geo.buildEventRouteConfig(ed.points, ed.routeMeta);
+          ev.routeConfigJson = JSON.stringify(cfgObj);
+        } else {
+          ev.routeConfigJson = '';
+        }
+        await C.TurDB.put('events', ev);
+        await App.enqueueSync('saveEvent', { event: ev });
+
+        const sts = getEvStations();
+        for (const st of sts) {
+          await C.TurDB.put('stations', st);
+          await App.enqueueSync('saveStation', { station: st });
+        }
+        ed.dirty = false;
+        App.toast(`✅ 已儲存賽道軌跡與 ${sts.length} 個站點地圖座標，並加入雲端同步！`, 'success');
+        if (onSaved) onSaved();
+      } catch (err) {
+        App.toast(`儲存失敗：${err.message}`, 'error');
+      }
+    };
+
+    q('[data-am-copy-link]').onclick = async () => {
+      const base = App.getPublicSiteUrl ? App.getPublicSiteUrl().replace(/#.*$/, '') : `${location.origin}${location.pathname}`;
+      const shareUrl = `${base}#scores/live/map/${encodeURIComponent(ev.eventId)}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        App.toast('🔗 已複製民眾公開即時地圖連結！', 'success');
+      } catch (_) {
+        prompt('請複製公開即時地圖連結：', shareUrl);
+      }
+    };
+
+    // 初始化後台地圖
+    (async () => {
+      const canvasEl = q('[data-am-canvas]');
+      if (!canvasEl) return;
+      uMap = new UnifiedMap(canvasEl, {
+        onFallback: (msg) => App.toast(msg, 'info')
+      });
+      const initCenter = existingRoute?.center || [25.0726, 121.5335];
+      try {
+        await uMap.init(mapCfg.mapProvider || 'auto', mapCfg.googleMapsApiKey || '', initCenter, 13);
+        uMap.onClick((lat, lng) => {
+          if (ed.drawMode) {
+            ed.points.push({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
+            ed.dirty = true;
+            redrawMap(false);
+            return;
+          }
+          const stObj = App.State.stations.find((s) => s.stationId === ed.selectedStationId);
+          if (!stObj) return App.toast('請先在右側點選欲擺放的站點', 'warn');
+          if (ed.points.length >= 2) {
+            const hydrated = Geo.hydratePoints(ed.points);
+            const snapped = Geo.snapToRoute(hydrated.points, lat, lng);
+            stObj.lat = snapped.lat;
+            stObj.lng = snapped.lng;
+            stObj.routeKm = snapped.routeKm;
+            if (ed.syncOfficialKm && ev.raceType !== 'lap_timed') {
+              stObj.distanceKm = Number(snapped.routeKm.toFixed(1));
+            }
+            App.toast(`📍 已將 ${stObj.stationCode} 吸附至軌跡 ${snapped.routeKm} km（距點擊處 ${snapped.distMeters}m）`, 'success');
+          } else {
+            stObj.lat = Number(lat.toFixed(6));
+            stObj.lng = Number(lng.toFixed(6));
+            App.toast(`📍 已設定 ${stObj.stationCode} 座標（${stObj.lat}, ${stObj.lng}）`, 'success');
+          }
+          ed.dirty = true;
+          renderStationList();
+          redrawMap(false);
+        });
+        renderStationList();
+        redrawMap(true);
+      } catch (err) {
+        canvasEl.innerHTML = `<div class="p-6 text-center text-rose-600 font-bold">地圖載入失敗：${C.escapeHtml(err.message)}</div>`;
+      }
+    })();
+
+    _activeInstances.set(hostEl, {
+      cleanup: () => {
+        destroyed = true;
+        if (uMap) uMap.destroy();
+      }
+    });
+  }
+
+  global.TurMap = {
+    Geo,
+    SdkLoader,
+    UnifiedMap,
+    computeLiveMapModel,
+    mountPublicLiveMap,
+    mountAdminRouteEditor
+  };
+})(window);

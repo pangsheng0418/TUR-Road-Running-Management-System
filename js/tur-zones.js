@@ -3651,7 +3651,24 @@
         </div>
 
         <div id="z1ChipStationsHost"></div>
-      </div>`;
+      </div>
+
+      ${(App.getMapSettings && App.getMapSettings().enableLiveMap && global.TurMap) ? `
+        <div class="mt-4 bg-white border-2 border-sky-200 rounded-2xl p-3.5 shadow-sm text-xs space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-black text-sm text-slate-900">🗺️ 賽道軌跡與管制站點地圖佈置（Google / 免費台灣地圖）</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">
+                ${ev.routeConfigJson ? '✅ 本活動已設定賽道軌跡，民眾可於即時成績觀看選手動態' : '尚未匯入賽道軌跡（點右側按鈕展開匯入 GPX / KML 或手動繪製並擺放各站座標）'}
+              </div>
+            </div>
+            <button type="button" id="btnZ1ToggleRouteMapEditor" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black shadow">
+              🗺️ 展開地圖佈置器
+            </button>
+          </div>
+          <div id="z1ChipMapEditorHost" class="hidden"></div>
+        </div>
+      ` : ''}`;
 
     const jumpToOpsForStation = (stationCode = '') => {
       const opsBtn = document.querySelector('[data-z1tab="ops"]');
@@ -3737,6 +3754,30 @@
     }, {
       onAssignOp: (stCode) => jumpToOpsForStation(stCode)
     });
+
+    if ($('#btnZ1ToggleRouteMapEditor') && global.TurMap) {
+      let mapMounted = false;
+      $('#btnZ1ToggleRouteMapEditor').onclick = () => {
+        const host = $('#z1ChipMapEditorHost');
+        const btn = $('#btnZ1ToggleRouteMapEditor');
+        if (!host) return;
+        const willOpen = host.classList.contains('hidden');
+        host.classList.toggle('hidden', !willOpen);
+        if (btn) btn.textContent = willOpen ? '🔼 收合地圖佈置器' : '🗺️ 展開地圖佈置器';
+        if (willOpen && !mapMounted) {
+          mapMounted = true;
+          global.TurMap.mountAdminRouteEditor(App, ev, host, () => {
+            z1DirtyTabs.add('setup');
+            renderEventStationsManager(App, ev, $('#z1ChipStationsHost'), () => {
+              z1DirtyTabs.add('ops');
+              z1DirtyTabs.add('setup');
+              renderZ1StageGateBar(App, ev);
+              renderZ1ChipControl(App, ev);
+            }, { onAssignOp: (stCode) => jumpToOpsForStation(stCode) });
+          });
+        }
+      };
+    }
   }
 
   /* ---- 子分頁 4：📡 賽道即時管制（各站通過進度 → 終點／繞圈全矩陣點擊補登） ---- */
@@ -3803,7 +3844,11 @@
 
       <!-- 各站通過人數進度 -->
       <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2 text-xs">
-        <div class="font-black text-slate-800">📍 各管制點即時通過進度</div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-black text-slate-800">📍 各管制點即時通過進度</div>
+          ${(App.getMapSettings && App.getMapSettings().enableLiveMap && global.TurMap) ? '<button type="button" id="btnZ1TrackToggleWarMap" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow">🗺️ 展開即時賽道戰情地圖</button>' : ''}
+        </div>
+        <div id="z1TrackWarMapHost" class="hidden pt-1"></div>
         <div class="grid grid-cols-2 sm:grid-cols-${Math.min(6, Math.max(2, raceStations.length + 1))} gap-2">
           <div class="p-2 rounded-lg bg-sky-50 border border-sky-200">
             <div class="font-bold text-sky-900">📋 報到檢錄</div>
@@ -4081,6 +4126,29 @@
       showSenseBanner(res);
       const nextInp = $('#z1TrackQuickInput'); if (nextInp) nextInp.focus();
     };
+
+    if ($('#btnZ1TrackToggleWarMap') && global.TurMap) {
+      let warMapMounted = false;
+      $('#btnZ1TrackToggleWarMap').onclick = () => {
+        const host = $('#z1TrackWarMapHost');
+        const btn = $('#btnZ1TrackToggleWarMap');
+        if (!host) return;
+        const willOpen = host.classList.contains('hidden');
+        host.classList.toggle('hidden', !willOpen);
+        if (btn) btn.textContent = willOpen ? '🔼 收合賽道戰情地圖' : '🗺️ 展開即時賽道戰情地圖';
+        if (willOpen && !warMapMounted) {
+          warMapMounted = true;
+          global.TurMap.mountPublicLiveMap(App, host, {
+            event: ev,
+            categories: App.State.categories,
+            stations: App.State.stations,
+            participants: App.State.participants,
+            timingLogs: App.State.timingLogs,
+            warRoom: true
+          });
+        }
+      };
+    }
 
     $('#btnZ1TrackToggleNfc').onclick = async () => {
       if (C.NFC.isScanning) {
@@ -7047,6 +7115,49 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         </div>
       </div>
 
+      ${isSuper ? (() => {
+        const ms = App.getMapSettings ? App.getMapSettings() : { enableLiveMap: true, mapProvider: 'auto', googleMapsApiKey: '', allowPublicMapSwitch: true, mapPollSeconds: 30 };
+        return `
+        <!-- （一之一）即時賽道地圖與 Google Maps 雙引擎設定（最高管理員限定；可隨時一鍵無痛開關） -->
+        <div class="bg-white p-4 rounded-2xl border-2 border-emerald-300 shadow-sm space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-2">
+            <div>
+              <h3 class="font-black text-sm text-emerald-950">🗺️ 即時賽道地圖與 Google Maps 雙引擎設定</h3>
+              <p class="text-[11px] text-slate-600 mt-0.5">支援「免費台灣/OSM 圖資（\$0）」與「Google Maps JS API」自由切換與自動備援；關閉總開關即可一鍵無痛隱藏全站地圖功能。</p>
+            </div>
+            <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 cursor-pointer font-black ${ms.enableLiveMap ? 'bg-emerald-50 border-emerald-400 text-emerald-900' : 'bg-slate-100 border-slate-300 text-slate-600'}">
+              <input id="z5MapEnable" type="checkbox" ${ms.enableLiveMap ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+              <span>${ms.enableLiveMap ? '🟢 已啟用即時地圖' : '⚪ 已隱藏即時地圖'}</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label class="font-bold block mb-1">預設地圖引擎模式</label>
+              <select id="z5MapProvider" class="w-full px-2.5 py-2 border rounded-lg bg-slate-50 font-bold">
+                <option value="auto" ${ms.mapProvider === 'auto' ? 'selected' : ''}>自動（有填 Key 用 Google，無 Key 用免費圖資）</option>
+                <option value="osm" ${ms.mapProvider === 'osm' ? 'selected' : ''}>僅免費台灣 / OSM 圖資（\$0）</option>
+                <option value="google" ${ms.mapProvider === 'google' ? 'selected' : ''}>Google 地圖優先（失效自動降級免費）</option>
+              </select>
+            </div>
+            <div>
+              <label class="font-bold block mb-1">Google Maps API Key（選填；留空則免費運作）</label>
+              <input id="z5GmapsKey" type="text" value="${C.escapeHtml(ms.googleMapsApiKey)}" placeholder="AIzaSy...（留空免付費）" class="w-full px-2.5 py-2 border rounded-lg mono bg-slate-50" />
+            </div>
+            <div>
+              <label class="font-bold block mb-1">公開地圖背景自動刷新間隔（秒）</label>
+              <input id="z5MapPollSec" type="number" min="15" max="180" value="${ms.mapPollSeconds}" class="w-full px-2.5 py-2 border rounded-lg mono bg-slate-50" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <label class="inline-flex items-center gap-1.5 text-slate-700 font-bold cursor-pointer">
+              <input id="z5MapAllowSwitch" type="checkbox" ${ms.allowPublicMapSwitch ? 'checked' : ''} class="rounded" />
+              <span>有填 Google Key 時，允許民眾在地圖右上角自由切換 Google / 免費圖資</span>
+            </label>
+            <button type="button" id="btnZ5SaveMapSettings" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存地圖設定並同步雲端</button>
+          </div>
+        </div>`;
+      })() : ''}
+
       ${(isSuper || isOrg) ? `
         <!-- （二）單一活動分層隔離備份與還原（承辦人與最高管理員皆可用；嚴格不影響會員庫／他場活動／歷年成績） -->
         <div class="bg-white p-4 rounded-2xl border-2 border-sky-300 shadow-sm space-y-3 text-xs">
@@ -7260,6 +7371,40 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     if ($('#btnZ5CloseMailPreview')) {
       $('#btnZ5CloseMailPreview').onclick = () => $('#z5MailPreviewBox')?.classList.add('hidden');
     }
+    if ($('#btnZ5SaveMapSettings')) {
+      $('#btnZ5SaveMapSettings').onclick = async () => {
+        const enableVal = $('#z5MapEnable')?.checked ? '1' : '0';
+        const provVal = String($('#z5MapProvider')?.value || 'auto').trim();
+        const keyVal = String($('#z5GmapsKey')?.value || '').trim();
+        const switchVal = $('#z5MapAllowSwitch')?.checked ? '1' : '0';
+        const pollVal = String(Math.max(15, Math.min(180, Number($('#z5MapPollSec')?.value || 30))));
+        const nowTs = C.formatDateTime();
+        const items = [
+          { configKey: 'enableLiveMap', configValue: enableVal, description: '是否啟用即時賽道地圖（1=啟用, 0=隱藏）', updatedAt: nowTs },
+          { configKey: 'mapProvider', configValue: provVal, description: '地圖引擎模式（auto/osm/google）', updatedAt: nowTs },
+          { configKey: 'googleMapsApiKey', configValue: keyVal, description: 'Google Maps JavaScript API Key（選填）', updatedAt: nowTs },
+          { configKey: 'allowPublicMapSwitch', configValue: switchVal, description: '是否允許民眾自行切換底圖引擎', updatedAt: nowTs },
+          { configKey: 'mapPollSeconds', configValue: pollVal, description: '公開即時地圖自動輪詢間隔（秒）', updatedAt: nowTs }
+        ];
+        for (const rec of items) {
+          const idx = (App.State.globalConfig || []).findIndex((g) => g.configKey === rec.configKey);
+          if (idx >= 0) App.State.globalConfig[idx] = rec;
+          else App.State.globalConfig.push(rec);
+          await C.TurDB.put('globalConfig', rec);
+        }
+        try {
+          localStorage.setItem('TUR_ENABLE_LIVE_MAP', enableVal);
+          localStorage.setItem('TUR_MAP_PROVIDER', provVal);
+          localStorage.setItem('TUR_GMAPS_API_KEY', keyVal);
+        } catch (_) {}
+        await App.enqueueSync('saveGlobalConfig', { items });
+        renderZone5(App);
+        App.toast(enableVal === '1'
+          ? `✅ 已儲存即時地圖設定（引擎：${provVal === 'osm' ? '免費台灣/OSM' : (keyVal ? 'Google＋免費備援' : '自動免費模式')}）`
+          : '✅ 已關閉即時地圖顯示（全站已無痛隱藏）', 'success');
+      };
+    }
+
     if ($('#btnZ5PullOnly')) $('#btnZ5PullOnly').onclick = () => App.syncPullOnlyFromCloud();
     if ($('#btnZ5ForcePushAll')) $('#btnZ5ForcePushAll').onclick = () => App.syncForcePushAllToCloud();
     if ($('#btnZ5CopyConfigJs')) {

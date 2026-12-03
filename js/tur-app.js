@@ -112,6 +112,52 @@
     return found && found.configValue !== '' ? found.configValue : fallback;
   }
 
+  function getMapSettings() {
+    const readBool = (raw, fb) => {
+      if (raw === undefined || raw === null || raw === '') return fb;
+      if (typeof raw === 'boolean') return raw;
+      const s = String(raw).trim().toLowerCase();
+      if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false;
+      if (s === '1' || s === 'true' || s === 'yes' || s === 'on') return true;
+      return fb;
+    };
+    const gEnable = getConfigVal('enableLiveMap', '');
+    const lsEnable = localStorage.getItem('TUR_ENABLE_LIVE_MAP');
+    const enableLiveMap = gEnable !== ''
+      ? readBool(gEnable, true)
+      : (lsEnable !== null ? readBool(lsEnable, true) : readBool(CFG.enableLiveMap, true));
+
+    const mapProvider = String(
+      getConfigVal('mapProvider', '') ||
+      localStorage.getItem('TUR_MAP_PROVIDER') ||
+      CFG.mapProvider ||
+      'auto'
+    ).trim().toLowerCase();
+
+    const googleMapsApiKey = String(
+      getConfigVal('googleMapsApiKey', '') ||
+      localStorage.getItem('TUR_GMAPS_API_KEY') ||
+      CFG.googleMapsApiKey ||
+      ''
+    ).trim();
+
+    const gSwitch = getConfigVal('allowPublicMapSwitch', '');
+    const allowPublicMapSwitch = gSwitch !== ''
+      ? readBool(gSwitch, true)
+      : readBool(CFG.allowPublicMapSwitch, true);
+
+    const rawPoll = Number(getConfigVal('mapPollSeconds', '') || CFG.mapPollSeconds || 30);
+    const mapPollSeconds = isFinite(rawPoll) && rawPoll >= 15 ? Math.min(180, Math.round(rawPoll)) : 30;
+
+    return {
+      enableLiveMap,
+      mapProvider: ['auto', 'osm', 'google'].includes(mapProvider) ? mapProvider : 'auto',
+      googleMapsApiKey,
+      allowPublicMapSwitch,
+      mapPollSeconds
+    };
+  }
+
   function getPublicSiteUrl() {
     const saved = String(getConfigVal('siteUrl', '') || '').trim();
     if (/^https?:\/\//i.test(saved) && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(saved)) {
@@ -589,6 +635,8 @@
   function buildConfigJsContent() {
     const safeUrl = String(State.gasUrl || '').trim().replace(/'/g, "\\'");
     const mode = State.syncMode === 'offline' ? 'offline' : 'cloud';
+    const m = getMapSettings();
+    const safeGKey = String(m.googleMapsApiKey || '').trim().replace(/'/g, "\\'");
     return [
       '/**',
       ' * 跑管家｜TUR 賽事管理系統 雲端連線設定檔 (config.js)',
@@ -597,7 +645,12 @@
       'window.TUR_CONFIG = {',
       `  gasUrl: '${safeUrl}',`,
       `  defaultSyncMode: '${mode}',`,
-      `  version: '6.0'`,
+      `  enableLiveMap: ${m.enableLiveMap ? 'true' : 'false'},`,
+      `  mapProvider: '${m.mapProvider}',`,
+      `  googleMapsApiKey: '${safeGKey}',`,
+      `  allowPublicMapSwitch: ${m.allowPublicMapSwitch ? 'true' : 'false'},`,
+      `  mapPollSeconds: ${m.mapPollSeconds},`,
+      `  version: '6.4'`,
       '};',
       ''
     ].join('\n');
@@ -5897,7 +5950,7 @@
     syncPullOnlyFromCloud, syncForcePushAllToCloud, setSyncMode, buildConfigJsContent,
     updateNetworkBadge, autoAssignBibsForEvent, reassignAllBibsForEvent, confirmFinalBibsForEvent, unlockBibConfirmation,
     rebuildIndices, renderAll, switchView, openLoginModal, saveNavState, isActiveDuplicateIdCard,
-    handleOperatorSense, runChipWrite, getPublicSiteUrl, detectPwaEnv
+    handleOperatorSense, runChipWrite, getPublicSiteUrl, getMapSettings, detectPwaEnv
   };
 
   /* --------------------------------------------------------------------------
@@ -6010,6 +6063,9 @@
       } else if (head === 'scores') {
         const sub = (parts[1] || 'live').toLowerCase();
         State.scoreSubTab = ['live', 'history', 'warriors', 'cert'].includes(sub) ? sub : 'live';
+        if (sub === 'live' && (parts[2] || '').toLowerCase() === 'map' && global.TurScores?.openLiveMap) {
+          global.TurScores.openLiveMap(parts[3] ? decodeURIComponent(parts[3]) : '');
+        }
         State.activeView = 'scores';
       } else if (head === 'timing' || head === 'operator-station') {
         State.activeView = 'operator-station';

@@ -225,6 +225,8 @@
     const statusBadge = ev.status === 'finished'
       ? '<span class="px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-200 font-black text-[11px]">📦 已結案</span>'
       : '<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-black text-[11px]">✅ 已配號定案・進行中</span>';
+    const mapEnabled = Boolean(App.getMapSettings && App.getMapSettings().enableLiveMap && global.TurMap);
+    if (!mapEnabled && S.liveSub === 'map') S.liveSub = 'groups';
 
     box.innerHTML = `
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg border border-slate-800">
@@ -265,10 +267,11 @@
           </div>
         </div>
 
-        <!-- 三大視角切換：分組進度 / 站點通過 / 成績排名 -->
-        <div class="grid grid-cols-3 gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm">
+        <!-- 視角切換：分組進度 / 站點通過 / 即時地圖（可開關） / 成績排名 -->
+        <div class="grid ${mapEnabled ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm">
           <button type="button" data-sc-livesub="groups" class="py-2 px-3 rounded-lg font-black transition ${S.liveSub === 'groups' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📊 分組進度</button>
           <button type="button" data-sc-livesub="stations" class="py-2 px-3 rounded-lg font-black transition ${S.liveSub === 'stations' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📍 站點通過</button>
+          ${mapEnabled ? `<button type="button" data-sc-livesub="map" class="py-2 px-3 rounded-lg font-black transition ${S.liveSub === 'map' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🗺️ 即時地圖</button>` : ''}
           <button type="button" data-sc-livesub="ranking" class="py-2 px-3 rounded-lg font-black transition ${S.liveSub === 'ranking' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🏆 成績排名</button>
         </div>
 
@@ -313,6 +316,15 @@
       renderLiveGroupsSub(subBox, A);
     } else if (S.liveSub === 'stations') {
       renderLiveStationsSub(subBox, ev, A, evSts, scopedData, evCats);
+    } else if (S.liveSub === 'map' && mapEnabled) {
+      global.TurMap.mountPublicLiveMap(App, subBox, {
+        event: ev,
+        categories: data.categories,
+        stations: data.allStations,
+        participants: officialParts,
+        timingLogs: data.timingLogs,
+        warRoom: false
+      });
     } else {
       renderLiveRankingSub(App, subBox, ev, A, rows, evCats);
     }
@@ -1374,7 +1386,7 @@
   function openLiveForEvent(App, eventId, subTab = 'ranking', opts = {}) {
     const evId = String(eventId || '').trim();
     if (evId) S.activeEventId = evId;
-    S.liveSub = ['groups', 'stations', 'ranking'].includes(subTab) ? subTab : 'ranking';
+    S.liveSub = ['groups', 'stations', 'map', 'ranking'].includes(subTab) ? subTab : 'ranking';
     S.liveCatFilter = '';
     S.liveStationFilter = 'all';
     S.liveStageFilter = 'all';
@@ -1384,5 +1396,11 @@
     App.switchView('scores');
   }
 
-  global.TurScores = { renderScoresView, openCertFromRecord, openLiveForEvent };
+  function openLiveMap(eventId = '') {
+    const evId = String(eventId || '').trim();
+    if (evId) S.activeEventId = evId;
+    S.liveSub = 'map';
+  }
+
+  global.TurScores = { renderScoresView, openCertFromRecord, openLiveForEvent, openLiveMap };
 })(window);
