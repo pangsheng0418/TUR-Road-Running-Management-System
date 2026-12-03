@@ -833,7 +833,15 @@
   }
 
   function getChipReadyEvents() {
-    return State.events.filter((e) => e.status !== 'finished' && C.isEventBibConfirmed(e));
+    const now = new Date();
+    return State.events
+      .map((e) => ({ ev: e, st: C.evaluateChipEventStatus(e, { participants: State.participants, now }) }))
+      .filter((x) => x.st.eligibleForCheckin)
+      .sort((a, b) => {
+        if (a.st.raceStarted !== b.st.raceStarted) return a.st.raceStarted ? -1 : 1;
+        return String(a.ev.raceStart || '9999').localeCompare(String(b.ev.raceStart || '9999'));
+      })
+      .map((x) => x.ev);
   }
 
   /* --------------------------------------------------------------------------
@@ -1449,7 +1457,10 @@
       C.NFC.cancelActiveOperation();
       State.nfcScanning = false;
       const scanBtn = $('#btnToggleNfcScan');
-      if (scanBtn) { scanBtn.textContent = '📡 啟動 NFC'; scanBtn.classList.remove('nfc-btn-active'); }
+      if (scanBtn) {
+        scanBtn.textContent = '👆 點此啟動 NFC 感應';
+        scanBtn.classList.remove('nfc-btn-active');
+      }
     }
     State.activeView = viewId;
     saveNavState();
@@ -5318,6 +5329,19 @@
     saveNavState();
   }
 
+  function setNfcBtnSensing(btnSel, active, activeHtml = '') {
+    const el = typeof btnSel === 'string' ? $(btnSel) : btnSel;
+    if (!el) return;
+    if (active) {
+      if (!el.dataset.idleHtml) el.dataset.idleHtml = el.innerHTML;
+      el.classList.add('nfc-btn-active');
+      if (activeHtml) el.innerHTML = activeHtml;
+    } else {
+      el.classList.remove('nfc-btn-active');
+      if (el.dataset.idleHtml) el.innerHTML = el.dataset.idleHtml;
+    }
+  }
+
   async function runSelfWriteAndCheckin(sim = false) {
     const evId = $('#opInlineEventSelect')?.value || '';
     const box = $('#selfWriteResult');
@@ -5350,13 +5374,16 @@
         uidVal = uidVal || res.nfcUid;
       } else {
         if (!('NDEFReader' in window)) return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬感應測試', 'warn');
-        toast('📡 請開啟手機 NFC 並將空白晶片卡緊貼背面感應區…', 'info');
+        setNfcBtnSensing('#btnSelfNfcWrite', true, '📡 感應中！請將空白晶片緊貼手機背面…');
+        toast('📡 NFC 已啟動（按鈕已亮深色黃框）！請將空白晶片卡緊貼背面感應區…', 'info');
         await C.NFC.writeChip({ name: target.name, idNumber: target.idCard });
         uidVal = uidVal || `SELF-NFC-${Date.now().toString(36).toUpperCase()}`;
       }
     } catch (err) {
       Feedback.error();
       return toast(`NFC 寫入失敗：${err.message}`, 'error');
+    } finally {
+      setNfcBtnSensing('#btnSelfNfcWrite', false);
     }
 
     target.chipUid = uidVal;
@@ -5404,7 +5431,8 @@
     } else {
       if (!('NDEFReader' in window)) return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬讀卡查詢', 'warn');
       try {
-        toast('📡 請將晶片卡貼近手機背面感應區…', 'info');
+        setNfcBtnSensing('#btnSelfNfcQuery', true, '📡 感應中！請將晶片緊貼手機背面…');
+        toast('📡 NFC 已啟動（按鈕已亮深色黃框）！請將晶片卡貼近手機背面感應區…', 'info');
         const tag = await C.NFC.readSingleTag();
         rawUid = tag.nfcUid || '';
         const idPart = String(tag.parsed?.idNumber || '').trim().toUpperCase();
@@ -5415,6 +5443,8 @@
       } catch (err) {
         Feedback.error();
         return toast(`讀取晶片失敗：${err.message}`, 'error');
+      } finally {
+        setNfcBtnSensing('#btnSelfNfcQuery', false);
       }
     }
     if (!box) return;
@@ -5459,13 +5489,25 @@
       }
       return toast('查無本場參賽紀錄', 'error');
     }
+    const evObjDnf = State.events.find((e) => e.eventId === evId);
+    const dnfGuard = C.evaluateStationTimeGuard(evObjDnf, 'DNF', { participant: target, categories: State.categories });
+    if (!dnfGuard.allowed) {
+      Feedback.error();
+      if (box) {
+        box.className = 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 font-black text-center';
+        box.textContent = `🔒 開賽前防呆攔截：${dnfGuard.reason}`;
+        box.classList.remove('hidden');
+      }
+      return toast(`🔒 ${dnfGuard.reason}`, 'error');
+    }
 
     if (useNfc) {
       if (!('NDEFReader' in window)) {
         return toast('此手機不支援 Web NFC，請改按「🤝 無 NFC 代辦確認棄賽」或委託志工手機感應', 'warn');
       }
       try {
-        toast('📡 請將棄賽選手晶片卡貼近手機感應確認…', 'info');
+        setNfcBtnSensing('#btnSelfNfcDnf', true, '📡 感應中！請將晶片緊貼手機背面確認棄賽…');
+        toast('📡 NFC 已啟動（按鈕已亮深色黃框）！請將棄賽選手晶片卡貼近手機感應確認…', 'info');
         const tag = await C.NFC.readSingleTag();
         const tagId = String(tag.parsed?.idNumber || '').trim().toUpperCase();
         const uidMatch = tag.nfcUid && target.chipUid && tag.nfcUid === target.chipUid;
@@ -5476,6 +5518,8 @@
       } catch (err) {
         Feedback.error();
         return toast(`NFC 感應失敗：${err.message}`, 'error');
+      } finally {
+        setNfcBtnSensing('#btnSelfNfcDnf', false);
       }
     } else {
       if (!confirm(`🛑 確認代辦回報棄賽 (DNF)？\n\n選手：${target.name}（號碼布 ${target.bibNumber || '-'}）\n回報後系統將即刻標示為 DNF（棄賽）並上傳通知大會。`)) return;
@@ -5528,11 +5572,18 @@
       const stCode = String(op.allowedStation || '').toUpperCase();
       const customStName = stCode === 'WRITER' ? '發卡寫入組' : (stNameMap.get(stCode) || '');
       const picked = State.pickedOpUser?.username === op.username;
+      const tGuard = evObj ? C.evaluateStationTimeGuard(evObj, stCode, { categories: State.categories }) : { allowed: true };
+      const timeBadge = (stCode === 'WRITER' || stCode === 'CHECKIN')
+        ? '<div class="mt-1 text-[10px] font-bold text-emerald-700">🟢 可提前報到／寫卡</div>'
+        : (tGuard.allowed
+          ? '<div class="mt-1 text-[10px] font-bold text-emerald-700">🟢 已開賽・可感應</div>'
+          : `<div class="mt-1 text-[10px] font-bold text-amber-800">🔒 ${C.escapeHtml(tGuard.startTimeStr ? `${tGuard.startTimeStr.slice(0, 16)} 開放` : '未設開賽時間')}</div>`);
       return `
         <button type="button" data-inline-pick-op="${C.escapeHtml(op.username)}" class="p-3 rounded-xl border-2 text-left transition ${picked ? 'border-emerald-600 bg-emerald-50 shadow-sm' : 'border-slate-200 hover:border-slate-400 bg-white'}">
           <div class="font-black text-xs mono text-slate-900">${C.escapeHtml(op.allowedStation)}</div>
           ${customStName ? `<div class="text-[11px] font-bold text-indigo-700 truncate">${C.escapeHtml(customStName)}</div>` : ''}
           <div class="text-[11px] text-slate-500 truncate">${C.escapeHtml(op.displayName)} (${C.escapeHtml(op.username)})</div>
+          ${timeBadge}
         </button>`;
     }).join('');
     $$('[data-inline-pick-op]').forEach((b) => {
@@ -5550,6 +5601,41 @@
     });
   }
 
+  function renderOpSelectedEventDetailCard() {
+    const card = $('#opSelectedEventDetailCard');
+    if (!card) return;
+    const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
+    const ev = State.events.find((e) => e.eventId === evId) || null;
+    if (!ev) {
+      card.classList.add('hidden');
+      card.innerHTML = '';
+      return;
+    }
+    const st = C.evaluateChipEventStatus(ev, { participants: State.participants });
+    const evCats = State.categories.filter((c) => c.eventId === ev.eventId);
+    const customStarts = evCats.filter((c) => String(c.customRaceStart || '').trim()).map((c) => `${c.name} ${c.customRaceStart}`);
+    const regRange = [String(ev.regStart || '').slice(0, 10), String(ev.regEnd || '').slice(0, 10)].filter(Boolean).join(' ～ ');
+    const ctrlStatusHtml = !st.hasRaceStart
+      ? '<span class="text-amber-800 font-black">🔒 尚未設定開賽時間（防呆鎖定中）</span>'
+      : (st.raceStarted
+        ? '<span class="text-emerald-700 font-black">🟢 已達開賽時間，全管制站開放感應</span>'
+        : `<span class="text-amber-800 font-black">🔒 須達開賽時間後開放（尚餘 ${C.escapeHtml(st.remainToStartText)}）</span>`);
+    card.className = 'p-3 rounded-xl border bg-slate-50/90 border-slate-200 space-y-1.5 text-[11px]';
+    card.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <span class="px-2 py-0.5 rounded-full font-black ${st.raceStarted ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-900'}">${C.escapeHtml(st.phaseBadge)}</span>
+        <span class="mono font-bold text-slate-700">已繳配號 <b>${st.paidBibCount}</b> 人 · 已寫卡 <b>${st.chippedCount}</b> · 已報到 <b class="text-emerald-700">${st.checkedInCount}</b></span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t border-slate-200/80">
+        <div class="text-slate-700">📅 報名期間：<span class="mono font-bold">${C.escapeHtml(regRange || '未設定')}</span></div>
+        <div class="text-slate-700">🏁 活動開始日期與時間：<span class="mono font-black text-slate-900">${C.escapeHtml(st.raceStartStr || '尚未設定')}</span></div>
+        <div class="text-emerald-800 font-bold">📋 報到／寫卡 (CHECKIN / WRITER)：🟢 開放中（報名前／開賽前皆可提前報到）</div>
+        <div>⏱️ 其餘管制站 (CP / LAP / FINISH)：${ctrlStatusHtml}</div>
+      </div>
+      ${customStarts.length ? `<div class="text-[10px] text-indigo-800 mono">組別獨立開賽：${C.escapeHtml(customStarts.join(' ｜ '))}</div>` : ''}`;
+    card.classList.remove('hidden');
+  }
+
   function updateTimingWarRoomCard() {
     const btn = $('#btnTimingWarRoom');
     const lbl = $('#timingWarRoomEventLabel');
@@ -5559,8 +5645,9 @@
     if (lbl) {
       lbl.textContent = ev
         ? `直達「${ev.nameZh}」即時成績、排名與各站通過進度（免重選場次）`
-        : '請先於上方選擇一場已完成配號之進行中活動';
+        : '請先於上方選擇一場符合報到作業之進行中活動';
     }
+    renderOpSelectedEventDetailCard();
   }
 
   function renderOperatorStation() {
@@ -5573,12 +5660,15 @@
 
     if (!isOp) {
       const chipEvs = getChipReadyEvents();
-      const unconfirmedCnt = State.events.filter((e) => e.status !== 'finished' && !C.isEventBibConfirmed(e)).length;
+      const unreadyCnt = State.events.filter((e) => e.status !== 'finished' && !chipEvs.some((c) => c.eventId === e.eventId)).length;
       const sel = $('#opInlineEventSelect');
       if (sel) {
         const prev = sel.value || State.opEventId;
-        sel.innerHTML = chipEvs.map((e) => `<option value="${e.eventId}">✅ ${C.escapeHtml(e.nameZh)} (${e.raceType === 'lap_timed' ? '繞圈賽' : '距離賽'})</option>`).join('')
-          || '<option value="">目前無「已完成最終配號確認」之進行中活動</option>';
+        sel.innerHTML = chipEvs.map((e) => {
+          const st = C.evaluateChipEventStatus(e, { participants: State.participants });
+          return `<option value="${e.eventId}">${C.escapeHtml(C.formatChipEventOptionLabel(e, st))}</option>`;
+        }).join('')
+          || '<option value="">目前無符合報到資格（已配號確認或已有配號選手）之進行中活動</option>';
         if (prev && chipEvs.some((e) => e.eventId === prev)) sel.value = prev;
         State.opEventId = sel.value || '';
       }
@@ -5586,11 +5676,11 @@
       setSelfServiceTab(State.selfServiceTab || 'write');
       const hintEl = $('#opInlinePickedHint');
       if (hintEl && !chipEvs.length) {
-        hintEl.textContent = unconfirmedCnt > 0
-          ? `⏳ 尚有 ${unconfirmedCnt} 場活動尚未完成「最後確認配號」，請主辦人至核帳／名單區確認配號後再進行晶片作業`
+        hintEl.textContent = unreadyCnt > 0
+          ? `⏳ 尚有 ${unreadyCnt} 場進行中活動尚未完成配號（尚無已繳費配號選手），請承辦人至核帳／名單區配號後再進行報到與晶片作業`
           : '目前尚無可作業之進行中活動';
-      } else if (hintEl && unconfirmedCnt > 0 && !State.pickedOpUser) {
-        hintEl.textContent = `僅顯示已完成最終配號確認之 ${chipEvs.length} 場活動（另有 ${unconfirmedCnt} 場尚在報名／核帳階段）`;
+      } else if (hintEl && unreadyCnt > 0 && !State.pickedOpUser) {
+        hintEl.textContent = `已列出符合報到資格之 ${chipEvs.length} 場活動（另有 ${unreadyCnt} 場尚未配號）`;
       }
       renderOpInlineStationGrid();
       updateTimingWarRoomCard();
@@ -5608,7 +5698,8 @@
       ? paid.filter((p) => p.checkinStatus === 'checked_in').length
       : (stCode === 'WRITER' ? paid.filter((p) => Boolean(p.chipUid)).length : passedBibSet.size);
     const pct = paid.length ? Math.round((passedCount / paid.length) * 100) : 0;
-    const needsGun = stCode !== 'WRITER' && stCode !== 'CHECKIN' && !ev.raceStart;
+    const stationTimeGuard = C.evaluateStationTimeGuard(ev, stCode, { categories: State.categories });
+    const needsGun = stCode !== 'WRITER' && stCode !== 'CHECKIN' && !stationTimeGuard.allowed;
 
     $('#opStationTitle').textContent = stCode === 'WRITER' ? '📡 發卡與寫入 (WRITER)' : `⏱️ ${stCode} ${sop.stationName}`;
     $('#opEventSubtitle').textContent = `${sop.raceTypeLabel} · ${ev.nameZh} · ${State.currentUser.username}`;
@@ -5617,6 +5708,13 @@
     const sopBox = $('#opStationSopBanner');
     if (sopBox) {
       sopBox.className = `rounded-2xl border-2 text-xs shadow-sm outdoor-card overflow-hidden ${needsGun ? 'bg-amber-50 border-amber-400' : (ev.status === 'finished' ? 'bg-rose-50 border-rose-400' : 'bg-white border-indigo-200')}`;
+      const statusPill = ev.status === 'finished'
+        ? '<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black">🔒 已結案</span>'
+        : (needsGun
+          ? `<span class="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">🔒 ${stationTimeGuard.code === 'BEFORE_RACE_START' ? `未達開賽時間 (${C.escapeHtml(stationTimeGuard.startTimeStr.slice(0, 16))})` : '未設開賽時間'}</span>`
+          : (stCode === 'CHECKIN' || stCode === 'WRITER'
+            ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 提前報到／寫卡開放中</span>'
+            : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 已開賽・執勤中</span>'));
       sopBox.innerHTML = `
         <details>
           <summary class="px-4 py-2.5 cursor-pointer flex flex-wrap items-center justify-between gap-2">
@@ -5624,10 +5722,11 @@
               <span class="acc-arrow inline-block text-slate-400">▶</span>
               <span class="px-2 py-0.5 rounded-full bg-slate-900 text-amber-400 font-black mono">${sop.code}</span>
               <span class="font-black text-slate-900">${C.escapeHtml(sop.roleLabel)}</span>
-              ${needsGun ? '<span class="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">⏳ 未鳴槍</span>' : (ev.status === 'finished' ? '<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black">🔒 已結案</span>' : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 執勤中</span>')}
+              ${statusPill}
             </div>
             <div class="mono font-bold text-slate-700">進度：<b>${passedCount}/${paid.length}</b> (${pct}%)</div>
           </summary>
+          ${needsGun ? `<div class="px-4 py-2 bg-amber-100/90 border-t border-amber-300 text-amber-950 font-black">🔒 開賽前時間防呆：${C.escapeHtml(stationTimeGuard.reason)}</div>` : ''}
           <div class="px-4 pb-3 pt-2 border-t space-y-2">
             <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
               <div class="p-2 rounded-lg bg-slate-50 border"><b>📡 作業：</b>${C.escapeHtml(sop.action)}</div>
@@ -5654,7 +5753,10 @@
       const listEvs = availEvs.length ? availEvs : chipEvs;
       const selEv = $('#writerEventSelect');
       if (selEv) {
-        selEv.innerHTML = listEvs.map((e) => `<option value="${e.eventId}" ${e.eventId === ev.eventId ? 'selected' : ''}>${C.escapeHtml(e.nameZh)} (${e.raceType === 'lap_timed' ? '繞圈賽' : '距離賽'})</option>`).join('');
+        selEv.innerHTML = listEvs.map((e) => {
+          const stInfo = C.evaluateChipEventStatus(e, { participants: State.participants });
+          return `<option value="${e.eventId}" ${e.eventId === ev.eventId ? 'selected' : ''}>${C.escapeHtml(C.formatChipEventOptionLabel(e, stInfo))}</option>`;
+        }).join('');
       }
       if ($('#writerRaceStartBadge')) {
         $('#writerRaceStartBadge').textContent = `🏁 起跑：${ev.raceStart || '尚未設定'}`;
@@ -5812,10 +5914,14 @@
   }
 
   function setActiveWriterBtn(mode) {
-    const btnMap = { write: '#btnNfcWriteNtag', verify: '#btnNfcVerifyWrite', uid: '#btnNfcBindUid' };
-    $$('.nfc-action-btn').forEach((b) => b.classList.remove('nfc-btn-active'));
-    const target = btnMap[mode] ? $(btnMap[mode]) : null;
-    if (target) target.classList.add('nfc-btn-active');
+    const btnMap = {
+      write: { sel: '#btnNfcWriteNtag', html: '📡 等待貼卡寫入中…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>' },
+      verify: { sel: '#btnNfcVerifyWrite', html: '📡 等待貼卡回讀中…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>' },
+      uid: { sel: '#btnNfcBindUid', html: '📡 等待讀取 UID…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>' }
+    };
+    $$('.nfc-action-btn').forEach((b) => setNfcBtnSensing(b, false));
+    const cfg = btnMap[mode];
+    if (cfg) setNfcBtnSensing(cfg.sel, true, cfg.html);
   }
 
   let opStationRefreshTimer = null;
@@ -6044,12 +6150,25 @@
       banner.innerHTML = `<div class="text-xs font-bold text-rose-700">🔒 階段 5 結案鎖定攔截</div><div class="text-xl font-black text-rose-900 mt-1">本活動已結案鎖定，禁止寫入站點感應！</div>`;
       return;
     }
-    // 階段 3/4 防呆：尚未設定起跑時間前，僅開放 CHECKIN 報到，攔截賽道計時站點避免產生異常負秒數
-    const effectiveRaceStartPre = p ? C.getEffectiveParticipantRaceStart(ev, p, State.categories) : (ev.raceStart || '');
-    if (stCode !== 'CHECKIN' && !effectiveRaceStartPre) {
+    // 階段 3/4 時間防呆：CHECKIN 可於報名前／開賽前提前報到；其餘管制站須達活動／組別設定之開始日期與時間方可感應
+    const preSenseMs = (() => {
+      if (opts.customTime) {
+        const parsed = C.parseDateTime(String(opts.customTime).trim());
+        if (parsed) return parsed.getTime();
+      }
+      return Date.now();
+    })();
+    const preTimeGuard = C.evaluateStationTimeGuard(ev, stCode, {
+      participant: p,
+      categories: State.categories,
+      senseMs: preSenseMs,
+      isCustomTime: Boolean(opts.customTime)
+    });
+    if (!preTimeGuard.allowed) {
       Feedback.error();
       banner.className = 'p-5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🔒 階段 3 開跑前防呆攔截 (${stCode})</div><div class="text-xl font-black text-amber-950 mt-1">賽事尚未設定起跑時間！請先由承辦人於專區 1 套用起跑時間後再啟動計時感應</div>`;
+      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🔒 開賽時間防呆攔截 (${C.escapeHtml(stCode)})</div><div class="text-lg sm:text-xl font-black text-amber-950 mt-1">${C.escapeHtml(preTimeGuard.reason)}</div>`;
+      if (opts.customTime) toast(`🔒 ${preTimeGuard.reason}`, 'error');
       return;
     }
     if (!p || String(p.payStatus).toUpperCase() !== 'PAID' || !p.bibNumber) {
@@ -6184,8 +6303,11 @@
     $('#opPickedAccountHint').textContent = '請先點選卡片';
 
     const chipEvs = getChipReadyEvents();
-    $('#opLoginEventSelect').innerHTML = chipEvs.map((e) => `<option value="${e.eventId}">✅ ${C.escapeHtml(e.nameZh)}</option>`).join('')
-      || '<option value="">無已完成最終配號確認之活動</option>';
+    $('#opLoginEventSelect').innerHTML = chipEvs.map((e) => {
+      const stInfo = C.evaluateChipEventStatus(e, { participants: State.participants });
+      return `<option value="${e.eventId}">${C.escapeHtml(C.formatChipEventOptionLabel(e, stInfo))}</option>`;
+    }).join('')
+      || '<option value="">目前無符合報到資格之進行中活動</option>';
     renderOpStationCards();
     if (defaultTab === 'organizer') $('#loginModeOrg')?.click();
     else if (defaultTab === 'operator') $('#loginModeOp')?.click();
@@ -6217,11 +6339,18 @@
     $('#opStationCardGrid').innerHTML = ops.map((op) => {
       const stCode = String(op.allowedStation || '').toUpperCase();
       const customStName = stCode === 'WRITER' ? '發卡寫入站' : (stNameMap.get(stCode) || '');
+      const tGuard = evObj ? C.evaluateStationTimeGuard(evObj, stCode, { categories: State.categories }) : { allowed: true };
+      const timeBadge = (stCode === 'WRITER' || stCode === 'CHECKIN')
+        ? '<div class="mt-0.5 text-[10px] font-bold text-emerald-700">🟢 可提前報到／寫卡</div>'
+        : (tGuard.allowed
+          ? '<div class="mt-0.5 text-[10px] font-bold text-emerald-700">🟢 已開賽・可感應</div>'
+          : `<div class="mt-0.5 text-[10px] font-bold text-amber-800">🔒 ${C.escapeHtml(tGuard.startTimeStr ? `${tGuard.startTimeStr.slice(0, 16)} 開放` : '未設開賽時間')}</div>`);
       return `
         <button type="button" data-pick-op="${C.escapeHtml(op.username)}" class="p-2.5 rounded-xl border-2 text-left transition ${State.pickedOpUser?.username === op.username ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 hover:border-slate-400'}">
           <div class="font-black text-xs mono text-slate-900">${C.escapeHtml(op.allowedStation)}</div>
           ${customStName ? `<div class="text-[11px] font-bold text-indigo-700 truncate">${C.escapeHtml(customStName)}</div>` : ''}
           <div class="text-[11px] text-slate-500 truncate">${C.escapeHtml(op.displayName)}</div>
+          ${timeBadge}
         </button>`;
     }).join('');
     $$('[data-pick-op]').forEach((b) => {
@@ -7634,11 +7763,17 @@
     $('#quickRunnerButtons').onclick = (e) => { if (e.target.dataset.opScan) handleOperatorSense(e.target.dataset.opScan, 'sim'); };
     $('#btnSimUnknownScan').onclick = () => handleOperatorSense('INVALID-999', 'sim');
     $('#btnToggleNfcScan').onclick = async () => {
+      const btn = $('#btnToggleNfcScan');
+      const banner = $('#senseResultBanner');
       if (C.NFC.isScanning || State.nfcScanning) {
         C.NFC.stopScanning();
         State.nfcScanning = false;
-        $('#btnToggleNfcScan').textContent = '📡 啟動 NFC';
-        $('#btnToggleNfcScan').classList.remove('nfc-btn-active');
+        btn.textContent = '👆 點此啟動 NFC 感應';
+        btn.classList.remove('nfc-btn-active');
+        if (banner) {
+          banner.className = 'p-5 rounded-xl bg-slate-100 border-2 border-slate-300 text-center';
+          banner.innerHTML = '<div class="text-xs font-bold text-slate-600">👆 請先點右上方「啟動 NFC 感應」按鈕（變深色黃框後再靠卡），或直接輸入號碼布</div><div class="text-2xl sm:text-3xl font-black text-slate-700 mt-1">待命（尚未啟動 NFC）</div>';
+        }
         return;
       }
       try {
@@ -7647,12 +7782,17 @@
           (err) => toast(err.message, 'error')
         );
         State.nfcScanning = true;
-        $('#btnToggleNfcScan').textContent = '🟢 NFC 感應中（點擊停止）';
-        $('#btnToggleNfcScan').classList.add('nfc-btn-active');
-        toast('📡 已啟動實體 NFC 感應（三段級聯比對＋1.2秒防連觸）', 'success');
+        btn.textContent = '📡 NFC 感應中！請靠卡（點擊停止）';
+        btn.classList.add('nfc-btn-active');
+        if (banner) {
+          banner.className = 'p-5 rounded-xl bg-slate-900 border-2 border-amber-400 text-center text-amber-200 shadow-lg';
+          banner.innerHTML = '<div class="text-xs font-black text-amber-300">📡 NFC 連續感應已啟動（深色黃框）</div><div class="text-2xl sm:text-3xl font-black text-white mt-1">請將晶片貼近手機背面感應</div>';
+        }
+        toast('📡 已啟動實體 NFC 感應（按鈕已亮深色黃框，請靠卡感應）', 'success');
       } catch (err) {
         State.nfcScanning = false;
-        $('#btnToggleNfcScan').classList.remove('nfc-btn-active');
+        btn.textContent = '👆 點此啟動 NFC 感應';
+        btn.classList.remove('nfc-btn-active');
         toast(err.message, 'warn');
       }
     };

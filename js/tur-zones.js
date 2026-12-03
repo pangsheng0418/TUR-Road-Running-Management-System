@@ -3170,9 +3170,22 @@
 
     const cat = App.State.categories.find((c) => c.catId === runner.catId) || null;
     const effStart = C.getEffectiveParticipantRaceStart(ev, runner, App.State.categories) || '';
-    if (stCode !== 'CHECKIN' && !effStart) {
+    const preSenseMs = (() => {
+      if (opts.customTime) {
+        const parsedPre = C.parseDateTime(String(opts.customTime).trim());
+        if (parsedPre) return parsedPre.getTime();
+      }
+      return Date.now();
+    })();
+    const tGuard = C.evaluateStationTimeGuard(ev, stCode, {
+      participant: runner,
+      categories: App.State.categories,
+      senseMs: preSenseMs,
+      isCustomTime: Boolean(opts.customTime)
+    });
+    if (!tGuard.allowed) {
       C.NFC.sound.beepError();
-      return { ok: false, level: 'error', msg: `🔒 尚未鳴槍開跑，請先於「起跑與站點」設定起跑時間` };
+      return { ok: false, level: 'error', msg: `🔒 開賽時間防呆：${tGuard.reason}` };
     }
 
     const bibU = String(runner.bibNumber).toUpperCase();
@@ -3448,10 +3461,10 @@
           `}
 
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <button type="button" id="btnZ1WriteNtag" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-black transition ${App.State.z1ActiveNfcBtn === 'write' ? 'nfc-btn-active' : ''}">✍️ 寫入 NTAG</button>
-            <button type="button" id="btnZ1VerifyChip" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn p-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white font-black transition ${App.State.z1ActiveNfcBtn === 'verify' ? 'nfc-btn-active' : ''}">✅ 回讀驗證</button>
-            <button type="button" id="btnZ1BindUid" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn p-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-black transition ${App.State.z1ActiveNfcBtn === 'uid' ? 'nfc-btn-active' : ''}">🔗 綁定 UID</button>
-            <button type="button" id="btnZ1SimWrite" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold transition">🧪 模擬寫卡</button>
+            <button type="button" id="btnZ1WriteNtag" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn nfc-sense-btn nfc-tone-emerald p-2.5 rounded-xl disabled:opacity-40 font-black ${App.State.z1ActiveNfcBtn === 'write' ? 'nfc-btn-active' : ''}">${App.State.z1ActiveNfcBtn === 'write' ? '📡 等待貼卡寫入中…' : '✍️ 寫入 NTAG<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>'}</button>
+            <button type="button" id="btnZ1VerifyChip" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn nfc-sense-btn nfc-tone-teal p-2.5 rounded-xl disabled:opacity-40 font-black ${App.State.z1ActiveNfcBtn === 'verify' ? 'nfc-btn-active' : ''}">${App.State.z1ActiveNfcBtn === 'verify' ? '📡 等待貼卡回讀中…' : '✅ 回讀驗證<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>'}</button>
+            <button type="button" id="btnZ1BindUid" ${selRunner ? '' : 'disabled'} class="z1-nfc-btn nfc-sense-btn nfc-tone-sky p-2.5 rounded-xl disabled:opacity-40 font-black ${App.State.z1ActiveNfcBtn === 'uid' ? 'nfc-btn-active' : ''}">${App.State.z1ActiveNfcBtn === 'uid' ? '📡 等待讀取 UID…' : '🔗 綁定 UID<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>'}</button>
+            <button type="button" id="btnZ1SimWrite" ${selRunner ? '' : 'disabled'} class="p-2.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 border border-indigo-300 disabled:opacity-40 text-indigo-900 font-bold transition">🧪 模擬寫卡</button>
           </div>
 
           <div id="z1ChipVerifyBox" class="hidden p-3.5 rounded-xl border-2 text-xs space-y-2">
@@ -3565,7 +3578,8 @@
 
     $('#btnZ1CancelNfc').onclick = () => {
       C.NFC.cancelActiveOperation();
-      setVerifyBox('error', '已取消等待感應', '可重新點擊上方寫入或驗證按鈕。');
+      markZ1NfcActive('');
+      setVerifyBox('error', '已取消等待感應', '可重新點擊上方淡色按鈕啟動感應。');
     };
 
     const runWrite = async (isSim) => {
@@ -3596,6 +3610,8 @@
         C.NFC.sound.beepError();
         setVerifyBox('error', '❌ 晶片寫入失敗', err.message, { showUidFallback: true });
         App.toast(err.message, 'error');
+      } finally {
+        markZ1NfcActive('');
       }
     };
 
@@ -3625,6 +3641,8 @@
       } catch (err) {
         C.NFC.sound.beepError();
         setVerifyBox('error', '❌ 回讀驗證失敗', err.message, { showVerify: true, showUidFallback: true });
+      } finally {
+        markZ1NfcActive('');
       }
     };
 
@@ -3648,17 +3666,40 @@
       } catch (err) {
         C.NFC.sound.beepError();
         setVerifyBox('error', '❌ UID 綁定失敗', err.message);
+      } finally {
+        markZ1NfcActive('');
       }
     };
 
+    const z1NfcBtnCfg = {
+      write: {
+        sel: '#btnZ1WriteNtag',
+        idle: '✍️ 寫入 NTAG<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>',
+        active: '📡 等待貼卡寫入中…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>'
+      },
+      verify: {
+        sel: '#btnZ1VerifyChip',
+        idle: '✅ 回讀驗證<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>',
+        active: '📡 等待貼卡回讀中…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>'
+      },
+      uid: {
+        sel: '#btnZ1BindUid',
+        idle: '🔗 綁定 UID<div class="text-[10px] font-bold opacity-80 mt-0.5">👆 先按再靠卡</div>',
+        active: '📡 等待讀取 UID…<div class="text-[10px] font-bold mt-0.5">請將晶片貼近背面</div>'
+      }
+    };
     const markZ1NfcActive = (key) => {
       App.State.z1ActiveNfcBtn = key;
-      $$('.z1-nfc-btn').forEach((b) => b.classList.remove('nfc-btn-active'));
-      const map = { write: '#btnZ1WriteNtag', verify: '#btnZ1VerifyChip', uid: '#btnZ1BindUid' };
-      if (map[key] && $(map[key])) $(map[key]).classList.add('nfc-btn-active');
+      Object.entries(z1NfcBtnCfg).forEach(([k, cfg]) => {
+        const el = $(cfg.sel);
+        if (!el) return;
+        const on = k === key;
+        el.classList.toggle('nfc-btn-active', on);
+        el.innerHTML = on ? cfg.active : cfg.idle;
+      });
     };
     $('#btnZ1WriteNtag').onclick = () => { markZ1NfcActive('write'); runWrite(false); };
-    $('#btnZ1SimWrite').onclick = () => { markZ1NfcActive('write'); runWrite(true); };
+    $('#btnZ1SimWrite').onclick = () => { runWrite(true); };
     $('#btnZ1VerifyChip').onclick = () => { markZ1NfcActive('verify'); runVerify(); };
     $('#btnZ1PostVerify').onclick = () => { markZ1NfcActive('verify'); runVerify(); };
     $('#btnZ1BindUid').onclick = () => { markZ1NfcActive('uid'); runBindUid(); };
@@ -3693,8 +3734,8 @@
       <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-black text-sm">📡 現場晶片報到感應（不計成績與圈數）</div>
-          <button type="button" id="btnZ1ChkToggleNfc" class="px-3.5 py-1.5 rounded-lg font-black ${C.NFC.isScanning ? 'bg-rose-600 text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}">
-            ${C.NFC.isScanning ? '🛑 停止 NFC 報到感應' : '📡 啟動 NFC 報到感應'}
+          <button type="button" id="btnZ1ChkToggleNfc" class="nfc-sense-btn nfc-tone-emerald px-3.5 py-1.5 rounded-lg font-black ${C.NFC.isScanning ? 'nfc-btn-active' : ''}">
+            ${C.NFC.isScanning ? '📡 NFC 報到感應中！請靠卡（點擊停止）' : '👆 點此啟動 NFC 報到感應'}
           </button>
         </div>
         <form id="z1ChkManualForm" class="flex flex-wrap gap-2">
@@ -4152,8 +4193,8 @@
       <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-black text-sm">📡 總部即時站點感應／快刷</div>
-          <button type="button" id="btnZ1TrackToggleNfc" class="px-3 py-1.5 rounded-lg font-black transition ${C.NFC.isScanning ? 'bg-rose-600 text-white nfc-btn-active' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}">
-            ${C.NFC.isScanning ? '🛑 停止 NFC 感應' : '📡 啟動該站 NFC 感應'}
+          <button type="button" id="btnZ1TrackToggleNfc" class="nfc-sense-btn nfc-tone-emerald px-3.5 py-1.5 rounded-lg font-black ${C.NFC.isScanning ? 'nfc-btn-active' : ''}">
+            ${C.NFC.isScanning ? '📡 NFC 連續感應中！請靠卡（點擊停止）' : '👆 點此啟動該站 NFC 感應'}
           </button>
         </div>
         <form id="z1TrackSenseForm" class="flex flex-wrap gap-2">

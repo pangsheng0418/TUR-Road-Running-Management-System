@@ -1434,6 +1434,137 @@
     };
   }
 
+  function formatRemainDurationZh(diffMs) {
+    const sec = Math.max(0, Math.ceil(Number(diffMs || 0) / 1000));
+    const days = Math.floor(sec / 86400);
+    const hrs = Math.floor((sec % 86400) / 3600);
+    const mins = Math.floor((sec % 3600) / 60);
+    const remSec = sec % 60;
+    const parts = [];
+    if (days > 0) parts.push(`${days} 天`);
+    if (hrs > 0 || days > 0) parts.push(`${hrs} 小時`);
+    if (mins > 0 || hrs > 0 || days > 0) parts.push(`${mins} 分`);
+    if (days === 0 && hrs === 0) parts.push(`${remSec} 秒`);
+    return parts.join(' ');
+  }
+
+  /**
+   * 評估場次是否符合「晶片作業 / 報到」下拉資格（方案 A）：
+   * - 未結案（status !== 'finished'）
+   * - 且「已完成最終配號確認」或「場內已有已繳費並配號之選手」
+   * - 報到／寫卡（CHECKIN / WRITER）可於報名前、開賽前提前開放
+   * - 其餘管制站（CP* / LAP / FINISH）須達活動設定之開始日期與時間（raceStart）方可感應
+   */
+  function evaluateChipEventStatus(ev, opts = {}) {
+    const participants = Array.isArray(opts.participants) ? opts.participants : [];
+    const nowDate = opts.now instanceof Date ? opts.now : new Date(opts.now || Date.now());
+    const nowMs = nowDate.getTime();
+    const isFinished = String(ev?.status || '').toLowerCase() === 'finished';
+    const bibConfirmed = Boolean(ev && isEventBibConfirmed(ev));
+    const paidBibbed = ev
+      ? participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus || '').toUpperCase() === 'PAID' && Boolean(String(p.bibNumber || '').trim()))
+      : [];
+    const checkedInCount = paidBibbed.filter((p) => p.checkinStatus === 'checked_in').length;
+    const chippedCount = paidBibbed.filter((p) => Boolean(p.chipUid)).length;
+    const paidBibCount = paidBibbed.length;
+
+    const raceStartStr = String(ev?.raceStart || '').trim();
+    const startDt = raceStartStr ? parseDateTime(raceStartStr) : null;
+    const hasRaceStart = Boolean(startDt);
+    const raceStarted = Boolean(startDt && nowMs >= startDt.getTime());
+    const remainToStartMs = startDt && nowMs < startDt.getTime() ? (startDt.getTime() - nowMs) : 0;
+
+    const regStartDt = ev?.regStart ? parseDateTime(ev.regStart) : null;
+    const regEndDt = ev?.regEnd ? parseDateTime(ev.regEnd) : null;
+    const isBeforeReg = Boolean(regStartDt && nowMs < regStartDt.getTime());
+    const isInReg = Boolean(regStartDt && regEndDt && nowMs >= regStartDt.getTime() && nowMs <= regEndDt.getTime());
+
+    const eligibleForCheckin = Boolean(ev && !isFinished && (bibConfirmed || paidBibCount > 0));
+    let phaseBadge = '';
+    if (isFinished) phaseBadge = '🔒 已結案';
+    else if (!hasRaceStart) phaseBadge = '⚠️ 僅開放報到（未設開賽時間）';
+    else if (raceStarted) phaseBadge = '🟢 已開賽・全站開放';
+    else if (isBeforeReg) phaseBadge = '📋 報名前・可提前報到';
+    else if (isInReg) phaseBadge = '📋 報名中・可提前報到';
+    else phaseBadge = '📋 開賽前・可提前報到';
+
+    return {
+      eligibleForCheckin,
+      isFinished,
+      bibConfirmed,
+      paidBibCount,
+      checkedInCount,
+      chippedCount,
+      raceStartStr,
+      hasRaceStart,
+      raceStarted,
+      remainToStartMs,
+      remainToStartText: remainToStartMs > 0 ? formatRemainDurationZh(remainToStartMs) : '',
+      isBeforeReg,
+      isInReg,
+      phaseBadge
+    };
+  }
+
+  function formatChipEventOptionLabel(ev, statusInfo) {
+    if (!ev) return '';
+    const st = statusInfo || evaluateChipEventStatus(ev);
+    const rt = ev.raceType === 'lap_timed' ? '繞圈賽' : '距離賽';
+    const startShort = st.raceStartStr ? st.raceStartStr.slice(0, 16) : '未設開賽時間';
+    const bibTag = st.bibConfirmed ? `配號 ${st.paidBibCount} / 報到 ${st.checkedInCount}` : `已配 ${st.paidBibCount} / 報到 ${st.checkedInCount}（配號未鎖）`;
+    return `${st.phaseBadge}｜${ev.nameZh}（${rt}）｜開賽 ${startShort}｜${bibTag}`;
+  }
+
+  /**
+   * 管制站時間防呆檢核：
+   * - WRITER / CHECKIN：未結案即可提前作業（含報名前／開賽前）
+   * - 其餘所有管制站（CP* / LAP / FINISH / DNF 等）：
+   *   必須已設定開賽時間，且感應時間（即時或補登）>= 活動／組別設定之開始日期與時間
+   */
+  function evaluateStationTimeGuard(ev, stationCode, opts = {}) {
+    const code = String(stationCode || '').trim().toUpperCase();
+    if (!ev) return { allowed: false, code: 'NO_EVENT', reason: '找不到指定活動資料' };
+    if (String(ev.status || '').toLowerCase() === 'finished') {
+      return { allowed: false, code: 'EVENT_FINISHED', reason: '本活動已結案鎖定，禁止寫入感應紀錄' };
+    }
+    if (code === 'WRITER' || code === 'CHECKIN') {
+      return { allowed: true, code: 'EARLY_CHECKIN_OPEN', isCheckinStation: true, reason: '' };
+    }
+    const participant = opts.participant || null;
+    const categories = Array.isArray(opts.categories) ? opts.categories : [];
+    const startTimeStr = participant
+      ? (getEffectiveParticipantRaceStart(ev, participant, categories) || '')
+      : String(ev.raceStart || '').trim();
+    const startDt = startTimeStr ? parseDateTime(startTimeStr) : null;
+    if (!startDt) {
+      return {
+        allowed: false,
+        code: 'NO_RACE_START',
+        startTimeStr: '',
+        reason: `本活動尚未設定開始日期與時間，僅開放 CHECKIN 報到檢錄；請先由承辦人設定起跑時間後再啟用 ${code || '管制站'}。`
+      };
+    }
+    const senseMs = Number.isFinite(opts.senseMs)
+      ? opts.senseMs
+      : (Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now());
+    if (senseMs < startDt.getTime()) {
+      const diffMs = startDt.getTime() - senseMs;
+      const remainText = formatRemainDurationZh(diffMs);
+      const isCustom = Boolean(opts.isCustomTime);
+      return {
+        allowed: false,
+        code: 'BEFORE_RACE_START',
+        startTimeStr,
+        remainMs: diffMs,
+        remainText,
+        reason: isCustom
+          ? `補登時間早於活動設定開始時間（${startTimeStr}），禁止寫入 ${code || '管制站'}！`
+          : `尚未達活動設定開始時間（${startTimeStr}，尚餘 ${remainText}），${code || '此管制站'}防呆鎖定中（僅 CHECKIN 報到可提前作業）。`
+      };
+    }
+    return { allowed: true, code: 'OPEN', startTimeStr, reason: '' };
+  }
+
   const CERT_CUSTOM_ELEMENTS = [
     { key: 'eventName', label: '1. 活動名稱', icon: '🏁', toggleKey: 'showEventName', minSize: 18, maxSize: 96, isLogo: false },
     { key: 'date', label: '2. 活動日期', icon: '📅', toggleKey: 'showDate', minSize: 14, maxSize: 56, isLogo: false },
@@ -5606,7 +5737,7 @@
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
-    getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, defaultCertConfig, parseJsonSafe,
+    getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
