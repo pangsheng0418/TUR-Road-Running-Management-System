@@ -22,12 +22,12 @@
     liveStageFilter: 'all',
     liveSearch: '',
     liveLastUpdated: '',
-    hisYear: 'all',
+    hisYear: String(new Date().getFullYear()),
     hisEvent: 'all',
     hisWarriorOnly: false,
     hisSearch: '',
     hisPage: 1,
-    hisPageSize: 100,
+    hisPageSize: 50,
     warMode: 'year', // 'year' | 'hall'
     warYear: '',
     warHallYear: '',
@@ -682,7 +682,9 @@
   }
 
   function renderHistoryTab(App, box, all) {
-    const years = [...new Set(all.map((r) => r.year).filter((y) => y && y !== '未知'))].sort((a, b) => String(b).localeCompare(String(a)));
+    const currentYear = String(new Date().getFullYear());
+    const years = [...new Set([currentYear, ...all.map((r) => r.year).filter((y) => y && y !== '未知')])].sort((a, b) => String(b).localeCompare(String(a)));
+    if (S.hisYear !== 'all' && !years.includes(S.hisYear)) S.hisYear = currentYear;
 
     box.innerHTML = `
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg border border-slate-800 text-xs">
@@ -694,8 +696,8 @@
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-center">
             <select id="scHisYearSel" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-amber-300 font-bold">
+              ${years.map((y) => `<option value="${y}" ${S.hisYear === y ? 'selected' : ''}>${y} 年度${y === currentYear ? '（當年度）' : ''}</option>`).join('')}
               <option value="all" ${S.hisYear === 'all' ? 'selected' : ''}>📅 全部年度（${years.length} 個年度）</option>
-              ${years.map((y) => `<option value="${y}" ${S.hisYear === y ? 'selected' : ''}>${y} 年度</option>`).join('')}
             </select>
             <select id="scHisEventSel" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 font-bold"></select>
             <label id="scHisWarriorLabel" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-950 border ${S.hisWarriorOnly ? 'border-amber-400 text-amber-300' : 'border-slate-700 text-slate-200'} font-bold cursor-pointer">
@@ -750,7 +752,7 @@
       const uniqRunners = new Set(list.map((x) => x.name)).size;
       const w800Cnt = list.filter((x) => x.isWarrior800).length;
 
-      const pageSize = Math.max(50, Number(S.hisPageSize) || 100);
+      const pageSize = 50;
       const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
       if (S.hisPage > totalPages) S.hisPage = totalPages;
       if (S.hisPage < 1) S.hisPage = 1;
@@ -820,21 +822,16 @@
 
       const pager = $('#scHisPager');
       if (pager) {
-        const rangeTxt = list.length ? `顯示第 ${startIdx + 1}–${startIdx + pageRows.length} 筆（共 ${list.length} 筆）` : '共 0 筆';
+        const rangeTxt = list.length ? `每頁 50 筆 · 顯示第 ${startIdx + 1}–${startIdx + pageRows.length} 筆（共 ${list.length} 筆）` : '每頁 50 筆 · 共 0 筆';
         pager.innerHTML = `
           <div class="flex items-center gap-2">
             <span class="mono text-slate-400">${rangeTxt}</span>
-            <select id="scHisPageSizeSel" class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 font-bold">
-              ${[50, 100, 200].map((n) => `<option value="${n}" ${pageSize === n ? 'selected' : ''}>每頁 ${n} 筆</option>`).join('')}
-            </select>
           </div>
           <div class="flex items-center gap-1.5">
             <button type="button" id="btnScHisPrev" ${S.hisPage <= 1 ? 'disabled' : ''} class="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-bold disabled:opacity-40">◀ 上一頁</button>
             <span class="mono font-bold px-2 text-amber-300">第 ${S.hisPage} / ${totalPages} 頁</span>
             <button type="button" id="btnScHisNext" ${S.hisPage >= totalPages ? 'disabled' : ''} class="px-3 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-bold disabled:opacity-40">下一頁 ▶</button>
           </div>`;
-        const psSel = $('#scHisPageSizeSel');
-        if (psSel) psSel.onchange = (e) => { S.hisPageSize = Number(e.target.value) || 100; S.hisPage = 1; drawHistoryTable(); };
         const prevBtn = $('#btnScHisPrev');
         if (prevBtn) prevBtn.onclick = () => { if (S.hisPage > 1) { S.hisPage--; drawHistoryTable(); } };
         const nextBtn = $('#btnScHisNext');

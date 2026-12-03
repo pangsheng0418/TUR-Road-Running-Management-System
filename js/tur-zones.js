@@ -7331,7 +7331,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     ];
 
     if (!z4Filter.page) z4Filter.page = 1;
-    if (!z4Filter.pageSize) z4Filter.pageSize = 100;
+    z4Filter.pageSize = 50;
 
     const renderZ4HistoryRows = () => {
       const q = String(z4Filter.q || '').trim().toUpperCase();
@@ -7348,7 +7348,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         return true;
       }).sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || '')));
 
-      const pageSize = Math.max(50, Number(z4Filter.pageSize) || 100);
+      const pageSize = 50;
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       if (z4Filter.page > totalPages) z4Filter.page = totalPages;
       if (z4Filter.page < 1) z4Filter.page = 1;
@@ -7390,18 +7390,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       if (pager) {
         pager.innerHTML = `
           <div class="flex items-center gap-1.5">
-            <span>每頁顯示</span>
-            <select id="z4PageSizeSel" class="px-2 py-1 border rounded-lg bg-white font-bold">
-              ${[50, 100, 200].map((n) => `<option value="${n}" ${pageSize === n ? 'selected' : ''}>${n} 筆</option>`).join('')}
-            </select>
+            <span class="font-bold text-slate-600">每頁顯示 50 筆</span>
           </div>
           <div class="flex items-center gap-1.5">
             <button type="button" id="btnZ4PrevPage" ${z4Filter.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border bg-white hover:bg-slate-100 font-bold disabled:opacity-40">◀ 上一頁</button>
             <span class="mono font-bold px-2">第 ${z4Filter.page} / ${totalPages} 頁</span>
             <button type="button" id="btnZ4NextPage" ${z4Filter.page >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border bg-white hover:bg-slate-100 font-bold disabled:opacity-40">下一頁 ▶</button>
           </div>`;
-        const psSel = $('#z4PageSizeSel');
-        if (psSel) psSel.onchange = (e) => { z4Filter.pageSize = Number(e.target.value) || 100; z4Filter.page = 1; renderZ4HistoryRows(); };
         const prevBtn = $('#btnZ4PrevPage');
         if (prevBtn) prevBtn.onclick = () => { if (z4Filter.page > 1) { z4Filter.page--; renderZ4HistoryRows(); } };
         const nextBtn = $('#btnZ4NextPage');
