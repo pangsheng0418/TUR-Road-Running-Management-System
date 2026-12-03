@@ -169,6 +169,7 @@
     <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow">
       <h1 class="text-lg sm:text-xl font-black tracking-wide">🏁 開放報名賽事</h1>
       <div class="flex flex-wrap gap-2 text-xs sm:text-sm">
+        <button id="btnGoGroupHubFromHome" class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow">👥 協作團報中心</button>
         <button id="btnGoLookupFromHome" class="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 font-bold">🔍 查詢與修改</button>
       </div>
     </div>
@@ -201,8 +202,11 @@
     <!-- 會員一鍵帶入 / 免登入雙軌提示列 -->
     <div id="regMemberBar" class="rounded-2xl border-2 border-emerald-300 bg-emerald-50/80 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
 
+    <!-- 協作團報專屬情境橫幅（團員自助加入 / 修改草稿 / 團長代填） -->
+    <div id="collabGroupBanner" class="hidden rounded-2xl border-2 border-indigo-400 bg-indigo-50 p-3.5 shadow-sm text-xs space-y-1.5"></div>
+
     <!-- 個人 / 團報 切換卡 -->
-    <div class="grid grid-cols-2 gap-3">
+    <div id="regModeSwitchGrid" class="grid grid-cols-2 gap-3">
       <button type="button" id="btnModeSolo" class="p-3.5 rounded-2xl border-2 border-slate-900 bg-slate-900 text-white text-left shadow transition">
         <div class="font-black text-base flex items-center gap-2"><span>🏃 個人報名</span><span class="text-xs px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950">目前</span></div>
       </button>
@@ -217,7 +221,18 @@
       <div id="regFormCard" class="lg:col-span-3 bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-4">
         <form id="regForm" class="space-y-3" novalidate>
           <!-- 團體報名專屬設定區塊 -->
-          <div id="groupSettingsPanel" class="hidden p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-2">
+          <div id="groupSettingsPanel" class="hidden p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-2.5">
+            <!-- 單機一次填寫 vs 線上開團邀請切換 -->
+            <div id="groupSubModeBar" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button type="button" id="btnGroupSubLocal" class="p-2.5 rounded-xl border-2 border-amber-600 bg-amber-500 text-slate-950 text-left transition shadow-sm">
+                <div class="font-black text-xs">⚡ 單機一次填寫</div>
+                <div class="text-[11px] opacity-85 mt-0.5">由團長在此畫面逐位輸入全團名單並送出</div>
+              </button>
+              <button type="button" id="btnGroupSubCollab" class="p-2.5 rounded-xl border-2 border-amber-300 bg-white hover:border-indigo-500 text-slate-800 text-left transition">
+                <div class="font-black text-xs">🌐 線上開團（分享連結讓團員各地自填）</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">團長先建表取得連結，彙整後統一報名匯款</div>
+              </button>
+            </div>
             <div>
               <label class="block text-xs font-bold text-amber-950 mb-1">團體名稱 *</label>
               <input id="regGroupName" type="text" placeholder="例：台北超馬跑團" class="w-full px-3 py-2 border rounded-lg text-sm bg-white" />
@@ -378,6 +393,9 @@
                 <div id="regLast5GroupNote" class="hidden mt-2 p-2 rounded-lg bg-amber-100/90 border border-amber-300 text-[11px] font-bold text-amber-950">
                   👥 整團統一匯款，請於右側必填整團「匯款末 5 碼」後送出。
                 </div>
+                <div id="regLast5CollabNote" class="hidden mt-2 p-2 rounded-lg bg-indigo-100/90 border border-indigo-300 text-[11px] font-bold text-indigo-950">
+                  🌐 線上協作團報：名單彙整完成後，由團長於「團長管理頁」統一辦理匯款並填寫末 5 碼，本步驟無須填寫。
+                </div>
               </label>
 
               <label id="payCardPayuni" class="p-3.5 rounded-xl border-2 border-slate-200 bg-slate-100 opacity-65 block">
@@ -407,6 +425,7 @@
             </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" id="btnAddToGroup" class="hidden px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-black shadow">➕ 加入名單</button>
+              <button type="button" id="btnSubmitCollabForm" class="hidden px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-black shadow">🚀 建立線上團報表</button>
               <button type="submit" id="btnSubmitSingle" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-black shadow">✅ 送出報名</button>
             </div>
           </div>
@@ -610,6 +629,41 @@
       <button id="btnLookupVerify" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold">查詢</button>
     </div>
     <div id="lookupEditBox" class="hidden space-y-3 border-t pt-4"></div>
+  </section>
+
+  <!-- ==================== 視圖 C1B：協作團報中心 (#group/:code) ==================== -->
+  <section id="view-public-group-hub" class="app-view hidden space-y-4">
+    <div class="bg-gradient-to-r from-indigo-950 via-slate-900 to-amber-950 text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3 shadow">
+      <div>
+        <h1 class="text-xl sm:text-2xl font-black">👥 協作團報中心</h1>
+        <p class="text-xs sm:text-sm text-indigo-100/90 mt-0.5">團長先開團產生分享連結 → 各地團員自行增設資料 → 團長彙整統一報名與匯款</p>
+      </div>
+      <div class="flex flex-wrap gap-2 text-xs">
+        <button type="button" id="btnGroupHubStartNew" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow">🚀 我是團長：選賽事開新團</button>
+      </div>
+    </div>
+
+    <!-- 查詢既有團報 / 團長登入管理 -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 text-xs">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <div class="md:col-span-4">
+          <label class="block font-black text-slate-800 mb-1">團報代碼 *</label>
+          <input id="groupHubCodeInput" type="text" autocomplete="off" placeholder="例：GRP26-8472" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm uppercase mono" />
+        </div>
+        <div class="md:col-span-4">
+          <label class="block font-bold text-slate-700 mb-1">團長身分證字號 <span class="text-[11px] font-normal text-slate-500">（團員加入免填；團長管理必填）</span></label>
+          <input id="groupHubLeaderIdInput" type="text" autocomplete="off" maxlength="10" placeholder="團長驗證專用（10 碼）" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm uppercase mono" />
+        </div>
+        <div class="md:col-span-4 flex flex-wrap gap-2">
+          <button type="button" id="btnGroupHubOpenPublic" class="flex-1 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow">👥 團員加入 / 看進度</button>
+          <button type="button" id="btnGroupHubOpenLeader" class="flex-1 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow">👑 團長管理 / 送單</button>
+        </div>
+      </div>
+      <div id="groupHubRecentBox" class="hidden pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5"></div>
+    </div>
+
+    <!-- 動態團報詳情與管理主容器 -->
+    <div id="groupHubDetailBox" class="space-y-4"></div>
   </section>
 
   <!-- ==================== 視圖 C2：一、報名 → 主辦作業（1.建立活動表格 2.核帳明細對帳） ==================== -->
@@ -1541,10 +1595,10 @@
 
 <script src="config.js?v=6.4-map"></script>
 <script src="js/tur-logo.js?v=6.3-clean"></script>
-<script src="js/tur-core.js?v=6.3-clean"></script>
+<script src="js/tur-core.js?v=7.3-collab"></script>
 <script src="js/tur-map.js?v=6.4-map"></script>
 <script src="js/tur-scores.js?v=6.4-map"></script>
 <script src="js/tur-zones.js?v=6.4-map"></script>
-<script src="js/tur-app.js?v=6.4-map"></script>
+<script src="js/tur-app.js?v=7.3-collab"></script>
 </body>
 </html>

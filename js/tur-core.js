@@ -1516,7 +1516,10 @@
   function parseJsonSafe(str, fallback) {
     try {
       if (!str) return fallback;
-      return typeof str === 'object' ? { ...fallback, ...str } : { ...fallback, ...JSON.parse(str) };
+      const parsed = typeof str === 'object' ? str : JSON.parse(str);
+      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(fallback)) return fallback;
+      return { ...fallback, ...parsed };
     } catch (_) { return fallback; }
   }
 
@@ -5097,6 +5100,60 @@
     return out.sort((a, b) => Number(a.allPaid) - Number(b.allPaid) || a.groupCode.localeCompare(b.groupCode));
   }
 
+  function buildGroupShareUrl(groupCode) {
+    const gc = String(groupCode || '').trim().toUpperCase();
+    if (!gc) return '';
+    try {
+      const origin = (global.location && global.location.origin && global.location.origin !== 'null')
+        ? global.location.origin
+        : '';
+      const pathname = (global.location && global.location.pathname) ? global.location.pathname : '/';
+      return `${origin}${pathname}#group/${encodeURIComponent(gc)}`;
+    } catch (_) {
+      return `#group/${encodeURIComponent(gc)}`;
+    }
+  }
+
+  function buildGroupLineInviteText({ eventName = '', groupName = '', groupCode = '', leaderName = '', shareUrl = '' }) {
+    const url = shareUrl || buildGroupShareUrl(groupCode);
+    return [
+      `🏃【${groupName || '團體報名'}】揪團報名囉！`,
+      eventName ? `📌 賽事：${eventName}` : '',
+      leaderName ? `👑 團長：${leaderName}` : '',
+      `🔑 團報碼：${groupCode}`,
+      `👉 請點此連結填寫您的個人報名資料（費用由團長彙整後統一匯款，免填末五碼）：`,
+      url
+    ].filter(Boolean).join('\n');
+  }
+
+  function recalcDraftMemberAmount(ev, cat, member) {
+    const pr = getEffectiveCategoryPrice(ev, cat);
+    const sc = parseJsonSafe(ev?.formSchemaJson, defaultFormSchema());
+    const addonDefs = Array.isArray(sc?.addons) ? sc.addons : [];
+    const chosen = parseJsonSafe(member?.addonsDetail, []);
+    const cf = parseJsonSafe(member?.customFieldsJson, {});
+    let addonSum = 0;
+    if (Array.isArray(chosen)) {
+      chosen.forEach((label) => {
+        const s = String(label || '').trim();
+        if (!s) return;
+        const def = addonDefs.find((a) => a && (s === a.name || s.startsWith(a.name)));
+        const isLodg = Boolean((def && (def.code === 'lodging' || /住宿/.test(String(def.name || '')))) || /住宿/.test(s));
+        const isGear = Boolean((def && (def.code === 'sport_gear' || /運動用品|體育用品/.test(String(def.name || '')))) || /運動用品|體育用品/.test(s));
+        if (isLodg) addonSum += Math.max(0, Number(cf?.lodging_amount ?? def?.price ?? 0));
+        else if (isGear) addonSum += Math.max(0, Number(cf?.gear_amount ?? def?.price ?? 0));
+        else if (def) addonSum += Math.max(0, Number(def.price || 0));
+      });
+    }
+    return {
+      totalAmount: pr.fee + addonSum,
+      catFee: pr.fee,
+      regularFee: pr.regularFee,
+      isEarlyBird: pr.isEarlyBird,
+      addonSum
+    };
+  }
+
   /* --------------------------------------------------------------------------
    * 10. Web NFC v3.2 雙模讀寫、防重入防抖與 UID 碰撞防護核心
    * -------------------------------------------------------------------------- */
@@ -5494,6 +5551,7 @@
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,
+    buildGroupShareUrl, buildGroupLineInviteText, recalcDraftMemberAmount,
     FONT_SCALE_MODES, applyFontScale, getSavedFontScale, getRaceTypeWorkflow, getStationSopInfo,
     bindFastInput, ensureExternalLib, ensureCertFonts,
     CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, renderCertificateCanvas,

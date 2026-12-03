@@ -81,6 +81,16 @@
     hostReconEventId: '',
     regEventId: '',
     regMode: 'solo', // 'solo' | 'group'
+    groupSubMode: 'local', // 'local' (單機一次填寫) | 'collab' (線上開團邀請團員)
+    collabCtx: null, // { mode, groupCode, eventId, groupName, leaderEmail, draftMemberId, authIdCard, prefillMember }
+    groupHub: {
+      code: '',
+      draft: null,
+      leaderView: null,
+      leaderIdCard: '',
+      loading: false,
+      lastSubmitReceipt: null
+    },
     multiOwner: '', // 先鎖定單一承辦人 (ownerUsername)，不同承辦人收款帳戶不同不可混單
     multiPayMode: '', // 'MANUAL_ATM' | 'ONLINE_PAYUNi'
     multiSelected: {}, // { [eventId]: { selected, catId, addons: [], customFields: {} } }
@@ -819,7 +829,7 @@
    * -------------------------------------------------------------------------- */
   function getPillarForView(viewId) {
     if (viewId === 'portal-home') return 'portal';
-    if (['public-home', 'public-register', 'public-multi', 'public-lookup', 'host-ops'].includes(viewId)) return 'register';
+    if (['public-home', 'public-register', 'public-multi', 'public-lookup', 'public-group-hub', 'host-ops'].includes(viewId)) return 'register';
     if (viewId === 'scores') return 'scores';
     if (viewId === 'operator-station') return 'timing';
     return 'admin';
@@ -1347,6 +1357,7 @@
     if (pillar === 'register') {
       pills = [
         ['public-home', '🏁 選場次報名'],
+        ['public-group-hub', '👥 協作團報'],
         ['public-multi', '🛒 聯合報名'],
         ['public-lookup', '🔍 報名查詢與修改']
       ];
@@ -1443,6 +1454,7 @@
     if (v === 'portal-home') renderPortalHome();
     else if (v === 'public-home') renderPublicHome();
     else if (v === 'public-register') renderPublicRegister();
+    else if (v === 'public-group-hub') renderGroupHub();
     else if (v === 'public-multi') renderPublicMultiRegister();
     else if (v === 'host-ops') renderHostOps();
     else if (v === 'scores') {
@@ -2053,6 +2065,8 @@
       b.onclick = () => {
         State.regEventId = b.dataset.openReg;
         State.regMode = b.dataset.regMode === 'group' ? 'group' : 'solo';
+        State.groupSubMode = b.dataset.groupSub === 'collab' ? 'collab' : 'local';
+        State.collabCtx = null;
         State.groupCart = [];
         rebuildIndices(State.regEventId);
         switchView('public-register');
@@ -2064,9 +2078,25 @@
     });
   }
 
+  function isCollabFormActive() {
+    return Boolean(State.collabCtx || (State.regMode === 'group' && State.groupSubMode === 'collab'));
+  }
+
+  function setGroupSubMode(sub) {
+    State.groupSubMode = sub === 'collab' ? 'collab' : 'local';
+    if (State.regMode === 'group') setRegMode('group');
+  }
+
   function setRegMode(mode) {
-    State.regMode = mode === 'group' ? 'group' : 'solo';
+    if (State.collabCtx) State.regMode = 'group';
+    else State.regMode = mode === 'group' ? 'group' : 'solo';
     const isGroup = State.regMode === 'group';
+    const isCollab = isCollabFormActive();
+    const isLocalGroup = isGroup && !isCollab;
+    const ctx = State.collabCtx;
+
+    if ($('#regModeSwitchGrid')) $('#regModeSwitchGrid').classList.toggle('hidden', Boolean(ctx));
+    if ($('#groupSubModeBar')) $('#groupSubModeBar').classList.toggle('hidden', Boolean(ctx));
 
     $('#btnModeSolo').className = isGroup
       ? 'p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-400 text-slate-800 text-left shadow-sm transition'
@@ -2081,13 +2111,92 @@
       <div class="font-black text-sm sm:text-base flex items-center gap-1.5"><span>👥 團體報名</span>${isGroup ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 text-amber-300">目前</span>' : ''}</div>
       <div class="text-[11px] ${isGroup ? 'text-slate-900/80' : 'text-slate-500'} mt-0.5">2～50 人・團長統一匯款與管理</div>`;
 
+    if ($('#btnGroupSubLocal') && $('#btnGroupSubCollab')) {
+      $('#btnGroupSubLocal').className = !isCollab
+        ? 'p-2.5 rounded-xl border-2 border-amber-600 bg-amber-500 text-slate-950 text-left transition shadow-sm'
+        : 'p-2.5 rounded-xl border-2 border-amber-200 bg-white hover:border-amber-400 text-slate-800 text-left transition';
+      $('#btnGroupSubCollab').className = isCollab
+        ? 'p-2.5 rounded-xl border-2 border-indigo-600 bg-indigo-600 text-white text-left transition shadow-sm'
+        : 'p-2.5 rounded-xl border-2 border-amber-200 bg-white hover:border-indigo-400 text-slate-800 text-left transition';
+    }
+
+    const collabBanner = $('#collabGroupBanner');
+    if (collabBanner) {
+      if (ctx) {
+        collabBanner.classList.remove('hidden');
+        const modeTitleMap = {
+          join: `👥 加入協作團報：${C.escapeHtml(ctx.groupName || '')} <span class="mono">(${C.escapeHtml(ctx.groupCode)})</span>`,
+          edit_self: `✏️ 修改我的團報資料：${C.escapeHtml(ctx.groupName || '')} <span class="mono">(${C.escapeHtml(ctx.groupCode)})</span>`,
+          leader_add: `👑 團長代填新增團員：${C.escapeHtml(ctx.groupName || '')} <span class="mono">(${C.escapeHtml(ctx.groupCode)})</span>`,
+          leader_edit: `👑 團長編輯成員資料：${C.escapeHtml(ctx.groupName || '')} <span class="mono">(${C.escapeHtml(ctx.groupCode)})</span>`
+        };
+        const modeDescMap = {
+          join: '請填寫您的個人報名資料與組別，完成後按「✅ 加入本團名單」。費用將由團長彙整後統一匯款，免填末五碼。',
+          edit_self: '在團長尚未正式送單前，您可修改個人組別、飲食、聯絡資料或加購項目。',
+          leader_add: '直接協助親友或長輩填寫團員資料，加入後立即同步至本團名單。',
+          leader_edit: '修改此團員的草稿報名資料，儲存後立即同步。'
+        };
+        collabBanner.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-black text-sm text-indigo-950">${modeTitleMap[ctx.mode] || '🌐 協作團報'}</div>
+              <div class="text-indigo-900/90 mt-0.5">${modeDescMap[ctx.mode] || ''}</div>
+            </div>
+            <button type="button" id="btnCancelCollabBack" class="px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-900 font-black">← 返回團報中心</button>
+          </div>`;
+        const backBtn = document.getElementById('btnCancelCollabBack');
+        if (backBtn) {
+          backBtn.onclick = () => {
+            const backCode = ctx.groupCode;
+            State.collabCtx = null;
+            State.groupHub.code = backCode;
+            switchView('public-group-hub');
+          };
+        }
+      } else {
+        collabBanner.classList.add('hidden');
+        collabBanner.innerHTML = '';
+      }
+    }
+
     $('#groupSettingsPanel').classList.toggle('hidden', !isGroup);
-    $('#btnAddToGroup').classList.toggle('hidden', !isGroup);
+    $('#btnAddToGroup').classList.toggle('hidden', !isLocalGroup);
     $('#btnSubmitSingle').classList.toggle('hidden', isGroup);
-    $('#regRightCol').classList.toggle('hidden', !isGroup);
-    $('#groupCartCard').classList.toggle('hidden', !isGroup);
-    $('#regFormCard').classList.toggle('lg:col-span-3', !isGroup);
-    $('#regFormCard').classList.toggle('lg:col-span-2', isGroup);
+    if ($('#btnSubmitCollabForm')) {
+      $('#btnSubmitCollabForm').classList.toggle('hidden', !isCollab);
+      const submitLabels = {
+        join: '✅ 加入本團名單',
+        edit_self: '💾 儲存我的資料修改',
+        leader_add: '➕ 確認新增團員至本團',
+        leader_edit: '💾 儲存成員資料修改'
+      };
+      $('#btnSubmitCollabForm').textContent = ctx
+        ? (submitLabels[ctx.mode] || '✅ 儲存至本團')
+        : '🚀 建立線上團報表並取得分享連結';
+    }
+    $('#regRightCol').classList.toggle('hidden', !isLocalGroup);
+    $('#groupCartCard').classList.toggle('hidden', !isLocalGroup);
+    $('#regFormCard').classList.toggle('lg:col-span-3', !isLocalGroup);
+    $('#regFormCard').classList.toggle('lg:col-span-2', isLocalGroup);
+
+    const grpNameInp = $('#regGroupName');
+    if (grpNameInp) {
+      if (ctx) {
+        grpNameInp.value = ctx.groupName || '';
+        grpNameInp.readOnly = true;
+        grpNameInp.classList.add('bg-slate-100', 'text-slate-600');
+      } else {
+        grpNameInp.readOnly = false;
+        grpNameInp.classList.remove('bg-slate-100', 'text-slate-600');
+      }
+    }
+
+    const idInp = $('#regIdCard');
+    if (idInp) {
+      const lockId = Boolean(ctx && (ctx.mode === 'edit_self' || (ctx.mode === 'leader_edit' && ctx.prefillMember?.groupRole === 'leader')));
+      idInp.readOnly = lockId;
+      idInp.classList.toggle('bg-slate-100', lockId);
+    }
 
     if (!isGroup) {
       $('#regGroupName').value = '';
@@ -2105,6 +2214,8 @@
 
   function syncGroupRoleUI() {
     const isGroup = State.regMode === 'group';
+    const isCollab = isCollabFormActive();
+    const ctx = State.collabCtx;
     const banner = $('#groupRoleBanner');
     const emailEl = $('#regEmail');
     const emailHint = $('#regEmailHint');
@@ -2115,6 +2226,46 @@
         emailEl.classList.remove('bg-amber-50', 'text-slate-600');
       }
       if (emailHint) emailHint.textContent = '';
+      return;
+    }
+    if (isCollab) {
+      const isEditingLeaderSelf = Boolean(ctx && ctx.mode === 'leader_edit' && ctx.prefillMember?.groupRole === 'leader');
+      if (!ctx) {
+        if (banner) {
+          banner.className = 'p-2.5 rounded-lg bg-indigo-100 border border-indigo-300 text-xs font-black text-indigo-950';
+          banner.textContent = '👑 步驟 1（團長開團）— 您將為本團第 1 位參賽者，建表後立即產生專屬分享連結供各地團員自填！';
+        }
+        if (emailEl) {
+          emailEl.readOnly = false;
+          emailEl.classList.remove('bg-amber-50', 'text-slate-600');
+        }
+        if (emailHint) emailHint.textContent = '（團長統一收信信箱）';
+      } else if (isEditingLeaderSelf) {
+        if (banner) {
+          banner.className = 'p-2.5 rounded-lg bg-amber-200/80 border border-amber-400 text-xs font-black text-amber-950';
+          banner.textContent = '👑 編輯團長資料（修改 Email 將自動同步全團）';
+        }
+        if (emailEl) {
+          emailEl.readOnly = false;
+          emailEl.classList.remove('bg-amber-50', 'text-slate-600');
+        }
+        if (emailHint) emailHint.textContent = '（團長信箱）';
+      } else {
+        const displayLeaderEmail = (ctx.leaderEmail && ctx.leaderEmail !== 'group@tur.local') ? ctx.leaderEmail : '';
+        if (banner) {
+          banner.className = 'p-2.5 rounded-lg bg-sky-100 border border-sky-300 text-xs font-black text-sky-950';
+          banner.textContent = displayLeaderEmail
+            ? `👥 協作團報成員 — 統一沿用團長信箱 (${displayLeaderEmail})`
+            : '👥 協作團報成員 — 送出後自動統一沿用團長信箱（免填個人信箱）';
+        }
+        if (emailEl) {
+          emailEl.value = displayLeaderEmail;
+          emailEl.placeholder = '系統自動沿用團長信箱（免填）';
+          emailEl.readOnly = true;
+          emailEl.classList.add('bg-amber-50', 'text-slate-600');
+        }
+        if (emailHint) emailHint.textContent = '（自動沿用團長）';
+      }
       return;
     }
     const leader = State.groupCart[0] || null;
@@ -2288,10 +2439,22 @@
 
     renderMemberRegBars();
     setRegMode(State.regMode);
-    if (State.currentMember && (State.regMode === 'solo' || State.groupCart.length === 0)) {
+    if (State.collabCtx?.prefillMember) {
+      setMemberLockState('reg', false);
+      prefillRegFormFromDraftMember(State.collabCtx.prefillMember);
+      syncGroupRoleUI();
+      validateRegForm();
+    } else if (State.currentMember && (State.regMode === 'solo' || (State.regMode === 'group' && !State.collabCtx && State.groupCart.length === 0) || State.collabCtx?.mode === 'join')) {
       applyMemberToRegForm(State.currentMember, 'reg');
+      syncGroupRoleUI();
+      validateRegForm();
     } else {
       setMemberLockState('reg', false);
+      if (State.collabCtx && State.collabCtx.mode === 'leader_add') {
+        clearRegFormInputsForNextMember();
+        syncGroupRoleUI();
+        validateRegForm();
+      }
     }
   }
 
@@ -2310,11 +2473,13 @@
     if (rPayuni) rPayuni.checked = !isManual;
 
     const isGroup = State.regMode === 'group';
+    const isCollab = isCollabFormActive();
     $('#payCardManual').classList.toggle('hidden', !isManual);
     $('#payCardPayuni').classList.toggle('hidden', isManual);
     if ($('#regLast5Wrap')) $('#regLast5Wrap').classList.toggle('hidden', isGroup);
-    if ($('#regLast5GroupNote')) $('#regLast5GroupNote').classList.toggle('hidden', !isGroup);
-    if ($('#groupUnifiedLast5Wrap')) $('#groupUnifiedLast5Wrap').classList.toggle('hidden', !isManual);
+    if ($('#regLast5GroupNote')) $('#regLast5GroupNote').classList.toggle('hidden', !(isGroup && !isCollab));
+    if ($('#regLast5CollabNote')) $('#regLast5CollabNote').classList.toggle('hidden', !isCollab);
+    if ($('#groupUnifiedLast5Wrap')) $('#groupUnifiedLast5Wrap').classList.toggle('hidden', !isManual || isCollab);
     if ($('#regPayModeHeader')) {
       $('#regPayModeHeader').textContent = isManual ? '繳費方式：🏦 銀行轉帳' : '繳費方式：💳 線上金流';
     }
@@ -2333,8 +2498,12 @@
     const age = C.calcAge(birthday);
     const phone = $('#regPhone').value.trim();
     const isGroupMode = State.regMode === 'group';
-    const leaderInCart = isGroupMode ? (State.groupCart[0] || null) : null;
-    const email = leaderInCart ? String(leaderInCart.email || '').trim() : $('#regEmail').value.trim();
+    const isCollab = isCollabFormActive();
+    const leaderInCart = (isGroupMode && !isCollab) ? (State.groupCart[0] || null) : null;
+    const isCollabUseLeaderEmail = Boolean(State.collabCtx && !(State.collabCtx.mode === 'leader_edit' && State.collabCtx.prefillMember?.groupRole === 'leader'));
+    const email = isCollabUseLeaderEmail
+      ? String(State.collabCtx.leaderEmail || $('#regEmail').value || '').trim()
+      : (leaderInCart ? String(leaderInCart.email || '').trim() : $('#regEmail').value.trim());
     const diet = $('#regDiet').value;
     const emergName = $('#regEmergName').value.trim();
     const emergPhone = $('#regEmergPhone').value.trim();
@@ -2343,7 +2512,7 @@
     const consent = $('#regConsent').checked;
 
     const checks = {};
-    const used = State.participants.filter((p) => p.eventId === evId && p.catId === catId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length + State.groupCart.filter((g) => g.catId === catId).length;
+    const used = State.participants.filter((p) => p.eventId === evId && p.catId === catId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length + (isCollab ? 0 : State.groupCart.filter((g) => g.catId === catId).length);
     checks.cat = !cat ? '請選擇組別' : (used >= Number(cat.quota || 9999) ? '名額已滿' : '');
     checks.nat = /^[A-Z]{3}$/.test(nat) ? '' : '須為三碼國際國籍';
     checks.name = C.isValidRunnerName(name) ? '' : '姓名 2~40 字且不可含數字';
@@ -2355,7 +2524,7 @@
     else if (!C.isValidIdCard10(idCard)) idErr = '強制限制 10 碼大寫英數字';
     else if (nat === 'TWN' && /^[A-Z][1289]\d{8}$/.test(idCard) && !C.verifyTaiwanIdChecksum(idCard)) idErr = '台灣身分證檢核碼錯誤';
     if (!idErr && isDupActive) idErr = isMemberAlreadyReg ? '✅ 本會員已完成此場次報名（請至「查詢與修改」檢視）' : '本場已重複報名';
-    if (!idErr && State.groupCart.some((g) => g.idCard === idCard)) idErr = '已在團報清單內';
+    if (!idErr && !isCollab && State.groupCart.some((g) => g.idCard === idCard)) idErr = '已在團報清單內';
     checks.idCard = idErr;
 
     let gErr = !gender ? '請選性別' : '';
@@ -2368,12 +2537,12 @@
     $('#regAgeDisplay').textContent = age !== null ? `${age} 歲` : '-- 歲';
     checks.birthday = age === null ? '請以年/月/日下拉選取生日' : (age < 10 || age > 80 ? `年齡 ${age} 歲，須 10~80 歲` : '');
     checks.phone = /^09\d{8}$/.test(phone) ? '' : '須為 09 開頭 10 碼';
-    checks.email = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? '' : 'Email 格式錯誤';
+    checks.email = isCollabUseLeaderEmail ? '' : (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? '' : 'Email 格式錯誤');
     checks.diet = diet ? '' : '請選擇飲食習慣（必填）';
     checks.emergName = !emergName ? '請填緊急聯絡人' : (emergName === name ? '不可與本人同名' : '');
     checks.emergPhone = !/^0\d{8,9}$/.test(emergPhone) ? '電話格式錯誤' : (emergPhone === phone ? '不可同本人手機' : '');
     checks.last5 = (payMethod === 'ONLINE_PAYUNi' || isGroupMode) ? '' : (/^\d{5}$/.test(last5) ? '' : '銀行轉帳必填 5 位數字匯款尾五碼');
-    checks.consent = !consent ? '須勾選同意切結書' : (State.groupCart.length >= 50 ? '團報上限 50 人' : '');
+    checks.consent = !consent ? '須勾選同意切結書' : (!isCollab && State.groupCart.length >= 50 ? '團報上限 50 人' : '');
 
     // 團體模式額外檢核：團體名稱必填；個人報名跑團名稱為選填
     const grpName = $('#regGroupName').value.trim();
@@ -2412,7 +2581,7 @@
     $('#err-regConsent').textContent = checks.consent;
 
     // 只要偵測為重複報名，硬鎖定送出與加入團報鈕，杜絕「顯示重複卻仍可存檔」
-    const dupBlocked = isDupActive || State.groupCart.some((g) => g.idCard === idCard);
+    const dupBlocked = isDupActive || (!isCollab && State.groupCart.some((g) => g.idCard === idCard));
     const btnSingle = $('#btnSubmitSingle');
     if (btnSingle) {
       btnSingle.disabled = dupBlocked;
@@ -2424,6 +2593,12 @@
       btnAddGrp.disabled = dupBlocked;
       btnAddGrp.classList.toggle('opacity-50', dupBlocked);
       btnAddGrp.classList.toggle('cursor-not-allowed', dupBlocked);
+    }
+    const btnCollab = $('#btnSubmitCollabForm');
+    if (btnCollab) {
+      btnCollab.disabled = dupBlocked;
+      btnCollab.classList.toggle('opacity-50', dupBlocked);
+      btnCollab.classList.toggle('cursor-not-allowed', dupBlocked);
     }
 
     const evObj = State.events.find((e) => e.eventId === evId);
@@ -2591,6 +2766,1318 @@
       : '➕ 再加 1 位組員 (1/2)';
     $('#btnSubmitGroup').disabled = !enough;
     syncGroupRoleUI();
+  }
+
+  /* --------------------------------------------------------------------------
+   * View C1B：協作式團體報名（團長先開團 → 各地團員自助加入 → 團長彙整統一報名匯款）
+   * -------------------------------------------------------------------------- */
+  const LOCAL_GROUP_DRAFTS_KEY = 'TUR_LOCAL_GROUP_DRAFTS_V1';
+  const RECENT_GROUP_DRAFTS_KEY = 'TUR_RECENT_GROUP_DRAFTS_V1';
+
+  function getRecentGroupCodes() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(RECENT_GROUP_DRAFTS_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveRecentGroupCode({ groupCode, groupName = '', eventId = '', role = 'member' }) {
+    const gc = String(groupCode || '').trim().toUpperCase();
+    if (!gc) return;
+    try {
+      const list = getRecentGroupCodes().filter((x) => String(x.groupCode || '').toUpperCase() !== gc);
+      list.unshift({
+        groupCode: gc,
+        groupName: String(groupName || '').trim(),
+        eventId: String(eventId || '').trim(),
+        role: role === 'leader' ? 'leader' : 'member',
+        updatedAt: C.formatDateTime()
+      });
+      localStorage.setItem(RECENT_GROUP_DRAFTS_KEY, JSON.stringify(list.slice(0, 8)));
+    } catch (_) {}
+  }
+
+  async function copyTextWithToast(text, successMsg = '已複製到剪貼簿') {
+    const str = String(text || '');
+    if (!str) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(str);
+        toast(successMsg, 'success');
+        return;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = str;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      toast(successMsg, 'success');
+    } catch (_) {
+      toast('瀏覽器不支援自動複製，請手動選取複製', 'warn');
+    }
+  }
+
+  function readLocalGroupDraftStore() {
+    try {
+      const obj = JSON.parse(localStorage.getItem(LOCAL_GROUP_DRAFTS_KEY) || '{}');
+      return {
+        drafts: Array.isArray(obj.drafts) ? obj.drafts : [],
+        members: Array.isArray(obj.members) ? obj.members : []
+      };
+    } catch (_) {
+      return { drafts: [], members: [] };
+    }
+  }
+
+  function writeLocalGroupDraftStore(store) {
+    try {
+      localStorage.setItem(LOCAL_GROUP_DRAFTS_KEY, JSON.stringify(store));
+    } catch (_) {}
+  }
+
+  function buildPublicDraftSummaryLocal(draft, members) {
+    const ev = State.events.find((e) => e.eventId === draft.eventId) || null;
+    const catMap = new Map(State.categories.filter((c) => c.eventId === draft.eventId).map((c) => [c.catId, c]));
+    const ordered = [...members].sort((a, b) => {
+      const al = a.groupRole === 'leader' ? 0 : 1;
+      const bl = b.groupRole === 'leader' ? 0 : 1;
+      return al - bl || String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
+    const safeMembers = ordered.map((m) => {
+      const cat = catMap.get(m.catId) || null;
+      const eff = (ev && cat && String(draft.status || 'OPEN').toUpperCase() === 'OPEN')
+        ? C.recalcDraftMemberAmount(ev, cat, m)
+        : { totalAmount: Number(m.totalAmount || 0) };
+      return {
+        draftMemberId: m.draftMemberId,
+        groupRole: m.groupRole || 'member',
+        name: m.name || '',
+        catId: m.catId || '',
+        catName: cat?.name || m.catId || '',
+        totalAmount: eff.totalAmount,
+        savedAmount: Number(m.totalAmount || 0),
+        addonsDetail: m.addonsDetail || '[]',
+        createdAt: m.createdAt || ''
+      };
+    });
+    return {
+      groupCode: draft.groupCode,
+      eventId: draft.eventId,
+      groupName: draft.groupName,
+      leaderName: draft.leaderName,
+      status: String(draft.status || 'OPEN').toUpperCase(),
+      payMethod: draft.payMethod || 'MANUAL_ATM',
+      createdAt: draft.createdAt || '',
+      updatedAt: draft.updatedAt || '',
+      submittedAt: draft.submittedAt || '',
+      memberCount: safeMembers.length,
+      totalAmount: safeMembers.reduce((s, x) => s + Number(x.totalAmount || 0), 0),
+      members: safeMembers
+    };
+  }
+
+  async function localGroupDraftStoreApi(action, params = {}) {
+    const store = readLocalGroupDraftStore();
+    const now = C.formatDateTime();
+
+    if (action === 'getGroupDraft') {
+      const gc = String(params.groupCode || '').trim().toUpperCase();
+      const draft = store.drafts.find((d) => String(d.groupCode).toUpperCase() === gc);
+      if (!draft) return { ok: false, error: `查無此團報代碼：${gc}` };
+      const members = store.members.filter((m) => String(m.groupCode).toUpperCase() === gc);
+      return { ok: true, draft: buildPublicDraftSummaryLocal(draft, members), localFallback: true };
+    }
+
+    if (action === 'createGroupDraft') {
+      const ev = State.events.find((e) => e.eventId === params.eventId);
+      const win = C.getEventRegistrationWindowStatus(ev);
+      if (!win.open) return { ok: false, error: `目前無法開團：${win.label}` };
+      const leader = params.leader || {};
+      const leaderId = String(leader.idCard || '').trim().toUpperCase();
+      if (isActiveDuplicateIdCard(params.eventId, leaderId)) {
+        return { ok: false, error: `團長身分證 ${C.maskIdCard(leaderId)} 已於本場完成正式報名，不可重複開團` };
+      }
+      const yy = String(new Date().getFullYear()).slice(-2);
+      const used = new Set([
+        ...store.drafts.map((d) => String(d.groupCode).toUpperCase()),
+        ...State.participants.map((p) => String(p.groupCode || '').toUpperCase())
+      ]);
+      let gc = `GRP${yy}-${Math.floor(1000 + Math.random() * 9000)}`;
+      while (used.has(gc)) gc = `GRP${yy}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const draftRow = {
+        groupCode: gc,
+        eventId: params.eventId,
+        groupName: String(params.groupName || '').trim(),
+        leaderName: String(leader.name || '').trim(),
+        leaderIdCard: leaderId,
+        leaderEmail: String(leader.email || '').trim(),
+        leaderPhone: String(leader.phone || '').trim(),
+        status: 'OPEN',
+        payMethod: C.getEventPaymentMode(ev),
+        remittanceLast5: '',
+        createdAt: now,
+        updatedAt: now,
+        submittedAt: ''
+      };
+      const leaderMember = {
+        ...leader,
+        draftMemberId: `GDM-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        groupCode: gc,
+        eventId: params.eventId,
+        groupRole: 'leader',
+        idCard: leaderId,
+        createdAt: now,
+        updatedAt: now
+      };
+      store.drafts.push(draftRow);
+      store.members.push(leaderMember);
+      writeLocalGroupDraftStore(store);
+      return {
+        ok: true,
+        groupCode: gc,
+        draft: buildPublicDraftSummaryLocal(draftRow, [leaderMember]),
+        leaderView: { draft: draftRow, members: [leaderMember] },
+        localFallback: true
+      };
+    }
+
+    if (action === 'upsertGroupDraftMember') {
+      const gc = String(params.groupCode || '').trim().toUpperCase();
+      const draft = store.drafts.find((d) => String(d.groupCode).toUpperCase() === gc);
+      if (!draft) return { ok: false, error: `查無此團報代碼：${gc}` };
+      if (String(draft.status).toUpperCase() !== 'OPEN') return { ok: false, error: '本團已送出或已取消，不可再異動' };
+      const member = params.member || {};
+      const authId = String(params.authIdCard || '').trim().toUpperCase();
+      const targetId = String(member.idCard || '').trim().toUpperCase();
+      const groupMembers = store.members.filter((m) => String(m.groupCode).toUpperCase() === gc);
+      const existing = member.draftMemberId ? groupMembers.find((m) => m.draftMemberId === member.draftMemberId) : null;
+      if (existing) {
+        const isLdr = authId && authId === String(draft.leaderIdCard).toUpperCase();
+        const isSelf = authId && authId === String(existing.idCard).toUpperCase();
+        if (!isLdr && !isSelf) return { ok: false, error: '身分驗證失敗，無權修改此筆資料' };
+      } else if (groupMembers.length >= 50) {
+        return { ok: false, error: '本團已達 50 人上限' };
+      }
+      if (groupMembers.some((m) => String(m.idCard).toUpperCase() === targetId && (!existing || m.draftMemberId !== existing.draftMemberId))) {
+        return { ok: false, error: `身分證 ${C.maskIdCard(targetId)} 已在本團名單內，不可重複加入` };
+      }
+      if (isActiveDuplicateIdCard(draft.eventId, targetId)) {
+        return { ok: false, error: `身分證 ${C.maskIdCard(targetId)} 已於本場正式報名` };
+      }
+      const isEditingLeader = Boolean(existing && existing.groupRole === 'leader');
+      const finalEmail = isEditingLeader ? String(member.email || draft.leaderEmail).trim() : draft.leaderEmail;
+      const row = {
+        ...member,
+        draftMemberId: existing ? existing.draftMemberId : `GDM-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        groupCode: gc,
+        eventId: draft.eventId,
+        groupRole: isEditingLeader ? 'leader' : 'member',
+        idCard: isEditingLeader ? existing.idCard : targetId,
+        email: finalEmail,
+        createdAt: existing ? existing.createdAt : now,
+        updatedAt: now
+      };
+      if (existing) {
+        const idx = store.members.findIndex((m) => m.draftMemberId === existing.draftMemberId);
+        store.members[idx] = row;
+      } else {
+        store.members.push(row);
+      }
+      if (isEditingLeader) {
+        draft.leaderName = row.name;
+        draft.leaderPhone = row.phone;
+        draft.leaderEmail = finalEmail;
+        store.members.forEach((m) => { if (String(m.groupCode).toUpperCase() === gc) m.email = finalEmail; });
+      }
+      draft.updatedAt = now;
+      writeLocalGroupDraftStore(store);
+      const nextMembers = store.members.filter((m) => String(m.groupCode).toUpperCase() === gc);
+      return { ok: true, updated: Boolean(existing), draftMemberId: row.draftMemberId, draft: buildPublicDraftSummaryLocal(draft, nextMembers), localFallback: true };
+    }
+
+    if (action === 'getGroupDraftMemberSelf') {
+      const gc = String(params.groupCode || '').trim().toUpperCase();
+      const idCard = String(params.idCard || '').trim().toUpperCase();
+      const draft = store.drafts.find((d) => String(d.groupCode).toUpperCase() === gc);
+      if (!draft) return { ok: false, error: `查無此團報代碼：${gc}` };
+      const matched = store.members.find((m) => String(m.groupCode).toUpperCase() === gc && String(m.idCard).toUpperCase() === idCard);
+      if (!matched) return { ok: false, error: '本團名單查無此身分證字號' };
+      return { ok: true, status: draft.status, isLeader: matched.groupRole === 'leader', member: matched, localFallback: true };
+    }
+
+    if (action === 'getGroupDraftLeaderView') {
+      const gc = String(params.groupCode || '').trim().toUpperCase();
+      const leaderId = String(params.leaderIdCard || '').trim().toUpperCase();
+      const draft = store.drafts.find((d) => String(d.groupCode).toUpperCase() === gc);
+      if (!draft) return { ok: false, error: `查無此團報代碼：${gc}` };
+      if (String(draft.leaderIdCard).toUpperCase() !== leaderId) return { ok: false, error: '團長身分證驗證失敗' };
+      const ev = State.events.find((e) => e.eventId === draft.eventId) || null;
+      const catMap = new Map(State.categories.filter((c) => c.eventId === draft.eventId).map((c) => [c.catId, c]));
+      const members = store.members
+        .filter((m) => String(m.groupCode).toUpperCase() === gc)
+        .sort((a, b) => (a.groupRole === 'leader' ? 0 : 1) - (b.groupRole === 'leader' ? 0 : 1) || String(a.createdAt).localeCompare(String(b.createdAt)))
+        .map((m) => {
+          const cat = catMap.get(m.catId) || null;
+          const eff = (ev && cat && String(draft.status).toUpperCase() === 'OPEN')
+            ? C.recalcDraftMemberAmount(ev, cat, m)
+            : { totalAmount: Number(m.totalAmount || 0), isEarlyBird: false };
+          return { ...m, effectiveTotalAmount: eff.totalAmount, effectiveIsEarlyBird: eff.isEarlyBird, catName: cat?.name || m.catId };
+        });
+      return {
+        ok: true,
+        draft,
+        members,
+        totalAmount: members.reduce((s, m) => s + Number(m.effectiveTotalAmount || 0), 0),
+        localFallback: true
+      };
+    }
+
+    if (action === 'removeGroupDraftMember') {
+      const gc = String(params.groupCode || '').trim().toUpperCase();
+      const dmId = String(params.draftMemberId || '').trim();
+      const authId = String(params.authIdCard || '').trim().toUpperCase();
+      const draft = store.drafts.find((d) => String(d.groupCode).toUpperCase() === gc);
+      if (!draft) return { ok: false, error: `查無此團報代碼：${gc}` };
+      if (String(draft.status).toUpperCase() !== 'OPEN') return { ok: false, error: '本團已送出或已取消' };
+      const idx = store.members.findIndex((m) => m.draftMemberId === dmId && String(m.groupCode).toUpperCase() === gc);
+      if (idx < 0) return { ok: false, error: '查無此成員' };
+      const target = store.members[idx];
+      if (target.groupRole === 'leader') return { ok: false, error: '團長不可單獨移除，請改用「取消整團草稿」' };
+      if (authId !== String(draft.leaderIdCard).toUpperCase() && authId !== String(target.idCard).toUpperCase()) {
+        return { ok: false, error: '身分驗證失敗' };
+      }
+      store.members.splice(idx, 1);
+      draft.updatedAt = now;
+      writeLocalGroupDraftStore(store);
+      return { ok: true, removedId: dmId, localFallback: true };
+    }
+
+    if (action === 'cancelGroupDraft') {
+      const gc = String(params.groupCode || '').trim().toUpperCase();
+      const leaderId = String(params.leaderIdCard || '').trim().toUpperCase();
+      const draft = store.drafts.find((d) => String(d.groupCode).toUpperCase() === gc);
+      if (!draft) return { ok: false, error: `查無此團報代碼：${gc}` };
+      if (String(draft.leaderIdCard).toUpperCase() !== leaderId) return { ok: false, error: '僅限團長可取消草稿' };
+      draft.status = 'CANCELLED';
+      draft.updatedAt = now;
+      writeLocalGroupDraftStore(store);
+      return { ok: true, groupCode: gc, status: 'CANCELLED', localFallback: true };
+    }
+
+    if (action === 'submitGroupDraft') {
+      const gc = String(params.groupCode || '').trim().toUpperCase();
+      const leaderId = String(params.leaderIdCard || '').trim().toUpperCase();
+      const last5 = String(params.remittanceLast5 || '').trim();
+      const draft = store.drafts.find((d) => String(d.groupCode).toUpperCase() === gc);
+      if (!draft) return { ok: false, error: `查無此團報代碼：${gc}` };
+      if (String(draft.leaderIdCard).toUpperCase() !== leaderId) return { ok: false, error: '團長身分證驗證失敗' };
+      if (String(draft.status).toUpperCase() !== 'OPEN') return { ok: false, error: '本團已送出或已取消' };
+      const ev = State.events.find((e) => e.eventId === draft.eventId);
+      const win = C.getEventRegistrationWindowStatus(ev);
+      if (!win.open) return { ok: false, error: win.label };
+      const members = store.members
+        .filter((m) => String(m.groupCode).toUpperCase() === gc)
+        .sort((a, b) => (a.groupRole === 'leader' ? 0 : 1) - (b.groupRole === 'leader' ? 0 : 1));
+      if (members.length < 2) return { ok: false, error: '團體報名至少須 2 位成員' };
+      const payMethod = C.getEventPaymentMode(ev);
+      if (payMethod === 'MANUAL_ATM' && !/^\d{5}$/.test(last5)) return { ok: false, error: '銀行轉帳必填 5 位純數字末五碼' };
+      const activeParts = State.participants.filter((p) => p.eventId === draft.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED');
+      if (Number(ev.maxQuota || 0) > 0 && activeParts.length + members.length > Number(ev.maxQuota)) {
+        return { ok: false, error: '活動總名額不足' };
+      }
+      const catMap = new Map(State.categories.filter((c) => c.eventId === draft.eventId).map((c) => [c.catId, c]));
+      const catCnts = {};
+      members.forEach((m) => { catCnts[m.catId] = (catCnts[m.catId] || 0) + 1; });
+      for (const [cid, addCnt] of Object.entries(catCnts)) {
+        const cObj = catMap.get(cid);
+        if (!cObj) return { ok: false, error: `無效組別：${cid}` };
+        const usedC = activeParts.filter((p) => p.catId === cid).length;
+        if (Number(cObj.quota || 0) > 0 && usedC + addCnt > Number(cObj.quota)) {
+          return { ok: false, error: `分組「${cObj.name}」名額不足` };
+        }
+      }
+      for (const m of members) {
+        if (isActiveDuplicateIdCard(draft.eventId, m.idCard)) {
+          return { ok: false, error: `成員「${m.name}」已於本場正式報名，請先移除再送單` };
+        }
+      }
+      const dateCompact = now.slice(0, 10).replace(/-/g, '');
+      const usedBibs = new Set(State.participants.filter((p) => p.eventId === draft.eventId && p.bibNumber).map((p) => String(p.bibNumber).toUpperCase()));
+      const createdRunners = members.map((m, idx) => {
+        const cat = catMap.get(m.catId);
+        const eff = C.recalcDraftMemberAmount(ev, cat, m);
+        let bib = '';
+        if (payMethod === 'ONLINE_PAYUNi' && cat) {
+          const prefix = String(cat.bibPrefix || 'R').toUpperCase();
+          const startStr = String(cat.bibStartNum || '001');
+          const width = Math.max(3, startStr.length);
+          let num = parseInt(startStr, 10) || 1;
+          bib = `${prefix}${String(num).padStart(width, '0')}`;
+          while (usedBibs.has(bib)) { num++; bib = `${prefix}${String(num).padStart(width, '0')}`; }
+          usedBibs.add(bib);
+        }
+        return {
+          participantId: `TUR-${dateCompact}-${Math.floor(10000 + Math.random() * 90000)}`,
+          eventId: draft.eventId,
+          catId: m.catId,
+          bibNumber: bib,
+          groupCode: gc,
+          groupName: draft.groupName,
+          groupRole: idx === 0 ? 'leader' : 'member',
+          name: m.name,
+          lastName: m.lastName || '',
+          firstName: m.firstName || '',
+          idCard: String(m.idCard || '').toUpperCase(),
+          gender: m.gender || '',
+          birthday: m.birthday || '',
+          age: Number(m.age || 0),
+          nationality: m.nationality || 'TWN',
+          phone: m.phone || '',
+          email: draft.leaderEmail,
+          city: m.city || '',
+          emergencyName: m.emergencyName || '',
+          emergencyPhone: m.emergencyPhone || '',
+          diet: m.diet || '',
+          remark: m.remark || '',
+          totalAmount: eff.totalAmount,
+          addonsDetail: m.addonsDetail || '[]',
+          customFieldsJson: m.customFieldsJson || '{}',
+          memberId: m.memberId || '',
+          payMethod,
+          remittanceLast5: payMethod === 'MANUAL_ATM' ? last5 : '',
+          merTradeNo: payMethod === 'ONLINE_PAYUNi' ? `PU${Date.now()}` : '',
+          payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
+          paymentType: payMethod === 'ONLINE_PAYUNi' ? (params.paymentType || 'CREDIT') : 'MANUAL',
+          tradeNo: payMethod === 'ONLINE_PAYUNi' ? `TR${Math.floor(10000000 + Math.random() * 89999999)}` : '',
+          payInfo: payMethod === 'ONLINE_PAYUNi' ? 'PAYUNi 協作團報即時授權成功' : '',
+          paidAt: payMethod === 'ONLINE_PAYUNi' ? now : '',
+          chipUid: '',
+          checkinStatus: 'pending',
+          raceStatus: 'dns',
+          penaltySeconds: 0,
+          createdAt: now
+        };
+      });
+      draft.status = 'SUBMITTED';
+      draft.remittanceLast5 = payMethod === 'MANUAL_ATM' ? last5 : '';
+      draft.submittedAt = now;
+      draft.updatedAt = now;
+      writeLocalGroupDraftStore(store);
+      return {
+        ok: true,
+        groupCode: gc,
+        count: createdRunners.length,
+        totalAmount: createdRunners.reduce((s, r) => s + Number(r.totalAmount || 0), 0),
+        payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
+        runners: createdRunners,
+        submittedAt: now,
+        localFallback: true
+      };
+    }
+
+    return { ok: false, error: `不支援的動作：${action}` };
+  }
+
+  async function callGroupDraftApi(action, params = {}, method = 'POST') {
+    if (State.syncMode === 'offline' && State.gasUrl) {
+      return { ok: false, error: '目前為 📴 單機離線模式，線上協作團報須切回 🌐 雲端連線才能跨地區同步。' };
+    }
+    if (isCloudSyncEnabled()) {
+      try {
+        if (method === 'GET') {
+          return await C.gasGet(State.gasUrl, { action, ...params });
+        }
+        return await C.gasPost(State.gasUrl, { action, ...params, siteUrl: getPublicSiteUrlForEmail() });
+      } catch (err) {
+        return { ok: false, error: `雲端連線失敗：${err.message || err}` };
+      }
+    }
+    return await localGroupDraftStoreApi(action, params);
+  }
+
+  function clearRegFormInputsForNextMember() {
+    if ($('#regName')) $('#regName').value = '';
+    if ($('#regIdCard')) $('#regIdCard').value = '';
+    if ($('#regGender')) $('#regGender').value = '';
+    setDobDropdowns('reg', '');
+    if ($('#regPhone')) $('#regPhone').value = '';
+    if ($('#regDiet')) $('#regDiet').value = '';
+    if ($('#regEmergName')) $('#regEmergName').value = '';
+    if ($('#regEmergPhone')) $('#regEmergPhone').value = '';
+    if ($('#regRemark')) $('#regRemark').value = '';
+    $$('.reg-addon').forEach((cb) => { cb.checked = false; });
+    $$('.reg-cf-input').forEach((el) => {
+      if (el.type === 'radio' || el.type === 'checkbox') el.checked = false;
+      else el.value = '';
+    });
+    if ($('#regLodgingNoteWrap')) $('#regLodgingNoteWrap').classList.add('hidden');
+    if ($('#regLodgingAmount')) $('#regLodgingAmount').value = '';
+    if ($('#regLodgingNote')) $('#regLodgingNote').value = '';
+    if ($('#regGearNoteWrap')) $('#regGearNoteWrap').classList.add('hidden');
+    if ($('#regGearAmount')) $('#regGearAmount').value = '';
+    if ($('#regGearNote')) $('#regGearNote').value = '';
+    if ($('#regConsent')) $('#regConsent').checked = false;
+  }
+
+  function prefillRegFormFromDraftMember(m) {
+    if (!m) return;
+    if ($('#regCatId') && m.catId) $('#regCatId').value = m.catId;
+    const nat = String(m.nationality || 'TWN').toUpperCase();
+    const natEl = $('#regNationality');
+    const natCustom = $('#regNationalityCustom');
+    if (natEl) {
+      const hasOpt = Array.from(natEl.options).some((o) => o.value === nat);
+      if (hasOpt) {
+        natEl.value = nat;
+        if (natCustom) { natCustom.classList.add('hidden'); natCustom.value = ''; }
+      } else {
+        natEl.value = 'OTHER';
+        if (natCustom) { natCustom.classList.remove('hidden'); natCustom.value = nat; }
+      }
+    }
+    if ($('#regName')) $('#regName').value = m.name || '';
+    if ($('#regIdCard')) $('#regIdCard').value = String(m.idCard || '').toUpperCase();
+    if ($('#regGender')) $('#regGender').value = m.gender || '';
+    setDobDropdowns('reg', m.birthday || '');
+    if ($('#regPhone')) $('#regPhone').value = m.phone || '';
+    if ($('#regEmail')) $('#regEmail').value = m.email || '';
+    if ($('#regDiet')) $('#regDiet').value = C.normalizeDietValue(m.diet || '') || m.diet || '';
+    if ($('#regEmergName')) $('#regEmergName').value = m.emergencyName || '';
+    if ($('#regEmergPhone')) $('#regEmergPhone').value = m.emergencyPhone || '';
+    const strippedRem = String(m.remark || '')
+      .replace(/\[早鳥價\]\s*/g, '')
+      .replace(/\[住宿[^\]]*\]\s*/g, '')
+      .replace(/\[用品加購[^\]]*\]\s*/g, '')
+      .trim();
+    if ($('#regRemark')) $('#regRemark').value = strippedRem;
+
+    const cf = C.parseJsonSafe(m.customFieldsJson, {});
+    $$('.reg-cf-input').forEach((el) => {
+      const k = el.dataset.cfKey;
+      const t = el.dataset.cfType;
+      if (!k) return;
+      const val = cf[k];
+      if (t === 'radio') el.checked = String(el.value) === String(val ?? '');
+      else if (t === 'checkbox') el.checked = Array.isArray(val) ? val.includes(el.value) : false;
+      else el.value = val !== undefined && val !== null ? String(val) : '';
+    });
+
+    const chosenAddons = C.parseJsonSafe(m.addonsDetail, []);
+    $$('.reg-addon').forEach((cb) => {
+      const name = cb.dataset.name || '';
+      cb.checked = Array.isArray(chosenAddons) && chosenAddons.some((x) => x === name || String(x).startsWith(name));
+    });
+    if ($('#regLodgingAmount') && cf.lodging_amount !== undefined) $('#regLodgingAmount').value = String(cf.lodging_amount);
+    if ($('#regLodgingNote') && cf.lodging_note !== undefined) $('#regLodgingNote').value = String(cf.lodging_note);
+    if ($('#regGearAmount') && cf.gear_amount !== undefined) $('#regGearAmount').value = String(cf.gear_amount);
+    if ($('#regGearNote') && cf.gear_note !== undefined) $('#regGearNote').value = String(cf.gear_note);
+    if ($('#regConsent')) $('#regConsent').checked = true;
+  }
+
+  async function submitCollabForm() {
+    const res = validateRegForm();
+    if (!res.isValid) return toast('尚有必填欄位未填寫或格式有誤，請檢查紅框提示', 'error');
+
+    const btn = $('#btnSubmitCollabForm');
+    const prevTxt = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ 同步中…'; }
+
+    try {
+      const ctx = State.collabCtx;
+      if (!ctx) {
+        // 團長建立新的線上協作團報表
+        const evId = State.regEventId;
+        const grpName = $('#regGroupName').value.trim();
+        const apiRes = await callGroupDraftApi('createGroupDraft', {
+          eventId: evId,
+          groupName: grpName,
+          leader: res.runner
+        }, 'POST');
+        if (!apiRes?.ok) {
+          toast(`❌ 開團失敗：${apiRes?.error || '未知錯誤'}`, 'error');
+          return;
+        }
+        const gc = apiRes.groupCode;
+        saveRecentGroupCode({ groupCode: gc, groupName: grpName, eventId: evId, role: 'leader' });
+        State.groupHub = {
+          code: gc,
+          draft: apiRes.draft,
+          leaderView: {
+            draft: apiRes.leaderView?.draft || apiRes.draft,
+            members: (apiRes.leaderView?.members || []).map((m) => {
+              const cat = State.categories.find((c) => c.catId === m.catId);
+              return { ...m, effectiveTotalAmount: Number(m.totalAmount || 0), catName: cat?.name || m.catId };
+            }),
+            totalAmount: Number(apiRes.draft?.totalAmount || res.runner.totalAmount || 0)
+          },
+          leaderIdCard: String(res.runner.idCard || '').toUpperCase(),
+          loading: false,
+          lastSubmitReceipt: null
+        };
+        try { history.replaceState(null, '', `${location.pathname}${location.search}#group/${encodeURIComponent(gc)}`); } catch (_) {}
+        toast(`🚀 線上團報建立成功！團報碼 ${gc}，請複製連結分享給各地團員填報！`, 'success');
+        switchView('public-group-hub');
+        return;
+      }
+
+      // 團員自助加入 / 團員修改 / 團長代填 / 團長編輯
+      const memberPayload = { ...res.runner };
+      if (ctx.draftMemberId) memberPayload.draftMemberId = ctx.draftMemberId;
+      const authId = ctx.authIdCard || String(res.runner.idCard || '').toUpperCase();
+      const apiRes = await callGroupDraftApi('upsertGroupDraftMember', {
+        groupCode: ctx.groupCode,
+        member: memberPayload,
+        authIdCard: authId
+      }, 'POST');
+      if (!apiRes?.ok) {
+        toast(`❌ 儲存失敗：${apiRes?.error || '未知錯誤'}`, 'error');
+        return;
+      }
+
+      const backCode = ctx.groupCode;
+      const wasLeaderAction = ctx.mode === 'leader_add' || ctx.mode === 'leader_edit';
+      const leaderId = State.groupHub.leaderIdCard || (wasLeaderAction ? authId : '');
+      saveRecentGroupCode({
+        groupCode: backCode,
+        groupName: ctx.groupName,
+        eventId: ctx.eventId,
+        role: wasLeaderAction ? 'leader' : 'member'
+      });
+      State.collabCtx = null;
+      State.groupHub.code = backCode;
+      State.groupHub.draft = apiRes.draft || State.groupHub.draft;
+      toast(
+        apiRes.updated
+          ? `✅ 已更新「${res.runner.name}」的團報草稿資料！`
+          : `✅ 「${res.runner.name}」已成功加入團報 ${backCode}（目前共 ${apiRes.draft?.memberCount || '?'} 人）！`,
+        'success'
+      );
+      switchView('public-group-hub');
+      if (wasLeaderAction && leaderId) {
+        await loadGroupDraftLeader(backCode, leaderId, true);
+      } else {
+        await loadGroupDraftPublic(backCode, true);
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+    }
+  }
+
+  async function loadGroupDraftPublic(code, silent = false) {
+    const gc = String(code || '').trim().toUpperCase();
+    if (!gc) { if (!silent) toast('請輸入團報代碼', 'warn'); return false; }
+    State.groupHub.code = gc;
+    State.groupHub.loading = true;
+    State.groupHub.leaderView = null;
+    State.groupHub.lastSubmitReceipt = null;
+    renderGroupHub();
+
+    const res = await callGroupDraftApi('getGroupDraft', { groupCode: gc }, 'GET');
+    State.groupHub.loading = false;
+    if (!res?.ok) {
+      State.groupHub.draft = null;
+      renderGroupHub();
+      if (!silent) toast(res?.error || '查無此團報資料', 'error');
+      return false;
+    }
+    State.groupHub.draft = res.draft;
+    saveRecentGroupCode({ groupCode: gc, groupName: res.draft.groupName, eventId: res.draft.eventId, role: 'member' });
+    try { history.replaceState(null, '', `${location.pathname}${location.search}#group/${encodeURIComponent(gc)}`); } catch (_) {}
+    renderGroupHub();
+    return true;
+  }
+
+  async function loadGroupDraftLeader(code, leaderIdCard, silent = false) {
+    const gc = String(code || '').trim().toUpperCase();
+    const idCard = String(leaderIdCard || '').trim().toUpperCase();
+    if (!gc || !idCard) { if (!silent) toast('請輸入團報代碼與團長身分證字號', 'warn'); return false; }
+    State.groupHub.code = gc;
+    State.groupHub.loading = true;
+    renderGroupHub();
+
+    const res = await callGroupDraftApi('getGroupDraftLeaderView', { groupCode: gc, leaderIdCard: idCard }, 'POST');
+    State.groupHub.loading = false;
+    if (!res?.ok) {
+      State.groupHub.leaderView = null;
+      renderGroupHub();
+      if (!silent) toast(res?.error || '團長驗證失敗', 'error');
+      return false;
+    }
+    State.groupHub.leaderIdCard = idCard;
+    State.groupHub.leaderView = {
+      draft: res.draft,
+      members: res.members || [],
+      totalAmount: Number(res.totalAmount || 0)
+    };
+    State.groupHub.draft = {
+      groupCode: res.draft.groupCode,
+      eventId: res.draft.eventId,
+      groupName: res.draft.groupName,
+      leaderName: res.draft.leaderName,
+      status: String(res.draft.status || 'OPEN').toUpperCase(),
+      payMethod: res.draft.payMethod || 'MANUAL_ATM',
+      createdAt: res.draft.createdAt,
+      updatedAt: res.draft.updatedAt,
+      submittedAt: res.draft.submittedAt,
+      memberCount: (res.members || []).length,
+      totalAmount: Number(res.totalAmount || 0),
+      members: (res.members || []).map((m) => ({
+        draftMemberId: m.draftMemberId,
+        groupRole: m.groupRole,
+        name: m.name,
+        catId: m.catId,
+        catName: m.catName,
+        totalAmount: m.effectiveTotalAmount,
+        savedAmount: m.totalAmount,
+        addonsDetail: m.addonsDetail,
+        createdAt: m.createdAt
+      }))
+    };
+    saveRecentGroupCode({ groupCode: gc, groupName: res.draft.groupName, eventId: res.draft.eventId, role: 'leader' });
+    try { history.replaceState(null, '', `${location.pathname}${location.search}#group/${encodeURIComponent(gc)}`); } catch (_) {}
+    renderGroupHub();
+    return true;
+  }
+
+  function renderGroupHub() {
+    const codeInp = $('#groupHubCodeInput');
+    const idInp = $('#groupHubLeaderIdInput');
+    if (codeInp && State.groupHub.code && !codeInp.value) codeInp.value = State.groupHub.code;
+    if (idInp && State.groupHub.leaderIdCard && !idInp.value) idInp.value = State.groupHub.leaderIdCard;
+
+    // 渲染本機近期團報捷徑
+    const recentBox = $('#groupHubRecentBox');
+    const recents = getRecentGroupCodes();
+    if (recentBox) {
+      if (recents.length) {
+        recentBox.classList.remove('hidden');
+        recentBox.innerHTML = `<span class="text-[11px] font-bold text-slate-500">🕒 近期團報：</span>` + recents.map((r) => `
+          <button type="button" data-recent-group="${C.escapeHtml(r.groupCode)}" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-indigo-400 bg-slate-50 hover:bg-indigo-50 text-[11px] font-bold text-slate-700 transition">
+            ${r.role === 'leader' ? '👑' : '👥'} ${C.escapeHtml(r.groupName || r.groupCode)} <span class="mono text-indigo-700">(${C.escapeHtml(r.groupCode)})</span>
+          </button>`).join('');
+        recentBox.querySelectorAll('[data-recent-group]').forEach((b) => {
+          b.onclick = () => {
+            if (codeInp) codeInp.value = b.dataset.recentGroup;
+            loadGroupDraftPublic(b.dataset.recentGroup);
+          };
+        });
+      } else {
+        recentBox.classList.add('hidden');
+      }
+    }
+
+    const box = $('#groupHubDetailBox');
+    if (!box) return;
+
+    if (State.groupHub.loading) {
+      box.innerHTML = `<div class="bg-white rounded-2xl border p-8 text-center text-sm font-bold text-slate-500">⏳ 正在同步團報最新名單…</div>`;
+      return;
+    }
+
+    // 若剛完成正式送單，顯示醒目完成收據卡
+    if (State.groupHub.lastSubmitReceipt) {
+      const rec = State.groupHub.lastSubmitReceipt;
+      const ev = State.events.find((e) => e.eventId === rec.eventId);
+      const catMap = new Map(State.categories.filter((c) => c.eventId === rec.eventId).map((c) => [c.catId, c.name]));
+      const isPaid = rec.payStatus === 'PAID';
+      box.innerHTML = `
+        <div class="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-5 shadow-md space-y-4 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-3">
+            <div>
+              <div class="text-lg font-black text-emerald-950">🎉 團報正式完成！已寫入正式報名名單</div>
+              <div class="text-emerald-900 mt-0.5">
+                團名：<b>${C.escapeHtml(rec.groupName)}</b> ｜ 團報碼：<span class="mono font-black px-1.5 py-0.5 rounded bg-emerald-200">${C.escapeHtml(rec.groupCode)}</span> ｜ 賽事：<b>${C.escapeHtml(ev?.nameZh || rec.eventId)}</b>
+              </div>
+            </div>
+            <span class="px-3 py-1 rounded-full font-black ${isPaid ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-slate-950'}">
+              ${isPaid ? '✅ 已付款並配號' : '⏳ 待大會對帳入帳'}
+            </span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="bg-white p-3 rounded-xl border border-emerald-200"><div class="text-slate-500">正式團報人數</div><div class="text-xl font-black mono text-slate-900">${rec.count} 人</div></div>
+            <div class="bg-white p-3 rounded-xl border border-emerald-200"><div class="text-slate-500">統一匯款總額</div><div class="text-xl font-black mono text-amber-700">NT$ ${Number(rec.totalAmount || 0).toLocaleString()}</div></div>
+            <div class="bg-white p-3 rounded-xl border border-emerald-200"><div class="text-slate-500">${isPaid ? '繳費方式' : '已填匯款末五碼'}</div><div class="text-xl font-black mono text-emerald-700">${isPaid ? 'PAYUNi 線上付款' : C.escapeHtml(rec.remittanceLast5 || '-')}</div></div>
+          </div>
+          <div class="bg-white rounded-xl border border-emerald-200 overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-900 text-white">
+                <tr><th class="p-2">#</th><th class="p-2">姓名</th><th class="p-2">組別</th><th class="p-2">正式報名序號</th><th class="p-2">號碼布</th><th class="p-2 text-right">金額</th></tr>
+              </thead>
+              <tbody class="divide-y">
+                ${(rec.runners || []).map((r, i) => `
+                  <tr>
+                    <td class="p-2 mono">${i === 0 ? '👑' : i + 1}</td>
+                    <td class="p-2 font-bold">${C.escapeHtml(r.name)}</td>
+                    <td class="p-2">${C.escapeHtml(catMap.get(r.catId) || r.catId)}</td>
+                    <td class="p-2 mono font-bold text-slate-700">${C.escapeHtml(r.participantId)}</td>
+                    <td class="p-2 mono font-bold text-emerald-700">${C.escapeHtml(r.bibNumber || '入帳後配號')}</td>
+                    <td class="p-2 text-right mono font-bold">NT$ ${Number(r.totalAmount || 0).toLocaleString()}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="text-emerald-900 font-bold">✉️ 系統已自動寄發完整團報確認信至團長信箱；本草稿團已鎖定無法再增減成員。</div>
+            <button type="button" id="btnReceiptGoLookup" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black shadow">🔍 前往查詢與修改</button>
+          </div>
+        </div>`;
+      const goLk = document.getElementById('btnReceiptGoLookup');
+      if (goLk) {
+        goLk.onclick = () => {
+          if ($('#lookupIdCard')) $('#lookupIdCard').value = State.groupHub.leaderIdCard || '';
+          if ($('#lookupCred')) $('#lookupCred').value = rec.groupCode;
+          switchView('public-lookup');
+        };
+      }
+      return;
+    }
+
+    const pubDraft = State.groupHub.draft;
+    const ldrView = State.groupHub.leaderView;
+
+    if (!pubDraft && !ldrView) {
+      box.innerHTML = `
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 text-xs">
+          <div class="font-black text-base text-slate-900">💡 協作式團報怎麼運作？（簡單 3 步驟）</div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-1">
+              <div class="font-black text-sm text-amber-950">① 團長先建立團報表</div>
+              <p class="text-slate-700 leading-relaxed">點「🚀 選賽事開新團」→ 選擇場次並切換「團體報名 → 🌐 線上開團」，填完團長資料即可取得專屬 <b>團報碼</b> 與 <b>分享連結</b>。</p>
+            </div>
+            <div class="p-4 rounded-xl bg-indigo-50 border border-indigo-200 space-y-1">
+              <div class="font-black text-sm text-indigo-950">② 各地團員自行填報</div>
+              <p class="text-slate-700 leading-relaxed">將連結貼到 LINE 群組，各地團員點開就能自行選擇組別、加購並加入本團（免填匯款末五碼），送單前皆可自改或退出。</p>
+            </div>
+            <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+              <div class="font-black text-sm text-emerald-950">③ 團長彙整統一報名匯款</div>
+              <p class="text-slate-700 leading-relaxed">名單收齊後，團長輸入「團報碼＋身分證」核對總人數與總金額、辦理統一匯款並填入末五碼，一鍵完成全團正式報名！</p>
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    const draftMeta = ldrView ? ldrView.draft : pubDraft;
+    const ev = State.events.find((e) => e.eventId === draftMeta.eventId) || null;
+    const evWin = C.getEventRegistrationWindowStatus(ev);
+    const evCats = State.categories.filter((c) => c.eventId === draftMeta.eventId);
+    const status = String(draftMeta.status || 'OPEN').toUpperCase();
+    const isOpen = status === 'OPEN';
+    const isSubmitted = status === 'SUBMITTED';
+    const isCancelled = status === 'CANCELLED';
+    const shareUrl = C.buildGroupShareUrl(draftMeta.groupCode);
+    const statusBadge = isOpen
+      ? '<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 募集中（開放團員加入）</span>'
+      : (isSubmitted
+        ? '<span class="px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 font-black">✅ 已由團長完成正式報名</span>'
+        : '<span class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 font-black">⚪ 已取消草稿</span>');
+
+    // 各組目前剩餘名額即時提示
+    const quotaChips = evCats.map((c) => {
+      const used = State.participants.filter((p) => p.eventId === draftMeta.eventId && p.catId === c.catId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+      const rem = Number(c.quota) > 0 ? Math.max(0, Number(c.quota) - used) : 9999;
+      return `<span class="px-2 py-0.5 rounded-full border ${rem <= 5 ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-slate-50 border-slate-200 text-slate-700'} font-bold">${C.escapeHtml(c.name)}：剩 ${Number(c.quota) > 0 ? `${rem}/${c.quota}` : '不限'}</span>`;
+    }).join('');
+
+    // ===================== A. 團長管理與統一送單匯款視角 =====================
+    if (ldrView) {
+      const members = ldrView.members || [];
+      const grandTotal = members.reduce((s, m) => s + Number(m.effectiveTotalAmount ?? m.totalAmount ?? 0), 0);
+      const bank = C.getEventBankInfo(ev, State.globalConfig);
+      const payMode = C.getEventPaymentMode(ev);
+      const isManual = payMode === 'MANUAL_ATM';
+      const canSubmit = isOpen && evWin.open && members.length >= 2 && members.length <= 50;
+
+      // 檢查各組是否超過目前剩餘名額
+      const quotaWarnings = [];
+      if (isOpen && ev) {
+        const activeEvCnt = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+        if (Number(ev.maxQuota || 0) > 0 && activeEvCnt + members.length > Number(ev.maxQuota)) {
+          quotaWarnings.push(`活動總名額不足（剩 ${Math.max(0, Number(ev.maxQuota) - activeEvCnt)} 人，本團 ${members.length} 人）`);
+        }
+        const needByCat = {};
+        members.forEach((m) => { needByCat[m.catId] = (needByCat[m.catId] || 0) + 1; });
+        Object.entries(needByCat).forEach(([cid, need]) => {
+          const cObj = evCats.find((c) => c.catId === cid);
+          if (cObj && Number(cObj.quota || 0) > 0) {
+            const usedC = State.participants.filter((p) => p.eventId === ev.eventId && p.catId === cid && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+            const rem = Math.max(0, Number(cObj.quota) - usedC);
+            if (need > rem) quotaWarnings.push(`「${cObj.name}」剩餘名額 ${rem} 人，但本團選填 ${need} 人`);
+          }
+        });
+      }
+
+      box.innerHTML = `
+        <div class="bg-white rounded-2xl border-2 border-amber-400 shadow-sm p-4 sm:p-5 space-y-4 text-xs">
+          <div class="flex flex-wrap items-start justify-between gap-3 border-b border-amber-200 pb-3">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-lg bg-amber-500 text-slate-950 font-black mono text-sm">${C.escapeHtml(draftMeta.groupCode)}</span>
+                <h2 class="text-lg font-black text-slate-900">👑 團長管理：${C.escapeHtml(draftMeta.groupName)}</h2>
+                ${statusBadge}
+              </div>
+              <div class="text-slate-600">
+                賽事：<b>${C.escapeHtml(ev?.nameZh || draftMeta.eventId)}</b> ｜ 團長：<b>${C.escapeHtml(draftMeta.leaderName)}</b>（${C.escapeHtml(draftMeta.leaderEmail)}）
+              </div>
+              ${quotaChips ? `<div class="flex flex-wrap gap-1.5 pt-1"><span class="text-[11px] text-slate-500 font-bold">目前剩餘名額：</span>${quotaChips}</div>` : ''}
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" id="btnHubRefreshLeader" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold">🔄 重新整理名單</button>
+              <button type="button" id="btnHubSwitchPublic" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold border border-indigo-200">👀 檢視團員視角</button>
+            </div>
+          </div>
+
+          ${isOpen ? `
+            <!-- 分享連結工具箱 -->
+            <div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2">
+              <div class="font-black text-indigo-950">🔗 分享給各地團員自行填寫資料（貼到 LINE 群組即可）</div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input type="text" readonly value="${C.escapeHtml(shareUrl)}" class="flex-1 min-w-[220px] px-3 py-2 border border-indigo-300 rounded-lg bg-white mono text-xs text-slate-700" />
+                <button type="button" id="btnHubCopyLink" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow">📋 複製連結</button>
+                <button type="button" id="btnHubCopyLine" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💬 複製 LINE 揪團文案</button>
+              </div>
+            </div>` : ''}
+
+          <!-- 成員彙整表 -->
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-black text-sm text-slate-900">📋 團員彙整名單（共 ${members.length} / 50 人）</div>
+              ${isOpen && evWin.open && members.length < 50 ? `
+                <button type="button" id="btnHubLeaderAddMember" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow">➕ 團長代填新增團員</button>` : ''}
+            </div>
+            <div class="overflow-x-auto border rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-900 text-white">
+                  <tr>
+                    <th class="p-2.5">#</th>
+                    <th class="p-2.5">姓名 / 身分證</th>
+                    <th class="p-2.5">組別 / 加購</th>
+                    <th class="p-2.5">手機 / 飲食</th>
+                    <th class="p-2.5 text-right">有效金額</th>
+                    ${isOpen ? '<th class="p-2.5 text-center">操作</th>' : ''}
+                  </tr>
+                </thead>
+                <tbody class="divide-y bg-white">
+                  ${members.map((m, idx) => {
+                    const isLdr = m.groupRole === 'leader';
+                    const effAmt = Number(m.effectiveTotalAmount ?? m.totalAmount ?? 0);
+                    const savedAmt = Number(m.totalAmount ?? effAmt);
+                    const priceChanged = isOpen && effAmt !== savedAmt;
+                    const addons = C.parseJsonSafe(m.addonsDetail, []);
+                    return `
+                      <tr class="${isLdr ? 'bg-amber-50/50' : ''}">
+                        <td class="p-2.5 mono font-bold whitespace-nowrap">${isLdr ? '👑 團長' : `#${idx + 1}`}</td>
+                        <td class="p-2.5 whitespace-nowrap">
+                          <div class="font-black text-slate-900">${C.escapeHtml(m.name)}</div>
+                          <div class="text-[11px] mono text-slate-500">${C.escapeHtml(C.maskIdCard(m.idCard))}</div>
+                        </td>
+                        <td class="p-2.5">
+                          <div class="font-bold text-slate-800">${C.escapeHtml(m.catName || m.catId)}</div>
+                          ${Array.isArray(addons) && addons.length ? `<div class="text-[11px] text-slate-500">${C.escapeHtml(addons.join('、'))}</div>` : ''}
+                        </td>
+                        <td class="p-2.5 whitespace-nowrap">
+                          <div class="mono">${C.escapeHtml(m.phone || '-')}</div>
+                          <div class="text-[11px] text-slate-500">${C.escapeHtml(m.diet || '-')}</div>
+                        </td>
+                        <td class="p-2.5 text-right mono whitespace-nowrap">
+                          <div class="font-black text-amber-700">NT$ ${effAmt.toLocaleString()}</div>
+                          ${priceChanged ? `<div class="text-[10px] text-rose-600 font-bold">原填 $${savedAmt}（費率已更新）</div>` : ''}
+                        </td>
+                        ${isOpen ? `
+                          <td class="p-2.5 text-center whitespace-nowrap">
+                            <div class="inline-flex gap-1">
+                              <button type="button" data-hub-edit="${C.escapeHtml(m.draftMemberId)}" class="px-2 py-1 rounded bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold">✏️ 編輯</button>
+                              ${!isLdr ? `<button type="button" data-hub-rm="${C.escapeHtml(m.draftMemberId)}" data-hub-rm-name="${C.escapeHtml(m.name)}" class="px-2 py-1 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold">🗑️ 移除</button>` : ''}
+                            </div>
+                          </td>` : ''}
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          ${isOpen ? `
+            <!-- 團長統一完成報名與匯款結帳區 -->
+            <div class="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-400 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-2">
+                <div class="font-black text-sm text-emerald-950">🏦 步驟 3：團長統一完成報名並辦理匯款</div>
+                <div class="text-right">
+                  <span class="text-slate-600">全團 ${members.length} 人應繳總額：</span>
+                  <span class="text-xl font-black mono text-rose-700">NT$ ${grandTotal.toLocaleString()}</span>
+                </div>
+              </div>
+              ${!evWin.open ? `<div class="p-2.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-900 font-bold">⛔ 本活動目前不可送單：${C.escapeHtml(evWin.label)}</div>` : ''}
+              ${members.length < 2 ? `<div class="p-2.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 font-bold">⏳ 團體報名至少須 2 人（目前 ${members.length} 人），請分享連結邀請團員或點上方「➕ 團長代填新增團員」。</div>` : ''}
+              ${quotaWarnings.length ? `<div class="p-2.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-900 font-bold">⚠️ 名額提醒：${C.escapeHtml(quotaWarnings.join('；'))}</div>` : ''}
+
+              ${isManual ? `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+                  <div class="p-3 rounded-xl bg-white border border-emerald-200 text-[11px] leading-relaxed mono">
+                    <div class="font-black text-slate-900 mb-1">🏦 指定匯款帳號（請一次匯入整團總額 NT$ ${grandTotal.toLocaleString()}）</div>
+                    <div>銀行：(${C.escapeHtml(bank.bankCode || '004')}) ${C.escapeHtml(bank.bankName || '台灣銀行')}</div>
+                    <div>帳號：<b>${C.escapeHtml(bank.bankAccount || '請洽主辦單位')}</b></div>
+                    <div>戶名：${C.escapeHtml(bank.bankAccountName || '台灣超馬協會')}</div>
+                  </div>
+                  <div class="space-y-1.5">
+                    <label class="block font-black text-emerald-950">🏦 整團匯款帳號末 5 碼 <span class="text-rose-600">*</span></label>
+                    <input id="hubSubmitLast5" type="text" maxlength="5" placeholder="匯款完成後請輸入 5 位純數字" class="w-full px-3 py-2.5 border-2 border-emerald-400 rounded-xl mono text-sm bg-white" />
+                  </div>
+                </div>` : `
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div class="text-emerald-900 font-bold">💳 本活動採 PAYUNi 線上金流，送出後將一次完成整團付款與自動配號。</div>
+                  <div>
+                    <label class="block font-black text-emerald-950 mb-1">線上付款方式</label>
+                    <select id="hubSubmitPayuniType" class="w-full px-3 py-2 border border-emerald-400 rounded-xl bg-white text-xs font-bold">
+                      <option value="CREDIT">信用卡</option>
+                      <option value="ATM">虛擬 ATM</option>
+                      <option value="CVS">超商代碼</option>
+                    </select>
+                  </div>
+                </div>`}
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200">
+                <button type="button" id="btnHubCancelDraft" class="px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-bold">❌ 取消整團草稿</button>
+                <button type="button" id="btnHubSubmitOfficial" ${!canSubmit || quotaWarnings.length ? 'disabled' : ''} class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-sm shadow">
+                  ✅ 確認彙整並正式送出團報（共 ${members.length} 人・NT$ ${grandTotal.toLocaleString()}）
+                </button>
+              </div>
+            </div>` : `
+            <div class="p-3.5 rounded-xl ${isSubmitted ? 'bg-sky-50 border border-sky-300 text-sky-950' : 'bg-slate-100 border border-slate-300 text-slate-700'} flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold">
+                ${isSubmitted
+                  ? `✅ 本團已於 ${C.escapeHtml(draftMeta.submittedAt || draftMeta.updatedAt || '')} 完成正式團報送單！如需修改聯絡資料或補改末五碼，請至「🔍 報名查詢與修改」。`
+                  : '⚪ 本團草稿已取消。'}
+              </div>
+              ${isSubmitted ? `<button type="button" id="btnHubGoLookupSubmitted" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white font-black">🔍 前往查詢與修改</button>` : ''}
+            </div>`}
+        </div>`;
+
+      // 綁定團長管理事件
+      document.getElementById('btnHubRefreshLeader').onclick = () => loadGroupDraftLeader(draftMeta.groupCode, State.groupHub.leaderIdCard);
+      document.getElementById('btnHubSwitchPublic').onclick = () => loadGroupDraftPublic(draftMeta.groupCode);
+      const copyLinkBtn = document.getElementById('btnHubCopyLink');
+      if (copyLinkBtn) copyLinkBtn.onclick = () => copyTextWithToast(shareUrl, '📋 已複製專屬團報連結！可直接貼到 LINE 群組');
+      const copyLineBtn = document.getElementById('btnHubCopyLine');
+      if (copyLineBtn) {
+        copyLineBtn.onclick = () => copyTextWithToast(C.buildGroupLineInviteText({
+          eventName: ev?.nameZh || draftMeta.eventId,
+          groupName: draftMeta.groupName,
+          groupCode: draftMeta.groupCode,
+          leaderName: draftMeta.leaderName,
+          shareUrl
+        }), '💬 已複製 LINE 揪團文案！');
+      }
+      const addMemBtn = document.getElementById('btnHubLeaderAddMember');
+      if (addMemBtn) {
+        addMemBtn.onclick = () => {
+          State.regEventId = draftMeta.eventId;
+          State.regMode = 'group';
+          State.groupSubMode = 'collab';
+          State.collabCtx = {
+            mode: 'leader_add',
+            groupCode: draftMeta.groupCode,
+            eventId: draftMeta.eventId,
+            groupName: draftMeta.groupName,
+            leaderEmail: draftMeta.leaderEmail,
+            draftMemberId: '',
+            authIdCard: State.groupHub.leaderIdCard,
+            prefillMember: null
+          };
+          switchView('public-register');
+        };
+      }
+      box.querySelectorAll('[data-hub-edit]').forEach((b) => {
+        b.onclick = () => {
+          const target = members.find((x) => x.draftMemberId === b.dataset.hubEdit);
+          if (!target) return;
+          State.regEventId = draftMeta.eventId;
+          State.regMode = 'group';
+          State.groupSubMode = 'collab';
+          State.collabCtx = {
+            mode: 'leader_edit',
+            groupCode: draftMeta.groupCode,
+            eventId: draftMeta.eventId,
+            groupName: draftMeta.groupName,
+            leaderEmail: draftMeta.leaderEmail,
+            draftMemberId: target.draftMemberId,
+            authIdCard: State.groupHub.leaderIdCard,
+            prefillMember: target
+          };
+          switchView('public-register');
+        };
+      });
+      box.querySelectorAll('[data-hub-rm]').forEach((b) => {
+        b.onclick = async () => {
+          const name = b.dataset.hubRmName || '此團員';
+          if (!confirm(`確定要將「${name}」從本團草稿名單移除嗎？`)) return;
+          const r = await callGroupDraftApi('removeGroupDraftMember', {
+            groupCode: draftMeta.groupCode,
+            draftMemberId: b.dataset.hubRm,
+            authIdCard: State.groupHub.leaderIdCard
+          }, 'POST');
+          if (!r?.ok) return toast(r?.error || '移除失敗', 'error');
+          toast(`🗑️ 已移除團員「${name}」`, 'success');
+          await loadGroupDraftLeader(draftMeta.groupCode, State.groupHub.leaderIdCard, true);
+        };
+      });
+      const cancelBtn = document.getElementById('btnHubCancelDraft');
+      if (cancelBtn) {
+        cancelBtn.onclick = async () => {
+          if (!confirm(`確定要取消整團草稿「${draftMeta.groupName} (${draftMeta.groupCode})」嗎？取消後團員將無法再加入。`)) return;
+          const r = await callGroupDraftApi('cancelGroupDraft', {
+            groupCode: draftMeta.groupCode,
+            leaderIdCard: State.groupHub.leaderIdCard
+          }, 'POST');
+          if (!r?.ok) return toast(r?.error || '取消失敗', 'error');
+          toast('已取消此團報草稿', 'info');
+          await loadGroupDraftLeader(draftMeta.groupCode, State.groupHub.leaderIdCard, true);
+        };
+      }
+      const submitBtn = document.getElementById('btnHubSubmitOfficial');
+      if (submitBtn) {
+        submitBtn.onclick = async () => {
+          const l5 = String(document.getElementById('hubSubmitLast5')?.value || '').trim();
+          const pt = String(document.getElementById('hubSubmitPayuniType')?.value || 'CREDIT');
+          if (isManual && !/^\d{5}$/.test(l5)) {
+            return toast('🏦 銀行轉帳請填入 5 位純數字「整團匯款末五碼」', 'error');
+          }
+          const okConfirm = confirm(
+            `確定要正式送出團報嗎？\n\n` +
+            `• 團體名稱：${draftMeta.groupName} (${draftMeta.groupCode})\n` +
+            `• 正式人數：${members.length} 人\n` +
+            `• 應繳總額：NT$ ${grandTotal.toLocaleString()}\n` +
+            (isManual ? `• 整團末五碼：${l5}\n` : `• 付款方式：PAYUNi 線上金流\n`) +
+            `\n送出後將鎖定草稿並寫入正式報名名單！`
+          );
+          if (!okConfirm) return;
+          submitBtn.disabled = true;
+          submitBtn.textContent = '⏳ 正在寫入正式名單並寄送確認信…';
+          const r = await callGroupDraftApi('submitGroupDraft', {
+            groupCode: draftMeta.groupCode,
+            leaderIdCard: State.groupHub.leaderIdCard,
+            remittanceLast5: l5,
+            paymentType: pt
+          }, 'POST');
+          if (!r?.ok) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = `✅ 確認彙整並正式送出團報（共 ${members.length} 人・NT$ ${grandTotal.toLocaleString()}）`;
+            return toast(`❌ 送單失敗：${r?.error || '未知錯誤'}`, 'error');
+          }
+          // 同步將正式成立之團員寫入本機 State.participants 與 IndexedDB
+          const created = Array.isArray(r.runners) ? r.runners : [];
+          for (const nr of created) {
+            const idx = State.participants.findIndex((x) => x.participantId === nr.participantId);
+            if (idx >= 0) State.participants[idx] = nr;
+            else State.participants.push(nr);
+            await C.TurDB.put('participants', nr);
+          }
+          rebuildIndices(draftMeta.eventId);
+          State.groupHub.lastSubmitReceipt = {
+            groupCode: draftMeta.groupCode,
+            groupName: draftMeta.groupName,
+            eventId: draftMeta.eventId,
+            count: r.count || created.length,
+            totalAmount: r.totalAmount || grandTotal,
+            payStatus: r.payStatus || (isManual ? 'UNPAID' : 'PAID'),
+            remittanceLast5: l5,
+            runners: created
+          };
+          State.groupHub.leaderView.draft.status = 'SUBMITTED';
+          State.groupHub.leaderView.draft.submittedAt = r.submittedAt || C.formatDateTime();
+          if (State.groupHub.draft) State.groupHub.draft.status = 'SUBMITTED';
+          toast(`🎉 團報 ${draftMeta.groupCode}（共 ${created.length} 人）已正式完成報名！`, 'success');
+          renderGroupHub();
+          if (isCloudSyncEnabled()) syncBidirectional(true);
+        };
+      }
+      const goLkSub = document.getElementById('btnHubGoLookupSubmitted');
+      if (goLkSub) {
+        goLkSub.onclick = () => {
+          if ($('#lookupIdCard')) $('#lookupIdCard').value = State.groupHub.leaderIdCard || '';
+          if ($('#lookupCred')) $('#lookupCred').value = draftMeta.groupCode;
+          switchView('public-lookup');
+        };
+      }
+      return;
+    }
+
+    // ===================== B. 公開／各地團員自助填報視角 =====================
+    const pubMembers = pubDraft.members || [];
+    box.innerHTML = `
+      <div class="bg-white rounded-2xl border-2 border-indigo-300 shadow-sm p-4 sm:p-5 space-y-4 text-xs">
+        <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white font-black mono text-sm">${C.escapeHtml(pubDraft.groupCode)}</span>
+              <h2 class="text-lg font-black text-slate-900">👥 ${C.escapeHtml(pubDraft.groupName)}</h2>
+              ${statusBadge}
+            </div>
+            <div class="text-slate-600">
+              賽事：<b>${C.escapeHtml(ev?.nameZh || pubDraft.eventId)}</b> ｜ 團長：<b>${C.escapeHtml(pubDraft.leaderName)}</b> ｜ 目前人數：<b>${pubMembers.length} / 50 人</b> ｜ 累計總額：<b class="mono text-amber-700">NT$ ${Number(pubDraft.totalAmount || 0).toLocaleString()}</b>
+            </div>
+            ${quotaChips ? `<div class="flex flex-wrap gap-1.5 pt-1"><span class="text-[11px] text-slate-500 font-bold">各組剩餘名額：</span>${quotaChips}</div>` : ''}
+          </div>
+          <button type="button" id="btnHubRefreshPublic" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold">🔄 重新整理</button>
+        </div>
+
+        ${isOpen ? `
+          <div class="flex flex-wrap gap-2">
+            ${evWin.open && pubMembers.length < 50
+              ? `<button type="button" id="btnHubJoinSelf" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">➕ 我要加入本團（填寫我的報名資料）</button>`
+              : `<span class="px-3 py-2 rounded-xl bg-rose-100 text-rose-800 font-bold">${!evWin.open ? `⛔ ${C.escapeHtml(evWin.label)}` : '⛔ 本團已滿 50 人'}</span>`}
+            <button type="button" id="btnHubToggleSelfEdit" class="px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">✏️ 修改／退出我的資料</button>
+            <button type="button" id="btnHubPromptLeader" class="px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black">👑 我是團長（登入管理／統一送單）</button>
+          </div>
+          <div id="hubSelfEditBox" class="hidden p-3.5 rounded-xl bg-sky-50 border border-sky-300 space-y-2">
+            <div class="font-black text-sky-950">🔐 團員自助修改或退出（輸入您加入時填寫的身分證字號驗證）</div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="hubSelfIdCard" type="text" maxlength="10" placeholder="請輸入您的 10 碼身分證字號" class="px-3 py-2 border border-sky-400 rounded-lg mono uppercase bg-white w-56" />
+              <button type="button" id="btnHubSelfEditGo" class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black">✏️ 修改我的資料</button>
+              <button type="button" id="btnHubSelfWithdraw" class="px-3.5 py-2 rounded-lg bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-800 font-black">🚪 退出本團</button>
+            </div>
+          </div>` : `
+          <div class="p-3.5 rounded-xl ${isSubmitted ? 'bg-emerald-50 border border-emerald-300 text-emerald-950' : 'bg-slate-100 border border-slate-300 text-slate-700'} flex flex-wrap items-center justify-between gap-2">
+            <div class="font-bold">
+              ${isSubmitted
+                ? `✅ 本團已於 ${C.escapeHtml(pubDraft.submittedAt || '')} 由團長「${C.escapeHtml(pubDraft.leaderName)}」統一完成正式報名！如需檢視報名資料，請前往「🔍 報名查詢與修改」。`
+                : '⚪ 此團報草稿已由團長取消，無法再加入。'}
+            </div>
+            ${isSubmitted ? `<button type="button" id="btnHubPubGoLookup" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white font-black">🔍 前往查詢</button>` : ''}
+          </div>`}
+
+        <div class="space-y-2">
+          <div class="font-black text-sm text-slate-900">👥 已加入本團成員（去個資摘要，共 ${pubMembers.length} 人）</div>
+          <div class="overflow-x-auto border rounded-xl">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-700 border-b">
+                <tr><th class="p-2.5">#</th><th class="p-2.5">姓名</th><th class="p-2.5">組別</th><th class="p-2.5">加購摘要</th><th class="p-2.5 text-right">小計</th></tr>
+              </thead>
+              <tbody class="divide-y bg-white">
+                ${pubMembers.map((m, i) => {
+                  const addons = C.parseJsonSafe(m.addonsDetail, []);
+                  return `
+                    <tr class="${m.groupRole === 'leader' ? 'bg-amber-50/40' : ''}">
+                      <td class="p-2.5 mono font-bold">${m.groupRole === 'leader' ? '👑 團長' : `#${i + 1}`}</td>
+                      <td class="p-2.5 font-bold text-slate-900">${C.escapeHtml(m.name)}</td>
+                      <td class="p-2.5">${C.escapeHtml(m.catName || m.catId)}</td>
+                      <td class="p-2.5 text-slate-500">${Array.isArray(addons) && addons.length ? C.escapeHtml(addons.join('、')) : '-'}</td>
+                      <td class="p-2.5 text-right mono font-bold text-amber-700">NT$ ${Number(m.totalAmount || 0).toLocaleString()}</td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="text-[11px] text-slate-500">🔒 為保護個資，公開名單僅顯示姓名與組別，身分證／手機／住址等個資不對外曝光。</div>
+        </div>
+      </div>`;
+
+    document.getElementById('btnHubRefreshPublic').onclick = () => loadGroupDraftPublic(pubDraft.groupCode);
+    const joinBtn = document.getElementById('btnHubJoinSelf');
+    if (joinBtn) {
+      joinBtn.onclick = () => {
+        State.regEventId = pubDraft.eventId;
+        State.regMode = 'group';
+        State.groupSubMode = 'collab';
+        State.collabCtx = {
+          mode: 'join',
+          groupCode: pubDraft.groupCode,
+          eventId: pubDraft.eventId,
+          groupName: pubDraft.groupName,
+          leaderEmail: 'group@tur.local',
+          draftMemberId: '',
+          authIdCard: '',
+          prefillMember: null
+        };
+        // 清空上一筆表單殘留個資再進入
+        clearRegFormInputsForNextMember();
+        switchView('public-register');
+      };
+    }
+    const toggleSelf = document.getElementById('btnHubToggleSelfEdit');
+    if (toggleSelf) {
+      toggleSelf.onclick = () => {
+        const sBox = document.getElementById('hubSelfEditBox');
+        if (sBox) {
+          sBox.classList.toggle('hidden');
+          if (!sBox.classList.contains('hidden')) document.getElementById('hubSelfIdCard')?.focus();
+        }
+      };
+    }
+    const selfGoBtn = document.getElementById('btnHubSelfEditGo');
+    if (selfGoBtn) {
+      selfGoBtn.onclick = async () => {
+        const sid = String(document.getElementById('hubSelfIdCard')?.value || '').trim().toUpperCase();
+        if (!sid) return toast('請輸入您的身分證字號', 'warn');
+        const r = await callGroupDraftApi('getGroupDraftMemberSelf', { groupCode: pubDraft.groupCode, idCard: sid }, 'POST');
+        if (!r?.ok) return toast(r?.error || '查無您的團報資料', 'error');
+        if (r.isLeader) {
+          toast('您為本團團長，已自動為您切換至團長管理視角！', 'info');
+          if (idInp) idInp.value = sid;
+          await loadGroupDraftLeader(pubDraft.groupCode, sid);
+          return;
+        }
+        State.regEventId = pubDraft.eventId;
+        State.regMode = 'group';
+        State.groupSubMode = 'collab';
+        State.collabCtx = {
+          mode: 'edit_self',
+          groupCode: pubDraft.groupCode,
+          eventId: pubDraft.eventId,
+          groupName: pubDraft.groupName,
+          leaderEmail: r.member.email || 'group@tur.local',
+          draftMemberId: r.member.draftMemberId,
+          authIdCard: sid,
+          prefillMember: r.member
+        };
+        switchView('public-register');
+      };
+    }
+    const selfWdBtn = document.getElementById('btnHubSelfWithdraw');
+    if (selfWdBtn) {
+      selfWdBtn.onclick = async () => {
+        const sid = String(document.getElementById('hubSelfIdCard')?.value || '').trim().toUpperCase();
+        if (!sid) return toast('請輸入您的身分證字號', 'warn');
+        const r = await callGroupDraftApi('getGroupDraftMemberSelf', { groupCode: pubDraft.groupCode, idCard: sid }, 'POST');
+        if (!r?.ok) return toast(r?.error || '查無您的團報資料', 'error');
+        if (r.isLeader) return toast('團長不可單獨退出，請使用團長身分證登入管理並取消整團草稿', 'warn');
+        if (!confirm(`確定要將「${r.member.name}」退出團報 ${pubDraft.groupCode} 嗎？`)) return;
+        const rm = await callGroupDraftApi('removeGroupDraftMember', {
+          groupCode: pubDraft.groupCode,
+          draftMemberId: r.member.draftMemberId,
+          authIdCard: sid
+        }, 'POST');
+        if (!rm?.ok) return toast(rm?.error || '退出失敗', 'error');
+        toast(`✅ 「${r.member.name}」已退出本團`, 'success');
+        await loadGroupDraftPublic(pubDraft.groupCode, true);
+      };
+    }
+    const promptLdr = document.getElementById('btnHubPromptLeader');
+    if (promptLdr) {
+      promptLdr.onclick = () => {
+        if (codeInp) codeInp.value = pubDraft.groupCode;
+        if (idInp) {
+          idInp.focus();
+          idInp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        toast('請於上方輸入「團長身分證字號」後點「👑 團長管理 / 送單」', 'info');
+      };
+    }
+    const pubGoLk = document.getElementById('btnHubPubGoLookup');
+    if (pubGoLk) {
+      pubGoLk.onclick = () => {
+        if ($('#lookupCred')) $('#lookupCred').value = pubDraft.groupCode;
+        switchView('public-lookup');
+      };
+    }
   }
 
   /* --------------------------------------------------------------------------
@@ -4937,10 +6424,38 @@
     $('#multiRegForm').addEventListener('input', renderMultiSummaryAndValidate);
     $('#multiRegForm').addEventListener('change', renderMultiSummaryAndValidate);
     $('#btnSubmitMulti').onclick = () => commitMultiBundle();
+    if ($('#btnGoGroupHubFromHome')) $('#btnGoGroupHubFromHome').onclick = () => switchView('public-group-hub');
     $('#btnGoLookupFromHome').onclick = () => switchView('public-lookup');
-    $('#btnBackToHome').onclick = () => switchView('public-home');
+    $('#btnBackToHome').onclick = () => {
+      if (State.collabCtx?.groupCode) {
+        const backCode = State.collabCtx.groupCode;
+        State.collabCtx = null;
+        State.groupHub.code = backCode;
+        switchView('public-group-hub');
+        return;
+      }
+      switchView('public-home');
+    };
     $('#btnModeSolo').onclick = () => setRegMode('solo');
     $('#btnModeGroup').onclick = () => setRegMode('group');
+    if ($('#btnGroupSubLocal')) $('#btnGroupSubLocal').onclick = () => setGroupSubMode('local');
+    if ($('#btnGroupSubCollab')) $('#btnGroupSubCollab').onclick = () => setGroupSubMode('collab');
+    if ($('#btnSubmitCollabForm')) $('#btnSubmitCollabForm').onclick = () => submitCollabForm();
+    if ($('#btnGroupHubStartNew')) {
+      $('#btnGroupHubStartNew').onclick = () => {
+        switchView('public-home');
+        toast('請點選欲開團之活動「👥 團體報名」→ 切換「🌐 線上開團」即可建立團報表！', 'info');
+      };
+    }
+    if ($('#btnGroupHubOpenPublic')) {
+      $('#btnGroupHubOpenPublic').onclick = () => loadGroupDraftPublic($('#groupHubCodeInput')?.value || '');
+    }
+    if ($('#btnGroupHubOpenLeader')) {
+      $('#btnGroupHubOpenLeader').onclick = () => loadGroupDraftLeader(
+        $('#groupHubCodeInput')?.value || '',
+        $('#groupHubLeaderIdInput')?.value || ''
+      );
+    }
     $$('input[name="payMethod"]').forEach((r) => { r.onchange = () => { updatePayMethodUI(); validateRegForm(); }; });
     $('#regNationality').onchange = () => { $('#regNationalityCustom').classList.toggle('hidden', $('#regNationality').value !== 'OTHER'); validateRegForm(); };
     $('#regIdCard').addEventListener('input', () => {
@@ -4981,6 +6496,10 @@
     };
     $('#regForm').onsubmit = async (e) => {
       e.preventDefault();
+      if (isCollabFormActive()) {
+        await submitCollabForm();
+        return;
+      }
       if (State.regMode === 'group') {
         $('#btnAddToGroup').click();
         return;
@@ -6075,7 +7594,7 @@
         const saved = JSON.parse(sessionStorage.getItem('TUR_NAV_STATE') || 'null');
         if (!saved || !saved.activeView) return;
         const role = State.currentUser?.role || 'public';
-        const allowedPublic = ['portal-home', 'public-home', 'public-register', 'public-multi', 'public-lookup', 'scores', 'operator-station'];
+        const allowedPublic = ['portal-home', 'public-home', 'public-register', 'public-group-hub', 'public-multi', 'public-lookup', 'scores', 'operator-station'];
         const allowedOrg = [...allowedPublic, 'host-ops', 'zone1', 'zone2', 'zone5'];
         const allowedSuper = [...allowedOrg, 'zone3', 'zone4'];
         const allowList = role === 'super_admin' ? allowedSuper : (role === 'organizer' ? allowedOrg : allowedPublic);
@@ -6104,7 +7623,12 @@
       const parts = rawH.split('/');
       const head = parts[0].toLowerCase();
       if (head === 'lookup' || head === 'public-lookup') State.activeView = 'public-lookup';
-      else if (head === 'public-home') State.activeView = 'public-home';
+      else if (head === 'group' || head === 'public-group-hub') {
+        if (parts[1]) {
+          State.groupHub.code = decodeURIComponent(parts[1]).trim().toUpperCase();
+        }
+        State.activeView = 'public-group-hub';
+      } else if (head === 'public-home') State.activeView = 'public-home';
       else if (head === 'public-multi') State.activeView = 'public-multi';
       else if (head === 'public-register') {
         if (parts[1] && State.events.some((e) => e.eventId === parts[1])) State.regEventId = parts[1];
@@ -6131,7 +7655,13 @@
       }
     };
     applyHashRoute();
-    window.addEventListener('hashchange', () => { applyHashRoute(); switchView(State.activeView); });
+    window.addEventListener('hashchange', () => {
+      applyHashRoute();
+      switchView(State.activeView);
+      if (State.activeView === 'public-group-hub' && State.groupHub.code) {
+        loadGroupDraftPublic(State.groupHub.code, true);
+      }
+    });
 
     rebuildIndices();
     bindEvents();
@@ -6142,6 +7672,9 @@
     }
     updatePayMethodUI();
     switchView(State.activeView);
+    if (State.activeView === 'public-group-hub' && State.groupHub.code) {
+      loadGroupDraftPublic(State.groupHub.code, true);
+    }
     // 若還原至專區 1 細部管理之指定子頁籤，自動切換至原編輯頁籤
     if (State.activeView === 'zone1' && State.z1ViewMode === 'detail' && State.z1ActiveTab) {
       const tabBtn = $(`[data-z1tab="${State.z1ActiveTab}"]`);
@@ -6152,7 +7685,11 @@
 
     // 僅在 🌐 雲端連線模式且連網已綁定 GAS 時，背景自動同步雲端最新資料（單機離線模式絕不自動請求）
     if (isCloudSyncEnabled()) {
-      syncBidirectional(true);
+      syncBidirectional(true).then(() => {
+        if (State.activeView === 'public-group-hub' && State.groupHub.code && !State.groupHub.leaderView) {
+          loadGroupDraftPublic(State.groupHub.code, true);
+        }
+      });
     }
   }
 
