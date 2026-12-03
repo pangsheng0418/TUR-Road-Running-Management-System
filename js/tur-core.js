@@ -1404,19 +1404,25 @@
     const cancelledCount = evParts.length - activeParts.length;
     const timingLogCount = ev ? timingLogs.filter((l) => l.eventId === ev.eventId && l.isValid !== false).length : 0;
 
+    const warnings = [];
+    if (isFinished) warnings.push('本活動已結案（刪除將一併移除此場之結案成績與設定，建議先下載單一活動備份）');
+    if (timingLogCount > 0) warnings.push(`本活動已有 ${timingLogCount} 筆有效感應計時紀錄`);
+    if (isPastRaceStart) warnings.push(`已超過活動比賽起跑時間（${ev.raceStart}）`);
+    if (activeParts.length > 0) {
+      warnings.push(`尚有 ${activeParts.length} 位有效報名者（已繳費 ${paidCount} 人、未繳費 ${unpaidCount} 人），若為正式退賽請先完成退款溝通或先下載單案備份`);
+    }
+
     const reasons = [];
     if (!ev) reasons.push('找不到指定活動資料');
     if (ev && !isOwnerOrSuper) reasons.push('僅活動建立者（承辦人本人）或最高管理員可刪除此活動');
-    if (isFinished) reasons.push('本活動已結案鎖定，為保護歷史成績資料禁止刪除');
-    if (timingLogCount > 0) reasons.push(`本活動已有 ${timingLogCount} 筆有效感應計時紀錄，禁止刪除`);
-    if (isPastRaceStart) reasons.push(`已超過活動比賽起跑時間（${ev.raceStart}），禁止刪除`);
-    if (activeParts.length > 0) {
-      reasons.push(`尚有 ${activeParts.length} 位有效報名者（已繳費 ${paidCount} 人、未繳費 ${unpaidCount} 人），禁止刪除。請先與報名者協調同意退款，並至「名單（手動匯入／對帳）」頁將其全數改為「已取消／已退款 (CANCELLED)」後再刪除活動。`);
-    }
+    reasons.push(...warnings);
 
     const canDelete = reasons.length === 0;
+    const canForceDelete = Boolean(ev && isOwnerOrSuper && warnings.length > 0);
     return {
       canDelete,
+      canForceDelete,
+      requiresForce: canForceDelete,
       isSuper,
       isOwner,
       isOwnerOrSuper,
@@ -1430,6 +1436,7 @@
       unpaidCount,
       cancelledCount,
       needsRefundAck: canDelete && cancelledCount > 0,
+      warnings,
       reasons
     };
   }

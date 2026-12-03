@@ -1342,18 +1342,30 @@
   </div>
 </div>
 
-<!-- 安全刪除活動確認／防呆說明 Modal -->
+<!-- 安全刪除活動確認／警示與權責強制刪除 Modal -->
 <div id="deleteEventModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-  <div class="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto text-xs">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto text-xs">
     <div class="flex items-center justify-between border-b pb-2.5">
-      <h3 id="delEvModalTitle" class="font-black text-base text-rose-800">🗑️ 刪除自建活動</h3>
+      <h3 id="delEvModalTitle" class="font-black text-base text-rose-800">🗑️ 刪除活動</h3>
       <button type="button" id="btnCloseDelEvModal" class="text-slate-400 hover:text-slate-800 text-lg">✕</button>
     </div>
-    <div id="delEvModalBody" class="space-y-3"></div>
+    <div id="delEvModalBody" class="space-y-2.5"></div>
+    <!-- 單一活動快速備份列 -->
+    <div id="delEvBackupBar" class="hidden p-2.5 rounded-xl bg-sky-50 border border-sky-300 flex flex-wrap items-center justify-between gap-2">
+      <div class="text-[11px] text-sky-950 font-bold">
+        <div>📦 刪除前建議先下載單案備份（日後可於「資料庫專區」隔離還原）</div>
+        <div id="delEvBackupStatus" class="hidden text-emerald-700 font-black mt-0.5">✅ 已下載本活動單案備份檔 (.json)</div>
+      </div>
+      <button type="button" id="btnDelEvBackupFirst" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow-sm shrink-0">💾 先下載單案備份 (.json)</button>
+    </div>
     <div id="delEvConfirmBox" class="hidden space-y-2.5 pt-2 border-t border-rose-200">
       <label id="delEvRefundAckWrap" class="hidden flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold cursor-pointer">
         <input id="delEvRefundAck" type="checkbox" class="mt-0.5 accent-amber-600" />
         <span id="delEvRefundAckText">我已確認與所有原報名者完成協調退款，且名單已全數轉為「已取消／已退款」。</span>
+      </label>
+      <label id="delEvForceAckWrap" class="hidden flex items-start gap-2 p-2.5 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-950 font-bold cursor-pointer">
+        <input id="delEvForceAck" type="checkbox" class="mt-0.5 accent-rose-600" />
+        <span id="delEvForceAckText">我已知悉上述警示（老案／測試案／臨時取消案），並按管理員／承辦人權責指示永久刪除此活動之所有資料（無法復原）。</span>
       </label>
       <div>
         <label class="font-bold text-slate-800 block">請輸入「<span class="text-rose-700 font-black">確認刪除</span>」以永久刪除此活動 *</label>
@@ -1361,7 +1373,7 @@
       </div>
     </div>
     <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t">
-      <button type="button" id="btnDelEvGoRecon" class="hidden px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow">📋 前往名單頁協調退款 →</button>
+      <button type="button" id="btnDelEvGoRecon" class="hidden px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black">📋 前往名單頁</button>
       <button type="button" id="btnCancelDelEvModal" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold">關閉</button>
       <button type="button" id="btnConfirmDelEv" class="hidden px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black shadow">🗑️ 確認永久刪除</button>
     </div>
@@ -1561,10 +1573,10 @@
 
 <script src="config.js?v=6.4-map"></script>
 <script src="js/tur-logo.js?v=6.3-clean"></script>
-<script src="js/tur-core.js?v=7.3-collab-r14"></script>
+<script src="js/tur-core.js?v=7.3-collab-r18"></script>
 <script src="js/tur-map.js?v=6.4-map"></script>
 <script src="js/tur-scores.js?v=7.3-collab-r17"></script>
-<script src="js/tur-zones.js?v=7.3-collab-r17"></script>
+<script src="js/tur-zones.js?v=7.3-collab-r18"></script>
 <script src="js/tur-app.js?v=7.3-collab-r16"></script>
 </body>
 </html>

@@ -2791,7 +2791,7 @@ function handleDeleteEvent(payload) {
   const ev = events.find(function (e) { return String(e.eventId) === eventId; });
   if (!ev) return { ok: true, deleted: { events: 0 }, eventId: eventId, note: '雲端已無此活動' };
 
-  // 1. 權限檢核（僅活動建立者本人或 super_admin）
+  // 1. 權限檢核（最高管理員或活動建立者本人，任何情況皆不可繞過）
   const opUser = String(payload.operatorUsername || '').trim();
   const opRoleParam = String(payload.operatorRole || '').trim();
   const users = readSheetAsObjects('Users', 'username');
@@ -2802,56 +2802,58 @@ function handleDeleteEvent(payload) {
     return { ok: false, error: '權限不足：僅活動建立者（承辦人本人）或最高管理員可刪除此活動' };
   }
 
-  // 2. 狀態與開賽時間檢核（方案 B：已結案、已有計時紀錄或已過比賽起跑時間禁止刪除）
-  if (String(ev.status || '').toLowerCase() === 'finished') {
-    return { ok: false, error: '本活動已結案鎖定，為保護歷史成績禁止刪除' };
-  }
-  const raceStartDt = parseServerDateTime(ev.raceStart);
-  if (raceStartDt && new Date().getTime() > raceStartDt.getTime()) {
-    return { ok: false, error: '已超過活動比賽起跑時間（' + ev.raceStart + '），禁止刪除' };
-  }
-  const logs = readSheetAsObjects('TimingLogs', 'logId');
-  const validLogCnt = logs.filter(function (l) {
-    return String(l.eventId) === eventId && l.isValid !== false;
-  }).length;
-  if (validLogCnt > 0) {
-    return { ok: false, error: '本活動已有 ' + validLogCnt + ' 筆有效感應計時紀錄，禁止刪除' };
-  }
-
-  // 3. 有效報名防呆（有人報名禁止刪除，須先協調退款並全數轉為 CANCELLED）
-  const parts = readSheetAsObjects('Participants', 'participantId').filter(function (p) {
-    return String(p.eventId) === eventId;
-  });
-  const activeParts = parts.filter(function (p) {
-    return String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
-  });
-  if (activeParts.length > 0) {
-    const paidCnt = activeParts.filter(function (p) {
-      return String(p.payStatus || '').toUpperCase() === 'PAID';
+  // 2~4. 預檢防呆：若未勾選權責強制刪除（forceDelete !== true），仍執行一般安全防呆；
+  //      若已由最高管理員或承辦人按權責確認強制刪除（forceDelete === true），允許全部刪除該活動所有資料（老案／測試案／臨時取消案）
+  const forceDelete = payload.forceDelete === true;
+  if (!forceDelete) {
+    if (String(ev.status || '').toLowerCase() === 'finished') {
+      return { ok: false, error: '本活動已結案鎖定，請確認警示後勾選權責刪除再執行' };
+    }
+    const raceStartDt = parseServerDateTime(ev.raceStart);
+    if (raceStartDt && new Date().getTime() > raceStartDt.getTime()) {
+      return { ok: false, error: '已超過活動比賽起跑時間（' + ev.raceStart + '），請確認警示後勾選權責刪除再執行' };
+    }
+    const logs = readSheetAsObjects('TimingLogs', 'logId');
+    const validLogCnt = logs.filter(function (l) {
+      return String(l.eventId) === eventId && l.isValid !== false;
     }).length;
-    const unpaidCnt = activeParts.length - paidCnt;
-    return {
-      ok: false,
-      error: '本活動雲端尚有 ' + activeParts.length + ' 位有效報名者（已繳費 ' + paidCnt + ' 人、未繳費 ' + unpaidCnt + ' 人），禁止刪除！請先同步最新名單並協調退款、改為「已取消／已退款 (CANCELLED)」後再刪除。'
-    };
-  }
-  const cancelledCnt = parts.length;
-  if (cancelledCnt > 0 && payload.refundConfirmed !== true) {
-    return { ok: false, error: '本活動曾有 ' + cancelledCnt + ' 筆報名紀錄（已取消），請於刪除視窗勾選確認已完成協調退款。' };
+    if (validLogCnt > 0) {
+      return { ok: false, error: '本活動已有 ' + validLogCnt + ' 筆有效感應計時紀錄，請確認警示後勾選權責刪除再執行' };
+    }
+
+    const parts = readSheetAsObjects('Participants', 'participantId').filter(function (p) {
+      return String(p.eventId) === eventId;
+    });
+    const activeParts = parts.filter(function (p) {
+      return String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
+    });
+    if (activeParts.length > 0) {
+      const paidCnt = activeParts.filter(function (p) {
+        return String(p.payStatus || '').toUpperCase() === 'PAID';
+      }).length;
+      const unpaidCnt = activeParts.length - paidCnt;
+      return {
+        ok: false,
+        error: '本活動雲端尚有 ' + activeParts.length + ' 位有效報名者（已繳費 ' + paidCnt + ' 人、未繳費 ' + unpaidCnt + ' 人），請確認警示後勾選權責刪除或先退款再刪除。'
+      };
+    }
+    const cancelledCnt = parts.length;
+    if (cancelledCnt > 0 && payload.refundConfirmed !== true) {
+      return { ok: false, error: '本活動曾有 ' + cancelledCnt + ' 筆報名紀錄（已取消），請於刪除視窗勾選確認已完成協調退款。' };
+    }
+
+    const openDrafts = readSheetAsObjects('GroupDrafts', 'groupCode').filter(function (d) {
+      return String(d.eventId) === eventId && String(d.status || '').toUpperCase() === 'OPEN';
+    });
+    if (openDrafts.length > 0) {
+      return {
+        ok: false,
+        error: '本活動尚有 ' + openDrafts.length + ' 筆進行中的線上協作團報草稿（團碼：' + openDrafts.map(function (d) { return d.groupCode; }).join(', ') + '），請確認警示後勾選權責刪除再執行。'
+      };
+    }
   }
 
-  // 4. 進行中之線上協作團報草稿檢核
-  const openDrafts = readSheetAsObjects('GroupDrafts', 'groupCode').filter(function (d) {
-    return String(d.eventId) === eventId && String(d.status || '').toUpperCase() === 'OPEN';
-  });
-  if (openDrafts.length > 0) {
-    return {
-      ok: false,
-      error: '本活動尚有 ' + openDrafts.length + ' 筆進行中的線上協作團報草稿（團碼：' + openDrafts.map(function (d) { return d.groupCode; }).join(', ') + '），請先請團長取消草稿後再刪除活動。'
-    };
-  }
-
-  // 5. 驗證全數通過，安全清理活動與關聯資料
+  // 5. 權限與確認通過，完整清理該活動與所有關聯資料
   const deleted = {
     events: deleteRowsByFieldValue('Events', 'eventId', eventId),
     categories: deleteRowsByFieldValue('Categories', 'eventId', eventId),
@@ -2880,7 +2882,7 @@ function handleDeleteEvent(payload) {
     }
   }
 
-  return { ok: true, eventId: eventId, deleted: deleted };
+  return { ok: true, eventId: eventId, forced: forceDelete, deleted: deleted };
 }
 
 function handleDeleteCategory(payload) {

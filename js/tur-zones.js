@@ -735,12 +735,12 @@
                       });
                       if (!delElig.isOwnerOrSuper) return '';
                       if (delElig.canDelete) {
-                        return `<button type="button" data-lobby-del-ev="${ev.eventId}" class="w-full py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px]">🗑️ 刪除自建活動${delElig.cancelledCount ? `（原有 ${delElig.cancelledCount} 筆已退款取消）` : '（目前無人報名）'}</button>`;
+                        return `<button type="button" data-lobby-del-ev="${ev.eventId}" class="w-full py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px]">🗑️ 刪除活動${delElig.cancelledCount ? `（原有 ${delElig.cancelledCount} 筆已取消）` : '（目前無人報名）'}</button>`;
                       }
-                      const lockBadge = delElig.activeCount > 0
-                        ? `🔒 已有 ${delElig.activeCount} 人報名，禁止刪除（點此看退款解除方式）`
-                        : (delElig.isPastRaceStart ? '🔒 已過開賽起跑時間，禁止刪除' : '🔒 目前不可刪除（點此查看原因）');
-                      return `<button type="button" data-lobby-del-ev="${ev.eventId}" class="w-full py-1.5 px-2.5 rounded-xl bg-slate-100 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-500 hover:text-amber-900 font-bold text-[11px]">${lockBadge}</button>`;
+                      const warnBadge = delElig.activeCount > 0
+                        ? `⚠️ 警示刪除活動（已有 ${delElig.activeCount} 人報名｜可先備份並依權責刪除）`
+                        : (delElig.isPastRaceStart ? '⚠️ 警示刪除活動（已過起跑時間｜可先備份並依權責刪除）' : '⚠️ 警示刪除活動（點此檢視並依權責刪除）');
+                      return `<button type="button" data-lobby-del-ev="${ev.eventId}" class="w-full py-1.5 px-2.5 rounded-xl bg-amber-50 hover:bg-rose-50 border border-amber-300 hover:border-rose-300 text-amber-900 hover:text-rose-800 font-bold text-[11px]">${warnBadge}</button>`;
                     })()}
                   </div>
                 </div>`;
@@ -761,15 +761,24 @@
             <h3 class="font-black text-sm text-slate-800">🔒 已結案活動（${finishedAll.length} 場｜點入專區 2 檢視報表與證書）</h3>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            ${finishedAll.map((fev) => `
-              <button type="button" data-lobby-open-z2="${fev.eventId}" class="p-3 rounded-xl border bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 text-left transition flex items-center justify-between gap-2">
-                <div class="min-w-0">
+            ${finishedAll.map((fev) => {
+              const fDelElig = C.evaluateEventDeleteEligibility(fev, {
+                participants: App.State.participants,
+                timingLogs: App.State.timingLogs,
+                user: App.State.currentUser
+              });
+              return `
+              <div class="p-3 rounded-xl border bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 transition flex items-center justify-between gap-2">
+                <button type="button" data-lobby-open-z2="${fev.eventId}" class="flex-1 min-w-0 text-left">
                   <div class="font-black text-slate-900 truncate">${C.isTestSuiteId(fev.eventId) ? '🧪 ' : ''}${C.escapeHtml(fev.nameZh)}</div>
                   <div class="text-[10px] text-slate-500 mono mt-0.5">${fev.raceType === 'lap_timed' ? '繞圈賽' : '距離賽'}${isSuper ? ` · 承辦 ${C.escapeHtml(fev.ownerUsername || '-')}` : ''}</div>
+                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" data-lobby-open-z2="${fev.eventId}" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">查看 →</button>
+                  ${fDelElig.isOwnerOrSuper ? `<button type="button" data-lobby-del-ev="${fev.eventId}" title="刪除已結案活動（先警示／可單案備份後依權責全部刪除）" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold">🗑️</button>` : ''}
                 </div>
-                <span class="px-2 py-1 rounded-lg bg-emerald-600 text-white font-bold shrink-0">查看 →</span>
-              </button>
-            `).join('')}
+              </div>`;
+            }).join('')}
           </div>
         </div>
       ` : ''}
@@ -804,6 +813,26 @@
     });
   }
 
+  function downloadSingleEventBackup(App, ev) {
+    if (!ev) return null;
+    const dump = {
+      backupScope: 'single_event',
+      version: 'v6.3',
+      exportedAt: C.formatDateTime(),
+      exportedBy: App.State.currentUser?.username || '',
+      eventId: ev.eventId,
+      event: ev,
+      categories: App.State.categories.filter((c) => c.eventId === ev.eventId),
+      stations: App.State.stations.filter((s) => s.eventId === ev.eventId),
+      participants: App.State.participants.filter((p) => p.eventId === ev.eventId),
+      timingLogs: App.State.timingLogs.filter((l) => l.eventId === ev.eventId)
+    };
+    const safeName = String(ev.nameZh || ev.eventId).replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
+    downloadText(`TUR_EventBackup_${safeName}_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dump, null, 2), 'application/json');
+    App.toast(`💾 已下載單一活動「${ev.nameZh}」隔離備份（組別 ${dump.categories.length} / 站點 ${dump.stations.length} / 選手 ${dump.participants.length} / 計時 ${dump.timingLogs.length}）`, 'success');
+    return dump;
+  }
+
   function openDeleteEventModal(App, ev) {
     const modal = $('#deleteEventModal');
     if (!modal || !ev) return;
@@ -814,26 +843,41 @@
     });
     const catCnt = App.State.categories.filter((c) => c.eventId === ev.eventId).length;
     const stCnt = App.State.stations.filter((s) => s.eventId === ev.eventId).length;
+    const allowAction = elig.isOwnerOrSuper && (elig.canDelete || elig.canForceDelete);
 
     const titleEl = $('#delEvModalTitle');
     const bodyEl = $('#delEvModalBody');
+    const backupBar = $('#delEvBackupBar');
+    const backupStatus = $('#delEvBackupStatus');
+    const btnBackup = $('#btnDelEvBackupFirst');
     const confirmBox = $('#delEvConfirmBox');
     const refundWrap = $('#delEvRefundAckWrap');
     const refundAck = $('#delEvRefundAck');
     const refundText = $('#delEvRefundAckText');
+    const forceWrap = $('#delEvForceAckWrap');
+    const forceAck = $('#delEvForceAck');
+    const forceText = $('#delEvForceAckText');
     const confirmInp = $('#delEvConfirmInput');
     const btnGoRecon = $('#btnDelEvGoRecon');
     const btnConfirm = $('#btnConfirmDelEv');
     const closeModal = () => modal.classList.add('hidden');
 
     if (titleEl) {
-      titleEl.textContent = elig.canDelete ? '🗑️ 確認永久刪除活動' : '🔒 此活動目前無法刪除（安全防呆）';
-      titleEl.className = `font-black text-base ${elig.canDelete ? 'text-rose-800' : 'text-amber-900'}`;
+      if (!elig.isOwnerOrSuper) {
+        titleEl.textContent = '⛔ 無權限刪除此活動';
+        titleEl.className = 'font-black text-base text-rose-800';
+      } else if (elig.canForceDelete) {
+        titleEl.textContent = '⚠️ 活動刪除警示（可先備份並依權責全部刪除）';
+        titleEl.className = 'font-black text-base text-amber-900';
+      } else {
+        titleEl.textContent = '🗑️ 確認永久刪除活動';
+        titleEl.className = 'font-black text-base text-rose-800';
+      }
     }
 
-    const chkRow = (ok, label, detail) => `
-      <div class="p-2.5 rounded-xl border ${ok ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950' : 'bg-rose-50/80 border-rose-300 text-rose-950'} flex items-start gap-2">
-        <span class="font-black shrink-0">${ok ? '✅' : '⛔'}</span>
+    const chkRow = (ok, label, detail, warnOnly = false) => `
+      <div class="p-2.5 rounded-xl border ${ok ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950' : (warnOnly ? 'bg-amber-50/90 border-amber-300 text-amber-950' : 'bg-rose-50/80 border-rose-300 text-rose-950')} flex items-start gap-2">
+        <span class="font-black shrink-0">${ok ? '✅' : (warnOnly ? '⚠️' : '⛔')}</span>
         <div class="min-w-0">
           <div class="font-black">${label}</div>
           <div class="text-[11px] opacity-90 mt-0.5 leading-relaxed">${detail}</div>
@@ -842,9 +886,9 @@
 
     const statusOk = !elig.isFinished && !elig.isPastRaceStart && elig.timingLogCount === 0;
     const statusDetail = statusOk
-      ? `活動尚未開賽起跑（起跑：${C.escapeHtml(ev.raceStart || '未設定')}）且無感應計時紀錄${elig.isPastRegEnd ? '（雖已過報名截止日，但因無人有效報名仍可刪除）' : ''}`
+      ? `尚未開賽（起跑：${C.escapeHtml(ev.raceStart || '未設定')}）且無感應計時紀錄`
       : [
-          elig.isFinished ? '活動已結案鎖定' : '',
+          elig.isFinished ? '本活動已結案' : '',
           elig.isPastRaceStart ? `已超過比賽起跑時間（${C.escapeHtml(ev.raceStart)}）` : '',
           elig.timingLogCount > 0 ? `已有 ${elig.timingLogCount} 筆感應計時紀錄` : ''
         ].filter(Boolean).join('；');
@@ -852,31 +896,43 @@
     const regOk = elig.activeCount === 0;
     const regDetail = regOk
       ? (elig.cancelledCount > 0
-        ? `目前有效報名 0 人（原有 ${elig.cancelledCount} 筆報名皆已轉為「已取消／已退款」）`
-        : '目前無人報名（有效報名 0 人）')
-      : `尚有 <b>${elig.activeCount} 位有效報名者</b>（已繳費 ${elig.paidCount} 人、未繳費 ${elig.unpaidCount} 人）。依防呆規定不可刪除活動；須先協調報名者同意退款，並於「名單（手動匯入／對帳）」頁將其全數改為「<b>已取消／已退款 (CANCELLED)</b>」後，才可刪除此活動。`;
+        ? `有效報名 0 人（原有 ${elig.cancelledCount} 筆皆已取消／退款）`
+        : '目前無人報名（0 人）')
+      : `尚有 <b>${elig.activeCount} 位有效報名者</b>（已繳費 ${elig.paidCount} 人、未繳費 ${elig.unpaidCount} 人）。若屬正式賽事退賽，建議先至名單頁協調退款或先下載單案備份；若屬老案／測試案／臨時取消案，仍可由管理員或承辦人依權責執行全部刪除。`;
 
     if (bodyEl) {
       bodyEl.innerHTML = `
         <div class="p-3 rounded-xl bg-slate-50 border space-y-1">
           <div class="font-black text-sm text-slate-900">${C.escapeHtml(ev.nameZh)}</div>
-          <div class="text-[11px] text-slate-600 mono">代碼：${C.escapeHtml(ev.eventId)} · 分組 ${catCnt} 組 · 站點 ${stCnt} 站 · 承辦：${C.escapeHtml(ev.ownerUsername || '-')}</div>
+          <div class="text-[11px] text-slate-600 mono">代碼：${C.escapeHtml(ev.eventId)} · 分組 ${catCnt} · 站點 ${stCnt} · 選手 ${elig.totalParticipants} · 計時 ${elig.timingLogCount} · 承辦：${C.escapeHtml(ev.ownerUsername || '-')}</div>
         </div>
         <div class="space-y-2">
-          ${chkRow(elig.isOwnerOrSuper, '1. 身份權限檢核', elig.isOwnerOrSuper ? '符合（活動建立者本人或最高管理員）' : '僅活動建立者本人或最高管理員可刪除')}
-          ${chkRow(statusOk, '2. 開賽與計時狀態檢核', statusDetail)}
-          ${chkRow(regOk, '3. 報名名單防呆檢核', regDetail)}
+          ${chkRow(elig.isOwnerOrSuper, '1. 身份權限檢核', elig.isOwnerOrSuper ? '符合（最高管理員或活動承辦人本人）' : '僅最高管理員或活動承辦人本人可刪除', false)}
+          ${chkRow(statusOk, '2. 開賽與計時狀態', statusDetail, true)}
+          ${chkRow(regOk, '3. 報名名單狀態', regDetail, true)}
         </div>
-        ${elig.canDelete ? `
+        ${allowAction ? `
           <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] leading-relaxed">
-            ⚠️ 刪除後將一併清除本活動的 <b>${catCnt} 個分組</b>、<b>${stCnt} 個站點</b>${elig.cancelledCount ? `、<b>${elig.cancelledCount} 筆已取消紀錄</b>` : ''}與草稿團報，且<b>無法復原</b>。
+            ⚠️ 執行刪除將永久清除本活動所有資料：<b>${catCnt} 個分組</b>、<b>${stCnt} 個站點</b>、<b>${elig.totalParticipants} 筆選手資料</b>、<b>${elig.timingLogCount} 筆計時紀錄</b>與協作團報草稿，且<b>無法復原</b>（不影響會員庫與其他活動）。
           </div>` : ''}`;
     }
 
-    if (confirmBox) confirmBox.classList.toggle('hidden', !elig.canDelete);
-    if (btnConfirm) btnConfirm.classList.toggle('hidden', !elig.canDelete);
+    if (backupBar) backupBar.classList.toggle('hidden', !allowAction);
+    if (backupStatus) backupStatus.classList.add('hidden');
+    if (btnBackup) {
+      btnBackup.onclick = () => {
+        downloadSingleEventBackup(App, ev);
+        if (backupStatus) backupStatus.classList.remove('hidden');
+      };
+    }
+
+    if (confirmBox) confirmBox.classList.toggle('hidden', !allowAction);
+    if (btnConfirm) {
+      btnConfirm.classList.toggle('hidden', !allowAction);
+      btnConfirm.textContent = elig.canForceDelete ? '⚠️ 依權責全部刪除' : '🗑️ 確認永久刪除';
+    }
     if (btnGoRecon) {
-      const showRecon = !elig.canDelete && elig.activeCount > 0 && elig.isOwnerOrSuper;
+      const showRecon = allowAction && !elig.isFinished && elig.activeCount > 0;
       btnGoRecon.classList.toggle('hidden', !showRecon);
       btnGoRecon.onclick = () => {
         closeModal();
@@ -884,21 +940,29 @@
       };
     }
 
-    if (elig.canDelete) {
+    if (allowAction) {
       if (refundWrap) refundWrap.classList.toggle('hidden', !elig.needsRefundAck);
       if (refundAck) refundAck.checked = false;
       if (refundText && elig.needsRefundAck) {
-        refundText.textContent = `我已確認與所有原報名者（共 ${elig.cancelledCount} 筆已取消／已退款紀錄）完成協調退款，同意永久刪除此活動。`;
+        refundText.textContent = `我已確認與所有原報名者（共 ${elig.cancelledCount} 筆已取消紀錄）完成協調退款，同意永久刪除此活動。`;
+      }
+      if (forceWrap) forceWrap.classList.toggle('hidden', !elig.canForceDelete);
+      if (forceAck) forceAck.checked = false;
+      if (forceText && elig.canForceDelete) {
+        const roleLabel = elig.isSuper ? '最高管理員' : '承辦人';
+        forceText.textContent = `我已知悉上述警示（老案／測試案／臨時取消案），以「${roleLabel}」權責指示永久刪除此活動之全部資料（無法復原）。`;
       }
       if (confirmInp) confirmInp.value = '';
       const syncConfirmBtn = () => {
         if (!btnConfirm) return;
         const txtOk = (confirmInp?.value || '').trim() === '確認刪除';
         const ackOk = !elig.needsRefundAck || Boolean(refundAck?.checked);
-        btnConfirm.disabled = !(txtOk && ackOk);
+        const forceOk = !elig.canForceDelete || Boolean(forceAck?.checked);
+        btnConfirm.disabled = !(txtOk && ackOk && forceOk);
       };
       if (confirmInp) confirmInp.oninput = syncConfirmBtn;
       if (refundAck) refundAck.onchange = syncConfirmBtn;
+      if (forceAck) forceAck.onchange = syncConfirmBtn;
       syncConfirmBtn();
       if (btnConfirm) {
         btnConfirm.onclick = () => executeDeleteEvent(App, ev, elig);
@@ -908,7 +972,7 @@
     if ($('#btnCloseDelEvModal')) $('#btnCloseDelEvModal').onclick = closeModal;
     if ($('#btnCancelDelEvModal')) $('#btnCancelDelEvModal').onclick = closeModal;
     modal.classList.remove('hidden');
-    if (elig.canDelete && confirmInp) confirmInp.focus();
+    if (allowAction && confirmInp) confirmInp.focus();
   }
 
   async function executeDeleteEvent(App, ev, elig) {
@@ -916,7 +980,7 @@
     const prevTxt = btnConfirm ? btnConfirm.textContent : '';
     if (btnConfirm) {
       btnConfirm.disabled = true;
-      btnConfirm.textContent = '⏳ 檢核並刪除中…';
+      btnConfirm.textContent = '⏳ 刪除中…';
     }
     try {
       const latestElig = C.evaluateEventDeleteEligibility(ev, {
@@ -924,17 +988,19 @@
         timingLogs: App.State.timingLogs,
         user: App.State.currentUser
       });
-      if (!latestElig.canDelete) {
-        App.toast(`🔒 刪除已阻擋：${latestElig.reasons[0] || '未符合刪除條件'}`, 'error');
+      if (!latestElig.isOwnerOrSuper) {
+        App.toast('⛔ 權限不足：僅最高管理員或活動承辦人本人可刪除此活動', 'error');
         openDeleteEventModal(App, ev);
         return;
       }
 
+      const isForced = Boolean(latestElig.requiresForce || elig?.canForceDelete);
       const deletePayload = {
         eventId: ev.eventId,
         operatorUsername: App.State.currentUser?.username || '',
         operatorRole: App.State.currentUser?.role || '',
-        refundConfirmed: Boolean(elig?.needsRefundAck)
+        refundConfirmed: Boolean(latestElig.needsRefundAck || isForced),
+        forceDelete: isForced
       };
       const hasValidGas = C.isValidGasUrl(App.State.gasUrl);
       const isCloudOnline = App.State.syncMode === 'cloud' && hasValidGas && navigator.onLine;
@@ -946,8 +1012,10 @@
         if (!res?.ok) {
           const rawErr = String(res?.error || '');
           const friendlyErr = /Unknown POST action/i.test(rawErr)
-            ? '雲端 Google Apps Script 尚未更新為新版 Code.gs！請先於 Apps Script 貼上最新 Code.gs 並「部署 → 管理部署作業 → 建立新版本」後再刪除，以免活動同步後再度出現。'
-            : (rawErr || '伺服器拒絕刪除，請先同步最新名單確認');
+            ? '雲端 Google Apps Script 尚未更新為新版 Code.gs！請先貼上最新 Code.gs 並「部署 → 管理部署作業 → 建立新版本」後再刪除。'
+            : (isForced && /禁止刪除/.test(rawErr)
+              ? '雲端 Code.gs 尚未更新為支援「權責強制刪除」之新版！請先於 Apps Script 更新 Code.gs 並重新部署新版本後再執行。'
+              : (rawErr || '伺服器拒絕刪除'));
           App.toast(`🔒 雲端驗證阻擋刪除：${friendlyErr}`, 'error');
           if (btnConfirm) {
             btnConfirm.disabled = false;
@@ -976,6 +1044,16 @@
         const qSet = new Set(staleQids);
         App.State.syncQueue = App.State.syncQueue.filter((q) => !qSet.has(q.qid));
       }
+
+      // 清理本機暫存之該活動協作團報草稿
+      try {
+        const rawDrafts = JSON.parse(localStorage.getItem('TUR_LOCAL_GROUP_DRAFTS_V1') || 'null');
+        if (rawDrafts && Array.isArray(rawDrafts.drafts)) {
+          rawDrafts.drafts = rawDrafts.drafts.filter((d) => d.eventId !== evId);
+          rawDrafts.members = (rawDrafts.members || []).filter((m) => m.eventId !== evId);
+          localStorage.setItem('TUR_LOCAL_GROUP_DRAFTS_V1', JSON.stringify(rawDrafts));
+        }
+      } catch (_) {}
 
       // 專屬綁定此活動的作業員解除綁定（保留帳號不誤刪）
       const boundOps = App.State.users.filter((u) => u.role === 'operator' && String(u.allowedEventId || '') === evId);
@@ -1016,7 +1094,7 @@
       const syncHint = isCloudOnline
         ? '，並已同步自 Google 試算表永久刪除'
         : (hasValidGas ? '（離線模式：已排入待同步佇列，連線後將同步刪除雲端）' : '');
-      App.toast(`🗑️ 已永久刪除活動「${ev.nameZh}」（含 ${catIds.length} 個分組、${stIds.length} 個站點）${syncHint}`, 'success');
+      App.toast(`🗑️ 已${isForced ? '依權責' : ''}永久刪除活動「${ev.nameZh}」（分組 ${catIds.length} / 站點 ${stIds.length} / 選手 ${partIds.length} / 計時 ${logIds.length}）${syncHint}`, 'success');
     } catch (err) {
       App.toast(`❌ 刪除失敗：${err?.message || err}`, 'error');
     } finally {
@@ -1559,18 +1637,18 @@
         const statusOk = !delElig.isFinished && !delElig.isPastRaceStart && delElig.timingLogCount === 0;
         const regOk = delElig.activeCount === 0;
         return `
-          <div class="bg-white p-4 rounded-xl border-2 ${delElig.canDelete ? 'border-rose-300' : 'border-slate-200'} shadow-sm space-y-3 text-xs">
+          <div class="bg-white p-4 rounded-xl border-2 ${delElig.canDelete ? 'border-rose-300' : 'border-amber-300'} shadow-sm space-y-3 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
               <div>
-                <h3 class="font-black text-sm ${delElig.canDelete ? 'text-rose-800' : 'text-slate-800'}">🗑️ 刪除自建活動管制區</h3>
-                <p class="text-[11px] text-slate-500 mt-0.5">無人報名且尚未開賽時可刪除；若已有人報名則防呆鎖定，須先協調退款並全數轉為「已取消／已退款」後始可刪除。</p>
+                <h3 class="font-black text-sm ${delElig.canDelete ? 'text-rose-800' : 'text-amber-900'}">🗑️ 刪除活動管制區</h3>
+                <p class="text-[11px] text-slate-500 mt-0.5">已有報名／開賽／計時紀錄時將先提出警示並提供單案備份，仍可由管理員或承辦人依權責全部刪除。</p>
               </div>
               <div class="flex flex-wrap items-center gap-2 shrink-0">
                 ${!delElig.canDelete && delElig.activeCount > 0 ? `
-                  <button type="button" id="btnZ1DelEvGoRecon" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow-sm">📋 前往名單頁協調退款 →</button>
+                  <button type="button" id="btnZ1DelEvGoRecon" class="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black">📋 前往名單頁</button>
                 ` : ''}
-                <button type="button" id="btnZ1DeleteEvent" class="px-3.5 py-1.5 rounded-xl font-black shadow-sm ${delElig.canDelete ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-slate-100 hover:bg-amber-50 border border-slate-300 text-slate-600'}">
-                  ${delElig.canDelete ? '🗑️ 永久刪除此活動' : '🔒 檢視刪除鎖定原因'}
+                <button type="button" id="btnZ1DeleteEvent" class="px-3.5 py-1.5 rounded-xl font-black shadow-sm ${delElig.canDelete ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-amber-500 hover:bg-rose-600 text-slate-950 hover:text-white'}">
+                  ${delElig.canDelete ? '🗑️ 永久刪除此活動' : '⚠️ 警示／依權責刪除此活動'}
                 </button>
               </div>
             </div>
@@ -1579,14 +1657,14 @@
                 <div class="font-black">${delElig.isOwnerOrSuper ? '✅' : '⛔'} 建立者權限</div>
                 <div class="text-[11px] mt-0.5">承辦：${C.escapeHtml(ev.ownerUsername || '-')}</div>
               </div>
-              <div class="p-2.5 rounded-lg border ${statusOk ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}">
-                <div class="font-black">${statusOk ? '✅' : '⛔'} 開賽與計時檢核</div>
-                <div class="text-[11px] mt-0.5">${statusOk ? '尚未開賽且無計時紀錄' : (delElig.isFinished ? '已結案鎖定' : (delElig.isPastRaceStart ? '已過開賽時間' : `已有 ${delElig.timingLogCount} 筆計時`))}</div>
+              <div class="p-2.5 rounded-lg border ${statusOk ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-300 text-amber-950'}">
+                <div class="font-black">${statusOk ? '✅' : '⚠️'} 開賽與計時檢核</div>
+                <div class="text-[11px] mt-0.5">${statusOk ? '尚未開賽且無計時紀錄' : (delElig.isFinished ? '已結案' : (delElig.isPastRaceStart ? '已過開賽時間' : `已有 ${delElig.timingLogCount} 筆計時`))}</div>
               </div>
-              <div class="p-2.5 rounded-lg border ${regOk ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}">
-                <div class="font-black">${regOk ? '✅' : '🔒'} 報名防呆檢核</div>
+              <div class="p-2.5 rounded-lg border ${regOk ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-300 text-amber-950'}">
+                <div class="font-black">${regOk ? '✅' : '⚠️'} 報名名單檢核</div>
                 <div class="text-[11px] mt-0.5">${regOk
-                  ? (delElig.cancelledCount > 0 ? `有效 0 人（已取消退款 ${delElig.cancelledCount} 筆）` : '目前無人報名（0 人）')
+                  ? (delElig.cancelledCount > 0 ? `有效 0 人（已取消 ${delElig.cancelledCount} 筆）` : '目前無人報名（0 人）')
                   : `尚有 ${delElig.activeCount} 人（已繳 ${delElig.paidCount}／未繳 ${delElig.unpaidCount}）`}</div>
               </div>
             </div>
@@ -5625,7 +5703,7 @@
           <div class="flex flex-wrap items-center gap-1.5">
             ${isHistoryEv
               ? (isSuper ? '<button type="button" id="btnZ2GoZone4" class="px-3 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">📚 前往專區 4 管理歷屆</button>' : '<span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-bold">👁️ 歷屆唯讀核發</span>')
-              : '<button id="btnZ2Reopen" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold">🔓 解鎖退回</button>'}
+              : `<button id="btnZ2Reopen" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold">🔓 解鎖退回</button>${(isSuper || String(ev?.ownerUsername || '') === String(App.State.currentUser?.username || '')) ? '<button type="button" id="btnZ2DeleteEvent" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold">🗑️ 刪除活動</button>' : ''}`}
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -5957,6 +6035,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         App.switchView('zone1');
         App.toast('🔓 活動已解鎖並退回專區 1', 'info');
       };
+    }
+    if ($('#btnZ2DeleteEvent') && !isHistoryEv && ev) {
+      $('#btnZ2DeleteEvent').onclick = () => openDeleteEventModal(App, ev);
     }
     const duvFilePrefix = safeExportFileName(isHistoryEv ? `${(ev.raceStart || '').slice(0, 10)}_${ev.nameZh}` : (ev.eventId || ev.nameZh));
     $('#btnZ2XlsxFull').onclick = () => export3SheetExcel(App, ev, false, hisCtx);
@@ -8049,21 +8130,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         const evId = $('#z5SingleEventSel')?.value;
         const ev = singleBackupEvents.find((e) => e.eventId === evId);
         if (!ev) return App.toast('請先選擇要備份的活動', 'warn');
-        const dump = {
-          backupScope: 'single_event',
-          version: 'v6.3',
-          exportedAt: C.formatDateTime(),
-          exportedBy: curUser?.username || '',
-          eventId: ev.eventId,
-          event: ev,
-          categories: App.State.categories.filter((c) => c.eventId === ev.eventId),
-          stations: App.State.stations.filter((s) => s.eventId === ev.eventId),
-          participants: App.State.participants.filter((p) => p.eventId === ev.eventId),
-          timingLogs: App.State.timingLogs.filter((l) => l.eventId === ev.eventId)
-        };
-        const safeName = String(ev.nameZh || ev.eventId).replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
-        downloadText(`TUR_EventBackup_${safeName}_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dump, null, 2), 'application/json');
-        App.toast(`💾 已下載單一活動「${ev.nameZh}」隔離備份（組別 ${dump.categories.length} / 站點 ${dump.stations.length} / 選手 ${dump.participants.length} / 計時 ${dump.timingLogs.length}）`, 'success');
+        downloadSingleEventBackup(App, ev);
       };
     }
 
