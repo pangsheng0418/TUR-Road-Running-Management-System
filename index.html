@@ -175,8 +175,8 @@
 
   <!-- ==================== 視圖 B：前台線上報名表單 (/register/:slug) ==================== -->
   <section id="view-public-register" class="app-view hidden space-y-4">
-    <!-- 賽事動感橫幅 Hero -->
-    <div id="regBannerHero" class="rounded-2xl overflow-hidden shadow-md text-white p-5 flex flex-wrap items-end justify-between gap-3 min-h-[116px]">
+    <!-- 賽事動感橫幅 Hero（寬高比防切頭＋center 25% 構圖） -->
+    <div id="regBannerHero" class="rounded-2xl overflow-hidden shadow-md text-white p-5 flex flex-wrap items-end justify-between gap-3 min-h-[168px] sm:min-h-[200px]">
       <div>
         <button id="btnBackToHome" class="mb-2 px-3 py-1 rounded-lg bg-black/40 hover:bg-black/60 text-white text-xs font-bold backdrop-blur-sm">← 返回</button>
         <div id="regEventTitle" class="font-black text-xl sm:text-2xl drop-shadow">-</div>
@@ -629,10 +629,24 @@
           <label class="block font-black text-sm text-slate-800">請先選擇場次</label>
           <select id="opInlineEventSelect" class="w-full px-3 py-2.5 border-2 border-slate-300 rounded-xl text-sm font-bold bg-slate-50"></select>
         </div>
+        <!-- 醒目直達入口：【賽道戰情室】自動繼承上方已選場次，免重複選取 -->
+        <button type="button" id="btnTimingWarRoom" class="w-full p-3.5 rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-slate-950 via-sky-950 to-slate-900 hover:from-slate-900 hover:via-sky-900 hover:to-slate-800 text-left shadow-md hover:shadow-lg transition flex items-center justify-between gap-3 group">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-xl bg-amber-400/20 border border-amber-400/60 flex items-center justify-center text-2xl shrink-0">⚡</div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-black text-sm sm:text-base text-amber-300 tracking-wide">賽道戰情室</span>
+                <span class="px-2 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/50 text-sky-200 text-[10px] font-black">LIVE 即時賽況</span>
+              </div>
+              <div id="timingWarRoomEventLabel" class="text-[11px] text-slate-200/90 mt-0.5 truncate">點擊直達本場即時成績與站點通過進度（自動帶入場次）</div>
+            </div>
+          </div>
+          <span class="px-3 py-1.5 rounded-xl bg-amber-400 group-hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0 shadow">進入戰情室 ›</span>
+        </button>
         <div class="grid grid-cols-2 gap-2.5 pt-1">
           <button type="button" id="btnTimingModeSelf" class="p-3.5 rounded-2xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 text-left shadow-sm transition">
             <div class="font-black text-sm sm:text-base">🏃 選手自助作業</div>
-            <div class="text-[11px] text-emerald-800 mt-0.5">免帳密：自助寫卡報到 / 查詢晶片 / 自助棄賽</div>
+            <div class="text-[11px] text-emerald-800 mt-0.5">免帳密：自助寫卡報到 / 查詢晶片 / 棄賽回報</div>
           </button>
           <button type="button" id="btnTimingModeStaff" class="p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-slate-800 text-left transition">
             <div class="font-black text-sm sm:text-base">🔐 作業人員登入</div>
@@ -646,7 +660,7 @@
         <div class="grid grid-cols-3 gap-2">
           <button type="button" data-self-tab="write" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-emerald-600 text-white shadow">✍️ 自助寫卡/報到</button>
           <button type="button" data-self-tab="query" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">🔍 自助查詢晶片</button>
-          <button type="button" data-self-tab="dnf" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">🛑 賽道自助棄賽</button>
+          <button type="button" data-self-tab="dnf" class="py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">🛑 棄賽回報</button>
         </div>
 
         <!-- 子功能 1：自助寫卡 / 報到 -->
@@ -683,10 +697,10 @@
           <div id="selfQueryResult" class="hidden p-4 rounded-xl border-2 text-sm"></div>
         </div>
 
-        <!-- 子功能 3：賽道自助棄賽（DNF） -->
+        <!-- 子功能 3：棄賽回報（DNF） -->
         <div id="selfTabDnf" class="hidden space-y-3">
           <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 leading-relaxed">
-            <b>🛑 賽道棄賽回報（DNF）：</b>請輸入身分證字號並刷 NFC 晶片卡確認；若使用無 NFC 寫入功能之 iPhone，可委託現場志工或其他跑者手機代為感應回報。
+            <b>🛑 棄賽回報（DNF）：</b>請輸入身分證字號並刷 NFC 晶片卡確認；若使用無 NFC 寫入功能之 iPhone，可委託現場志工或其他跑者手機代為感應回報。
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

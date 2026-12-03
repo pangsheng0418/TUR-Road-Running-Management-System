@@ -1074,19 +1074,19 @@
           </div>
 
           <div class="space-y-2 pt-2 border-t">
-            <label class="font-bold block">🎨 活動橫幅</label>
-            <div class="h-20 rounded-xl flex items-end p-3 text-white font-black text-sm shadow-inner" id="z1BannerPreview" style="${C.getBannerStyle(ev.bannerUrl)}">${C.escapeHtml(ev.nameZh)}</div>
+            <label class="font-bold block">🎨 活動橫幅（與報名表風格一致・防切頭構圖）</label>
+            <div class="h-28 sm:h-32 rounded-xl flex items-end p-3 text-white font-black text-sm shadow-inner" id="z1BannerPreview" style="${C.getBannerStyle(ev.bannerUrl)}">${C.escapeHtml(ev.nameZh)}</div>
             <details class="rounded-xl bg-slate-50 border p-2.5">
               <summary class="cursor-pointer font-bold text-slate-700 flex items-center justify-between">
-                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>更換橫幅</span></span>
+                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>更換橫幅（6 款實景主題 / 漸層 / 自訂上傳）</span></span>
                 <span class="text-[11px] text-sky-700">展開</span>
               </summary>
               <div class="mt-2.5 space-y-2">
-                <div class="text-[11px] font-bold text-amber-800">⚡ 動感插畫</div>
-                <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                <div class="text-[11px] font-bold text-amber-800">🖼️ 6 款實景主題橫幅（越野 / 公路 / 體育場 / 練跑 / 濱海 / 跨夜）</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   ${C.CURATED_BANNERS.filter((b) => b.isDynamic).map((b) => `
-                    <button type="button" data-pick-banner="${b.id}" class="h-12 rounded-lg border text-white font-bold text-[11px] flex items-end p-1.5 shadow-sm transition ${ev.bannerUrl === b.id ? 'ring-2 ring-amber-400 scale-[1.01]' : 'opacity-90 hover:opacity-100'}" style="${C.getBannerStyle(b.id)}">
-                      <span class="bg-black/45 px-1.5 py-0.5 rounded">${b.name}</span>
+                    <button type="button" data-pick-banner="${b.id}" class="h-20 rounded-lg border text-white font-bold text-[11px] flex items-end p-1.5 shadow-sm transition ${ev.bannerUrl === b.id ? 'ring-2 ring-amber-400 scale-[1.01]' : 'opacity-95 hover:opacity-100'}" style="${C.getBannerStyle(b.id)}">
+                      <span class="bg-black/50 px-1.5 py-0.5 rounded">${b.name}</span>
                     </button>`).join('')}
                 </div>
                 <div class="text-[11px] font-bold text-slate-600">🎨 經典漸層</div>

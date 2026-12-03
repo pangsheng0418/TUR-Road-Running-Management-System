@@ -784,17 +784,17 @@
 
     box.innerHTML = `
       <div class="max-w-4xl mx-auto space-y-3 sm:space-y-4 py-1 sm:py-2">
-        <!-- 方案 B：深藍科技 HUD 橫幅 ＋ 6 張實景主題照片微光輪播（極精簡低高度版） -->
-        <div id="portalHeroCarousel" class="hud-banner rounded-2xl px-4 py-2 sm:px-6 sm:py-2.5 text-white shadow-xl border border-sky-400/30 select-none">
-          <!-- 底層 6 張實景主題照片微光輪播 -->
+        <!-- 方案 B：深藍科技 HUD 橫幅 ＋ 6 張實景主題照片輪播（40% 透亮遮罩＋center 25% 防切頭構圖） -->
+        <div id="portalHeroCarousel" class="hud-banner rounded-2xl px-4 py-3.5 sm:px-6 sm:py-4 min-h-[156px] sm:min-h-[188px] flex flex-col justify-center text-white shadow-xl border border-sky-400/35 select-none">
+          <!-- 底層 6 張實景主題照片輪播 -->
           ${slides.map((sl, i) => `
             <div class="hero-slide ${i === heroBannerIdx ? 'active' : ''}" data-hero-slide="${i}">
-              <img src="${C.escapeHtml(sl.img)}" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover opacity-35" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
-              <div class="absolute inset-0 bg-gradient-to-r from-[#06172c]/95 via-[#0b2b4e]/75 to-[#061c34]/85"></div>
+              <img src="${C.escapeHtml(sl.img)}" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover" style="object-position:${C.escapeHtml(sl.pos || 'center 25%')};" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
+              <div class="absolute inset-0" style="background:linear-gradient(90deg,rgba(6,23,44,0.44) 0%,rgba(11,43,78,0.36) 52%,rgba(6,28,52,0.42) 100%);"></div>
             </div>`).join('')}
 
           <!-- 科技格線與 HUD 外框線 -->
-          <div class="hud-grid absolute inset-0 opacity-55 pointer-events-none"></div>
+          <div class="hud-grid absolute inset-0 opacity-30 pointer-events-none"></div>
           <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 900 140" preserveAspectRatio="none">
             <path d="M16 32 L16 10 L185 10 L205 18 L360 18" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
             <path d="M16 108 L16 130 L250 130 L270 122 L560 122" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
@@ -1598,7 +1598,7 @@
         regEnd: `${chain.regEnd} 23:59:59`,
         raceStart: raceStartNorm,
         maxQuota: Math.max(10, Number($('#hcMaxQuota').value || 500)),
-        bannerUrl: isLap ? 'dyn-track' : 'dyn-road',
+        bannerUrl: isLap ? 'photo-stadium' : 'photo-road',
         brochureText: '',
         formSchemaJson: JSON.stringify(newSchema),
         certConfigJson: JSON.stringify(C.defaultCertConfig())
@@ -1748,7 +1748,7 @@
             const regPeriodTxt = (winSt.regStart || winSt.regEnd) ? `${winSt.regStart || '-'} ~ ${winSt.regEnd || '-'}` : '依公告';
             return `
               <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col hover:shadow-md transition">
-                <div class="h-32 p-4 flex flex-col justify-between text-white" style="${C.getBannerStyle(ev.bannerUrl)}">
+                <div class="h-40 sm:h-44 p-4 flex flex-col justify-between text-white" style="${C.getBannerStyle(ev.bannerUrl)}">
                   <div class="flex justify-between items-start text-[11px]">
                     <div class="flex flex-wrap gap-1">
                       <span class="px-2 py-0.5 rounded-full bg-black/45 font-bold">${ev.raceType === 'lap_timed' ? '🔁 繞圈計時賽' : '🏃 距離賽'}</span>
@@ -3653,7 +3653,7 @@
     }
 
     target.raceStatus = 'dnf';
-    const dnfRemark = `[自助棄賽 DNF ${C.formatDateTime().slice(11)}${note ? '：' + note : ''}]`;
+    const dnfRemark = `[棄賽回報 DNF ${C.formatDateTime().slice(11)}${note ? '：' + note : ''}]`;
     target.remark = [target.remark, dnfRemark].filter(Boolean).join(' ');
     await C.TurDB.put('participants', target);
     await enqueueSync('updateParticipant', { participantId: target.participantId, raceStatus: 'dnf', remark: target.remark });
@@ -3662,7 +3662,7 @@
     if (box) {
       box.className = 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 space-y-1';
       box.innerHTML = `
-        <div class="font-black text-base text-rose-700">🛑 已完成賽道棄賽回報（DNF）</div>
+        <div class="font-black text-base text-rose-700">🛑 已完成棄賽回報（DNF）</div>
         <div class="text-xs">選手：<b>${C.escapeHtml(target.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(target.bibNumber || '-')}</b>）</div>
         <div class="text-xs">系統已即刻更新賽道管制狀態為 <b>DNF（棄賽）</b>，請安全返回會場或於最近補給站等候接駁。</div>`;
       box.classList.remove('hidden');
@@ -3721,6 +3721,19 @@
     });
   }
 
+  function updateTimingWarRoomCard() {
+    const btn = $('#btnTimingWarRoom');
+    const lbl = $('#timingWarRoomEventLabel');
+    const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
+    const ev = State.events.find((e) => e.eventId === evId) || null;
+    if (btn) btn.disabled = !ev;
+    if (lbl) {
+      lbl.textContent = ev
+        ? `直達「${ev.nameZh}」即時成績、排名與各站通過進度（免重選場次）`
+        : '請先於上方選擇一場已完成配號之進行中活動';
+    }
+  }
+
   function renderOperatorStation() {
     const isOp = State.currentUser?.role === 'operator';
     const gateway = $('#timingEntryGateway');
@@ -3751,6 +3764,7 @@
         hintEl.textContent = `僅顯示已完成最終配號確認之 ${chipEvs.length} 場活動（另有 ${unconfirmedCnt} 場尚在報名／核帳階段）`;
       }
       renderOpInlineStationGrid();
+      updateTimingWarRoomCard();
       return;
     }
 
@@ -4570,6 +4584,17 @@
       State.opEventId = $('#opInlineEventSelect').value || '';
       saveNavState();
       renderOpInlineStationGrid();
+      updateTimingWarRoomCard();
+    };
+    if ($('#btnTimingWarRoom')) $('#btnTimingWarRoom').onclick = () => {
+      const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
+      if (!evId) return toast('請先選擇一場進行中活動', 'warn');
+      if (global.TurScores?.openLiveForEvent) {
+        global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true });
+      } else {
+        State.scoreSubTab = 'live';
+        switchView('scores');
+      }
     };
     if ($('#opInlineLoginForm')) {
       $('#opInlineLoginForm').onsubmit = async (e) => {
@@ -5349,7 +5374,7 @@
         location: '', raceType,
         lapDistanceKm: lapDist, debounceSeconds: 15, status: 'open',
         regStart: `${chain.regStart} 00:00:00`, regEnd: `${chain.regEnd} 23:59:59`, raceStart: raceStartNorm, maxQuota: 500,
-        bannerUrl: isLap ? 'dyn-track' : 'dyn-road',
+        bannerUrl: isLap ? 'photo-stadium' : 'photo-road',
         brochureText: '',
         formSchemaJson: JSON.stringify(newSchema), certConfigJson: JSON.stringify(C.defaultCertConfig())
       };

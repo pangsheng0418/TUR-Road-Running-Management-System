@@ -232,9 +232,10 @@
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div class="space-y-1 flex-1 min-w-[240px]">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="text-xs font-bold text-amber-400">📊 即時成績</span>
+              <span class="text-xs font-bold text-amber-400">${S.fromTimingWarRoom ? '⚡ 賽道戰情室・即時成績' : '📊 即時成績'}</span>
               ${statusBadge}
               <span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px] font-bold">${ev.raceType === 'lap_timed' ? `🔁 繞圈計時賽` : '🏃 距離賽'}</span>
+              ${S.fromTimingWarRoom ? '<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs">← 返回晶片中心</button>' : ''}
               <button type="button" id="btnScLiveRefresh" class="ml-auto sm:ml-1 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1">🔄 即時更新</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
@@ -274,6 +275,12 @@
         <div id="scLiveSubBody" class="space-y-4"></div>
       </div>`;
 
+    if ($('#btnScBackTiming')) {
+      $('#btnScBackTiming').onclick = () => {
+        S.fromTimingWarRoom = false;
+        App.switchView('operator-station');
+      };
+    }
     $('#btnScLiveRefresh').onclick = async () => {
       const btn = $('#btnScLiveRefresh');
       if (btn) { btn.disabled = true; btn.textContent = '⏳ 更新中…'; }
@@ -329,7 +336,7 @@
                 <th class="p-2.5 text-right">有效報名</th>
                 <th class="p-2.5 text-right">已繳費</th>
                 <th class="p-2.5 text-right">已報到(率)</th>
-                <th class="p-2.5 text-right text-sky-300">賽道進行中</th>
+                <th class="p-2.5 text-right text-sky-300">進行中</th>
                 <th class="p-2.5 text-right text-emerald-400">已完賽</th>
                 <th class="p-2.5 text-right text-orange-300">DNF</th>
                 <th class="p-2.5 w-40">完賽進度</th>
@@ -416,7 +423,7 @@
 
     subBox.innerHTML = `
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center gap-1.5 text-xs">
-        <span class="font-bold text-amber-300 mr-1">參賽組別（強制分組）：</span>
+        <span class="font-bold text-amber-300 mr-1">參賽組別：</span>
         ${evCats.map((c) => `<button type="button" data-sc-st-cat="${c.catId}" class="px-3 py-1 rounded-lg font-bold ${S.liveCatFilter === c.catId ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">${C.escapeHtml(c.name)}</button>`).join('')}
       </div>
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
@@ -499,6 +506,14 @@
         if (S.liveStageFilter !== 'all' && r.stage !== S.liveStageFilter) return false;
         if (!q) return true;
         return `${r.participant.bibNumber} ${r.participant.name} ${r.participant.groupName} ${r.category.name}`.toUpperCase().includes(q);
+      }).sort((a, b) => {
+        // 預設依即時動態名次（涵蓋已完賽＋進行中）升冪排序；無名次或降組不計置於其後
+        const ra = (typeof a.liveCatRank === 'number' && a.liveCatRank > 0) ? a.liveCatRank : (a.isUnranked ? 900000 : 999999);
+        const rb = (typeof b.liveCatRank === 'number' && b.liveCatRank > 0) ? b.liveCatRank : (b.isUnranked ? 900000 : 999999);
+        if (ra !== rb) return ra - rb;
+        if (b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
+        if (a.elapsedSec !== null && b.elapsedSec !== null && a.elapsedSec !== b.elapsedSec) return a.elapsedSec - b.elapsedSec;
+        return String(a.participant.bibNumber || '').localeCompare(String(b.participant.bibNumber || ''));
       });
       const badgeCls = {
         finished: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
@@ -533,16 +548,24 @@
         }
         const isUnranked = Boolean(r.isUnranked || r.leaderboardRow?.isUnranked);
         const dg = r.downgrade || r.leaderboardRow?.downgrade || (C.getParticipantDowngrade ? C.getParticipantDowngrade(r.participant) : { isDowngraded: false });
+        const dynCatRank = (typeof r.liveCatRank === 'number' && r.liveCatRank > 0)
+          ? r.liveCatRank
+          : ((typeof r.catRank === 'number' && r.catRank > 0) ? r.catRank : null);
+        const dynOverallRank = (typeof r.liveOverallRank === 'number' && r.liveOverallRank > 0)
+          ? r.liveOverallRank
+          : ((typeof r.overallRank === 'number' && r.overallRank > 0) ? r.overallRank : null);
         const rankHtml = isUnranked
-          ? '<div class="inline-block px-2 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-purple-200 font-black text-[11px]">⬇️ 降組不計</div>'
-          : (r.catRank && r.catRank !== '-' && r.catRank !== '不計'
-            ? `<div class="font-black mono text-amber-400 text-sm">組#${r.catRank} <span class="text-slate-400 text-[10px]">(總#${r.overallRank || '-'})</span></div>`
-            : '<div class="text-slate-500 mono text-[11px]">-</div>');
+          ? '<span class="inline-block px-2 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-purple-200 font-black text-[11px]">⬇️ 降組不計</span>'
+          : (dynCatRank
+            ? `<div class="font-black mono ${r.stage === 'finished' ? 'text-amber-400' : 'text-sky-300'} text-sm">${r.stage === 'on_track' ? '即時' : ''}#${dynCatRank}</div>${dynOverallRank ? `<div class="text-[10px] mono text-slate-400">總#${dynOverallRank}</div>` : ''}`
+            : '<span class="text-slate-500 mono text-[11px]">-</span>');
         return `
           <tr class="hover:bg-slate-800/50 align-middle">
             <td class="p-2.5 whitespace-nowrap">
+              <span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${badgeCls[r.stage] || badgeCls.cancelled}">${C.escapeHtml(r.stageLabel)}</span>
+            </td>
+            <td class="p-2.5 whitespace-nowrap mono">
               ${rankHtml}
-              <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeCls[r.stage] || badgeCls.cancelled}">${r.stageLabel}</span>
             </td>
             <td class="p-2.5 whitespace-nowrap">
               <div class="inline-block px-2 py-0.5 rounded bg-slate-800 border border-amber-400/60 mono font-black text-amber-300 text-xs">${C.escapeHtml(r.participant.bibNumber || '未配號')}</div>
@@ -575,7 +598,7 @@
                 : (ev.status !== 'finished' ? '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px]">⏳ 結案後開放</span>' : '<span class="text-slate-600 text-[11px]">須完賽</span>')}
             </td>
           </tr>`;
-      }).join('') || '<tr><td colspan="7" class="p-8 text-center text-slate-500">無符合篩選條件之選手</td></tr>';
+      }).join('') || '<tr><td colspan="8" class="p-8 text-center text-slate-500">無符合篩選條件之選手</td></tr>';
 
       $$('[data-sc-go-cert]').forEach((b) => {
         b.onclick = () => {
@@ -589,9 +612,8 @@
 
     subBox.innerHTML = `
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3 text-xs">
-        <!-- 組別強制分流切換列（取消全組別混合排名） -->
         <div class="flex flex-wrap items-center gap-1.5">
-          <span class="font-bold text-amber-300 mr-1">參賽組別（強制分組）：</span>
+          <span class="font-bold text-amber-300 mr-1">參賽組別：</span>
           ${evCats.map((c) => `<button type="button" data-sc-cat="${c.catId}" class="px-3 py-1 rounded-lg font-bold ${S.liveCatFilter === c.catId ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">${C.escapeHtml(c.name)}</button>`).join('')}
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -600,7 +622,7 @@
             <select id="scRankStage" class="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-slate-200 font-bold">
               <option value="all" ${S.liveStageFilter === 'all' ? 'selected' : ''}>全部狀態</option>
               <option value="finished" ${S.liveStageFilter === 'finished' ? 'selected' : ''}>🏁 已完賽</option>
-              <option value="on_track" ${S.liveStageFilter === 'on_track' ? 'selected' : ''}>🏃 賽道進行中</option>
+              <option value="on_track" ${S.liveStageFilter === 'on_track' ? 'selected' : ''}>🏃 進行中</option>
               <option value="checked_in" ${S.liveStageFilter === 'checked_in' ? 'selected' : ''}>✅ 已報到</option>
               <option value="dnf" ${S.liveStageFilter === 'dnf' ? 'selected' : ''}>🛑 DNF</option>
             </select>
@@ -613,7 +635,8 @@
         <table class="w-full text-left">
           <thead class="bg-slate-800 text-slate-200">
             <tr>
-              <th class="p-2.5 whitespace-nowrap">名次 / 狀態</th>
+              <th class="p-2.5 whitespace-nowrap">狀態</th>
+              <th class="p-2.5 whitespace-nowrap">名次</th>
               <th class="p-2.5 whitespace-nowrap">號碼布</th>
               <th class="p-2.5 min-w-[140px] whitespace-nowrap">姓名 / 組別</th>
               <th class="p-2.5 min-w-[260px]">動態進度</th>
@@ -1348,5 +1371,18 @@
     }
   }
 
-  global.TurScores = { renderScoresView, openCertFromRecord };
+  function openLiveForEvent(App, eventId, subTab = 'ranking', opts = {}) {
+    const evId = String(eventId || '').trim();
+    if (evId) S.activeEventId = evId;
+    S.liveSub = ['groups', 'stations', 'ranking'].includes(subTab) ? subTab : 'ranking';
+    S.liveCatFilter = '';
+    S.liveStationFilter = 'all';
+    S.liveStageFilter = 'all';
+    S.liveSearch = '';
+    S.fromTimingWarRoom = Boolean(opts.fromTimingWarRoom);
+    App.State.scoreSubTab = 'live';
+    App.switchView('scores');
+  }
+
+  global.TurScores = { renderScoresView, openCertFromRecord, openLiveForEvent };
 })(window);

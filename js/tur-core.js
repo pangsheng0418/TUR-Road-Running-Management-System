@@ -859,50 +859,13 @@
   const RUNNER_SILHOUETTE = `<g fill="#ffffff" fill-opacity="0.22"><circle cx="675" cy="54" r="14"/><path d="M668 72 L646 112 L612 126 L618 138 L658 124 L672 102 L688 122 L666 164 L680 170 L708 120 L692 94 L718 82 L736 96 L744 84 L718 66 L690 74 Z"/></g>`;
 
   const CURATED_BANNERS = [
-    // 6 款全新動感路跑 / 越野跑 SVG 樣式
-    {
-      id: 'dyn-road',
-      name: '🏃 動感城市路跑',
-      isDynamic: true,
-      svg: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0f172a"/><stop offset="55%" stop-color="#1d4ed8"/><stop offset="100%" stop-color="#06b6d4"/></linearGradient></defs><rect width="800" height="220" fill="url(#g1)"/><path d="M0 175 L800 115 L800 220 L0 220 Z" fill="#090d1a" fill-opacity="0.45"/><path d="M0 190 L800 135" stroke="#fbbf24" stroke-width="5" stroke-dasharray="28 18"/><path d="M40 50 L360 50 M120 75 L460 75 M200 100 L540 100" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/><g fill="#0f172a" fill-opacity="0.32"><rect x="420" y="95" width="28" height="70"/><rect x="454" y="68" width="34" height="97"/><rect x="494" y="84" width="26" height="81"/><rect x="526" y="52" width="38" height="113"/></g>${RUNNER_SILHOUETTE}</svg>`)
-    },
-    {
-      id: 'dyn-trail',
-      name: '⛰️ 山林越野奔騰',
-      isDynamic: true,
-      svg: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#052e16"/><stop offset="55%" stop-color="#15803d"/><stop offset="100%" stop-color="#ca8a04"/></linearGradient></defs><rect width="800" height="220" fill="url(#g2)"/><circle cx="640" cy="48" r="36" fill="#fef08a" fill-opacity="0.28"/><path d="M0 220 L0 155 L140 82 L265 148 L430 58 L595 142 L725 88 L800 128 L800 220 Z" fill="#052e16" fill-opacity="0.58"/><path d="M0 220 L180 132 L340 175 L540 96 L800 185 L800 220 Z" fill="#022c22" fill-opacity="0.65"/><path d="M120 198 Q310 150 470 165 T760 115" fill="none" stroke="#a3e635" stroke-width="4" stroke-dasharray="14 10"/>${RUNNER_SILHOUETTE}</svg>`)
-    },
-    {
-      id: 'dyn-night',
-      name: '🔦 跨夜超馬頭燈',
-      isDynamic: true,
-      svg: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g3" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#020617"/><stop offset="60%" stop-color="#312e81"/><stop offset="100%" stop-color="#0e7490"/></linearGradient><linearGradient id="beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#fef08a" stop-opacity="0.55"/><stop offset="100%" stop-color="#fef08a" stop-opacity="0"/></linearGradient></defs><rect width="800" height="220" fill="url(#g3)"/><circle cx="110" cy="42" r="2" fill="#fff"/><circle cx="240" cy="28" r="2.5" fill="#fde047"/><circle cx="380" cy="52" r="2" fill="#fff"/><circle cx="510" cy="30" r="2" fill="#38bdf8"/><circle cx="710" cy="36" r="2.5" fill="#fff"/><path d="M0 220 L0 160 L210 118 L430 162 L630 105 L800 148 L800 220 Z" fill="#020617" fill-opacity="0.72"/><polygon points="660,55 340,12 340,108" fill="url(#beam)"/>${RUNNER_SILHOUETTE}</svg>`)
-    },
-    {
-      id: 'dyn-track',
-      name: '🏟️ 田徑繞圈極速',
-      isDynamic: true,
-      svg: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#450a0a"/><stop offset="55%" stop-color="#b91c1c"/><stop offset="100%" stop-color="#ea580c"/></linearGradient></defs><rect width="800" height="220" fill="url(#g4)"/><path d="M-40 240 Q360 30 840 160" fill="none" stroke="#ffffff" stroke-opacity="0.32" stroke-width="5"/><path d="M-40 212 Q360 2 840 132" fill="none" stroke="#ffffff" stroke-opacity="0.26" stroke-width="4"/><path d="M-40 184 Q360 -26 840 104" fill="none" stroke="#fde047" stroke-opacity="0.45" stroke-width="4" stroke-dasharray="22 14"/><path d="M-40 156 Q360 -54 840 76" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="3"/>${RUNNER_SILHOUETTE}</svg>`)
-    },
-    {
-      id: 'dyn-coast',
-      name: '🌊 濱海公路破風',
-      isDynamic: true,
-      svg: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g5" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0c4a6e"/><stop offset="55%" stop-color="#0284c7"/><stop offset="100%" stop-color="#14b8a6"/></linearGradient></defs><rect width="800" height="220" fill="url(#g5)"/><path d="M0 152 Q160 112 320 152 T640 152 T800 142 L800 220 L0 220 Z" fill="#082f49" fill-opacity="0.45"/><path d="M0 176 Q180 142 360 176 T720 176 L800 170 L800 220 L0 220 Z" fill="#0ea5e9" fill-opacity="0.35"/><path d="M50 64 Q240 34 450 62 T780 46" fill="none" stroke="#e0f2fe" stroke-opacity="0.38" stroke-width="3" stroke-linecap="round"/>${RUNNER_SILHOUETTE}</svg>`)
-    },
-    {
-      id: 'dyn-warrior',
-      name: '🔥 八百壯士百K烈焰',
-      isDynamic: true,
-      svg: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g6" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#18181b"/><stop offset="45%" stop-color="#7f1d1d"/><stop offset="100%" stop-color="#f59e0b"/></linearGradient></defs><rect width="800" height="220" fill="url(#g6)"/><path d="M0 220 Q220 95 440 165 T800 40 L800 220 Z" fill="#f97316" fill-opacity="0.22"/><path d="M0 190 L800 72" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="6"/><text x="520" y="158" font-family="Arial Black,sans-serif" font-size="96" font-weight="900" fill="#fef08a" fill-opacity="0.14">100K</text>${RUNNER_SILHOUETTE}</svg>`)
-    },
-    // 6 張實景主題照片橫幅（越野、路跑、體育場、練跑情境）
-    { id: 'photo-trail', name: '⛰️ 山林越野實景', isDynamic: true, isPhoto: true, img: 'assets/banner-trail.jpg' },
-    { id: 'photo-road', name: '🏃 城市路跑實景', isDynamic: true, isPhoto: true, img: 'assets/banner-road.jpg' },
-    { id: 'photo-stadium', name: '🏟️ 體育場賽道實景', isDynamic: true, isPhoto: true, img: 'assets/banner-stadium.jpg' },
-    { id: 'photo-training', name: '🌅 河濱晨間練跑', isDynamic: true, isPhoto: true, img: 'assets/banner-training.jpg' },
-    { id: 'photo-coast', name: '🌊 濱海公路破風實景', isDynamic: true, isPhoto: true, img: 'assets/banner-coast.jpg' },
-    { id: 'photo-night', name: '🔦 跨夜超馬頭燈實景', isDynamic: true, isPhoto: true, img: 'assets/banner-night.jpg' },
+    // 6 款統一實景主題橫幅（涵蓋越野、公路路跑、體育場繞圈、日常練跑、濱海破風、跨夜山徑；採 center 25% 防切頭構圖）
+    { id: 'photo-trail', name: '⛰️ 山林越野挑戰', isDynamic: true, isPhoto: true, img: 'assets/banner-trail.jpg', pos: 'center 25%' },
+    { id: 'photo-road', name: '🏃 國際公路路跑', isDynamic: true, isPhoto: true, img: 'assets/banner-road.jpg', pos: 'center 25%' },
+    { id: 'photo-stadium', name: '🏟️ 體育場繞圈賽', isDynamic: true, isPhoto: true, img: 'assets/banner-stadium.jpg', pos: 'center 22%' },
+    { id: 'photo-training', name: '🌅 河濱日常練跑', isDynamic: true, isPhoto: true, img: 'assets/banner-training.jpg', pos: 'center 25%' },
+    { id: 'photo-coast', name: '🌊 濱海公路破風', isDynamic: true, isPhoto: true, img: 'assets/banner-coast.jpg', pos: 'center 25%' },
+    { id: 'photo-night', name: '🔦 跨夜頭燈山徑', isDynamic: true, isPhoto: true, img: 'assets/banner-night.jpg', pos: 'center 25%' },
     // 經典漸層橫幅
     { id: 'banner-1', name: '晨曦超馬金藍', css: 'linear-gradient(135deg,#0f172a 0%,#1d4ed8 55%,#f59e0b 100%)' },
     { id: 'banner-2', name: '夜間繞圈極光', css: 'linear-gradient(135deg,#09090b 0%,#312e81 55%,#06b6d4 100%)' },
@@ -916,13 +879,23 @@
     { id: 'banner-10', name: '鋼鐵城市灰藍', css: 'linear-gradient(135deg,#1e293b 0%,#475569 55%,#38bdf8 100%)' }
   ];
 
+  // 舊版 SVG 橫幅代碼自動對應至統一 6 款實景橫幅，確保全站與報名表風格 100% 一致
+  const LEGACY_BANNER_ALIAS = {
+    'dyn-trail': 'photo-trail',
+    'dyn-road': 'photo-road',
+    'dyn-track': 'photo-stadium',
+    'dyn-warrior': 'photo-training',
+    'dyn-coast': 'photo-coast',
+    'dyn-night': 'photo-night'
+  };
+
   const HERO_BANNER_SLIDES = [
-    { id: 'hero-trail', tag: '⛰️ 越野挑戰', title: '山林越野・迎向晨曦雲海', subtitle: '穿梭稜線與林道，用雙腳丈量每一座山岳', img: 'assets/banner-trail.jpg', fallbackId: 'dyn-trail' },
-    { id: 'hero-road', tag: '🏃 城市路跑', title: '大道奔馳・突破個人極限', subtitle: '集結全台跑者，共享熱血起跑線與完賽榮耀', img: 'assets/banner-road.jpg', fallbackId: 'dyn-road' },
-    { id: 'hero-stadium', tag: '🏟️ 體育場賽道', title: '田徑繞圈・精準配速計時', subtitle: '12H / 24H 耐力繞圈，每一圈皆為毅力的證明', img: 'assets/banner-stadium.jpg', fallbackId: 'dyn-track' },
-    { id: 'hero-training', tag: '🌅 晨間練跑', title: '河濱團練・日積月累的堅持', subtitle: '從日常累積里程，一步步邁向八百壯士殿堂', img: 'assets/banner-training.jpg', fallbackId: 'dyn-road' },
-    { id: 'hero-coast', tag: '🌊 濱海路跑', title: '迎風破浪・奔馳蔚藍海岸', subtitle: '迎著太平洋海風與金黃日落，寫下最美超馬記憶', img: 'assets/banner-coast.jpg', fallbackId: 'dyn-coast' },
-    { id: 'hero-night', tag: '🔦 跨夜越野', title: '星光頭燈・征服黑夜山徑', subtitle: '夜色中彼此照亮前行，直達破曉終點線', img: 'assets/banner-night.jpg', fallbackId: 'dyn-night' }
+    { id: 'hero-trail', tag: '⛰️ 越野挑戰', title: '山林越野・迎向晨曦雲海', subtitle: '穿梭稜線與林道，用雙腳丈量每一座山岳', img: 'assets/banner-trail.jpg', pos: 'center 25%', fallbackId: 'photo-trail' },
+    { id: 'hero-road', tag: '🏃 國際公路路跑', title: '大道奔馳・突破個人極限', subtitle: '集結海內外跑者，共享熱血起跑線與完賽榮耀', img: 'assets/banner-road.jpg', pos: 'center 25%', fallbackId: 'photo-road' },
+    { id: 'hero-stadium', tag: '🏟️ 體育場繞圈', title: '田徑繞圈・精準配速計時', subtitle: '12H / 24H 耐力繞圈，每一圈皆為毅力的證明', img: 'assets/banner-stadium.jpg', pos: 'center 22%', fallbackId: 'photo-stadium' },
+    { id: 'hero-training', tag: '🌅 日常練跑', title: '河濱團練・日積月累的堅持', subtitle: '從日常累積里程，一步步邁向八百壯士殿堂', img: 'assets/banner-training.jpg', pos: 'center 25%', fallbackId: 'photo-training' },
+    { id: 'hero-coast', tag: '🌊 濱海公路', title: '迎風破浪・奔馳蔚藍海岸', subtitle: '迎著太平洋海風與金黃日落，寫下最美超馬記憶', img: 'assets/banner-coast.jpg', pos: 'center 25%', fallbackId: 'photo-coast' },
+    { id: 'hero-night', tag: '🔦 跨夜越野', title: '星光頭燈・征服黑夜山徑', subtitle: '夜色中彼此照亮前行，直達破曉終點線', img: 'assets/banner-night.jpg', pos: 'center 25%', fallbackId: 'photo-night' }
   ];
 
   const DEFAULT_BROCHURE_TEMPLATE = '';
@@ -1025,17 +998,20 @@
   }
 
   function getBannerStyle(bannerUrl) {
-    if (!bannerUrl) {
+    const raw = String(bannerUrl || '').trim();
+    const mappedId = LEGACY_BANNER_ALIAS[raw] || raw;
+    if (!mappedId) {
       const first = CURATED_BANNERS[0];
-      if (first.img) return `background-image:linear-gradient(180deg,rgba(15,23,42,0.35),rgba(15,23,42,0.68)),url('${first.img}');background-size:cover;background-position:center;`;
-      return first.svg ? `background-image:url('${first.svg}');background-size:cover;background-position:center;` : `background:${first.css};`;
+      const pos = first.pos || 'center 25%';
+      if (first.img) return `background-image:linear-gradient(180deg,rgba(15,23,42,0.22),rgba(15,23,42,0.56)),url('${first.img}');background-size:cover;background-position:${pos};`;
+      return `background:${first.css};`;
     }
-    if (String(bannerUrl).startsWith('data:') || /^https?:\/\//i.test(bannerUrl) || /^assets\//i.test(bannerUrl)) {
-      return `background-image:linear-gradient(180deg,rgba(15,23,42,0.3),rgba(15,23,42,0.65)),url('${String(bannerUrl).replace(/'/g, '%27')}');background-size:cover;background-position:center;`;
+    if (mappedId.startsWith('data:') || /^https?:\/\//i.test(mappedId) || /^assets\//i.test(mappedId)) {
+      return `background-image:linear-gradient(180deg,rgba(15,23,42,0.22),rgba(15,23,42,0.56)),url('${mappedId.replace(/'/g, '%27')}');background-size:cover;background-position:center 25%;`;
     }
-    const preset = CURATED_BANNERS.find((b) => b.id === bannerUrl) || CURATED_BANNERS[0];
-    if (preset.img) return `background-image:linear-gradient(180deg,rgba(15,23,42,0.35),rgba(15,23,42,0.68)),url('${preset.img}');background-size:cover;background-position:center;`;
-    if (preset.svg) return `background-image:url('${preset.svg}');background-size:cover;background-position:center;`;
+    const preset = CURATED_BANNERS.find((b) => b.id === mappedId) || CURATED_BANNERS[0];
+    const pos = preset.pos || 'center 25%';
+    if (preset.img) return `background-image:linear-gradient(180deg,rgba(15,23,42,0.22),rgba(15,23,42,0.56)),url('${preset.img}');background-size:cover;background-position:${pos};`;
     return `background:${preset.css};`;
   }
 
@@ -1965,12 +1941,12 @@
     const stageOrder = { finished: 0, on_track: 1, checked_in: 2, paid_not_checked: 3, unpaid: 4, dnf: 5, cancelled: 6 };
     const stageMeta = {
       finished: { label: '🏁 已完賽', short: '已完賽', tone: 'emerald' },
-      on_track: { label: '🏃 賽道進行中', short: '進行中', tone: 'sky' },
-      checked_in: { label: '✅ 已報到待出發', short: '已報到', tone: 'indigo' },
-      paid_not_checked: { label: '🏷️ 已繳費未報到', short: '未報到', tone: 'amber' },
-      unpaid: { label: '⏳ 已報名待繳費', short: '待繳費', tone: 'rose' },
-      dnf: { label: '🛑 中途棄賽 DNF', short: 'DNF', tone: 'orange' },
-      cancelled: { label: '✕ 已取消報名', short: '已取消', tone: 'slate' }
+      on_track: { label: '🏃 進行中', short: '進行中', tone: 'sky' },
+      checked_in: { label: '✅ 已報到', short: '已報到', tone: 'indigo' },
+      paid_not_checked: { label: '🏷️ 未報到', short: '未報到', tone: 'amber' },
+      unpaid: { label: '⏳ 待繳費', short: '待繳費', tone: 'rose' },
+      dnf: { label: '🛑 DNF', short: 'DNF', tone: 'orange' },
+      cancelled: { label: '✕ 已取消', short: '已取消', tone: 'slate' }
     };
 
     const stPassedCount = new Map(evStations.map((s) => [String(s.stationCode).toUpperCase(), 0]));
@@ -2103,7 +2079,32 @@
       if (ar !== br) return ar - br;
       if (b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
       if (a.elapsedSec !== null && b.elapsedSec !== null && a.elapsedSec !== b.elapsedSec) return a.elapsedSec - b.elapsedSec;
+      // 進行中選手同里程時，先通過最新檢查站者名次在前
+      if (a.lastStationTime && b.lastStationTime && a.lastStationTime !== b.lastStationTime) {
+        return String(a.lastStationTime).localeCompare(String(b.lastStationTime));
+      }
       return String(a.participant.bibNumber || a.participant.participantId).localeCompare(String(b.participant.bibNumber || b.participant.participantId));
+    });
+
+    // 計算即時動態名次（涵蓋已完賽與進行中選手，依即時動態進度升冪編號；降組不計名次維持獨立標註）
+    const liveCatRankMap = new Map();
+    let liveOverallSeq = 0;
+    runners.forEach((r) => {
+      const isActiveRanked = (r.stage === 'finished' || r.stage === 'on_track') && !r.isUnranked;
+      if (isActiveRanked) {
+        liveOverallSeq++;
+        r.liveOverallRank = (typeof r.overallRank === 'number' && r.overallRank > 0) ? r.overallRank : liveOverallSeq;
+        const cKey = r.participant.catId || '_';
+        const nextC = (liveCatRankMap.get(cKey) || 0) + 1;
+        liveCatRankMap.set(cKey, nextC);
+        r.liveCatRank = (typeof r.catRank === 'number' && r.catRank > 0) ? r.catRank : nextC;
+      } else if ((r.stage === 'finished' || r.stage === 'on_track') && r.isUnranked) {
+        r.liveOverallRank = '不計';
+        r.liveCatRank = '不計';
+      } else {
+        r.liveOverallRank = null;
+        r.liveCatRank = null;
+      }
     });
 
     const total = runners.length;
