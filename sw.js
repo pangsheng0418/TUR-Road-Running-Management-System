@@ -4,7 +4,7 @@
  * - 連網一律優先取最新程式，絕不卡舊快取；離線時自動回退本機快取
  * - 完全略過 GAS / 外部網域與非 GET 請求，確保同步與金流/報名不受干擾
  */
-const CACHE_NAME = 'tur-run-manager-v6.6-ui-warroom';
+const CACHE_NAME = 'tur-run-manager-v6.9-test-suite';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -30,12 +30,18 @@ const CORE_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
+  // 受控平滑更新：僅在收到前端 SKIP_WAITING 訊息時立即接管（首次安裝則自動啟用），避免填寫報名表到一半被強制刷新
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.addAll(CORE_ASSETS).catch(() => {}))
       .catch(() => {})
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event && event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {

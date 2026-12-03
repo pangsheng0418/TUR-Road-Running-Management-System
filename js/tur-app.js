@@ -103,9 +103,26 @@
     idxById: new Map(), idxByBib: new Map(), idxByUid: new Map(), idxByIdCard: new Map()
   };
 
+  const DEFAULT_PUBLIC_SITE_URL = 'https://running-beta-ten.vercel.app/';
+
   function getConfigVal(key, fallback = '') {
     const found = State.globalConfig.find((c) => c.configKey === key);
     return found && found.configValue !== '' ? found.configValue : fallback;
+  }
+
+  function getPublicSiteUrl() {
+    const saved = String(getConfigVal('siteUrl', '') || '').trim();
+    if (/^https?:\/\//i.test(saved) && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(saved)) {
+      return saved;
+    }
+    try {
+      const origin = String(global.location?.origin || '');
+      const pathname = String(global.location?.pathname || '/').replace(/index\.html$/i, '');
+      if (/^https?:\/\//i.test(origin) && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(origin)) {
+        return origin + (pathname.endsWith('/') ? pathname : pathname + '/');
+      }
+    } catch (_) {}
+    return DEFAULT_PUBLIC_SITE_URL;
   }
 
   function isActiveDuplicateIdCard(eventId, idCard, excludePid = '') {
@@ -321,8 +338,13 @@
       let lastError = '';
       try {
         // 1. 先執行建檔與結構寫入（registerRunner / saveEvent / saveCategory 等），確保列已存在於試算表
+        const mailActions = new Set(['registerRunner', 'updateParticipant', 'markBundlePaid', 'payuniConfirm']);
+        const pubSiteUrl = getPublicSiteUrl();
         for (const it of others) {
-          const res = await C.gasPost(State.gasUrl, { action: it.action, ...it.payload });
+          const body = mailActions.has(it.action)
+            ? { action: it.action, siteUrl: pubSiteUrl, ...it.payload }
+            : { action: it.action, ...it.payload };
+          const res = await C.gasPost(State.gasUrl, body);
           if (!res || !res.ok) {
             const errMsg = (res && res.error) || `同步 ${it.action} 失敗`;
             // 伺服器明確商業邏輯拒絕（非網路暫時失敗）時，避免毒丸卡死整條佇列
@@ -342,7 +364,7 @@
         }
         // 2. 再批次更新選手狀態 / 配號 / 晶片
         if (partUpd.length) {
-          const res = await C.gasPost(State.gasUrl, { action: 'batchUpdateParticipants', updates: partUpd, sendMail: true });
+          const res = await C.gasPost(State.gasUrl, { action: 'batchUpdateParticipants', updates: partUpd, sendMail: true, siteUrl: pubSiteUrl });
           if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
           const partIdSet = new Set(partQids);
           await C.TurDB.bulkRemove('syncQueue', partQids);
@@ -5520,12 +5542,261 @@
     }, 1000);
   }
 
+  /* --------------------------------------------------------------------------
+   * PWA 跨平台一鍵安裝引導（Android / 電腦 / iOS / LINE 防踩雷）與新版平滑更新
+   * -------------------------------------------------------------------------- */
+  function detectPwaEnv(uaRaw, standaloneRaw) {
+    const ua = String(uaRaw !== undefined ? uaRaw : (global.navigator?.userAgent || ''));
+    const isStandalone = standaloneRaw !== undefined
+      ? Boolean(standaloneRaw)
+      : Boolean(
+          (global.matchMedia && global.matchMedia('(display-mode: standalone)').matches) ||
+          global.navigator?.standalone === true
+        );
+    const isInAppBrowser = /\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua);
+    const isIOS = /iPhone|iPad|iPod/i.test(ua) || (ua.includes('Macintosh') && typeof document !== 'undefined' && 'ontouchend' in document);
+    const isAndroid = /Android/i.test(ua);
+    const isMobile = isIOS || isAndroid || /Mobile/i.test(ua);
+    const isDesktop = !isMobile;
+    return { isStandalone, isInAppBrowser, isIOS, isAndroid, isMobile, isDesktop };
+  }
+
+  let pwaDeferredPrompt = null;
+  let pwaSwReg = null;
+  let pwaReloading = false;
+
+  function initPwaInstallAndUpdate() {
+    const env = detectPwaEnv();
+    const topBtn = $('#btnPwaInstallTop');
+    const banner = $('#pwaInstallBanner');
+    const bannerTitle = $('#pwaBannerTitle');
+    const bannerDesc = $('#pwaBannerDesc');
+    const installNowBtn = $('#btnPwaInstallNow');
+    const dismissBtn = $('#btnPwaDismissBanner');
+    const inAppBanner = $('#inAppBrowserBanner');
+    const updateBanner = $('#pwaUpdateBanner');
+    const guideModal = $('#pwaGuideModal');
+    const guideTitle = $('#pwaGuideTitle');
+    const guideBody = $('#pwaGuideBody');
+
+    const DISMISS_KEY = 'TUR_PWA_DISMISS_AT';
+    const DISMISS_MS = 7 * 24 * 60 * 60 * 1000; // 7 天內不再自動彈出底部橫幅
+    const isRecentlyDismissed = () => {
+      try {
+        const ts = Number(localStorage.getItem(DISMISS_KEY) || 0);
+        return ts > 0 && (Date.now() - ts) < DISMISS_MS;
+      } catch (_) { return false; }
+    };
+    const markDismissed = () => {
+      try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch (_) {}
+      if (banner) banner.classList.add('hidden');
+    };
+
+    const openInstallGuideModal = () => {
+      if (!guideModal || !guideBody) return;
+      if (env.isIOS) {
+        if (guideTitle) guideTitle.textContent = '🍎 iPhone / iPad 加入主畫面教學';
+        guideBody.innerHTML = `
+          <div class="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-950 font-bold">
+            請使用 <b>Safari 瀏覽器</b> 依照以下 3 步驟，立即在桌面建立「跑管家」圖示：
+          </div>
+          <ol class="space-y-2.5 text-sm">
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">1</span><div>點擊畫面最下方工具列的 <b>「分享」圖示 ⬆️</b>（正方形加向上箭頭）</div></li>
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">2</span><div>向下滑動選單，點擊 <b>「加入主畫面 ➕」</b></div></li>
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">3</span><div>點擊右上角 <b>「新增」</b>，桌面即出現跑管家 App 圖示！</div></li>
+          </ol>`;
+      } else if (env.isDesktop) {
+        if (guideTitle) guideTitle.textContent = '💻 電腦版「跑管家」桌面安裝教學';
+        guideBody.innerHTML = `
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold">
+            請使用 <b>Chrome</b> 或 <b>Microsoft Edge</b> 瀏覽器，一鍵安裝成獨立桌面視窗：
+          </div>
+          <ol class="space-y-2.5 text-sm">
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">1</span><div>點擊網址列最右側的 <b>「安裝跑管家」圖示 ⊕</b>（電腦與向下箭頭圖示）</div></li>
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">2</span><div>或在右上角「<b>⋮ 選單</b>」→ 選擇「<b>投放、儲存及分享 → 安裝跑管家</b>」</div></li>
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">3</span><div>按 <b>「安裝」</b>，立即於桌面與開始功能表建立跑管家捷徑！</div></li>
+          </ol>`;
+      } else {
+        if (guideTitle) guideTitle.textContent = '📱 Android 建立「跑管家」主畫面捷徑';
+        guideBody.innerHTML = `
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold">
+            請使用 <b>Android Chrome</b> 開啟（同時支援 NFC 寫卡與感應）：
+          </div>
+          <ol class="space-y-2.5 text-sm">
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">1</span><div>點擊 Chrome 右上角「<b>⋮ 選單</b>」</div></li>
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">2</span><div>點擊 <b>「安裝應用程式」</b> 或 <b>「加到主畫面」</b></div></li>
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">3</span><div>確認安裝後，手機桌面即建立跑管家 App 圖示！</div></li>
+          </ol>`;
+      }
+      guideModal.classList.remove('hidden');
+    };
+
+    const triggerInstallAction = async () => {
+      if (pwaDeferredPrompt) {
+        try {
+          pwaDeferredPrompt.prompt();
+          const choice = await pwaDeferredPrompt.userChoice;
+          pwaDeferredPrompt = null;
+          if (choice && choice.outcome === 'accepted') {
+            if (banner) banner.classList.add('hidden');
+            if (topBtn) topBtn.classList.add('hidden');
+            toast('🎉 正在建立「跑管家」桌面圖示捷徑！', 'success');
+          }
+          return;
+        } catch (_) {}
+      }
+      openInstallGuideModal();
+    };
+
+    const showInstallBannerIfAllowed = () => {
+      if (env.isStandalone || env.isInAppBrowser || isRecentlyDismissed()) return;
+      if (updateBanner && !updateBanner.classList.contains('hidden')) return;
+      if (banner) banner.classList.remove('hidden');
+    };
+
+    // 1. LINE / FB 內建瀏覽器防踩雷提示
+    if (env.isInAppBrowser && inAppBanner) {
+      inAppBanner.classList.remove('hidden');
+      if ($('#btnCopySiteUrlInApp')) {
+        $('#btnCopySiteUrlInApp').onclick = async () => {
+          const url = getPublicSiteUrl();
+          try {
+            await navigator.clipboard.writeText(url);
+            toast('📋 已複製網址！請貼到 Chrome 或 Safari 開啟', 'success');
+          } catch (_) {
+            prompt('請複製以下網址，改用 Chrome / Safari 開啟：', url);
+          }
+        };
+      }
+      if ($('#btnCloseInAppBanner')) {
+        $('#btnCloseInAppBanner').onclick = () => inAppBanner.classList.add('hidden');
+      }
+    }
+
+    // 2. 未安裝成獨立 App 時，依裝置顯示頂部與底部安裝引導
+    if (!env.isStandalone && !env.isInAppBrowser) {
+      if (topBtn) {
+        topBtn.textContent = env.isDesktop ? '💻 安裝桌面版' : (env.isIOS ? '📲 加入主畫面' : '📲 安裝 App');
+        topBtn.classList.remove('hidden');
+        topBtn.onclick = triggerInstallAction;
+      }
+      if (bannerTitle && bannerDesc && installNowBtn) {
+        if (env.isDesktop) {
+          bannerTitle.textContent = '💻 安裝「跑管家」電腦桌面版';
+          bannerDesc.textContent = '建立桌面圖示・獨立視窗秒開報名、對帳與賽道戰情室';
+          installNowBtn.textContent = '💻 立即安裝';
+        } else if (env.isIOS) {
+          bannerTitle.textContent = '🍎 將「跑管家」加入 iPhone 主畫面';
+          bannerDesc.textContent = '免輸入網址・建立主畫面圖示一鍵查看成績與戰情室';
+          installNowBtn.textContent = '📖 安裝教學';
+        } else {
+          bannerTitle.textContent = '📲 安裝「跑管家」到手機桌面';
+          bannerDesc.textContent = '建立桌面圖示・一鍵開啟報名、戰情室與 NFC 自助報到';
+          installNowBtn.textContent = '📲 一鍵安裝';
+        }
+        installNowBtn.onclick = triggerInstallAction;
+      }
+      if (dismissBtn) dismissBtn.onclick = markDismissed;
+
+      // 捕捉 Android / Windows / Mac Chrome & Edge 原生一鍵安裝事件
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        pwaDeferredPrompt = e;
+        if (installNowBtn) installNowBtn.textContent = env.isDesktop ? '💻 一鍵安裝' : '📲 一鍵安裝';
+        showInstallBannerIfAllowed();
+      });
+      window.addEventListener('appinstalled', () => {
+        pwaDeferredPrompt = null;
+        if (banner) banner.classList.add('hidden');
+        if (topBtn) topBtn.classList.add('hidden');
+        if (guideModal) guideModal.classList.add('hidden');
+        toast('🎉 已成功安裝「跑管家」桌面圖示捷徑！', 'success');
+      });
+
+      // iOS Safari 與一般未觸發原生事件的瀏覽器，延遲 1.8 秒柔和浮出引導卡片
+      setTimeout(() => { showInstallBannerIfAllowed(); }, 1800);
+    }
+
+    if ($('#btnClosePwaGuide')) $('#btnClosePwaGuide').onclick = () => guideModal?.classList.add('hidden');
+    if ($('#btnClosePwaGuideFooter')) $('#btnClosePwaGuideFooter').onclick = () => guideModal?.classList.add('hidden');
+
+    // 3. Service Worker 註冊（updateViaCache: 'none'）＋ 新版主動偵測平滑更新條
+    const showUpdateBanner = (reg) => {
+      if (!updateBanner) return;
+      if (banner) banner.classList.add('hidden'); // 更新提示優先，避免底部重疊
+      updateBanner.classList.remove('hidden');
+      if ($('#btnPwaApplyUpdate')) {
+        $('#btnPwaApplyUpdate').onclick = () => {
+          const waiting = reg?.waiting || pwaSwReg?.waiting;
+          if (waiting) {
+            waiting.postMessage({ type: 'SKIP_WAITING' });
+          } else {
+            location.reload();
+          }
+        };
+      }
+      if ($('#btnPwaDismissUpdate')) {
+        $('#btnPwaDismissUpdate').onclick = () => updateBanner.classList.add('hidden');
+      }
+    };
+
+    if ($('#btnPwaCheckUpdateManual')) {
+      $('#btnPwaCheckUpdateManual').onclick = async () => {
+        if (!pwaSwReg) return toast('目前已是最新網頁版本', 'info');
+        try {
+          await pwaSwReg.update();
+          if (pwaSwReg.waiting) {
+            guideModal?.classList.add('hidden');
+            showUpdateBanner(pwaSwReg);
+          } else {
+            toast('✅ 目前已是最新版本！', 'success');
+          }
+        } catch (_) {
+          toast('檢查更新失敗，請確認網路連線', 'warn');
+        }
+      };
+    }
+
+    if ('serviceWorker' in navigator && /^https?:/i.test(location.protocol)) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (pwaReloading) return;
+        pwaReloading = true;
+        location.reload();
+      });
+
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+        pwaSwReg = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          showUpdateBanner(reg);
+        }
+        reg.addEventListener('updatefound', () => {
+          const installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              showUpdateBanner(reg);
+            }
+          });
+        });
+        // 切回分頁或每 30 分鐘自動背景偵測新版本
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible' && navigator.onLine) {
+            reg.update().catch(() => {});
+          }
+        });
+        setInterval(() => {
+          if (navigator.onLine) reg.update().catch(() => {});
+        }, 30 * 60 * 1000);
+      }).catch(() => {});
+    }
+  }
+
   const AppBridge = {
     State, toast, enqueueSync, syncPushNow, syncPullFromGas, syncBidirectional,
     syncPullOnlyFromCloud, syncForcePushAllToCloud, setSyncMode, buildConfigJsContent,
     updateNetworkBadge, autoAssignBibsForEvent, reassignAllBibsForEvent, confirmFinalBibsForEvent, unlockBibConfirmation,
     rebuildIndices, renderAll, switchView, openLoginModal, saveNavState, isActiveDuplicateIdCard,
-    handleOperatorSense, runChipWrite
+    handleOperatorSense, runChipWrite, getPublicSiteUrl, detectPwaEnv
   };
 
   /* --------------------------------------------------------------------------
@@ -5671,9 +5942,7 @@
       if (tabBtn) tabBtn.click();
     }
 
-    if ('serviceWorker' in navigator && /^https?:/i.test(location.protocol)) {
-      navigator.serviceWorker.register('./sw.js?v=6.3-clean').catch(() => {});
-    }
+    initPwaInstallAndUpdate();
 
     // 僅在 🌐 雲端連線模式且連網已綁定 GAS 時，背景自動同步雲端最新資料（單機離線模式絕不自動請求）
     if (isCloudSyncEnabled()) {

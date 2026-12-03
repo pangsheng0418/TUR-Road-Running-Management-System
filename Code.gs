@@ -491,6 +491,7 @@ function setupSheets() {
       ['payuniHashKey', '', 'PAYUNi AES-256-GCM HashKey (32碼)', now],
       ['payuniHashIV', '', 'PAYUNi AES-256-GCM HashIV (16碼)', now],
       ['autoSendEmail', '1', '報名與入帳確認自動寄信開關 (1=開/0=關)', now],
+      ['siteUrl', DEFAULT_PUBLIC_SITE_URL, '系統公開網頁網址（自動附於跑者報名與入帳通知信）', now],
       ['platformInitialized', '1', '平台已完成初始化設定', now]
     ];
     cfgSheet.getRange(2, 1, defaultCfg.length, defaultCfg[0].length).setValues(defaultCfg);
@@ -571,7 +572,12 @@ function isTestSuiteRow(sheetName, headers, row) {
   if (sheetName === 'Events') return /^TEST-/i.test(get('eventId'));
   if (sheetName === 'Categories') return /^TEST-/i.test(get('catId')) || /^TEST-/i.test(get('eventId'));
   if (sheetName === 'Stations') return /^TEST-/i.test(get('stationId')) || /^TEST-/i.test(get('eventId'));
-  if (sheetName === 'Participants') return /^TEST-/i.test(get('participantId')) || /^TEST-/i.test(get('eventId')) || /^TURM-TEST-/i.test(get('merTradeNo'));
+  if (sheetName === 'Participants') {
+    return /^TEST-/i.test(get('participantId')) ||
+      /^TEST-/i.test(get('eventId')) ||
+      /^(TURM-TEST-|BND-TEST-)/i.test(get('merTradeNo')) ||
+      /^GRP-TEST-/i.test(get('groupCode'));
+  }
   if (sheetName === 'TimingLogs') return /^TEST-/i.test(get('logId')) || /^TEST-/i.test(get('eventId'));
   if (sheetName === 'HistoryResults') return /^TEST-/i.test(get('historyId'));
   if (sheetName === 'Users') return /^test_/i.test(get('username')) || /^TEST-/i.test(get('allowedEventId'));
@@ -1144,21 +1150,272 @@ function getNextBibForCategory(allParts, cat) {
   return bib;
 }
 
-function sendTurMailSafe(toEmail, subject, bodyText) {
+const DEFAULT_PUBLIC_SITE_URL = 'https://running-beta-ten.vercel.app/';
+
+function escapeHtmlServer(str) {
+  return String(str === undefined || str === null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isValidPublicSiteUrl(url) {
+  const s = String(url || '').trim();
+  if (!/^https?:\/\//i.test(s)) return false;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(s)) return false;
+  return true;
+}
+
+function resolvePublicSiteUrl(payload, cfg) {
+  const cfgUrl = String((cfg && cfg.siteUrl) || '').trim();
+  if (isValidPublicSiteUrl(cfgUrl)) return cfgUrl;
+  const reqUrl = String((payload && payload.siteUrl) || '').trim();
+  if (isValidPublicSiteUrl(reqUrl)) {
+    try {
+      handleUpsertRow('GlobalConfig', 'configKey', {
+        configKey: 'siteUrl',
+        configValue: reqUrl,
+        description: '系統公開網頁網址（自動附於跑者報名與入帳通知信）',
+        updatedAt: formatNow()
+      });
+    } catch (_) {}
+    return reqUrl;
+  }
+  return DEFAULT_PUBLIC_SITE_URL;
+}
+
+function sendTurMailSafe(toEmail, subject, bodyText, htmlBody) {
   try {
     const cfg = readGlobalConfigMap();
     if (String(cfg.autoSendEmail || '1') !== '1') return false;
     const to = String(toEmail || '').trim();
     if (!to || to.indexOf('@') < 0) return false;
-    MailApp.sendEmail({
+    const mailOpts = {
       to: to,
       subject: subject,
       body: bodyText
-    });
+    };
+    if (htmlBody) mailOpts.htmlBody = htmlBody;
+    MailApp.sendEmail(mailOpts);
     return true;
   } catch (_) {
     return false;
   }
+}
+
+/**
+ * 統一產生報名成功／匯款入帳確認信（純文字＋手機友善 HTML 雙版本）
+ * 自動辨識：個人報名 ／ 團體報名 ／ 聯合報名（多場統報）
+ */
+function buildTurRunnerEmail(opts) {
+  const kind = opts.kind === 'paid' ? 'paid' : 'register';
+  const runners = Array.isArray(opts.runners) ? opts.runners.filter(Boolean) : [];
+  if (!runners.length) return null;
+  const first = runners[0];
+  const evMap = opts.evMap || {};
+  const catMap = opts.catMap || {};
+  const cfg = opts.cfg || {};
+  const siteUrl = isValidPublicSiteUrl(opts.siteUrl) ? String(opts.siteUrl).trim() : DEFAULT_PUBLIC_SITE_URL;
+  const paidAt = String(opts.paidAt || first.paidAt || formatNow()).trim();
+
+  const uniqEvIds = [];
+  runners.forEach(function (r) {
+    const eid = String(r.eventId || '').trim();
+    if (eid && uniqEvIds.indexOf(eid) < 0) uniqEvIds.push(eid);
+  });
+  const isBundle = uniqEvIds.length >= 2 || runners.some(function (r) { return /^BND-/i.test(String(r.merTradeNo || '').trim()); });
+  const isGroup = !isBundle && Boolean(String(first.groupCode || '').trim());
+  const regModeLabel = isBundle ? '聯合報名（多場統報）' : (isGroup ? '團體報名' : '個人報名');
+
+  const firstEv = evMap[first.eventId] || {};
+  const firstEvName = firstEv.nameZh || first.eventId || 'TUR 超馬賽事';
+  const evTitleSummary = isBundle
+    ? (firstEvName + ' 等 ' + uniqEvIds.length + ' 場賽事')
+    : firstEvName;
+
+  const totalAmt = runners.reduce(function (sum, x) { return sum + Number(x.totalAmount || 0); }, 0);
+  const isPaid = kind === 'paid' || String(first.payStatus || '').toUpperCase() === 'PAID';
+  const evSchema = parseJsonSafeServer(firstEv.formSchemaJson, {});
+  const evBank = evSchema && evSchema.bankInfo ? evSchema.bankInfo : {};
+  const bankCode = evBank.bankCode || cfg.bankCode || '';
+  const bankName = evBank.bankName || cfg.bankName || '';
+  const bankAccount = evBank.bankAccount || cfg.bankAccount || '';
+  const bankAccountName = evBank.bankAccountName || cfg.bankAccountName || '';
+
+  const subject = isPaid
+    ? ('【TUR 跑管家】匯款入帳確認通知（' + regModeLabel + '）- ' + evTitleSummary)
+    : ('【TUR 跑管家】報名成功通知（' + regModeLabel + '）- ' + evTitleSummary);
+
+  const detailTextLines = [];
+  const detailHtmlRows = [];
+  runners.forEach(function (r, idx) {
+    const ev = evMap[r.eventId] || {};
+    const cat = catMap[r.catId] || {};
+    const evName = ev.nameZh || r.eventId || '-';
+    const evDate = ev.raceStart ? String(ev.raceStart).slice(0, 10) : '';
+    const catName = cat.name || r.catId || '-';
+    const roleTag = isGroup ? (String(r.groupRole || '').toLowerCase() === 'leader' || idx === 0 ? '[團長] ' : '[組員] ') : '';
+    const bibText = r.bibNumber ? String(r.bibNumber) : (isPaid ? '待主辦統一配號公告' : '入帳後配號');
+    const amt = Number(r.totalAmount || 0);
+    const pid = String(r.participantId || '-');
+
+    if (isBundle) {
+      detailTextLines.push(
+        '  ' + (idx + 1) + '. ' + evName + (evDate ? ('（' + evDate + '）') : '') +
+        ' ｜ 組別：' + catName + ' ｜ 序號：' + pid +
+        (isPaid ? (' ｜ 號碼布：' + bibText) : '') +
+        ' ｜ NT$ ' + amt
+      );
+    } else if (isGroup) {
+      detailTextLines.push(
+        '  ' + (idx + 1) + '. ' + roleTag + (r.name || '-') +
+        ' ｜ 組別：' + catName + ' ｜ 序號：' + pid +
+        (isPaid ? (' ｜ 號碼布：' + bibText) : '') +
+        ' ｜ NT$ ' + amt
+      );
+    } else {
+      detailTextLines.push(
+        '  1. 活動名稱：' + evName + (evDate ? ('（比賽日期：' + evDate + '）') : '') +
+        '\n     參賽組別：' + catName + ' ｜ 選手：' + (r.name || '-') +
+        ' ｜ 報名序號：' + pid +
+        (isPaid ? (' ｜ 號碼布：' + bibText) : '') +
+        ' ｜ 金額：NT$ ' + amt
+      );
+    }
+
+    detailHtmlRows.push(
+      '<tr>' +
+      '<td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;">' + escapeHtmlServer(evName) + (evDate ? '<div style="font-size:11px;color:#64748b;">' + escapeHtmlServer(evDate) + '</div>' : '') + '</td>' +
+      '<td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;"><b>' + escapeHtmlServer(roleTag + (r.name || '-')) + '</b><div style="font-size:11px;color:#475569;">' + escapeHtmlServer(catName) + '</div></td>' +
+      '<td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;font-family:monospace;">' + escapeHtmlServer(pid) + (isPaid ? '<div style="color:#047857;font-weight:bold;">號碼布：' + escapeHtmlServer(bibText) + '</div>' : '') + '</td>' +
+      '<td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;text-align:right;font-family:monospace;white-space:nowrap;">NT$ ' + amt + '</td>' +
+      '</tr>'
+    );
+  });
+
+  const orderLines = [
+    '• 報名方式：' + regModeLabel,
+    isGroup ? ('• 團報代碼：' + first.groupCode + '（共 ' + runners.length + ' 人｜團長：' + (first.name || '-') + '）') : '',
+    first.merTradeNo ? ('• 訂單 / 合併單號：' + first.merTradeNo + (isBundle ? ('（共 ' + uniqEvIds.length + ' 場）') : '')) : '',
+    '• 繳費狀態：' + (isPaid ? '✅ 已確認入帳（PAID）' : '⏳ 待繳費 / 待對帳'),
+    isPaid ? ('• 入帳確認時間：' + paidAt) : '',
+    '• ' + (isPaid ? '實收總額' : '應繳總額') + '：NT$ ' + totalAmt,
+    first.remittanceLast5 ? ('• 已填寫匯款末五碼：' + first.remittanceLast5) : '',
+    (!isPaid && bankAccount) ? ('• 指定匯款帳號：' + bankCode + ' ' + bankName + ' ' + bankAccount + (bankAccountName ? ('（戶名：' + bankAccountName + '）') : '')) : ''
+  ].filter(Boolean);
+
+  const introLine = isPaid
+    ? '恭喜您！您的報名款項已確認入帳（PAID），參賽資格正式成立！以下為您的入帳明細、號碼布資訊與當日作業懶人包。'
+    : '感謝您報名 TUR 台灣超馬協會賽事！以下為您的報名明細與賽事當日作業指南，請妥善保存本信件。';
+
+  const section1Title = isPaid ? '✅ 一、入帳確認與報名明細' : '📋 一、本次報名情形與訂單明細';
+  const modifyText = isPaid
+    ? '若需修改聯絡電話、Email、飲食習慣（葷／素）或緊急聯絡人，請至上方網站「活動報名 → 查詢與修改」，輸入身分證字號與報名序號即可線上辦理（活動結案前皆可微調個人聯絡與飲食資料）。'
+    : '若需補充匯款末五碼，或修改聯絡電話、Email、飲食習慣（葷／素）、緊急聯絡人等資料：\n' +
+      '1. 開啟上方網站 → 點選「活動報名」→「查詢與修改」。\n' +
+      '2. 輸入「身分證字號」與「報名序號」（團報可由團長輸入團長身分證修改全團資料）。\n' +
+      '3. 未入帳前可調整組別與補填匯款末五碼；已入帳後仍可於活動結案前修改聯絡與飲食資料。';
+
+  const textBody = [
+    (first.name || '跑者') + ' 您好：',
+    '',
+    introLine,
+    '',
+    '========================================',
+    section1Title,
+    '========================================',
+    orderLines.join('\n'),
+    '',
+    '【報名明細】',
+    detailTextLines.join('\n'),
+    '',
+    '========================================',
+    '🌐 二、TUR 跑管家官方網站（查詢／修改／報到／即時成績）',
+    '========================================',
+    '👉 官方網頁網址：' + siteUrl,
+    '',
+    '========================================',
+    '✏️ 三、報名資料查詢與修改方式',
+    '========================================',
+    modifyText,
+    '',
+    '========================================',
+    '📡 四、賽前／當日自助報到、晶片作業與賽道戰情查詢指南',
+    '========================================',
+    '為縮短現場排隊時間，本賽事全面支援手機自助服務：',
+    '',
+    '1. 【✍️ 自助寫卡與報到】（適用具備 NFC 功能之 Android 手機，請用 Chrome 開啟）',
+    '   • 開啟上方網站 → 點選「晶片計時」→ 選擇本場次 →「選手自助作業 → ✍️ 自助寫卡/報到」。',
+    '   • 輸入「姓名」與「身分證字號」，開啟手機 NFC 後將空白晶片卡貼近手機背面，即可完成寫卡並自動報到。',
+    '   • 若使用 iPhone 或無 NFC 手機，請於報到時間至現場發卡櫃檯由工作人員協助寫卡報到。',
+    '',
+    '2. 【🔍 自助查詢晶片】',
+    '   • 於同一畫面點選「🔍 自助查詢晶片」貼卡，即可立即核對卡片內寫入的姓名、組別與報到狀態。',
+    '',
+    '3. 【⚡ 賽道戰情室（即時成績、名次與各站通過進度）】',
+    '   • 開啟上方網站 → 點選「晶片計時」選擇場次後，直接點擊醒目的「⚡ 賽道戰情室」按鈕（或由首頁進入「成績查詢 → 即時成績」）。',
+    '   • 跑者與親友皆可即時查看分組動態名次、各檢查站通過時間與完賽成績，完賽並於活動結案後可於網站直接下載官方／客製化完賽證書。',
+    '',
+    '4. 【🛑 賽道棄賽回報（DNF）】',
+    '   • 比賽途中若因身體不適須提前退賽，請至「晶片計時 → 🛑 棄賽回報」輸入身分證並感應晶片（或請現場志工／跑友代辦回報），以利大會即時掌握您的安全並協助接駁。',
+    '',
+    isPaid ? '期待在起跑線與您相見，預祝挑戰成功、平安完賽！' : '祝您備賽順利、平安完賽！',
+    'TUR 台灣超馬協會｜跑管家賽事團隊 敬上'
+  ].join('\n');
+
+  const bannerBg = isPaid ? '#065f46' : '#0f172a';
+  const htmlBody =
+    '<div style="font-family:\'Noto Sans TC\',\'Microsoft JhengHei\',Arial,sans-serif;max-width:680px;margin:0 auto;color:#0f172a;background:#f8fafc;padding:16px;">' +
+    '<div style="background:' + bannerBg + ';color:#ffffff;padding:20px 24px;border-radius:14px 14px 0 0;">' +
+      '<div style="font-size:12px;color:#fbbf24;font-weight:bold;letter-spacing:1px;">TUR 跑管家｜台灣超馬協會賽事通知</div>' +
+      '<h2 style="margin:6px 0 0;font-size:20px;line-height:1.35;">' + escapeHtmlServer(isPaid ? '✅ 匯款入帳確認通知' : '📋 報名成功通知') + '（' + escapeHtmlServer(regModeLabel) + '）</h2>' +
+    '</div>' +
+    '<div style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 14px 14px;padding:22px 24px;line-height:1.7;font-size:14px;">' +
+      '<p style="margin:0 0 10px;"><b>' + escapeHtmlServer(first.name || '跑者') + '</b> 您好：</p>' +
+      '<p style="margin:0 0 16px;color:#334155;">' + escapeHtmlServer(introLine) + '</p>' +
+
+      '<div style="background:#f1f5f9;border-radius:10px;padding:14px 16px;margin-bottom:16px;">' +
+        '<div style="font-weight:bold;color:#0f172a;margin-bottom:8px;">' + escapeHtmlServer(section1Title) + '</div>' +
+        '<div style="font-size:13px;color:#1e293b;white-space:pre-line;">' + escapeHtmlServer(orderLines.join('\n')) + '</div>' +
+      '</div>' +
+
+      '<table style="width:100%;border-collapse:collapse;margin-bottom:18px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">' +
+        '<thead><tr style="background:#1e293b;color:#ffffff;font-size:12px;text-align:left;">' +
+          '<th style="padding:8px 10px;">活動名稱</th>' +
+          '<th style="padding:8px 10px;">選手 / 組別</th>' +
+          '<th style="padding:8px 10px;">報名序號' + (isPaid ? ' / 號碼布' : '') + '</th>' +
+          '<th style="padding:8px 10px;text-align:right;">金額</th>' +
+        '</tr></thead>' +
+        '<tbody>' + detailHtmlRows.join('') + '</tbody>' +
+      '</table>' +
+
+      '<div style="text-align:center;margin:20px 0;padding:16px;background:#eff6ff;border:2px solid #38bdf8;border-radius:12px;">' +
+        '<div style="font-size:12px;font-weight:bold;color:#0369a1;margin-bottom:8px;">🌐 TUR 跑管家官方網站（資料修改 / 自助報到 / 賽道戰情室）</div>' +
+        '<a href="' + escapeHtmlServer(siteUrl) + '" target="_blank" style="display:inline-block;background:#0f172a;color:#fbbf24;text-decoration:none;font-weight:bold;padding:11px 24px;border-radius:10px;font-size:14px;">👉 立即開啟 TUR 跑管家網站</a>' +
+        '<div style="margin-top:8px;font-size:12px;color:#334155;word-break:break-all;">網址：<a href="' + escapeHtmlServer(siteUrl) + '" style="color:#0284c7;">' + escapeHtmlServer(siteUrl) + '</a></div>' +
+      '</div>' +
+
+      '<div style="border-left:4px solid #f59e0b;background:#fffbeb;padding:12px 14px;border-radius:6px;margin-bottom:16px;font-size:13px;">' +
+        '<div style="font-weight:bold;color:#92400e;margin-bottom:4px;">✏️ 報名資料查詢與修改方式</div>' +
+        '<div style="color:#451a03;white-space:pre-line;">' + escapeHtmlServer(modifyText) + '</div>' +
+      '</div>' +
+
+      '<div style="border:1px solid #cbd5e1;border-radius:10px;padding:14px 16px;background:#f8fafc;font-size:13px;">' +
+        '<div style="font-weight:bold;color:#0f172a;font-size:14px;margin-bottom:8px;">📡 賽前／當日自助報到、晶片作業與賽道戰情查詢指南</div>' +
+        '<ol style="margin:0;padding-left:20px;color:#334155;">' +
+          '<li style="margin-bottom:8px;"><b>✍️ 自助寫卡與報到</b>（Android Chrome 支援 NFC）：開啟網站 →「晶片計時」→ 選擇場次 →「選手自助作業 → 自助寫卡/報到」→ 輸入姓名與身分證字號，手機貼近空白晶片卡即可秒速寫卡報到。（iPhone 或無 NFC 手機請至現場發卡櫃檯由工作人員協助。）</li>' +
+          '<li style="margin-bottom:8px;"><b>🔍 自助查詢晶片</b>：同一頁面點選「自助查詢晶片」貼卡，立即核對姓名、組別與報到狀態。</li>' +
+          '<li style="margin-bottom:8px;"><b>⚡ 賽道戰情室（即時成績與站點進度）</b>：點選「晶片計時」選場次後直接按醒目的「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），跑者與親友皆可掌握分組動態名次與各站通過時間，結案後還可直接下載完賽證書。</li>' +
+          '<li style="margin-bottom:0;"><b>🛑 賽道棄賽回報（DNF）</b>：賽途中若因身體不適須提前退賽，請至「晶片計時 → 🛑 棄賽回報」感應晶片或請志工代辦回報，以利大會即時掌握安全並安排接駁。</li>' +
+        '</ol>' +
+      '</div>' +
+
+      '<p style="margin:18px 0 0;font-size:13px;color:#475569;">' + escapeHtmlServer(isPaid ? '期待在起跑線與您相見，預祝挑戰成功、平安完賽！' : '祝您備賽順利、平安完賽！') + '<br><b>TUR 台灣超馬協會｜跑管家賽事團隊 敬上</b></p>' +
+    '</div></div>';
+
+  return { subject: subject, textBody: textBody, htmlBody: htmlBody, regModeLabel: regModeLabel, siteUrl: siteUrl };
 }
 
 /* ============================================================================
@@ -1201,35 +1458,25 @@ function handleRegisterRunner(payload) {
     savedIds.push(r.participantId);
   });
 
-  // 寄發報名確認信（團報僅寄給第 1 位團長；統報合併寄一封）
+  // 寄發報名確認信（個人／團報僅寄給團長／聯合報名合併寄一封完整明細信）
   try {
     const first = runners[0];
-    const ev = evMap[first.eventId] || {};
-    const isGroup = Boolean(first.groupCode);
-    const totalAmt = runners.reduce(function (sum, x) { return sum + Number(x.totalAmount || 0); }, 0);
+    const cats = readSheetAsObjects('Categories', 'catId');
+    const catMap = {};
+    cats.forEach(function (c) { catMap[c.catId] = c; });
+    const siteUrl = resolvePublicSiteUrl(payload, cfg);
     const isPaid = String(first.payStatus || '').toUpperCase() === 'PAID';
-    const subject = '【TUR 跑管家】' + (isPaid ? '報名與入帳確認' : '報名成功通知') + ' - ' + (ev.nameZh || first.eventId);
-    const evSchema = parseJsonSafeServer(ev.formSchemaJson, {});
-    const evBank = evSchema && evSchema.bankInfo ? evSchema.bankInfo : {};
-    const bankCode = evBank.bankCode || cfg.bankCode || '';
-    const bankName = evBank.bankName || cfg.bankName || '';
-    const bankAccount = evBank.bankAccount || cfg.bankAccount || '';
-    const bankAccountName = evBank.bankAccountName || cfg.bankAccountName || '';
-    const lines = [
-      (first.name || '跑者') + ' 您好：',
-      '',
-      '感謝報名「' + (ev.nameZh || first.eventId) + '」！',
-      '• 報名序號：' + savedIds.join('、'),
-      isGroup ? ('• 團報代碼：' + first.groupCode + '（共 ' + runners.length + ' 人）') : '',
-      first.merTradeNo ? ('• 訂單 / 合併單號：' + first.merTradeNo) : '',
-      '• 應繳總額：NT$ ' + totalAmt,
-      '• 繳費狀態：' + (isPaid ? '已完成入帳 (PAID)' : '待對帳 / 待繳費'),
-      first.remittanceLast5 ? ('• 已填寫匯款末五碼：' + first.remittanceLast5) : '',
-      !isPaid && bankAccount ? ('• 指定匯款帳號：' + bankCode + ' ' + bankName + ' ' + bankAccount + '（戶名：' + bankAccountName + '）') : '',
-      '',
-      '如需查詢或修改報名資料，請至報名頁點選「查詢與修改」，輸入身分證與報名序號即可操作。'
-    ].filter(Boolean);
-    sendTurMailSafe(first.email, subject, lines.join('\n'));
+    const mailObj = buildTurRunnerEmail({
+      kind: isPaid ? 'paid' : 'register',
+      runners: runners,
+      evMap: evMap,
+      catMap: catMap,
+      cfg: cfg,
+      siteUrl: siteUrl
+    });
+    if (mailObj && first.email) {
+      sendTurMailSafe(first.email, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
+    }
   } catch (_) {}
 
   return { ok: true, count: savedIds.length, participantIds: savedIds };
@@ -1302,12 +1549,25 @@ function handleUpdateParticipant(payload) {
   const res = handleUpsertRow('Participants', 'participantId', payload);
   const nowPaid = String(payload.payStatus || (prev && prev.payStatus) || '').toUpperCase() === 'PAID';
   if (res.ok && !wasPaid && nowPaid && prev && prev.email) {
-    const bib = payload.bibNumber || prev.bibNumber || '';
-    sendTurMailSafe(
-      prev.email,
-      '【TUR 跑管家】繳費入帳確認通知 - ' + (prev.name || pid),
-      (prev.name || '跑者') + ' 您好：\n\n您的報名款項已確認入帳 (PAID)！\n• 報名序號：' + pid + (bib ? ('\n• 號碼布：' + bib) : '') + '\n• 確認時間：' + (payload.paidAt || formatNow())
-    );
+    try {
+      const cfg = readGlobalConfigMap();
+      const siteUrl = resolvePublicSiteUrl(payload, cfg);
+      const evMap = {};
+      readSheetAsObjects('Events', 'eventId').forEach(function (e) { evMap[e.eventId] = e; });
+      const catMap = {};
+      readSheetAsObjects('Categories', 'catId').forEach(function (c) { catMap[c.catId] = c; });
+      const merged = Object.assign({}, prev, payload);
+      const mailObj = buildTurRunnerEmail({
+        kind: 'paid',
+        runners: [merged],
+        evMap: evMap,
+        catMap: catMap,
+        cfg: cfg,
+        siteUrl: siteUrl,
+        paidAt: merged.paidAt || formatNow()
+      });
+      if (mailObj) sendTurMailSafe(prev.email, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
+    } catch (_) {}
   }
   return res;
 }
@@ -1323,9 +1583,8 @@ function handleBatchUpdateParticipants(payload) {
   const pidIdx = headers.indexOf('participantId');
   const payIdx = headers.indexOf('payStatus');
   const emailIdx = headers.indexOf('email');
-  const nameIdx = headers.indexOf('name');
-  const bibIdx = headers.indexOf('bibNumber');
   const grpIdx = headers.indexOf('groupCode');
+  const tradeIdx = headers.indexOf('merTradeNo');
 
   const values = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
   const rowMap = {};
@@ -1335,7 +1594,7 @@ function handleBatchUpdateParticipants(payload) {
   }
 
   let modified = false;
-  const newlyPaidMails = {};
+  const newlyPaidGroups = {};
   const appends = [];
 
   updates.forEach(function (upd) {
@@ -1355,9 +1614,14 @@ function handleBatchUpdateParticipants(payload) {
       const isNowPaid = String(values[rIdx][payIdx] || '').toUpperCase() === 'PAID';
       if (payload.sendMail && !wasPaid && isNowPaid) {
         const em = String(values[rIdx][emailIdx] || '').trim();
-        const key = String(values[rIdx][grpIdx] || '') || em || pid;
-        if (em && !newlyPaidMails[key]) {
-          newlyPaidMails[key] = { email: em, name: values[rIdx][nameIdx] || '', pid: pid, bib: values[rIdx][bibIdx] || '' };
+        if (em) {
+          const rowObj = {};
+          headers.forEach(function (col, cIdx) { rowObj[col] = values[rIdx][cIdx]; });
+          const tradeCode = tradeIdx >= 0 ? String(values[rIdx][tradeIdx] || '').trim().toUpperCase() : '';
+          const grpCode = grpIdx >= 0 ? String(values[rIdx][grpIdx] || '').trim().toUpperCase() : '';
+          const key = (/^BND-/i.test(tradeCode) ? ('BND::' + tradeCode) : '') || (grpCode ? ('GRP::' + grpCode) : '') || ('EM::' + em.toLowerCase());
+          if (!newlyPaidGroups[key]) newlyPaidGroups[key] = { email: em, runners: [] };
+          newlyPaidGroups[key].runners.push(rowObj);
         }
       }
     } else if (upd.eventId && upd.name) {
@@ -1379,14 +1643,36 @@ function handleBatchUpdateParticipants(payload) {
     sheet.getRange(sheet.getLastRow() + 1, 1, appends.length, lastCol).setValues(appends);
   }
 
-  Object.keys(newlyPaidMails).forEach(function (k) {
-    const m = newlyPaidMails[k];
-    sendTurMailSafe(
-      m.email,
-      '【TUR 跑管家】繳費入帳與配號通知',
-      (m.name || '跑者') + ' 您好：\n\n您的報名款項已確認入帳 (PAID)！\n• 報名序號：' + m.pid + (m.bib ? ('\n• 號碼布：' + m.bib) : '')
-    );
-  });
+  const mailKeys = Object.keys(newlyPaidGroups);
+  if (mailKeys.length > 0) {
+    try {
+      const cfg = readGlobalConfigMap();
+      const siteUrl = resolvePublicSiteUrl(payload, cfg);
+      const evMap = {};
+      readSheetAsObjects('Events', 'eventId').forEach(function (e) { evMap[e.eventId] = e; });
+      const catMap = {};
+      readSheetAsObjects('Categories', 'catId').forEach(function (c) { catMap[c.catId] = c; });
+      mailKeys.forEach(function (k) {
+        const grp = newlyPaidGroups[k];
+        // 團報時確保團長排在第 1 位
+        grp.runners.sort(function (a, b) {
+          const al = String(a.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
+          const bl = String(b.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
+          return al - bl;
+        });
+        const mailObj = buildTurRunnerEmail({
+          kind: 'paid',
+          runners: grp.runners,
+          evMap: evMap,
+          catMap: catMap,
+          cfg: cfg,
+          siteUrl: siteUrl,
+          paidAt: (grp.runners[0] && grp.runners[0].paidAt) || formatNow()
+        });
+        if (mailObj) sendTurMailSafe(grp.email, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
+      });
+    } catch (_) {}
+  }
 
   return { ok: true, updated: updates.length };
 }
@@ -1427,7 +1713,7 @@ function handlePayuniConfirm(payload) {
     updates.push(upd);
   });
 
-  handleBatchUpdateParticipants({ updates: updates, sendMail: nextStatus === 'PAID' });
+  handleBatchUpdateParticipants({ updates: updates, sendMail: nextStatus === 'PAID', siteUrl: payload.siteUrl });
   return { ok: true, merTradeNo: merTradeNo, updated: updates.length, payStatus: nextStatus };
 }
 
@@ -1462,7 +1748,7 @@ function handleMarkBundlePaid(payload) {
     };
   });
 
-  handleBatchUpdateParticipants({ updates: updates, sendMail: true });
+  handleBatchUpdateParticipants({ updates: updates, sendMail: true, siteUrl: payload.siteUrl });
   return { ok: true, bundleCode: code, updated: updates.length };
 }
 

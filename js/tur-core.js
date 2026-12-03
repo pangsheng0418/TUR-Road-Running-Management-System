@@ -4282,7 +4282,7 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 8B. 10 大全情境獨立測試資料包（TEST-* 隔離前綴，可留存測試並一鍵單獨清除不影響正式資料）
+   * 8B. 6 場全生命週期隔離測試範本（距離賽 ×3＋計圈賽 ×3＝60 人；TEST-* 隔離前綴，一鍵建立／一鍵清除絕不影響承辦人正式資料）
    * -------------------------------------------------------------------------- */
   const TEST_SUITE_PREFIX = 'TEST-';
 
@@ -4295,10 +4295,38 @@
     if (storeName === 'events') return isTestSuiteId(rec.eventId);
     if (storeName === 'categories') return isTestSuiteId(rec.catId) || isTestSuiteId(rec.eventId);
     if (storeName === 'stations') return isTestSuiteId(rec.stationId) || isTestSuiteId(rec.eventId);
-    if (storeName === 'participants') return isTestSuiteId(rec.participantId) || isTestSuiteId(rec.eventId) || /^TURM-TEST-/i.test(String(rec.merTradeNo || ''));
+    if (storeName === 'participants') {
+      return isTestSuiteId(rec.participantId)
+        || isTestSuiteId(rec.eventId)
+        || /^(TURM-TEST-|BND-TEST-)/i.test(String(rec.merTradeNo || ''))
+        || /^GRP-TEST-/i.test(String(rec.groupCode || ''));
+    }
     if (storeName === 'timingLogs') return isTestSuiteId(rec.logId) || isTestSuiteId(rec.eventId);
-    if (storeName === 'historyResults') return isTestSuiteId(rec.historyId);
+    if (storeName === 'historyResults') return isTestSuiteId(rec.historyId) || isTestSuiteId(rec.eventId);
     if (storeName === 'users') return /^test_/i.test(String(rec.username || '')) || isTestSuiteId(rec.allowedEventId);
+    return false;
+  }
+
+  function isTestSuiteSyncQueueItem(q) {
+    if (!q || typeof q !== 'object') return false;
+    const p = q.payload || {};
+    if (isTestSuiteId(p.eventId) || isTestSuiteId(p.catId) || isTestSuiteId(p.stationId) || isTestSuiteId(p.participantId) || isTestSuiteId(p.logId) || isTestSuiteId(p.historyId)) {
+      return true;
+    }
+    if (/^(TURM-TEST-|BND-TEST-)/i.test(String(p.merTradeNo || '')) || /^GRP-TEST-/i.test(String(p.groupCode || ''))) {
+      return true;
+    }
+    if (/^test_/i.test(String(p.username || '')) || isTestSuiteId(p.allowedEventId)) return true;
+    const rec = p.record || p.event || p.participant || p.log || p.user;
+    if (rec && typeof rec === 'object') {
+      if (isTestSuiteId(rec.eventId) || isTestSuiteId(rec.participantId) || isTestSuiteId(rec.logId) || /^test_/i.test(String(rec.username || ''))) return true;
+    }
+    if (Array.isArray(p.rows) && p.rows.length > 0 && p.rows.every((r) => (
+      isTestSuiteId(r?.eventId) || isTestSuiteId(r?.catId) || isTestSuiteId(r?.stationId) ||
+      isTestSuiteId(r?.participantId) || isTestSuiteId(r?.logId) || /^test_/i.test(String(r?.username || ''))
+    ))) {
+      return true;
+    }
     return false;
   }
 
@@ -4327,7 +4355,30 @@
     ];
   }
 
-  function buildTestSuite10Scenarios() {
+  function buildTestSuite6Stages(nowRef) {
+    const now = nowRef instanceof Date ? new Date(nowRef.getTime()) : new Date();
+    const shiftTime = (baseDate, { days = 0, hours = 0, mins = 0, secs = 0 } = {}) => {
+      const d = new Date(baseDate.getTime() + (((days * 24 + hours) * 60 + mins) * 60 + secs) * 1000);
+      return formatDateTime(d);
+    };
+    const dateAt = (daysOffset, hh = 5, mm = 0, ss = 0) => {
+      const d = new Date(now.getTime() + daysOffset * 86400000);
+      d.setHours(hh, mm, ss, 0);
+      return d;
+    };
+
+    // 產生符合台灣身分證／居留證檢核碼規則的合法 10 碼證號
+    const makeValidTwId = (letter, genderDigit, serial7) => {
+      const letters = 'ABCDEFGHJKLMNPQRSTUVXYWZIO';
+      const n = letters.indexOf(String(letter || 'A').toUpperCase()) + 10;
+      const body = String(genderDigit) + String(serial7).padStart(7, '0').slice(0, 7);
+      const weights = [1, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+      const digits = [Math.floor(n / 10), n % 10, ...body.split('').map(Number)];
+      const sum = digits.reduce((acc, d, i) => acc + d * weights[i], 0);
+      const check = (10 - (sum % 10)) % 10;
+      return `${String(letter || 'A').toUpperCase()}${body}${check}`;
+    };
+
     const mkCert = (director, extra = {}) => JSON.stringify({ ...defaultCertConfig(), raceDirectorName: director, ...extra });
     const sampleCustomBgSvg = svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131"><defs><linearGradient id="tbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0f172a"/><stop offset="50%" stop-color="#1e3a5f"/><stop offset="100%" stop-color="#0f766e"/></linearGradient></defs><rect width="1600" height="1131" fill="url(#tbg)"/><rect x="38" y="38" width="1524" height="1055" fill="none" stroke="#f59e0b" stroke-width="8"/><rect x="56" y="56" width="1488" height="1019" fill="none" stroke="#fde68a" stroke-width="2" stroke-opacity="0.6"/><path d="M0 900 Q400 780 800 880 T1600 820 L1600 1131 L0 1131 Z" fill="#020617" fill-opacity="0.35"/></svg>`);
     const certWithCustomBg = mkCert('林測試總監', {
@@ -4338,331 +4389,474 @@
     const mkSchema = (paymentMode, opts = {}) => JSON.stringify({
       ...defaultFormSchema(paymentMode),
       earlyBirdEnabled: opts.ebOn !== undefined ? Boolean(opts.ebOn) : true,
-      earlyBirdEnd: opts.ebEnd !== undefined ? opts.ebEnd : '2026-12-31 23:59:59',
+      earlyBirdEnd: opts.ebEnd !== undefined ? opts.ebEnd : shiftTime(dateAt(14, 23, 59, 59)),
       bibConfirmed: Boolean(opts.bibConfirmed),
-      bibConfirmedAt: opts.bibConfirmed ? '2026-11-20 18:00:00' : '',
+      bibConfirmedAt: opts.bibConfirmed ? shiftTime(dateAt(-2, 18, 0, 0)) : '',
       bibConfirmedBy: opts.bibConfirmed ? '測試承辦人' : '',
       customFields: [{ ...DEFAULT_ADDONS_NOTE_FIELD }, ...(opts.cf || [])]
     });
 
+    // 動態基準時間點（確保任何日期建立範本皆即時吻合階段狀態）
+    const distRegStart = dateAt(-10, 0, 0, 0);
+    const distRegEnd = dateAt(25, 23, 59, 59);
+    const distRegRace = dateAt(40, 5, 0, 0);
+    const distEbEnd = dateAt(12, 23, 59, 59);
+
+    const distLiveStart = new Date(now.getTime() - 6 * 3600 * 1000); // 6 小時前已鳴槍開跑
+    const distLiveRegStart = dateAt(-45, 0, 0, 0);
+    const distLiveRegEnd = dateAt(-5, 23, 59, 59);
+
+    const distDoneStart = dateAt(-14, 5, 0, 0); // 14 天前完賽封存
+    const distDoneRegStart = dateAt(-70, 0, 0, 0);
+    const distDoneRegEnd = dateAt(-25, 23, 59, 59);
+
+    const lapRegStart = dateAt(-9, 0, 0, 0);
+    const lapRegEnd = dateAt(28, 23, 59, 59);
+    const lapRegRace = dateAt(45, 6, 0, 0);
+    const lapEbEnd = dateAt(15, 23, 59, 59);
+
+    const lapLiveStart = new Date(now.getTime() - 4 * 3600 * 1000); // 4 小時前已鳴槍進行中
+    const lapLiveRegStart = dateAt(-45, 0, 0, 0);
+    const lapLiveRegEnd = dateAt(-4, 23, 59, 59);
+
+    const lapDoneStart = dateAt(-15, 6, 0, 0); // 15 天前已結案封存
+    const lapDoneRegStart = dateAt(-75, 0, 0, 0);
+    const lapDoneRegEnd = dateAt(-28, 23, 59, 59);
+
+    // 專屬隔離測試帳號（1 位測試承辦人＋4 位對應測試站點作業員）
     const users = [
-      { username: 'test_org_a', passwordHash: 'test1234', displayName: '🧪 測試承辦人 A（北區）', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
-      { username: 'test_org_b', passwordHash: 'test1234', displayName: '🧪 測試承辦人 B（南區獨立收款）', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
-      { username: 'test_op_writer', passwordHash: '1234', displayName: '🧪 測試晶片寫卡員', role: 'operator', parentOrganizer: 'test_org_a', allowedEventId: 'TEST-S07-CHIP', allowedStation: 'WRITER', enabled: 1 },
-      { username: 'test_op_checkin', passwordHash: '1234', displayName: '🧪 測試報到檢錄站', role: 'operator', parentOrganizer: 'test_org_a', allowedEventId: 'TEST-S07-CHIP', allowedStation: 'CHECKIN', enabled: 1 },
-      { username: 'test_op_cp1', passwordHash: '1234', displayName: '🧪 測試 CP1 站長', role: 'operator', parentOrganizer: 'test_org_a', allowedEventId: 'TEST-S07-CHIP', allowedStation: 'CP1', enabled: 1 },
-      { username: 'test_op_lap', passwordHash: '1234', displayName: '🧪 測試繞圈主拱門', role: 'operator', parentOrganizer: 'test_org_a', allowedEventId: 'TEST-S08-LAPRUN', allowedStation: 'LAP', enabled: 1 },
-      { username: 'test_op_cp2', passwordHash: '1234', displayName: '🧪 測試 CP2 站長', role: 'operator', parentOrganizer: 'test_org_b', allowedEventId: 'TEST-S09-NOCHIP', allowedStation: 'CP2', enabled: 1 },
-      { username: 'test_op_finish', passwordHash: '1234', displayName: '🧪 測試終點衝線站', role: 'operator', parentOrganizer: 'test_org_b', allowedEventId: 'TEST-S09-NOCHIP', allowedStation: 'FINISH', enabled: 1 }
+      { username: 'test_org_demo', passwordHash: 'test1234', displayName: '🧪 測試示範承辦人（6 場全流程）', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'test_op_dist_writer', passwordHash: '1234', displayName: '🧪 距離賽② 晶片寫入組', role: 'operator', parentOrganizer: 'test_org_demo', allowedEventId: 'TEST-DIST-LIVE', allowedStation: 'WRITER', enabled: 1 },
+      { username: 'test_op_dist_cp1', passwordHash: '1234', displayName: '🧪 距離賽② CP1 檢查站', role: 'operator', parentOrganizer: 'test_org_demo', allowedEventId: 'TEST-DIST-LIVE', allowedStation: 'CP1', enabled: 1 },
+      { username: 'test_op_dist_fin', passwordHash: '1234', displayName: '🧪 距離賽② 終點衝線站', role: 'operator', parentOrganizer: 'test_org_demo', allowedEventId: 'TEST-DIST-LIVE', allowedStation: 'FINISH', enabled: 1 },
+      { username: 'test_op_lap_main', passwordHash: '1234', displayName: '🧪 計圈賽② 繞圈主拱門', role: 'operator', parentOrganizer: 'test_org_demo', allowedEventId: 'TEST-LAP-LIVE', allowedStation: 'LAP', enabled: 1 }
     ];
 
+    // 6 場測試活動（距離賽 × 3 階段 ＋ 計圈賽 × 3 階段）
     const events = [
       {
-        eventId: 'TEST-S01-EBOPEN', ownerUsername: 'test_org_a',
-        nameZh: '【測試01】早鳥開放中＋自訂欄位超馬賽', nameEn: 'TEST01 Early Bird Open Ultra',
-        organizerZh: 'TUR 測試A協會', organizerEn: 'TUR Test A', location: '新北市坪林區',
+        eventId: 'TEST-DIST-REG', ownerUsername: 'test_org_demo',
+        nameZh: '【測試範本】距離賽① 報名中・東海岸超馬賽', nameEn: 'TEST Template Distance Stage 1 Registration East Coast Ultra',
+        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '台東縣成功鎮海濱公園',
         raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'open',
-        regStart: '2026-11-01 00:00:00', regEnd: '2026-12-31 23:59:59', raceStart: '2027-01-17 05:00:00',
-        maxQuota: 300, bannerUrl: 'dyn-road',
-        brochureText: '【測試情境 01】驗證早鳥價進行中、自訂擴充欄位、加購與各繳費狀態（未繳／已繳／取消）。\n' + DEFAULT_BROCHURE_TEMPLATE,
+        regStart: formatDateTime(distRegStart), regEnd: formatDateTime(distRegEnd), raceStart: formatDateTime(distRegRace),
+        maxQuota: 300, bannerUrl: 'photo-road',
+        brochureText: '【測試階段① 報名中】涵蓋 100K 八百壯士組與 50K 組；內含個人已繳、團報 GRP-TEST-01（團長＋2 團員）、跨場聯合報名 BND-TEST-01、待繳費與已取消共 10 位示範選手，支援早鳥價、加購與自訂欄位測試。\n' + DEFAULT_BROCHURE_TEMPLATE,
         formSchemaJson: mkSchema('MANUAL_ATM', {
-          ebOn: true, ebEnd: '2026-12-31 23:59:59',
+          ebOn: true, ebEnd: formatDateTime(distEbEnd), bibConfirmed: false,
           cf: [
             { key: 'shirt_size', label: '紀念衣尺寸', type: 'select', required: true, options: ['S', 'M', 'L', 'XL', '2XL'], placeholder: '請選尺寸' },
-            { key: 'shuttle_wave', label: '接駁車梯次', type: 'radio', required: false, options: ['自行前往', '04:00 台北車站'], placeholder: '' }
+            { key: 'shuttle_wave', label: '接駁車梯次', type: 'radio', required: false, options: ['自行前往', '04:00 台東火車站'], placeholder: '' }
           ]
         }),
         certConfigJson: mkCert('林測試總監')
       },
       {
-        eventId: 'TEST-S02-EBEXP', ownerUsername: 'test_org_a',
-        nameZh: '【測試02】早鳥已截止切一般價＋額滿防呆賽', nameEn: 'TEST02 Early Bird Expired Quota Guard',
-        organizerZh: 'TUR 測試A協會', organizerEn: 'TUR Test A', location: '台北市大佳河濱',
-        raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'open',
-        regStart: '2026-11-02 00:00:00', regEnd: '2026-12-31 23:59:59', raceStart: '2027-01-24 06:00:00',
-        maxQuota: 50, bannerUrl: 'dyn-trail',
-        brochureText: '【測試情境 02】早鳥截止設為過去驗證自動切回一般價；50K 組設限額 2 人且已滿額，測試額滿防呆攔截，21K 仍可報名。',
-        formSchemaJson: mkSchema('MANUAL_ATM', { ebOn: true, ebEnd: '2026-01-01 23:59:59' }),
-        certConfigJson: mkCert('林測試總監')
-      },
-      {
-        eventId: 'TEST-S03-UNIA', ownerUsername: 'test_org_a',
-        nameZh: '【測試03】同承辦人統報 A 場・山徑挑戰賽', nameEn: 'TEST03 Unified Reg A Trail',
-        organizerZh: 'TUR 測試A協會', organizerEn: 'TUR Test A', location: '陽明山冷水坑',
-        raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'open',
-        regStart: '2026-11-03 00:00:00', regEnd: '2026-12-31 23:59:59', raceStart: '2027-02-07 05:30:00',
-        maxQuota: 200, bannerUrl: 'dyn-coast',
-        brochureText: '【測試情境 03】與【測試04】同屬承辦人 test_org_a 且同為轉帳，內含跨場統報合併單 TURM-TEST-001（待對帳）與 TURM-TEST-002（已入帳）。',
-        formSchemaJson: mkSchema('MANUAL_ATM', { ebOn: false }),
-        certConfigJson: mkCert('林測試總監')
-      },
-      {
-        eventId: 'TEST-S04-UNIB', ownerUsername: 'test_org_a',
-        nameZh: '【測試04】同承辦人統報 B 場・早鳥繞圈賽', nameEn: 'TEST04 Unified Reg B Lap EarlyBird',
-        organizerZh: 'TUR 測試A協會', organizerEn: 'TUR Test A', location: '板橋第一運動場',
-        raceType: 'lap_timed', lapDistanceKm: 1.0, debounceSeconds: 15, status: 'open',
-        regStart: '2026-11-04 00:00:00', regEnd: '2026-12-31 23:59:59', raceStart: '2027-02-21 06:00:00',
-        maxQuota: 200, bannerUrl: 'dyn-track',
-        brochureText: '【測試情境 04】與【測試03】同承辦人且享早鳥價，可於多場統報勾選兩場一次結帳並於專區 1 合併整單入帳。',
-        formSchemaJson: mkSchema('MANUAL_ATM', { ebOn: true, ebEnd: '2026-12-31 23:59:59' }),
-        certConfigJson: mkCert('林測試總監')
-      },
-      {
-        eventId: 'TEST-S05-ORGB', ownerUsername: 'test_org_b',
-        nameZh: '【測試05】承辦人 B 獨立收款＋團報含取消防呆', nameEn: 'TEST05 Organizer B Isolated Group',
-        organizerZh: '南區測試B聯盟', organizerEn: 'South Test B', location: '高雄市澄清湖',
-        raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'open',
-        regStart: '2026-11-05 00:00:00', regEnd: '2026-12-31 23:59:59', raceStart: '2027-03-07 05:00:00',
-        maxQuota: 200, bannerUrl: 'dyn-warrior',
-        brochureText: '【測試情境 05】由承辦人 test_org_b 獨立承辦，驗證統報跨承辦人自動隔離，並內含團報 GRP26-T01（2待繳＋1已取消）驗證整團入帳不復活取消者。',
-        formSchemaJson: mkSchema('MANUAL_ATM', { ebOn: false }),
-        certConfigJson: mkCert('陳南區總監')
-      },
-      {
-        eventId: 'TEST-S06-PAYUNI', ownerUsername: 'test_org_a',
-        nameZh: '【測試06】PAYUNi 統一金流秒級配號賽', nameEn: 'TEST06 PAYUNi Auto Checkout',
-        organizerZh: 'TUR 測試A協會', organizerEn: 'TUR Test A', location: '桃園石門水庫',
-        raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'open',
-        regStart: '2026-11-06 00:00:00', regEnd: '2026-12-31 23:59:59', raceStart: '2027-03-14 05:30:00',
-        maxQuota: 200, bannerUrl: 'banner-2',
-        brochureText: '【測試情境 06】採 PAYUNi 線上金流管制，送出即自動轉 PAID 與秒級配號，且禁止與轉帳活動混單統報。',
-        formSchemaJson: mkSchema('ONLINE_PAYUNi', { ebOn: true, ebEnd: '2026-12-31 23:59:59' }),
-        certConfigJson: mkCert('林測試總監')
-      },
-      {
-        eventId: 'TEST-S07-CHIP', ownerUsername: 'test_org_a',
-        nameZh: '【測試07】賽前晶片寫卡・檢錄報到整備場', nameEn: 'TEST07 PreRace Chip Checkin Prep',
-        organizerZh: 'TUR 測試A協會', organizerEn: 'TUR Test A', location: '宜蘭冬山河親水公園',
+        eventId: 'TEST-DIST-LIVE', ownerUsername: 'test_org_demo',
+        nameZh: '【測試範本】距離賽② 晶片進行中・陽明山百K超馬', nameEn: 'TEST Template Distance Stage 2 Live Timing Yangmingshan 100K',
+        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '台北市陽明山冷水坑',
         raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'closed',
-        regStart: '2026-09-01 00:00:00', regEnd: '2026-11-20 23:59:59', raceStart: '2026-12-12 05:00:00',
-        maxQuota: 150, bannerUrl: 'banner-5',
-        brochureText: '【測試情境 07】報名已截止（驗證 /lookup 鎖定費用但可改聯絡資料），專供測試晶片寫入、讀取查看、報到檢錄與鳴槍開跑。',
+        regStart: formatDateTime(distLiveRegStart), regEnd: formatDateTime(distLiveRegEnd), raceStart: formatDateTime(distLiveStart),
+        maxQuota: 200, bannerUrl: 'photo-trail',
+        brochureText: '【測試階段② 鎖報名→晶片進行中】已完成鎖定報名與正式配號並鳴槍開跑（6 小時前起跑）。10 名選手涵蓋已完賽、賽中降組完賽、賽道進行中（過 CP2／CP1）、已報到待出發、棄賽回報 DNF 與未報到 DNS，適合驗證晶片站點感應、賽道戰情室與動態排名。\n' + DEFAULT_BROCHURE_TEMPLATE,
         formSchemaJson: mkSchema('MANUAL_ATM', { ebOn: false, bibConfirmed: true }),
         certConfigJson: mkCert('林測試總監')
       },
       {
-        eventId: 'TEST-S08-LAPRUN', ownerUsername: 'test_org_a',
-        nameZh: '【測試08】12H 計時繞圈賽進行中（晶片刷圈）', nameEn: 'TEST08 Live 12H Lap Timed Race',
-        organizerZh: 'TUR 測試A協會', organizerEn: 'TUR Test A', location: '台北田徑場暖身區',
-        raceType: 'lap_timed', lapDistanceKm: 1.0, debounceSeconds: 15, status: 'closed',
-        regStart: '2026-09-10 00:00:00', regEnd: '2026-11-15 23:59:59', raceStart: '2026-11-27 05:00:00',
-        maxQuota: 120, bannerUrl: 'dyn-night',
-        brochureText: '【測試情境 08】繞圈限時賽已鳴槍進行中，內含多圈有效感應、手動補圈與 1 筆逾限時超時無效圈，可立即測試 LAP 刷圈與排行榜。',
-        formSchemaJson: mkSchema('ONLINE_PAYUNi', { ebOn: false, bibConfirmed: true }),
-        certConfigJson: mkCert('林測試總監')
-      },
-      {
-        eventId: 'TEST-S09-NOCHIP', ownerUsername: 'test_org_b',
-        nameZh: '【測試09】外部已繳名單匯入＆無晶片手動計時場', nameEn: 'TEST09 External Roster & Manual Timing',
-        organizerZh: '南區測試B聯盟', organizerEn: 'South Test B', location: '台南安平海濱',
-        raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'closed',
-        regStart: '2026-09-15 00:00:00', regEnd: '2026-11-18 23:59:59', raceStart: '2026-11-27 06:00:00',
-        maxQuota: 150, bannerUrl: 'banner-4',
-        brochureText: '【測試情境 09】涵蓋外部已繳名單 (EXTERNAL_IMPORT)、手動補登成績與匯出已完成報名繳費名單 (PAID Excel/CSV) 功能。',
-        formSchemaJson: mkSchema('MANUAL_ATM', { ebOn: false, bibConfirmed: true }),
-        certConfigJson: mkCert('陳南區總監')
-      },
-      {
-        eventId: 'TEST-S10-CLOSED', ownerUsername: 'test_org_a',
-        nameZh: '【測試10】已結案封存・八百壯士＋自訂底圖證書', nameEn: 'TEST10 Closed 800 Warriors Custom Cert',
-        organizerZh: 'TUR 測試A協會', organizerEn: 'TUR Test A', location: '花蓮太魯閣峽谷',
+        eventId: 'TEST-DIST-DONE', ownerUsername: 'test_org_demo',
+        nameZh: '【測試範本】距離賽③ 已結案・太魯閣峽谷百K賽', nameEn: 'TEST Template Distance Stage 3 Finished Taroko Gorge 100K',
+        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '花蓮縣秀林鄉太魯閣',
         raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'finished',
-        regStart: '2026-01-10 00:00:00', regEnd: '2026-03-20 23:59:59', raceStart: '2026-04-12 05:00:00',
-        maxQuota: 200, bannerUrl: 'banner-6',
-        brochureText: '【測試情境 10】已通過 5 階段結案封存於專區 2，含 4 位完賽（2 位八百壯士 100K）、1 DNF、1 DNS，並預設套用官方自訂底圖與 10 圖層排版。',
+        regStart: formatDateTime(distDoneRegStart), regEnd: formatDateTime(distDoneRegEnd), raceStart: formatDateTime(distDoneStart),
+        maxQuota: 200, bannerUrl: 'photo-coast',
+        brochureText: '【測試階段③ 已結案封存】完整示範專區 2 成績封存、八百壯士 100K 認證、外籍選手（USA／JPN）DUV 國際標準匯出、降組不計名次（Non-competitive）及官方自訂底圖電子證書下載。\n' + DEFAULT_BROCHURE_TEMPLATE,
+        formSchemaJson: mkSchema('MANUAL_ATM', { ebOn: false, bibConfirmed: true }),
+        certConfigJson: certWithCustomBg
+      },
+      {
+        eventId: 'TEST-LAP-REG', ownerUsername: 'test_org_demo',
+        nameZh: '【測試範本】計圈賽① 報名中・河濱 12H 耐力繞圈賽', nameEn: 'TEST Template Lap Stage 1 Registration Riverside 12H Ultra',
+        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '台北市大佳河濱公園',
+        raceType: 'lap_timed', lapDistanceKm: 2.0, debounceSeconds: 15, status: 'open',
+        regStart: formatDateTime(lapRegStart), regEnd: formatDateTime(lapRegEnd), raceStart: formatDateTime(lapRegRace),
+        maxQuota: 200, bannerUrl: 'photo-training',
+        brochureText: '【測試階段① 計圈報名中】12H 與 6H 限時繞圈賽（每圈 2.0 km），開啟早鳥價並含團報 GRP-TEST-02 與聯合報名 BND-TEST-01（與距離賽①合併訂單），共 10 位示範選手。\n' + DEFAULT_BROCHURE_TEMPLATE,
+        formSchemaJson: mkSchema('MANUAL_ATM', {
+          ebOn: true, ebEnd: formatDateTime(lapEbEnd), bibConfirmed: false,
+          cf: [{ key: 'tent_need', label: '休息帳篷需求', type: 'radio', required: false, options: ['不需要', '共用選手帳'], placeholder: '' }]
+        }),
+        certConfigJson: mkCert('林測試總監')
+      },
+      {
+        eventId: 'TEST-LAP-LIVE', ownerUsername: 'test_org_demo',
+        nameZh: '【測試範本】計圈賽② 晶片進行中・田徑場 12H 繞圈賽', nameEn: 'TEST Template Lap Stage 2 Live Timing Stadium 12H Ultra',
+        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '台北田徑場暖身區',
+        raceType: 'lap_timed', lapDistanceKm: 2.0, debounceSeconds: 15, status: 'closed',
+        regStart: formatDateTime(lapLiveRegStart), regEnd: formatDateTime(lapLiveRegEnd), raceStart: formatDateTime(lapLiveStart),
+        maxQuota: 150, bannerUrl: 'photo-stadium',
+        brochureText: '【測試階段② 計圈進行中】每圈 2.0 km、已鳴槍 4 小時進行中。10 名選手含高圈數領先群（15–22 圈）、中段群（8–12 圈）、已報到尚未起跑、中途棄賽保留 6 圈紀錄與未報到 DNS，適合測試 LAP 主拱門刷圈與即時戰情榜。\n' + DEFAULT_BROCHURE_TEMPLATE,
+        formSchemaJson: mkSchema('MANUAL_ATM', { ebOn: false, bibConfirmed: true }),
+        certConfigJson: mkCert('林測試總監')
+      },
+      {
+        eventId: 'TEST-LAP-DONE', ownerUsername: 'test_org_demo',
+        nameZh: '【測試範本】計圈賽③ 已結案・跨夜 12H 繞圈錦標賽', nameEn: 'TEST Template Lap Stage 3 Finished Overnight 12H Championship',
+        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '新北市板橋第一運動場',
+        raceType: 'lap_timed', lapDistanceKm: 5.0, debounceSeconds: 15, status: 'finished',
+        regStart: formatDateTime(lapDoneRegStart), regEnd: formatDateTime(lapDoneRegEnd), raceStart: formatDateTime(lapDoneStart),
+        maxQuota: 150, bannerUrl: 'photo-night',
+        brochureText: '【測試階段③ 計圈已結案】每圈 5.0 km，10 名選手含 12H 完賽破百 K 八百壯士（含 1 筆逾 12H 超時無效圈）、6H 完賽、原 12H 降 6H 降組完賽（Non-competitive）、DNF 與 DNS，完整示範計圈賽證書與 DUV 匯出。\n' + DEFAULT_BROCHURE_TEMPLATE,
         formSchemaJson: mkSchema('MANUAL_ATM', { ebOn: false, bibConfirmed: true }),
         certConfigJson: certWithCustomBg
       }
     ];
 
+    // 12 個參賽組別（每場 2 組）
     const categories = [
-      { catId: 'TEST-CAT-01A', eventId: 'TEST-S01-EBOPEN', name: '100K 八百壯士組', distanceKm: 100, timeLimitHours: 16, fee: 2600, earlyBirdFee: 2200, bibPrefix: 'W', bibStartNum: '001', quota: 150, customRaceStart: '', isWarrior800: true },
-      { catId: 'TEST-CAT-01B', eventId: 'TEST-S01-EBOPEN', name: '50K 早鳥挑戰組', distanceKm: 50, timeLimitHours: 8, fee: 1800, earlyBirdFee: 1400, bibPrefix: 'A', bibStartNum: '001', quota: 150, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-02A', eventId: 'TEST-S02-EBEXP', name: '50K 限量滿額組', distanceKm: 50, timeLimitHours: 8, fee: 1800, earlyBirdFee: 1400, bibPrefix: 'M', bibStartNum: '001', quota: 2, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-02B', eventId: 'TEST-S02-EBEXP', name: '21K 一般開放組', distanceKm: 21.1, timeLimitHours: 4, fee: 1200, earlyBirdFee: 950, bibPrefix: 'N', bibStartNum: '001', quota: 40, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-03A', eventId: 'TEST-S03-UNIA', name: '50K 山徑統報組', distanceKm: 50, timeLimitHours: 9, fee: 1900, earlyBirdFee: 0, bibPrefix: 'U', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-03B', eventId: 'TEST-S03-UNIA', name: '30K 體驗統報組', distanceKm: 30, timeLimitHours: 6, fee: 1300, earlyBirdFee: 0, bibPrefix: 'V', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-04A', eventId: 'TEST-S04-UNIB', name: '6H 繞圈早鳥組', distanceKm: 1.0, timeLimitHours: 6, fee: 1600, earlyBirdFee: 1250, bibPrefix: 'R', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-04B', eventId: 'TEST-S04-UNIB', name: '12H 繞圈早鳥組', distanceKm: 1.0, timeLimitHours: 12, fee: 2200, earlyBirdFee: 1850, bibPrefix: 'Q', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-05A', eventId: 'TEST-S05-ORGB', name: '50K 南區挑戰組', distanceKm: 50, timeLimitHours: 8, fee: 1700, earlyBirdFee: 0, bibPrefix: 'S', bibStartNum: '001', quota: 120, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-05B', eventId: 'TEST-S05-ORGB', name: '100K 南區壯士組', distanceKm: 100, timeLimitHours: 16, fee: 2500, earlyBirdFee: 0, bibPrefix: 'K', bibStartNum: '001', quota: 80, customRaceStart: '', isWarrior800: true },
-      { catId: 'TEST-CAT-06A', eventId: 'TEST-S06-PAYUNI', name: '50K 金流極速組', distanceKm: 50, timeLimitHours: 8, fee: 1800, earlyBirdFee: 1500, bibPrefix: 'P', bibStartNum: '001', quota: 120, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-06B', eventId: 'TEST-S06-PAYUNI', name: '25K 金流體驗組', distanceKm: 25, timeLimitHours: 5, fee: 1100, earlyBirdFee: 900, bibPrefix: 'J', bibStartNum: '001', quota: 80, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-07A', eventId: 'TEST-S07-CHIP', name: '50K 晶片測試組', distanceKm: 50, timeLimitHours: 8, fee: 1800, earlyBirdFee: 0, bibPrefix: 'C', bibStartNum: '001', quota: 150, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-08A', eventId: 'TEST-S08-LAPRUN', name: '12H 繞圈組', distanceKm: 1.0, timeLimitHours: 12, fee: 2200, earlyBirdFee: 0, bibPrefix: 'L', bibStartNum: '001', quota: 60, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-08B', eventId: 'TEST-S08-LAPRUN', name: '6H 繞圈組', distanceKm: 1.0, timeLimitHours: 6, fee: 1500, earlyBirdFee: 0, bibPrefix: 'H', bibStartNum: '001', quota: 60, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-09A', eventId: 'TEST-S09-NOCHIP', name: '42K 外部匯入組', distanceKm: 42.2, timeLimitHours: 7, fee: 1600, earlyBirdFee: 0, bibPrefix: 'E', bibStartNum: '001', quota: 150, customRaceStart: '', isWarrior800: false },
-      { catId: 'TEST-CAT-09B', eventId: 'TEST-S09-NOCHIP', name: '21K 分組自訂起跑組', distanceKm: 21.1, timeLimitHours: 4, fee: 1100, earlyBirdFee: 0, bibPrefix: 'F', bibStartNum: '001', quota: 100, customRaceStart: '2026-11-27 06:30:00', isWarrior800: false },
-      { catId: 'TEST-CAT-10A', eventId: 'TEST-S10-CLOSED', name: '100K 八百壯士結案組', distanceKm: 100, timeLimitHours: 16, fee: 2600, earlyBirdFee: 0, bibPrefix: 'Z', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: true },
-      { catId: 'TEST-CAT-10B', eventId: 'TEST-S10-CLOSED', name: '50K 峽谷結案組', distanceKm: 50, timeLimitHours: 8, fee: 1800, earlyBirdFee: 0, bibPrefix: 'Y', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: false }
+      // 距離賽① 報名中
+      { catId: 'TEST-CAT-DR-100', eventId: 'TEST-DIST-REG', name: '100K 八百壯士組', distanceKm: 100, timeLimitHours: 16, fee: 2600, earlyBirdFee: 2200, bibPrefix: 'A', bibStartNum: '001', quota: 150, customRaceStart: '', isWarrior800: true },
+      { catId: 'TEST-CAT-DR-50', eventId: 'TEST-DIST-REG', name: '50K 海岸挑戰組', distanceKm: 50, timeLimitHours: 8, fee: 1800, earlyBirdFee: 1450, bibPrefix: 'B', bibStartNum: '001', quota: 150, customRaceStart: '', isWarrior800: false },
+      // 距離賽② 進行中
+      { catId: 'TEST-CAT-DL-100', eventId: 'TEST-DIST-LIVE', name: '100K 陽明山百K組', distanceKm: 100, timeLimitHours: 16, fee: 2600, earlyBirdFee: 0, bibPrefix: 'D', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: true },
+      { catId: 'TEST-CAT-DL-50', eventId: 'TEST-DIST-LIVE', name: '50K 山徑挑戰組', distanceKm: 50, timeLimitHours: 8, fee: 1800, earlyBirdFee: 0, bibPrefix: 'E', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: false },
+      // 距離賽③ 已結案
+      { catId: 'TEST-CAT-DD-100', eventId: 'TEST-DIST-DONE', name: '100K 八百壯士組', distanceKm: 100, timeLimitHours: 16, fee: 2600, earlyBirdFee: 0, bibPrefix: 'F', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: true },
+      { catId: 'TEST-CAT-DD-50', eventId: 'TEST-DIST-DONE', name: '50K 峽谷挑戰組', distanceKm: 50, timeLimitHours: 8, fee: 1800, earlyBirdFee: 0, bibPrefix: 'G', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: false },
+      // 計圈賽① 報名中
+      { catId: 'TEST-CAT-LR-12H', eventId: 'TEST-LAP-REG', name: '12H 繞圈耐力組', distanceKm: 2.0, timeLimitHours: 12, fee: 2200, earlyBirdFee: 1850, bibPrefix: 'L', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: true },
+      { catId: 'TEST-CAT-LR-6H', eventId: 'TEST-LAP-REG', name: '6H 繞圈體驗組', distanceKm: 2.0, timeLimitHours: 6, fee: 1500, earlyBirdFee: 1200, bibPrefix: 'S', bibStartNum: '001', quota: 100, customRaceStart: '', isWarrior800: false },
+      // 計圈賽② 進行中
+      { catId: 'TEST-CAT-LL-12H', eventId: 'TEST-LAP-LIVE', name: '12H 田徑繞圈組', distanceKm: 2.0, timeLimitHours: 12, fee: 2200, earlyBirdFee: 0, bibPrefix: 'M', bibStartNum: '001', quota: 80, customRaceStart: '', isWarrior800: true },
+      { catId: 'TEST-CAT-LL-6H', eventId: 'TEST-LAP-LIVE', name: '6H 田徑繞圈組', distanceKm: 2.0, timeLimitHours: 6, fee: 1500, earlyBirdFee: 0, bibPrefix: 'N', bibStartNum: '001', quota: 70, customRaceStart: '', isWarrior800: false },
+      // 計圈賽③ 已結案
+      { catId: 'TEST-CAT-LD-12H', eventId: 'TEST-LAP-DONE', name: '12H 跨夜百K組', distanceKm: 5.0, timeLimitHours: 12, fee: 2200, earlyBirdFee: 0, bibPrefix: 'P', bibStartNum: '001', quota: 80, customRaceStart: '', isWarrior800: true },
+      { catId: 'TEST-CAT-LD-6H', eventId: 'TEST-LAP-DONE', name: '6H 跨夜繞圈組', distanceKm: 5.0, timeLimitHours: 6, fee: 1500, earlyBirdFee: 0, bibPrefix: 'Q', bibStartNum: '001', quota: 70, customRaceStart: '', isWarrior800: false }
     ];
 
+    // 各場對應計時站點（距離賽：CHECKIN / CP1 / CP2 / FINISH；計圈賽：CHECKIN / LAP）
     const stations = [
-      { stationId: 'TEST-ST-01-0', eventId: 'TEST-S01-EBOPEN', stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-01-1', eventId: 'TEST-S01-EBOPEN', stationCode: 'CP1', name: 'CP1 茶鄉折返', distanceKm: 50, stationType: 'checkpoint', orderIndex: 1 },
-      { stationId: 'TEST-ST-01-2', eventId: 'TEST-S01-EBOPEN', stationCode: 'FINISH', name: '終點拱門', distanceKm: 100, stationType: 'finish', orderIndex: 2 },
-      { stationId: 'TEST-ST-02-0', eventId: 'TEST-S02-EBEXP', stationCode: 'CHECKIN', name: '起點報到', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-02-1', eventId: 'TEST-S02-EBEXP', stationCode: 'FINISH', name: '終點拱門', distanceKm: 50, stationType: 'finish', orderIndex: 1 },
-      { stationId: 'TEST-ST-03-0', eventId: 'TEST-S03-UNIA', stationCode: 'CHECKIN', name: '起點報到', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-03-1', eventId: 'TEST-S03-UNIA', stationCode: 'CP1', name: 'CP1 擎天崗', distanceKm: 25, stationType: 'checkpoint', orderIndex: 1 },
-      { stationId: 'TEST-ST-03-2', eventId: 'TEST-S03-UNIA', stationCode: 'FINISH', name: '終點拱門', distanceKm: 50, stationType: 'finish', orderIndex: 2 },
-      { stationId: 'TEST-ST-04-0', eventId: 'TEST-S04-UNIB', stationCode: 'CHECKIN', name: '起點報到', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-04-1', eventId: 'TEST-S04-UNIB', stationCode: 'LAP', name: '繞圈主拱門', distanceKm: 1.0, stationType: 'lap', orderIndex: 1 },
-      { stationId: 'TEST-ST-05-0', eventId: 'TEST-S05-ORGB', stationCode: 'CHECKIN', name: '起點報到', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-05-1', eventId: 'TEST-S05-ORGB', stationCode: 'CP1', name: 'CP1 湖濱站', distanceKm: 50, stationType: 'checkpoint', orderIndex: 1 },
-      { stationId: 'TEST-ST-05-2', eventId: 'TEST-S05-ORGB', stationCode: 'FINISH', name: '終點拱門', distanceKm: 100, stationType: 'finish', orderIndex: 2 },
-      { stationId: 'TEST-ST-06-0', eventId: 'TEST-S06-PAYUNI', stationCode: 'CHECKIN', name: '起點報到', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-06-1', eventId: 'TEST-S06-PAYUNI', stationCode: 'FINISH', name: '終點拱門', distanceKm: 50, stationType: 'finish', orderIndex: 1 },
-      { stationId: 'TEST-ST-07-0', eventId: 'TEST-S07-CHIP', stationCode: 'CHECKIN', name: '起點晶片檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-07-1', eventId: 'TEST-S07-CHIP', stationCode: 'CP1', name: 'CP1 河岸折返', distanceKm: 25, stationType: 'checkpoint', orderIndex: 1 },
-      { stationId: 'TEST-ST-07-2', eventId: 'TEST-S07-CHIP', stationCode: 'FINISH', name: '終點拱門', distanceKm: 50, stationType: 'finish', orderIndex: 2 },
-      { stationId: 'TEST-ST-08-0', eventId: 'TEST-S08-LAPRUN', stationCode: 'CHECKIN', name: '起點報到', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-08-1', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', name: '主會場繞圈計時門', distanceKm: 1.0, stationType: 'lap', orderIndex: 1 },
-      { stationId: 'TEST-ST-09-0', eventId: 'TEST-S09-NOCHIP', stationCode: 'CHECKIN', name: '人工檢錄桌', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-09-1', eventId: 'TEST-S09-NOCHIP', stationCode: 'CP1', name: 'CP1 安平古堡站', distanceKm: 21, stationType: 'checkpoint', orderIndex: 1 },
-      { stationId: 'TEST-ST-09-2', eventId: 'TEST-S09-NOCHIP', stationCode: 'CP2', name: 'CP2 漁光島折返', distanceKm: 32, stationType: 'checkpoint', orderIndex: 2 },
-      { stationId: 'TEST-ST-09-3', eventId: 'TEST-S09-NOCHIP', stationCode: 'FINISH', name: '安平終點拱門', distanceKm: 42.2, stationType: 'finish', orderIndex: 3 },
-      { stationId: 'TEST-ST-10-0', eventId: 'TEST-S10-CLOSED', stationCode: 'CHECKIN', name: '報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-      { stationId: 'TEST-ST-10-1', eventId: 'TEST-S10-CLOSED', stationCode: 'CP1', name: 'CP1 長春祠', distanceKm: 35, stationType: 'checkpoint', orderIndex: 1 },
-      { stationId: 'TEST-ST-10-2', eventId: 'TEST-S10-CLOSED', stationCode: 'CP2', name: 'CP2 天祥折返', distanceKm: 70, stationType: 'checkpoint', orderIndex: 2 },
-      { stationId: 'TEST-ST-10-3', eventId: 'TEST-S10-CLOSED', stationCode: 'FINISH', name: '太魯閣終點拱門', distanceKm: 100, stationType: 'finish', orderIndex: 3 }
+      { stationId: 'TEST-ST-DR-0', eventId: 'TEST-DIST-REG', stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
+      { stationId: 'TEST-ST-DR-1', eventId: 'TEST-DIST-REG', stationCode: 'CP1', name: 'CP1 八仙洞站', distanceKm: 30, stationType: 'checkpoint', orderIndex: 1 },
+      { stationId: 'TEST-ST-DR-2', eventId: 'TEST-DIST-REG', stationCode: 'CP2', name: 'CP2 三仙台折返', distanceKm: 65, stationType: 'checkpoint', orderIndex: 2 },
+      { stationId: 'TEST-ST-DR-3', eventId: 'TEST-DIST-REG', stationCode: 'FINISH', name: '海濱終點拱門', distanceKm: 100, stationType: 'finish', orderIndex: 3 },
+
+      { stationId: 'TEST-ST-DL-0', eventId: 'TEST-DIST-LIVE', stationCode: 'CHECKIN', name: '冷水坑報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
+      { stationId: 'TEST-ST-DL-1', eventId: 'TEST-DIST-LIVE', stationCode: 'CP1', name: 'CP1 擎天崗站', distanceKm: 25, stationType: 'checkpoint', orderIndex: 1 },
+      { stationId: 'TEST-ST-DL-2', eventId: 'TEST-DIST-LIVE', stationCode: 'CP2', name: 'CP2 風櫃嘴折返', distanceKm: 65, stationType: 'checkpoint', orderIndex: 2 },
+      { stationId: 'TEST-ST-DL-3', eventId: 'TEST-DIST-LIVE', stationCode: 'FINISH', name: '冷水坑終點拱門', distanceKm: 100, stationType: 'finish', orderIndex: 3 },
+
+      { stationId: 'TEST-ST-DD-0', eventId: 'TEST-DIST-DONE', stationCode: 'CHECKIN', name: '太魯閣報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
+      { stationId: 'TEST-ST-DD-1', eventId: 'TEST-DIST-DONE', stationCode: 'CP1', name: 'CP1 長春祠站', distanceKm: 35, stationType: 'checkpoint', orderIndex: 1 },
+      { stationId: 'TEST-ST-DD-2', eventId: 'TEST-DIST-DONE', stationCode: 'CP2', name: 'CP2 天祥折返站', distanceKm: 70, stationType: 'checkpoint', orderIndex: 2 },
+      { stationId: 'TEST-ST-DD-3', eventId: 'TEST-DIST-DONE', stationCode: 'FINISH', name: '太魯閣終點拱門', distanceKm: 100, stationType: 'finish', orderIndex: 3 },
+
+      { stationId: 'TEST-ST-LR-0', eventId: 'TEST-LAP-REG', stationCode: 'CHECKIN', name: '河濱報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
+      { stationId: 'TEST-ST-LR-1', eventId: 'TEST-LAP-REG', stationCode: 'LAP', name: '河濱繞圈主拱門', distanceKm: 2.0, stationType: 'lap', orderIndex: 1 },
+
+      { stationId: 'TEST-ST-LL-0', eventId: 'TEST-LAP-LIVE', stationCode: 'CHECKIN', name: '田徑場報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
+      { stationId: 'TEST-ST-LL-1', eventId: 'TEST-LAP-LIVE', stationCode: 'LAP', name: '主會場繞圈計時門', distanceKm: 2.0, stationType: 'lap', orderIndex: 1 },
+
+      { stationId: 'TEST-ST-LD-0', eventId: 'TEST-LAP-DONE', stationCode: 'CHECKIN', name: '板橋場報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
+      { stationId: 'TEST-ST-LD-1', eventId: 'TEST-LAP-DONE', stationCode: 'LAP', name: '跨夜繞圈計時門', distanceKm: 5.0, stationType: 'lap', orderIndex: 1 }
     ];
 
     const mkTP = (o) => {
       const sp = splitFullName(o.name);
       return {
         participantId: o.pid, eventId: o.ev, catId: o.cat, bibNumber: o.bib || '',
-        groupCode: o.gc || '', groupName: o.gn || '',
+        groupCode: o.gc || '', groupName: o.gn || '', groupRole: o.gr || '',
         name: o.name, lastName: sp.lastName, firstName: sp.firstName,
-        idCard: o.id, gender: o.g || 'M', birthday: o.dob || '1989-05-15', age: calcAge(o.dob || '1989-05-15') || 37,
-        nationality: o.nat || 'TWN', phone: o.ph || '0912000111', email: o.em || 'test@tur.tw',
-        city: o.city || '台北市', emergencyName: o.eName || '測試家屬', emergencyPhone: o.ePh || '0988000222',
+        idCard: o.id, gender: o.g || 'M', birthday: o.dob || '1988-06-15', age: calcAge(o.dob || '1988-06-15') || 38,
+        nationality: o.nat || 'TWN', phone: o.ph || '0912345001', email: o.em || 'test.runner@tur.tw',
+        city: o.city || '台北市', emergencyName: o.eName || '測試家屬', emergencyPhone: o.ePh || '0988111222',
         diet: normalizeDietValue(o.diet) || '葷', remark: o.rem || '', totalAmount: Number(o.amt ?? 1800), addonsDetail: o.addons || '[]',
         customFieldsJson: o.cf ? JSON.stringify(o.cf) : '{}',
         payMethod: o.pm || 'MANUAL_ATM', remittanceLast5: o.l5 || '', merTradeNo: o.mtn || '',
-        payStatus: o.ps || 'PAID', paymentType: o.pt || (o.pm === 'ONLINE_PAYUNi' ? 'CREDIT' : 'MANUAL'),
-        tradeNo: o.tn || '', payInfo: o.pi || '', paidAt: o.ps === 'PAID' ? (o.paidAt || '2026-11-10 10:00:00') : '',
+        payStatus: o.ps || 'PAID', paymentType: o.pt || 'MANUAL',
+        tradeNo: o.tn || '', payInfo: o.pi || '', paidAt: o.ps === 'PAID' ? (o.paidAt || shiftTime(dateAt(-6, 10, 0, 0))) : '',
         chipUid: o.uid || '', checkinStatus: o.chk || 'pending', raceStatus: o.rs || 'dns',
-        penaltySeconds: o.pen || 0, createdAt: o.ca || '2026-11-05 09:00:00'
+        penaltySeconds: o.pen || 0, createdAt: o.ca || shiftTime(dateAt(-8, 9, 0, 0))
       };
     };
 
-    const participants = [
-      // 情境 01：早鳥開放中（UNPAID 未填末五碼 / UNPAID 已報末五碼 / PAID 鎖早鳥 / CANCELLED）
-      mkTP({ pid: 'TEST-P-0101', ev: 'TEST-S01-EBOPEN', cat: 'TEST-CAT-01A', bib: 'W001', name: '測試早鳥一', id: 'A123456789', g: 'M', amt: 3180, addons: '["晶片採購","運動用品加購價"]', l5: '11223', ps: 'PAID', rem: '[早鳥價] 100K 早鳥含晶片與用品', cf: { addons_note: '運動用品請給 L 號深藍', shirt_size: 'L', shuttle_wave: '04:00 台北車站' } }),
-      mkTP({ pid: 'TEST-P-0102', ev: 'TEST-S01-EBOPEN', cat: 'TEST-CAT-01B', bib: '', name: '測試待對帳', id: 'F223456786', g: 'F', amt: 1400, l5: '44556', ps: 'UNPAID', rem: '[早鳥價] 已匯款待核對', cf: { addons_note: '', shirt_size: 'M', shuttle_wave: '自行前往' } }),
-      mkTP({ pid: 'TEST-P-0103', ev: 'TEST-S01-EBOPEN', cat: 'TEST-CAT-01B', bib: '', name: '測試未填碼', id: 'B120123453', g: 'M', amt: 2900, addons: '["住宿預訂價"]', l5: '', ps: 'UNPAID', rem: '[早鳥價] 尚未回報末五碼', cf: { addons_note: '雙人房一大床，與家人同住', shirt_size: 'XL', shuttle_wave: '自行前往' } }),
-      mkTP({ pid: 'TEST-P-0104', ev: 'TEST-S01-EBOPEN', cat: 'TEST-CAT-01A', bib: '', name: '測試已取消', id: 'A223456781', g: 'F', amt: 2200, ps: 'CANCELLED', rem: '[早鳥價] 取消報名不佔名額' }),
+    const participants = [];
+    const timingLogs = [];
+    let logSeq = 1;
+    const addLog = (ev, st, bib, dtStr, opts = {}) => {
+      const id = `TEST-LOG-${String(logSeq++).padStart(4, '0')}`;
+      timingLogs.push({
+        logId: id, eventId: ev, stationCode: st, bibNumber: bib, idCardHash: '',
+        sensedTime: dtStr, lapCount: Number(opts.lap || 0),
+        operator: opts.op || 'test_org_demo', source: opts.src || 'nfc',
+        isValid: opts.valid !== false, note: opts.note || ''
+      });
+    };
 
-      // 情境 02：早鳥已截止＋50K 限量滿額 (2/2 滿額，1位早鳥鎖價 / 1位截止後一般價)
-      mkTP({ pid: 'TEST-P-0201', ev: 'TEST-S02-EBEXP', cat: 'TEST-CAT-02A', bib: 'M001', name: '早鳥期鎖價者', id: 'A123456789', g: 'M', amt: 1400, l5: '20001', ps: 'PAID', rem: '[早鳥價] 截止前報名維持早鳥價' }),
-      mkTP({ pid: 'TEST-P-0202', ev: 'TEST-S02-EBEXP', cat: 'TEST-CAT-02A', bib: '', name: '截止後一般價', id: 'F223456786', g: 'F', amt: 1800, l5: '20002', ps: 'UNPAID', rem: '早鳥截止後依一般價收費（本組已滿2/2）' }),
-      mkTP({ pid: 'TEST-P-0203', ev: 'TEST-S02-EBEXP', cat: 'TEST-CAT-02B', bib: 'N001', name: '半馬測試者', id: 'E121234565', g: 'M', amt: 1200, l5: '20003', ps: 'PAID' }),
-
-      // 情境 03 & 04：同承辦人多場統報合併單 TURM-TEST-001 (待對帳) & TURM-TEST-002 (已整單入帳)
-      mkTP({ pid: 'TEST-P-0301', ev: 'TEST-S03-UNIA', cat: 'TEST-CAT-03A', bib: '', name: '統報待核對', id: 'A123456789', g: 'M', em: 'bundle1@tur.tw', amt: 1900, l5: '55678', mtn: 'TURM-TEST-001', ps: 'UNPAID', rem: '[合併單 TURM-TEST-001｜共2場 總額NT$3150]' }),
-      mkTP({ pid: 'TEST-P-0401', ev: 'TEST-S04-UNIB', cat: 'TEST-CAT-04A', bib: '', name: '統報待核對', id: 'A123456789', g: 'M', em: 'bundle1@tur.tw', amt: 1250, l5: '55678', mtn: 'TURM-TEST-001', ps: 'UNPAID', rem: '[合併單 TURM-TEST-001｜共2場 總額NT$3150] [早鳥價]' }),
-      mkTP({ pid: 'TEST-P-0302', ev: 'TEST-S03-UNIA', cat: 'TEST-CAT-03B', bib: 'V001', name: '統報已入帳', id: 'F223456786', g: 'F', em: 'bundle2@tur.tw', amt: 1300, l5: '66789', mtn: 'TURM-TEST-002', ps: 'PAID', rem: '[合併單 TURM-TEST-002｜共2場 總額NT$3150]' }),
-      mkTP({ pid: 'TEST-P-0402', ev: 'TEST-S04-UNIB', cat: 'TEST-CAT-04B', bib: 'Q001', name: '統報已入帳', id: 'F223456786', g: 'F', em: 'bundle2@tur.tw', amt: 1850, l5: '66789', mtn: 'TURM-TEST-002', ps: 'PAID', rem: '[合併單 TURM-TEST-002｜共2場 總額NT$3150] [早鳥價]' }),
-
-      // 情境 05：承辦人 B 獨立收款＋團報 GRP26-T01（2待繳＋1已取消，測試整團入帳防誤復活）
-      mkTP({ pid: 'TEST-P-0501', ev: 'TEST-S05-ORGB', cat: 'TEST-CAT-05A', bib: '', gc: 'GRP26-T01', gn: '南區測試跑團', name: '團員甲待繳', id: 'E121234565', g: 'M', amt: 1700, l5: '77001', ps: 'UNPAID' }),
-      mkTP({ pid: 'TEST-P-0502', ev: 'TEST-S05-ORGB', cat: 'TEST-CAT-05A', bib: '', gc: 'GRP26-T01', gn: '南區測試跑團', name: '團員乙待繳', id: 'B120123453', g: 'M', amt: 1700, l5: '77001', ps: 'UNPAID' }),
-      mkTP({ pid: 'TEST-P-0503', ev: 'TEST-S05-ORGB', cat: 'TEST-CAT-05A', bib: '', gc: 'GRP26-T01', gn: '南區測試跑團', name: '團員丙已取消', id: 'A223456781', g: 'F', amt: 1700, ps: 'CANCELLED', rem: '測試整團入帳不可復活此筆' }),
-      mkTP({ pid: 'TEST-P-0504', ev: 'TEST-S05-ORGB', cat: 'TEST-CAT-05B', bib: 'K001', name: '南區壯士已繳', id: 'A123456789', g: 'M', amt: 2500, l5: '77009', ps: 'PAID' }),
-
-      // 情境 06：PAYUNi 統一金流秒級配號
-      mkTP({ pid: 'TEST-P-0601', ev: 'TEST-S06-PAYUNI', cat: 'TEST-CAT-06A', bib: 'P001', name: '金流秒配一', id: 'A123456789', g: 'M', amt: 1500, pm: 'ONLINE_PAYUNi', mtn: 'PU2026110601', tn: 'TR88001101', ps: 'PAID', rem: '[早鳥價]' }),
-      mkTP({ pid: 'TEST-P-0602', ev: 'TEST-S06-PAYUNI', cat: 'TEST-CAT-06A', bib: 'P002', name: '金流秒配二', id: 'F223456786', g: 'F', amt: 1500, pm: 'ONLINE_PAYUNi', mtn: 'PU2026110602', tn: 'TR88001102', ps: 'PAID', rem: '[早鳥價]' }),
-      mkTP({ pid: 'TEST-P-0603', ev: 'TEST-S06-PAYUNI', cat: 'TEST-CAT-06B', bib: 'J001', name: '金流體驗三', id: 'E121234565', g: 'M', amt: 900, pm: 'ONLINE_PAYUNi', mtn: 'PU2026110603', tn: 'TR88001103', ps: 'PAID', rem: '[早鳥價]' }),
-
-      // 情境 07：賽前晶片寫卡・讀取・報到檢錄整備
-      mkTP({ pid: 'TEST-P-0701', ev: 'TEST-S07-CHIP', cat: 'TEST-CAT-07A', bib: 'C001', name: '晶片完成一', id: 'A123456789', g: 'M', amt: 1800, ps: 'PAID', uid: '04:TE:57:01:01', chk: 'checked_in', rs: 'dns' }),
-      mkTP({ pid: 'TEST-P-0702', ev: 'TEST-S07-CHIP', cat: 'TEST-CAT-07A', bib: 'C002', name: '晶片完成二', id: 'F223456786', g: 'F', amt: 1800, ps: 'PAID', uid: '04:TE:57:01:02', chk: 'checked_in', rs: 'dns' }),
-      mkTP({ pid: 'TEST-P-0703', ev: 'TEST-S07-CHIP', cat: 'TEST-CAT-07A', bib: 'C003', name: '綁卡未報到', id: 'E121234565', g: 'M', amt: 1800, ps: 'PAID', uid: '04:TE:57:01:03', chk: 'pending', rs: 'dns' }),
-      mkTP({ pid: 'TEST-P-0704', ev: 'TEST-S07-CHIP', cat: 'TEST-CAT-07A', bib: 'C004', name: '待寫卡選手', id: 'B120123453', g: 'M', amt: 1800, ps: 'PAID', uid: '', chk: 'pending', rs: 'dns' }),
-      mkTP({ pid: 'TEST-P-0705', ev: 'TEST-S07-CHIP', cat: 'TEST-CAT-07A', bib: '', name: '逾期未繳費', id: 'A223456781', g: 'F', amt: 1800, ps: 'UNPAID', uid: '', chk: 'pending', rs: 'dns', rem: '測試鎖定費用仍可改手機' }),
-
-      // 情境 08：12H/6H 計時繞圈賽進行中（晶片刷圈＋手動補圈＋超時無效圈）
-      mkTP({ pid: 'TEST-P-0801', ev: 'TEST-S08-LAPRUN', cat: 'TEST-CAT-08A', bib: 'L001', name: '繞圈領先者', id: 'A123456789', g: 'M', amt: 2200, pm: 'ONLINE_PAYUNi', ps: 'PAID', uid: '04:TE:58:01:01', chk: 'checked_in', rs: 'on_track' }),
-      mkTP({ pid: 'TEST-P-0802', ev: 'TEST-S08-LAPRUN', cat: 'TEST-CAT-08A', bib: 'L002', name: '繞圈追趕者', id: 'F223456786', g: 'F', amt: 2200, pm: 'ONLINE_PAYUNi', ps: 'PAID', uid: '04:TE:58:01:02', chk: 'checked_in', rs: 'on_track' }),
-      mkTP({ pid: 'TEST-P-0803', ev: 'TEST-S08-LAPRUN', cat: 'TEST-CAT-08B', bib: 'H001', name: '六小完賽含超時圈', id: 'E121234565', g: 'M', amt: 1500, pm: 'ONLINE_PAYUNi', ps: 'PAID', uid: '04:TE:58:01:03', chk: 'checked_in', rs: 'finished' }),
-      mkTP({ pid: 'TEST-P-0804', ev: 'TEST-S08-LAPRUN', cat: 'TEST-CAT-08A', bib: 'L003', name: '繞圈中途退賽', id: 'B120123453', g: 'M', amt: 2200, pm: 'ONLINE_PAYUNi', ps: 'PAID', uid: '04:TE:58:01:04', chk: 'checked_in', rs: 'dnf' }),
-
-      // 情境 09：外部已繳名單匯入＆距離賽即時管制（含分組自訂起跑與在途 ETA）
-      mkTP({ pid: 'TEST-P-0901', ev: 'TEST-S09-NOCHIP', cat: 'TEST-CAT-09A', bib: 'E001', name: '外場匯入一', id: 'A123456789', g: 'M', amt: 0, pm: 'EXTERNAL_IMPORT', pt: 'EXTERNAL', ps: 'PAID', uid: '04:TE:59:01:01', chk: 'checked_in', rs: 'finished', gn: '外部平台名單' }),
-      mkTP({ pid: 'TEST-P-0902', ev: 'TEST-S09-NOCHIP', cat: 'TEST-CAT-09A', bib: 'E002', name: '外場匯入二', id: 'F223456786', g: 'F', amt: 0, pm: 'EXTERNAL_IMPORT', pt: 'EXTERNAL', ps: 'PAID', uid: '04:TE:59:01:02', chk: 'checked_in', rs: 'on_track', gn: '外部平台名單' }),
-      mkTP({ pid: 'TEST-P-0903', ev: 'TEST-S09-NOCHIP', cat: 'TEST-CAT-09A', bib: 'E003', name: '站內已繳三', id: 'E121234565', g: 'M', amt: 1600, l5: '90003', ps: 'PAID', chk: 'pending', rs: 'dns' }),
-      mkTP({ pid: 'TEST-P-0904', ev: 'TEST-S09-NOCHIP', cat: 'TEST-CAT-09B', bib: 'F001', name: '分組鳴槍四', id: 'B120123453', g: 'M', amt: 1100, l5: '90004', ps: 'PAID', uid: '04:TE:59:01:04', chk: 'checked_in', rs: 'finished' }),
-
-      // 情境 10：已結案封存・八百壯士＋官方自訂底圖證書
-      mkTP({ pid: 'TEST-P-1001', ev: 'TEST-S10-CLOSED', cat: 'TEST-CAT-10A', bib: 'Z001', name: '諸葛測試冠軍', id: 'A123456789', g: 'M', amt: 2600, l5: '10001', ps: 'PAID', uid: '04:TE:10:00:01', chk: 'checked_in', rs: 'finished' }),
-      mkTP({ pid: 'TEST-P-1002', ev: 'TEST-S10-CLOSED', cat: 'TEST-CAT-10A', bib: 'Z002', name: '歐陽百K亞軍', id: 'F223456786', g: 'F', amt: 2600, l5: '10002', ps: 'PAID', uid: '04:TE:10:00:02', chk: 'checked_in', rs: 'finished', pen: 60 }),
-      mkTP({ pid: 'TEST-P-1003', ev: 'TEST-S10-CLOSED', cat: 'TEST-CAT-10B', bib: 'Y001', name: '司馬峽谷完賽', id: 'E121234565', g: 'M', amt: 1800, l5: '10003', ps: 'PAID', uid: '04:TE:10:00:03', chk: 'checked_in', rs: 'finished' }),
-      mkTP({ pid: 'TEST-P-1004', ev: 'TEST-S10-CLOSED', cat: 'TEST-CAT-10B', bib: 'Y002', name: '上官五十完賽', id: 'A223456781', g: 'F', amt: 1800, l5: '10004', ps: 'PAID', uid: '04:TE:10:00:04', chk: 'checked_in', rs: 'finished' }),
-      mkTP({ pid: 'TEST-P-1005', ev: 'TEST-S10-CLOSED', cat: 'TEST-CAT-10A', bib: 'Z003', name: '測試退賽DNF', id: 'B120123453', g: 'M', amt: 2600, l5: '10005', ps: 'PAID', uid: '04:TE:10:00:05', chk: 'checked_in', rs: 'dnf' }),
-      mkTP({ pid: 'TEST-P-1006', ev: 'TEST-S10-CLOSED', cat: 'TEST-CAT-10B', bib: 'Y003', name: '測試缺席DNS', id: 'C123456788', g: 'M', amt: 1800, l5: '10006', ps: 'PAID', uid: '', chk: 'pending', rs: 'dns' })
+    // ------------------------------------------------------------------------
+    // 1. TEST-DIST-REG（距離賽① 報名中 — 10 名選手）
+    //    個人已繳×3、團報 GRP-TEST-01×3（團長＋2團員）、聯合報名 BND-TEST-01×1、未繳×2、取消×1
+    // ------------------------------------------------------------------------
+    const bundleRunnerId = makeValidTwId('A', 1, 7010007);
+    const drList = [
+      { idx: 1, cat: 'TEST-CAT-DR-100', bib: 'A001', name: '陳志明', g: 'M', dob: '1984-03-12', city: '台北市', diet: '葷', amt: 2780, addons: '["晶片採購","運動用品加購價"]', l5: '10101', ps: 'PAID', rem: '[早鳥價] 個人已繳含加購', cf: { addons_note: '紀念衣 L 號', shirt_size: 'L', shuttle_wave: '04:00 台東火車站' } },
+      { idx: 2, cat: 'TEST-CAT-DR-100', bib: 'A002', name: '林雅婷', g: 'F', dob: '1990-07-22', city: '新北市', diet: '素', amt: 2200, l5: '10102', ps: 'PAID', rem: '[早鳥價] 個人已繳（素食）', cf: { shirt_size: 'S', shuttle_wave: '自行前往' } },
+      { idx: 3, cat: 'TEST-CAT-DR-50', bib: 'B001', name: '張家豪', g: 'M', dob: '1987-11-05', city: '台中市', diet: '葷', amt: 1450, l5: '10103', ps: 'PAID', rem: '[早鳥價] 50K 個人已繳', cf: { shirt_size: 'M', shuttle_wave: '自行前往' } },
+      // 團報 GRP-TEST-01（3 人：團長已繳，模擬整團已入帳，或留待測試團報查詢）
+      { idx: 4, cat: 'TEST-CAT-DR-100', bib: 'A003', gc: 'GRP-TEST-01', gn: '東岸鐵腿測試團', gr: 'leader', name: '王建宏', g: 'M', dob: '1982-01-18', city: '桃園市', diet: '葷', amt: 2200, l5: '10104', ps: 'PAID', rem: '[早鳥價] 團報 GRP-TEST-01 團長', cf: { shirt_size: 'XL', shuttle_wave: '04:00 台東火車站' } },
+      { idx: 5, cat: 'TEST-CAT-DR-50', bib: 'B002', gc: 'GRP-TEST-01', gn: '東岸鐵腿測試團', gr: 'member', name: '黃淑芬', g: 'F', dob: '1986-09-30', city: '桃園市', diet: '素', amt: 1450, l5: '10104', ps: 'PAID', rem: '[早鳥價] 團報 GRP-TEST-01 團員', cf: { shirt_size: 'M', shuttle_wave: '04:00 台東火車站' } },
+      { idx: 6, cat: 'TEST-CAT-DR-50', bib: 'B003', gc: 'GRP-TEST-01', gn: '東岸鐵腿測試團', gr: 'member', name: '吳冠宇', g: 'M', dob: '1993-04-14', city: '桃園市', diet: '葷', amt: 1450, l5: '10104', ps: 'PAID', rem: '[早鳥價] 團報 GRP-TEST-01 團員', cf: { shirt_size: 'L', shuttle_wave: '04:00 台東火車站' } },
+      // 聯合報名 BND-TEST-01（與 TEST-LAP-REG 合併結帳，待整單核對入帳）
+      { idx: 7, cat: 'TEST-CAT-DR-100', bib: '', mtn: 'BND-TEST-01', id: bundleRunnerId, name: '劉承翰', g: 'M', dob: '1989-08-08', city: '高雄市', diet: '葷', amt: 2200, l5: '88520', ps: 'UNPAID', rem: '[合併單 BND-TEST-01｜共2場 總額NT$4050] [早鳥價]', cf: { shirt_size: 'L', shuttle_wave: '自行前往' } },
+      // 未繳費（1 位已填末五碼待對帳、1 位尚未匯款）
+      { idx: 8, cat: 'TEST-CAT-DR-50', bib: '', name: '蔡宜君', g: 'F', dob: '1992-05-19', city: '台南市', diet: '素', amt: 1450, l5: '55123', ps: 'UNPAID', rem: '[早鳥價] 已填末五碼待對帳', cf: { shirt_size: 'S', shuttle_wave: '自行前往' } },
+      { idx: 9, cat: 'TEST-CAT-DR-100', bib: '', name: '許哲瑋', g: 'M', dob: '1985-12-03', city: '新竹市', diet: '葷', amt: 2200, l5: '', ps: 'UNPAID', rem: '[早鳥價] 尚未匯款未填末五碼', cf: { shirt_size: 'XL', shuttle_wave: '04:00 台東火車站' } },
+      // 已取消
+      { idx: 10, cat: 'TEST-CAT-DR-50', bib: '', name: '鄭佩珊', g: 'F', dob: '1991-02-27', city: '基隆市', diet: '葷', amt: 1450, l5: '', ps: 'CANCELLED', rem: '[早鳥價] 選手取消報名（不佔名額）', cf: { shirt_size: 'M', shuttle_wave: '自行前往' } }
     ];
+    drList.forEach((r) => {
+      const gd = r.g === 'F' ? 2 : 1;
+      participants.push(mkTP({
+        pid: `TEST-P-DR-${String(r.idx).padStart(2, '0')}`, ev: 'TEST-DIST-REG', cat: r.cat, bib: r.bib,
+        gc: r.gc, gn: r.gn, gr: r.gr, mtn: r.mtn,
+        name: r.name, id: r.id || makeValidTwId('A', gd, 7010000 + r.idx), g: r.g, dob: r.dob, city: r.city, diet: r.diet,
+        ph: `09110100${String(r.idx).padStart(2, '0')}`, em: `dr${r.idx}@test.tur.tw`,
+        amt: r.amt, addons: r.addons, l5: r.l5, ps: r.ps, rem: r.rem, cf: r.cf
+      }));
+    });
 
-    const timingLogs = [
-      // 情境 07：賽前報到檢錄時間紀錄（CHECKIN 不計成績）
-      { logId: 'TEST-LOG-0701', eventId: 'TEST-S07-CHIP', stationCode: 'CHECKIN', bibNumber: 'C001', idCardHash: '', sensedTime: '2026-12-12 04:20:15', lapCount: 0, operator: 'test_op_checkin', source: 'nfc', isValid: true, note: '晶片報到檢錄完成' },
-      { logId: 'TEST-LOG-0702', eventId: 'TEST-S07-CHIP', stationCode: 'CHECKIN', bibNumber: 'C002', idCardHash: '', sensedTime: '2026-12-12 04:26:40', lapCount: 0, operator: 'test_op_checkin', source: 'nfc', isValid: true, note: '晶片報到檢錄完成' },
-
-      // 情境 08：繞圈進行中（含 CHECKIN 報到時間、有效圈、手動補圈與 1 筆逾 6H 超時圈）
-      { logId: 'TEST-LOG-0800A', eventId: 'TEST-S08-LAPRUN', stationCode: 'CHECKIN', bibNumber: 'L001', idCardHash: '', sensedTime: '2026-11-27 04:30:10', lapCount: 0, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-0800B', eventId: 'TEST-S08-LAPRUN', stationCode: 'CHECKIN', bibNumber: 'L002', idCardHash: '', sensedTime: '2026-11-27 04:33:22', lapCount: 0, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-0800C', eventId: 'TEST-S08-LAPRUN', stationCode: 'CHECKIN', bibNumber: 'H001', idCardHash: '', sensedTime: '2026-11-27 04:35:05', lapCount: 0, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-0801', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'L001', idCardHash: '', sensedTime: '2026-11-27 05:06:10', lapCount: 1, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-0802', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'L001', idCardHash: '', sensedTime: '2026-11-27 05:12:25', lapCount: 2, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-0803', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'L001', idCardHash: '', sensedTime: '2026-11-27 05:18:40', lapCount: 3, operator: 'test_op_lap', source: 'manual', isValid: true, note: '測試手動補圈' },
-      { logId: 'TEST-LOG-0804', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'L001', idCardHash: '', sensedTime: '2026-11-27 05:25:00', lapCount: 4, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-0805', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'L002', idCardHash: '', sensedTime: '2026-11-27 05:06:55', lapCount: 1, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-0806', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'L002', idCardHash: '', sensedTime: '2026-11-27 05:13:50', lapCount: 2, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-0807', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'H001', idCardHash: '', sensedTime: '2026-11-27 05:05:50', lapCount: 1, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-0808', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'H001', idCardHash: '', sensedTime: '2026-11-27 10:52:10', lapCount: 2, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-0809', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'H001', idCardHash: '', sensedTime: '2026-11-27 11:05:30', lapCount: 3, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '逾 6H 限時之超時圈（自動標示不計有效圈）' },
-      { logId: 'TEST-LOG-0810', eventId: 'TEST-S08-LAPRUN', stationCode: 'LAP', bibNumber: 'L003', idCardHash: '', sensedTime: '2026-11-27 05:08:20', lapCount: 1, operator: 'test_op_lap', source: 'nfc', isValid: true, note: '一圈後棄賽' },
-
-      // 情境 09：距離賽即時管制（報到 → CP1 → CP2 → FINISH，含分組自訂起跑 F001）
-      { logId: 'TEST-LOG-0900A', eventId: 'TEST-S09-NOCHIP', stationCode: 'CHECKIN', bibNumber: 'E001', idCardHash: '', sensedTime: '2026-11-27 05:20:00', lapCount: 0, operator: 'test_op_finish', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-0900B', eventId: 'TEST-S09-NOCHIP', stationCode: 'CHECKIN', bibNumber: 'E002', idCardHash: '', sensedTime: '2026-11-27 05:24:10', lapCount: 0, operator: 'test_op_finish', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-0900C', eventId: 'TEST-S09-NOCHIP', stationCode: 'CHECKIN', bibNumber: 'F001', idCardHash: '', sensedTime: '2026-11-27 05:50:00', lapCount: 0, operator: 'test_op_finish', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-0901', eventId: 'TEST-S09-NOCHIP', stationCode: 'CP1', bibNumber: 'E001', idCardHash: '', sensedTime: '2026-11-27 08:05:12', lapCount: 0, operator: 'test_op_cp2', source: 'manual', isValid: true, note: '人工記錄' },
-      { logId: 'TEST-LOG-0901B', eventId: 'TEST-S09-NOCHIP', stationCode: 'CP2', bibNumber: 'E001', idCardHash: '', sensedTime: '2026-11-27 09:15:30', lapCount: 0, operator: 'test_op_cp2', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-0902', eventId: 'TEST-S09-NOCHIP', stationCode: 'FINISH', bibNumber: 'E001', idCardHash: '', sensedTime: '2026-11-27 10:18:45', lapCount: 0, operator: 'test_op_finish', source: 'manual', isValid: true, note: '人工終點補登' },
-      { logId: 'TEST-LOG-0903', eventId: 'TEST-S09-NOCHIP', stationCode: 'CP1', bibNumber: 'E002', idCardHash: '', sensedTime: '2026-11-27 08:22:30', lapCount: 0, operator: 'test_op_cp2', source: 'manual', isValid: true, note: '在途中（自動算 ETA）' },
-      { logId: 'TEST-LOG-0904', eventId: 'TEST-S09-NOCHIP', stationCode: 'FINISH', bibNumber: 'F001', idCardHash: '', sensedTime: '2026-11-27 08:40:00', lapCount: 0, operator: 'test_op_finish', source: 'nfc', isValid: true, note: '21K 分組自訂起跑 06:30 完賽' },
-
-      // 情境 10：已結案封存完整分段成績（含報到時間）
-      { logId: 'TEST-LOG-1000A', eventId: 'TEST-S10-CLOSED', stationCode: 'CHECKIN', bibNumber: 'Z001', idCardHash: '', sensedTime: '2026-04-12 04:15:00', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-1000B', eventId: 'TEST-S10-CLOSED', stationCode: 'CHECKIN', bibNumber: 'Z002', idCardHash: '', sensedTime: '2026-04-12 04:18:30', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-1000C', eventId: 'TEST-S10-CLOSED', stationCode: 'CHECKIN', bibNumber: 'Y001', idCardHash: '', sensedTime: '2026-04-12 04:22:10', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-1000D', eventId: 'TEST-S10-CLOSED', stationCode: 'CHECKIN', bibNumber: 'Y002', idCardHash: '', sensedTime: '2026-04-12 04:25:45', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '報到完成' },
-      { logId: 'TEST-LOG-1001', eventId: 'TEST-S10-CLOSED', stationCode: 'CP1', bibNumber: 'Z001', idCardHash: '', sensedTime: '2026-04-12 08:10:00', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1002', eventId: 'TEST-S10-CLOSED', stationCode: 'CP2', bibNumber: 'Z001', idCardHash: '', sensedTime: '2026-04-12 11:32:15', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1003', eventId: 'TEST-S10-CLOSED', stationCode: 'FINISH', bibNumber: 'Z001', idCardHash: '', sensedTime: '2026-04-12 14:48:20', lapCount: 0, operator: 'test_op_finish', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1004', eventId: 'TEST-S10-CLOSED', stationCode: 'CP1', bibNumber: 'Z002', idCardHash: '', sensedTime: '2026-04-12 08:22:10', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1005', eventId: 'TEST-S10-CLOSED', stationCode: 'CP2', bibNumber: 'Z002', idCardHash: '', sensedTime: '2026-04-12 12:05:40', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1006', eventId: 'TEST-S10-CLOSED', stationCode: 'FINISH', bibNumber: 'Z002', idCardHash: '', sensedTime: '2026-04-12 15:40:10', lapCount: 0, operator: 'test_op_finish', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1007', eventId: 'TEST-S10-CLOSED', stationCode: 'CP1', bibNumber: 'Y001', idCardHash: '', sensedTime: '2026-04-12 08:15:30', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1008', eventId: 'TEST-S10-CLOSED', stationCode: 'FINISH', bibNumber: 'Y001', idCardHash: '', sensedTime: '2026-04-12 09:56:12', lapCount: 0, operator: 'test_op_finish', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1009', eventId: 'TEST-S10-CLOSED', stationCode: 'CP1', bibNumber: 'Y002', idCardHash: '', sensedTime: '2026-04-12 08:30:05', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1010', eventId: 'TEST-S10-CLOSED', stationCode: 'FINISH', bibNumber: 'Y002', idCardHash: '', sensedTime: '2026-04-12 10:25:44', lapCount: 0, operator: 'test_op_finish', source: 'nfc', isValid: true, note: '' },
-      { logId: 'TEST-LOG-1011', eventId: 'TEST-S10-CLOSED', stationCode: 'CP1', bibNumber: 'Z003', idCardHash: '', sensedTime: '2026-04-12 08:50:00', lapCount: 0, operator: 'test_op_cp1', source: 'nfc', isValid: true, note: '抽筋退賽' }
+    // ------------------------------------------------------------------------
+    // 2. TEST-DIST-LIVE（距離賽② 鎖報名→晶片進行中 — 10 名選手）
+    //    6 小時前起跑：已完賽×2 (50K)、賽中降組完賽×1 (原100K降50K)、賽道進行中過CP2×2、過CP1×2、已報到×1、DNF棄賽×1、已繳未報到×1
+    // ------------------------------------------------------------------------
+    const dlList = [
+      { idx: 1, cat: 'TEST-CAT-DL-50', bib: 'E001', name: '周柏宇', g: 'M', dob: '1986-04-11', city: '台北市', diet: '葷', chk: 'checked_in', rs: 'finished', cp1Min: 132, finishMin: 278, rem: '50K 領先完賽' },
+      { idx: 2, cat: 'TEST-CAT-DL-50', bib: 'E002', name: '楊佩琪', g: 'F', dob: '1991-09-02', city: '新北市', diet: '素', chk: 'checked_in', rs: 'finished', cp1Min: 145, finishMin: 306, rem: '50K 女子組領先完賽' },
+      {
+        idx: 3, cat: 'TEST-CAT-DL-50', bib: 'D006', name: '謝宗翰', g: 'M', dob: '1983-06-21', city: '桃園市', diet: '葷', chk: 'checked_in', rs: 'finished', cp1Min: 152, finishMin: 332,
+        rem: '賽中自 100K 降組至 50K 完賽（不計名次）',
+        cf: {
+          downgrade: {
+            fromCatId: 'TEST-CAT-DL-100', fromCatName: '100K 陽明山百K組', fromDistanceKm: 100,
+            toCatId: 'TEST-CAT-DL-50', toCatName: '50K 山徑挑戰組',
+            stage: 'mid_race', excludeRanking: true, keepOriginalStart: true,
+            originalBibNumber: 'D006', downgradedAt: shiftTime(distLiveStart, { mins: 165 }),
+            operator: 'test_org_demo', reason: 'CP1 評估體能改跑 50K 完賽'
+          }
+        }
+      },
+      { idx: 4, cat: 'TEST-CAT-DL-100', bib: 'D001', name: '郭俊傑', g: 'M', dob: '1981-10-15', city: '台中市', diet: '葷', chk: 'checked_in', rs: 'on_track', cp1Min: 130, cp2Min: 318, rem: '100K 領先者（已過 CP2 65K）' },
+      { idx: 5, cat: 'TEST-CAT-DL-100', bib: 'D002', name: '洪韻如', g: 'F', dob: '1988-12-08', city: '台北市', diet: '素', chk: 'checked_in', rs: 'on_track', cp1Min: 142, cp2Min: 342, rem: '100K 女子領先（已過 CP2 65K）' },
+      { idx: 6, cat: 'TEST-CAT-DL-100', bib: 'D003', name: '邱明哲', g: 'M', dob: '1985-05-24', city: '彰化縣', diet: '葷', chk: 'checked_in', rs: 'on_track', cp1Min: 158, rem: '100K 賽道進行中（已過 CP1 25K）' },
+      { idx: 7, cat: 'TEST-CAT-DL-50', bib: 'E003', name: '曾心怡', g: 'F', dob: '1993-07-17', city: '新竹市', diet: '葷', chk: 'checked_in', rs: 'on_track', cp1Min: 176, rem: '50K 賽道進行中（已過 CP1 25K）' },
+      { idx: 8, cat: 'TEST-CAT-DL-100', bib: 'D004', name: '廖彥廷', g: 'M', dob: '1990-01-29', city: '宜蘭縣', diet: '葷', chk: 'checked_in', rs: 'on_track', rem: '已報到出發（尚未過 CP1）' },
+      { idx: 9, cat: 'TEST-CAT-DL-100', bib: 'D005', name: '徐佳穎', g: 'F', dob: '1987-03-04', city: '苗栗縣', diet: '素', chk: 'checked_in', rs: 'dnf', cp1Min: 195, rem: '[選手棄賽回報] CP1 腳踝扭傷安全棄賽' },
+      { idx: 10, cat: 'TEST-CAT-DL-50', bib: 'E004', name: '賴柏翰', g: 'M', dob: '1989-11-11', city: '高雄市', diet: '葷', chk: 'pending', rs: 'dns', rem: '已繳費配號但現場未報到（DNS）' }
     ];
+    dlList.forEach((r) => {
+      const gd = r.g === 'F' ? 2 : 1;
+      const uid = r.chk === 'checked_in' ? `04:TD:02:00:${String(r.idx).padStart(2, '0')}` : '';
+      participants.push(mkTP({
+        pid: `TEST-P-DL-${String(r.idx).padStart(2, '0')}`, ev: 'TEST-DIST-LIVE', cat: r.cat, bib: r.bib,
+        name: r.name, id: makeValidTwId('B', gd, 7020000 + r.idx), g: r.g, dob: r.dob, city: r.city, diet: r.diet,
+        ph: `09110200${String(r.idx).padStart(2, '0')}`, em: `dl${r.idx}@test.tur.tw`,
+        amt: r.cat.endsWith('100') ? 2600 : 1800, l5: `202${String(r.idx).padStart(2, '0')}`, ps: 'PAID',
+        uid, chk: r.chk, rs: r.rs, rem: r.rem, cf: r.cf
+      }));
+      if (r.chk === 'checked_in') {
+        addLog('TEST-DIST-LIVE', 'CHECKIN', r.bib, shiftTime(distLiveStart, { mins: -40 + r.idx * 2 }), { op: 'test_op_dist_writer', note: '晶片報到檢錄' });
+      }
+      if (r.cp1Min) {
+        addLog('TEST-DIST-LIVE', 'CP1', r.bib, shiftTime(distLiveStart, { mins: r.cp1Min, secs: r.idx * 7 }), { op: 'test_op_dist_cp1', note: r.rs === 'dnf' ? '通過 CP1 後辦理棄賽回報' : '' });
+      }
+      if (r.cp2Min) {
+        addLog('TEST-DIST-LIVE', 'CP2', r.bib, shiftTime(distLiveStart, { mins: r.cp2Min, secs: r.idx * 9 }), { op: 'test_op_dist_cp1' });
+      }
+      if (r.finishMin) {
+        addLog('TEST-DIST-LIVE', 'FINISH', r.bib, shiftTime(distLiveStart, { mins: r.finishMin, secs: r.idx * 11 }), { op: 'test_op_dist_fin' });
+      }
+    });
 
-    const historyResults = [
-      { historyId: 'TEST-HIS-01', eventDate: '2025-11-08', eventName: '【測試歷屆】2025 八百壯士測試邀請賽', categoryName: '100K 八百壯士組', bibNumber: 'TW01', name: '諸葛測試冠軍', nationality: 'TWN', idCardHash: 'test-hash-01', finishTime: '09:55:10', distanceKm: 100, lapCount: 0, overallRank: 1, catRank: 1, status: 'FINISHED', isWarrior800: true, remark: '測試歷屆資料（一鍵可清）' },
-      { historyId: 'TEST-HIS-02', eventDate: '2025-11-08', eventName: '【測試歷屆】2025 八百壯士測試邀請賽', categoryName: '100K 八百壯士組', bibNumber: 'TW02', name: '歐陽百K亞軍', nationality: 'TWN', idCardHash: 'test-hash-02', finishTime: '10:38:22', distanceKm: 100, lapCount: 0, overallRank: 2, catRank: 1, status: 'FINISHED', isWarrior800: true, remark: '測試歷屆資料（一鍵可清）' },
-      { historyId: 'TEST-HIS-03', eventDate: '2025-11-08', eventName: '【測試歷屆】2025 八百壯士測試邀請賽', categoryName: '50K 測試組', bibNumber: 'TB01', name: '司馬峽谷完賽', nationality: 'TWN', idCardHash: 'test-hash-03', finishTime: '05:10:05', distanceKm: 50, lapCount: 0, overallRank: 3, catRank: 1, status: 'FINISHED', isWarrior800: false, remark: '測試歷屆資料（一鍵可清）' }
+    // ------------------------------------------------------------------------
+    // 3. TEST-DIST-DONE（距離賽③ 已結案封存 — 10 名選手）
+    //    100K 完賽八百壯士×4（含 USA/JPN 外籍）、50K 完賽×3、降組完賽(Non-competitive)×1、DNF×1、DNS×1
+    // ------------------------------------------------------------------------
+    const ddList = [
+      { idx: 1, cat: 'TEST-CAT-DD-100', bib: 'F001', name: '諸葛明道', g: 'M', nat: 'TWN', dob: '1980-05-10', city: '台北市', diet: '葷', chk: 'checked_in', rs: 'finished', cp1Min: 185, cp2Min: 392, finishMin: 588, rem: '100K 總一・八百壯士達標' },
+      { idx: 2, cat: 'TEST-CAT-DD-100', bib: 'F002', name: 'Miller, John', g: 'M', nat: 'USA', arc: true, dob: '1985-08-22', city: 'New York', diet: '葷', chk: 'checked_in', rs: 'finished', cp1Min: 196, cp2Min: 410, finishMin: 618, rem: '外籍跑者（USA）・100K 完賽' },
+      { idx: 3, cat: 'TEST-CAT-DD-100', bib: 'F003', name: '歐陽晴雪', g: 'F', nat: 'TWN', dob: '1988-02-14', city: '花蓮縣', diet: '素', chk: 'checked_in', rs: 'finished', cp1Min: 205, cp2Min: 432, finishMin: 652, pen: 60, rem: '100K 女總一・含 60 秒罰時範例' },
+      { idx: 4, cat: 'TEST-CAT-DD-100', bib: 'F004', name: 'Sato, Kenji', g: 'M', nat: 'JPN', arc: true, dob: '1979-11-30', city: 'Tokyo', diet: '葷', chk: 'checked_in', rs: 'finished', cp1Min: 214, cp2Min: 455, finishMin: 695, rem: '外籍跑者（JPN）・100K 完賽' },
+      { idx: 5, cat: 'TEST-CAT-DD-50', bib: 'G001', name: '司馬長風', g: 'M', nat: 'TWN', dob: '1987-07-07', city: '台中市', diet: '葷', chk: 'checked_in', rs: 'finished', cp1Min: 188, finishMin: 286, rem: '50K 總一完賽' },
+      { idx: 6, cat: 'TEST-CAT-DD-50', bib: 'G002', name: '上官芷若', g: 'F', nat: 'TWN', dob: '1992-04-03', city: '新北市', diet: '素', chk: 'checked_in', rs: 'finished', cp1Min: 204, finishMin: 312, rem: '50K 女總一完賽' },
+      { idx: 7, cat: 'TEST-CAT-DD-50', bib: 'G003', name: '范姜志豪', g: 'M', nat: 'TWN', dob: '1983-09-18', city: '新竹縣', diet: '葷', chk: 'checked_in', rs: 'finished', cp1Min: 218, finishMin: 344, rem: '50K 複姓完賽示範' },
+      {
+        idx: 8, cat: 'TEST-CAT-DD-50', bib: 'F005', name: '鍾承恩', g: 'M', nat: 'TWN', dob: '1986-01-25', city: '桃園市', diet: '葷', chk: 'checked_in', rs: 'finished', cp1Min: 220, finishMin: 365,
+        rem: '原 100K 降組 50K 完賽（DUV Non-competitive，Rank 留空）',
+        cf: {
+          downgrade: {
+            fromCatId: 'TEST-CAT-DD-100', fromCatName: '100K 八百壯士組', fromDistanceKm: 100,
+            toCatId: 'TEST-CAT-DD-50', toCatName: '50K 峽谷挑戰組',
+            stage: 'mid_race', excludeRanking: true, keepOriginalStart: true,
+            originalBibNumber: 'F005', downgradedAt: shiftTime(distDoneStart, { mins: 230 }),
+            operator: 'test_org_demo', reason: '賽中降組完賽，核發完賽證書不計名次'
+          }
+        }
+      },
+      { idx: 9, cat: 'TEST-CAT-DD-100', bib: 'F006', name: '盧柏霖', g: 'M', nat: 'TWN', dob: '1984-10-09', city: '台南市', diet: '葷', chk: 'checked_in', rs: 'dnf', cp1Min: 245, rem: 'CP1 後棄賽（DNF）' },
+      { idx: 10, cat: 'TEST-CAT-DD-50', bib: 'G004', name: '姜宜芳', g: 'F', nat: 'TWN', dob: '1994-06-16', city: '高雄市', diet: '素', chk: 'pending', rs: 'dns', rem: '已繳費未出賽（DNS）' }
     ];
+    ddList.forEach((r) => {
+      const gd = r.arc ? (r.g === 'F' ? 9 : 8) : (r.g === 'F' ? 2 : 1);
+      const uid = r.chk === 'checked_in' ? `04:TD:03:00:${String(r.idx).padStart(2, '0')}` : '';
+      participants.push(mkTP({
+        pid: `TEST-P-DD-${String(r.idx).padStart(2, '0')}`, ev: 'TEST-DIST-DONE', cat: r.cat, bib: r.bib,
+        name: r.name, id: makeValidTwId('C', gd, 7030000 + r.idx), g: r.g, nat: r.nat, dob: r.dob, city: r.city, diet: r.diet,
+        ph: `09110300${String(r.idx).padStart(2, '0')}`, em: `dd${r.idx}@test.tur.tw`,
+        amt: r.cat.endsWith('100') ? 2600 : 1800, l5: `303${String(r.idx).padStart(2, '0')}`, ps: 'PAID',
+        uid, chk: r.chk, rs: r.rs, pen: r.pen || 0, rem: r.rem, cf: r.cf
+      }));
+      if (r.chk === 'checked_in') {
+        addLog('TEST-DIST-DONE', 'CHECKIN', r.bib, shiftTime(distDoneStart, { mins: -45 + r.idx * 2 }), { op: 'test_org_demo', note: '報到檢錄完成' });
+      }
+      if (r.cp1Min) addLog('TEST-DIST-DONE', 'CP1', r.bib, shiftTime(distDoneStart, { mins: r.cp1Min, secs: r.idx * 5 }), { op: 'test_org_demo' });
+      if (r.cp2Min) addLog('TEST-DIST-DONE', 'CP2', r.bib, shiftTime(distDoneStart, { mins: r.cp2Min, secs: r.idx * 6 }), { op: 'test_org_demo' });
+      if (r.finishMin) addLog('TEST-DIST-DONE', 'FINISH', r.bib, shiftTime(distDoneStart, { mins: r.finishMin, secs: r.idx * 8 }), { op: 'test_org_demo' });
+    });
+
+    // ------------------------------------------------------------------------
+    // 4. TEST-LAP-REG（計圈賽① 報名中 — 10 名選手）
+    //    個人已繳×3、團報 GRP-TEST-02×3、聯合報名 BND-TEST-01×1（與距離賽①合單）、未繳×2、取消×1
+    // ------------------------------------------------------------------------
+    const lrList = [
+      { idx: 1, cat: 'TEST-CAT-LR-12H', bib: 'L001', name: '葉志偉', g: 'M', dob: '1983-05-14', city: '台北市', diet: '葷', amt: 1850, l5: '40101', ps: 'PAID', rem: '[早鳥價] 12H 個人已繳', cf: { tent_need: '共用選手帳' } },
+      { idx: 2, cat: 'TEST-CAT-LR-12H', bib: 'L002', name: '高雅雯', g: 'F', dob: '1989-10-21', city: '新北市', diet: '素', amt: 1850, l5: '40102', ps: 'PAID', rem: '[早鳥價] 12H 個人已繳（素食）', cf: { tent_need: '共用選手帳' } },
+      { idx: 3, cat: 'TEST-CAT-LR-6H', bib: 'S001', name: '羅文傑', g: 'M', dob: '1991-01-09', city: '桃園市', diet: '葷', amt: 1200, l5: '40103', ps: 'PAID', rem: '[早鳥價] 6H 個人已繳', cf: { tent_need: '不需要' } },
+      // 團報 GRP-TEST-02（3 人待繳費，可供承辦人測試「整團一鍵入帳」）
+      { idx: 4, cat: 'TEST-CAT-LR-12H', bib: '', gc: 'GRP-TEST-02', gn: '河濱繞圈鐵人團', gr: 'leader', name: '蘇建宇', g: 'M', dob: '1985-06-30', city: '台北市', diet: '葷', amt: 1850, l5: '77889', ps: 'UNPAID', rem: '[早鳥價] 團報 GRP-TEST-02 團長（待整團入帳）', cf: { tent_need: '共用選手帳' } },
+      { idx: 5, cat: 'TEST-CAT-LR-6H', bib: '', gc: 'GRP-TEST-02', gn: '河濱繞圈鐵人團', gr: 'member', name: '莊佳樺', g: 'F', dob: '1990-08-12', city: '台北市', diet: '素', amt: 1200, l5: '77889', ps: 'UNPAID', rem: '[早鳥價] 團報 GRP-TEST-02 團員（待整團入帳）', cf: { tent_need: '共用選手帳' } },
+      { idx: 6, cat: 'TEST-CAT-LR-6H', bib: '', gc: 'GRP-TEST-02', gn: '河濱繞圈鐵人團', gr: 'member', name: '彭俊廷', g: 'M', dob: '1988-03-27', city: '新北市', diet: '葷', amt: 1200, l5: '77889', ps: 'UNPAID', rem: '[早鳥價] 團報 GRP-TEST-02 團員（待整團入帳）', cf: { tent_need: '不需要' } },
+      // 聯合報名 BND-TEST-01（與 TEST-DIST-REG 同一位跑者劉承翰合單）
+      { idx: 7, cat: 'TEST-CAT-LR-12H', bib: '', mtn: 'BND-TEST-01', id: bundleRunnerId, name: '劉承翰', g: 'M', dob: '1989-08-08', city: '高雄市', diet: '葷', amt: 1850, l5: '88520', ps: 'UNPAID', rem: '[合併單 BND-TEST-01｜共2場 總額NT$4050] [早鳥價]', cf: { tent_need: '共用選手帳' } },
+      // 未繳×2
+      { idx: 8, cat: 'TEST-CAT-LR-12H', bib: '', name: '戴怡靜', g: 'F', dob: '1992-11-04', city: '新竹市', diet: '葷', amt: 1850, l5: '66234', ps: 'UNPAID', rem: '[早鳥價] 已報末五碼待對帳', cf: { tent_need: '不需要' } },
+      { idx: 9, cat: 'TEST-CAT-LR-6H', bib: '', name: '游宗霖', g: 'M', dob: '1987-07-19', city: '宜蘭縣', diet: '葷', amt: 1200, l5: '', ps: 'UNPAID', rem: '[早鳥價] 尚未匯款', cf: { tent_need: '不需要' } },
+      // 取消×1
+      { idx: 10, cat: 'TEST-CAT-LR-6H', bib: '', name: '江思穎', g: 'F', dob: '1993-09-15', city: '台中市', diet: '素', amt: 1200, l5: '', ps: 'CANCELLED', rem: '[早鳥價] 取消報名（不佔名額）', cf: { tent_need: '不需要' } }
+    ];
+    lrList.forEach((r) => {
+      const gd = r.g === 'F' ? 2 : 1;
+      participants.push(mkTP({
+        pid: `TEST-P-LR-${String(r.idx).padStart(2, '0')}`, ev: 'TEST-LAP-REG', cat: r.cat, bib: r.bib,
+        gc: r.gc, gn: r.gn, gr: r.gr, mtn: r.mtn,
+        name: r.name, id: r.id || makeValidTwId('D', gd, 7040000 + r.idx), g: r.g, dob: r.dob, city: r.city, diet: r.diet,
+        ph: `09110400${String(r.idx).padStart(2, '0')}`, em: `lr${r.idx}@test.tur.tw`,
+        amt: r.amt, l5: r.l5, ps: r.ps, rem: r.rem, cf: r.cf
+      }));
+    });
+
+    // ------------------------------------------------------------------------
+    // 5. TEST-LAP-LIVE（計圈賽② 鎖報名→晶片進行中 — 10 名選手，每圈 2.0 km，4 小時前鳴槍）
+    //    高圈數 15–22 圈進行中×5、中段 8–12 圈進行中×2、已報到 0 圈×1、中途棄賽保留 6 圈×1、已繳未報到×1
+    // ------------------------------------------------------------------------
+    const llList = [
+      { idx: 1, cat: 'TEST-CAT-LL-12H', bib: 'M001', name: '沈建豪', g: 'M', dob: '1984-02-11', city: '台北市', diet: '葷', chk: 'checked_in', rs: 'on_track', laps: 22, paceMin: 10.2, rem: '12H 領先第 1（22 圈／44 km）' },
+      { idx: 2, cat: 'TEST-CAT-LL-12H', bib: 'M002', name: '呂姿穎', g: 'F', dob: '1988-06-25', city: '新北市', diet: '素', chk: 'checked_in', rs: 'on_track', laps: 20, paceMin: 11.1, rem: '12H 女子領先（20 圈／40 km）' },
+      { idx: 3, cat: 'TEST-CAT-LL-12H', bib: 'M003', name: '傅冠廷', g: 'M', dob: '1986-09-14', city: '桃園市', diet: '葷', chk: 'checked_in', rs: 'on_track', laps: 18, paceMin: 12.2, rem: '12H 進行中（18 圈／36 km）' },
+      { idx: 4, cat: 'TEST-CAT-LL-6H', bib: 'N001', name: '柯佳蓉', g: 'F', dob: '1991-04-08', city: '台中市', diet: '葷', chk: 'checked_in', rs: 'on_track', laps: 17, paceMin: 12.8, rem: '6H 領先第 1（17 圈／34 km）' },
+      { idx: 5, cat: 'TEST-CAT-LL-6H', bib: 'N002', name: '施明宏', g: 'M', dob: '1982-12-19', city: '高雄市', diet: '葷', chk: 'checked_in', rs: 'on_track', laps: 15, paceMin: 14.3, rem: '6H 進行中（15 圈／30 km）' },
+      { idx: 6, cat: 'TEST-CAT-LL-12H', bib: 'M004', name: '魏佩玲', g: 'F', dob: '1990-07-03', city: '新竹市', diet: '素', chk: 'checked_in', rs: 'on_track', laps: 12, paceMin: 17.5, rem: '12H 中段配速（12 圈／24 km）' },
+      { idx: 7, cat: 'TEST-CAT-LL-6H', bib: 'N003', name: '丁柏勳', g: 'M', dob: '1993-11-28', city: '台南市', diet: '葷', chk: 'checked_in', rs: 'on_track', laps: 9, paceMin: 21.0, rem: '6H 中段配速（9 圈／18 km）' },
+      { idx: 8, cat: 'TEST-CAT-LL-12H', bib: 'M005', name: '余宛庭', g: 'F', dob: '1994-03-16', city: '基隆市', diet: '素', chk: 'checked_in', rs: 'on_track', laps: 0, paceMin: 0, rem: '已報到檢錄（尚未刷第 1 圈）' },
+      { idx: 9, cat: 'TEST-CAT-LL-12H', bib: 'M006', name: '簡志宏', g: 'M', dob: '1985-08-05', city: '彰化縣', diet: '葷', chk: 'checked_in', rs: 'dnf', laps: 6, paceMin: 15.0, rem: '[選手棄賽回報] 跑滿 6 圈（12 km）後退賽' },
+      { idx: 10, cat: 'TEST-CAT-LL-6H', bib: 'N004', name: '方品涵', g: 'F', dob: '1992-01-22', city: '屏東縣', diet: '葷', chk: 'pending', rs: 'dns', laps: 0, paceMin: 0, rem: '已繳費配號但現場未報到（DNS）' }
+    ];
+    llList.forEach((r) => {
+      const gd = r.g === 'F' ? 2 : 1;
+      const uid = r.chk === 'checked_in' ? `04:TL:02:00:${String(r.idx).padStart(2, '0')}` : '';
+      participants.push(mkTP({
+        pid: `TEST-P-LL-${String(r.idx).padStart(2, '0')}`, ev: 'TEST-LAP-LIVE', cat: r.cat, bib: r.bib,
+        name: r.name, id: makeValidTwId('E', gd, 7050000 + r.idx), g: r.g, dob: r.dob, city: r.city, diet: r.diet,
+        ph: `09110500${String(r.idx).padStart(2, '0')}`, em: `ll${r.idx}@test.tur.tw`,
+        amt: r.cat.endsWith('12H') ? 2200 : 1500, l5: `505${String(r.idx).padStart(2, '0')}`, ps: 'PAID',
+        uid, chk: r.chk, rs: r.rs, rem: r.rem
+      }));
+      if (r.chk === 'checked_in') {
+        addLog('TEST-LAP-LIVE', 'CHECKIN', r.bib, shiftTime(lapLiveStart, { mins: -35 + r.idx * 2 }), { op: 'test_op_lap_main', note: '報到檢錄完成' });
+      }
+      for (let lap = 1; lap <= r.laps; lap++) {
+        const cumSec = Math.round(lap * r.paceMin * 60 + r.idx * 3);
+        const isManualSample = (r.idx === 1 && lap === 5);
+        addLog('TEST-LAP-LIVE', 'LAP', r.bib, shiftTime(lapLiveStart, { secs: cumSec }), {
+          lap, op: 'test_op_lap_main', src: isManualSample ? 'manual' : 'nfc',
+          note: isManualSample ? '測試手動補圈' : ''
+        });
+      }
+    });
+
+    // ------------------------------------------------------------------------
+    // 6. TEST-LAP-DONE（計圈賽③ 已結案封存 — 10 名選手，每圈 5.0 km，15 天前已結案）
+    //    12H 完賽×4（20–22 圈＝100–110 km 達八百壯士＋第 1 人附帶 1 筆逾 12H 超時無效圈）、
+    //    6H 完賽×3（10–12 圈＝50–60 km）、原 12H 降 6H 降組完賽×1（Non-competitive）、DNF×1、DNS×1
+    // ------------------------------------------------------------------------
+    const ldList = [
+      { idx: 1, cat: 'TEST-CAT-LD-12H', bib: 'P001', name: '潘威廷', g: 'M', dob: '1981-03-19', city: '台北市', diet: '葷', chk: 'checked_in', rs: 'finished', laps: 22, paceMin: 32.0, overtimeMin: 731, rem: '12H 總一 110 km（含 1 筆逾時超時圈示範）' },
+      { idx: 2, cat: 'TEST-CAT-LD-12H', bib: 'P002', name: '宋怡萱', g: 'F', dob: '1987-10-08', city: '新北市', diet: '素', chk: 'checked_in', rs: 'finished', laps: 21, paceMin: 33.4, rem: '12H 女總一 105 km・八百壯士達標' },
+      { idx: 3, cat: 'TEST-CAT-LD-12H', bib: 'P003', name: '胡承恩', g: 'M', dob: '1984-07-26', city: '台中市', diet: '葷', chk: 'checked_in', rs: 'finished', laps: 20, paceMin: 35.2, rem: '12H 完賽 100 km・八百壯士達標' },
+      { idx: 4, cat: 'TEST-CAT-LD-12H', bib: 'P004', name: '唐郁婷', g: 'F', dob: '1989-12-14', city: '桃園市', diet: '葷', chk: 'checked_in', rs: 'finished', laps: 20, paceMin: 35.6, rem: '12H 完賽 100 km・八百壯士達標' },
+      { idx: 5, cat: 'TEST-CAT-LD-6H', bib: 'Q001', name: '康智偉', g: 'M', dob: '1986-05-02', city: '高雄市', diet: '葷', chk: 'checked_in', rs: 'finished', laps: 12, paceMin: 29.2, rem: '6H 總一完賽 60 km' },
+      { idx: 6, cat: 'TEST-CAT-LD-6H', bib: 'Q002', name: '詹雅筑', g: 'F', dob: '1991-09-29', city: '台南市', diet: '素', chk: 'checked_in', rs: 'finished', laps: 11, paceMin: 31.8, rem: '6H 女總一完賽 55 km' },
+      { idx: 7, cat: 'TEST-CAT-LD-6H', bib: 'Q003', name: '侯宇軒', g: 'M', dob: '1993-02-17', city: '新竹市', diet: '葷', chk: 'checked_in', rs: 'finished', laps: 10, paceMin: 34.5, rem: '6H 完賽 50 km' },
+      {
+        idx: 8, cat: 'TEST-CAT-LD-6H', bib: 'P005', name: '温明達', g: 'M', dob: '1985-04-06', city: '新北市', diet: '葷', chk: 'checked_in', rs: 'finished', laps: 9, paceMin: 36.2,
+        rem: '原 12H 降組 6H 完賽 45 km（DUV Non-competitive）',
+        cf: {
+          downgrade: {
+            fromCatId: 'TEST-CAT-LD-12H', fromCatName: '12H 跨夜百K組', fromDistanceKm: 5.0,
+            toCatId: 'TEST-CAT-LD-6H', toCatName: '6H 跨夜繞圈組',
+            stage: 'mid_race', excludeRanking: true, keepOriginalStart: true,
+            originalBibNumber: 'P005', downgradedAt: shiftTime(lapDoneStart, { mins: 335 }),
+            operator: 'test_org_demo', reason: '原 12H 賽中改報 6H 結算完賽，不計名次'
+          }
+        }
+      },
+      { idx: 9, cat: 'TEST-CAT-LD-12H', bib: 'P006', name: '連冠宇', g: 'M', dob: '1988-08-20', city: '宜蘭縣', diet: '葷', chk: 'checked_in', rs: 'dnf', laps: 5, paceMin: 34.0, rem: '跑完 5 圈（25 km）退賽（DNF）' },
+      { idx: 10, cat: 'TEST-CAT-LD-6H', bib: 'Q004', name: '倪思涵', g: 'F', dob: '1995-01-13', city: '花蓮縣', diet: '素', chk: 'pending', rs: 'dns', laps: 0, paceMin: 0, rem: '已繳費未出賽（DNS）' }
+    ];
+    ldList.forEach((r) => {
+      const gd = r.g === 'F' ? 2 : 1;
+      const uid = r.chk === 'checked_in' ? `04:TL:03:00:${String(r.idx).padStart(2, '0')}` : '';
+      participants.push(mkTP({
+        pid: `TEST-P-LD-${String(r.idx).padStart(2, '0')}`, ev: 'TEST-LAP-DONE', cat: r.cat, bib: r.bib,
+        name: r.name, id: makeValidTwId('F', gd, 7060000 + r.idx), g: r.g, dob: r.dob, city: r.city, diet: r.diet,
+        ph: `09110600${String(r.idx).padStart(2, '0')}`, em: `ld${r.idx}@test.tur.tw`,
+        amt: r.cat.endsWith('12H') ? 2200 : 1500, l5: `606${String(r.idx).padStart(2, '0')}`, ps: 'PAID',
+        uid, chk: r.chk, rs: r.rs, rem: r.rem, cf: r.cf
+      }));
+      if (r.chk === 'checked_in') {
+        addLog('TEST-LAP-DONE', 'CHECKIN', r.bib, shiftTime(lapDoneStart, { mins: -40 + r.idx * 2 }), { op: 'test_org_demo', note: '報到檢錄完成' });
+      }
+      for (let lap = 1; lap <= r.laps; lap++) {
+        const cumSec = Math.round(lap * r.paceMin * 60 + r.idx * 4);
+        addLog('TEST-LAP-DONE', 'LAP', r.bib, shiftTime(lapDoneStart, { secs: cumSec }), { lap, op: 'test_org_demo', src: 'nfc' });
+      }
+      if (r.overtimeMin) {
+        addLog('TEST-LAP-DONE', 'LAP', r.bib, shiftTime(lapDoneStart, { mins: r.overtimeMin, secs: 25 }), {
+          lap: r.laps + 1, op: 'test_org_demo', src: 'nfc', valid: true,
+          note: '逾 12H 限時之超時圈（系統自動標示不計有效圈）'
+        });
+      }
+    });
+
+    // 不寫入正式歷屆成績表，避免干擾真實歷屆資料庫
+    const historyResults = [];
 
     return { users, events, categories, stations, participants, timingLogs, historyResults };
   }
 
+  // 向下相容舊匯出名稱
+  const buildTestSuite10Scenarios = buildTestSuite6Stages;
+
   function mergeTestSuiteIntoState(state) {
-    const suite = buildTestSuite10Scenarios();
+    const suite = buildTestSuite6Stages();
     const kfMap = {
       events: 'eventId', categories: 'catId', stations: 'stationId',
       participants: 'participantId', timingLogs: 'logId', historyResults: 'historyId', users: 'username'
@@ -4697,6 +4891,11 @@
       removedCounts[store] = before.length - after.length;
       totalRemoved += removedCounts[store];
     });
+    const beforeQueue = Array.isArray(state.syncQueue) ? state.syncQueue : [];
+    const afterQueue = beforeQueue.filter((q) => !isTestSuiteSyncQueueItem(q));
+    cleaned.syncQueue = afterQueue;
+    removedCounts.syncQueue = beforeQueue.length - afterQueue.length;
+    totalRemoved += removedCounts.syncQueue;
     return { cleaned, removedCounts, totalRemoved };
   }
 
@@ -5175,6 +5374,6 @@
     bindFastInput, ensureExternalLib, ensureCertFonts,
     CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, renderCertificateCanvas,
     buildFull5EventsSeed, buildCleanBaseUsers,
-    TEST_SUITE_PREFIX, isTestSuiteId, isTestSuiteRecord, countTestSuiteStats, buildTestSuite10Scenarios, mergeTestSuiteIntoState, stripTestSuiteFromState
+    TEST_SUITE_PREFIX, isTestSuiteId, isTestSuiteRecord, isTestSuiteSyncQueueItem, countTestSuiteStats, buildTestSuite6Stages, buildTestSuite10Scenarios, mergeTestSuiteIntoState, stripTestSuiteFromState
   };
 })(window);

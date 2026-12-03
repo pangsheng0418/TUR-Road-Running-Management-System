@@ -6953,6 +6953,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     const activeTbl = storeMap[directSheetName] || storeMap.GlobalConfig;
 
     const isOfflineMode = App.State.syncMode === 'offline';
+    const testStats = C.countTestSuiteStats(App.State);
+    const realEventCount = (App.State.events || []).filter((e) => !C.isTestSuiteRecord('events', e)).length;
     const singleBackupEvents = isSuper
       ? [...App.State.events]
       : (isOrg ? App.State.events.filter((e) => e.ownerUsername === curUser.username) : []);
@@ -7018,6 +7020,23 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         </div>
 
         <div class="pt-3 border-t space-y-2">
+          <div class="font-black text-slate-800">📧 跑者通知信公開網頁網址（自動附於報名成功與匯款入帳 Email）</div>
+          <div class="flex flex-wrap gap-2 items-center">
+            <input id="z5SiteUrl" value="${C.escapeHtml(App.getPublicSiteUrl ? App.getPublicSiteUrl() : 'https://running-beta-ten.vercel.app/')}" placeholder="https://running-beta-ten.vercel.app/" class="flex-1 min-w-[240px] px-3 py-2 border rounded-lg mono bg-slate-50" />
+            <button type="button" id="btnZ5UseCurUrl" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border text-slate-700 font-bold">📍 帶入目前網址</button>
+            <button type="button" id="btnZ5SaveSiteUrl" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">💾 儲存網址</button>
+            <button type="button" id="btnZ5PreviewMail" class="px-3 py-2 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-900 font-black">👁️ 預覽信件範本</button>
+          </div>
+          <div id="z5MailPreviewBox" class="hidden p-3.5 rounded-xl bg-slate-950 text-slate-100 border border-slate-700 space-y-2">
+            <div class="flex items-center justify-between text-xs font-black text-amber-300">
+              <span>📧 報名成功／匯款入帳通知信範本預覽（含個人 / 團報 / 聯合報名明細、資料修改與當日自助作業指南）</span>
+              <button type="button" id="btnZ5CloseMailPreview" class="px-2 py-0.5 rounded bg-slate-800 text-slate-200">✕ 關閉</button>
+            </div>
+            <pre id="z5MailPreviewText" class="mono text-[11px] leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto text-emerald-200"></pre>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t space-y-2">
           <div class="font-black text-slate-800">進階單向同步工作</div>
           <div class="flex flex-wrap gap-2 items-center">
             <button type="button" id="btnZ5PullOnly" class="px-3.5 py-2 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-950 font-black">⬇️ 僅拉取雲端（新手機全量抓取）</button>
@@ -7051,6 +7070,68 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       ` : ''}
 
       ${isSuper ? `
+        <!-- （二之一）全功能隔離測試範本中心（最高權責管理員限定；TEST-* 專屬前綴嚴格隔離正式承辦人資料） -->
+        <div class="bg-white p-4 rounded-2xl border-2 border-violet-300 shadow-sm space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-violet-100 pb-2.5">
+            <div>
+              <h3 class="font-black text-sm text-violet-950">🧪 全功能隔離測試範本中心（最高管理員限定）</h3>
+              <p class="text-[11px] text-slate-600 mt-0.5">涵蓋「距離賽 × 3 階段」＋「計圈賽 × 3 階段」共 <b>6 場活動、60 名選手</b>與獨立測試帳號，嚴格以 <code class="mono bg-violet-50 px-1 rounded text-violet-800">TEST-* / test_*</code> 隔離，<b>絕不影響任何承辦人正式資料（目前正式活動：${realEventCount} 場）</b>。</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full font-black text-[11px] ${testStats.events > 0 ? 'bg-violet-100 text-violet-900 border border-violet-300' : 'bg-slate-100 text-slate-600 border border-slate-200'}">
+              ${testStats.events > 0 ? `已載入 ${testStats.events} 場測試活動` : '尚未載入測試範本'}
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mono">
+            <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200">測試活動：<b>${testStats.events}</b> 場</div>
+            <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200">測試選手：<b>${testStats.participants}</b> 人</div>
+            <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200">測試計時：<b>${testStats.timingLogs}</b> 筆</div>
+            <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200">測試帳號：<b>${testStats.users}</b> 組</div>
+          </div>
+
+          <div class="flex flex-wrap gap-2 items-center">
+            <button type="button" id="btnZ5SeedTestSuite" class="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-black shadow">🚀 一鍵建立 6 場測試範本（60 人）</button>
+            <button type="button" id="btnZ5ClearTestSuite" ${testStats.total > 0 ? '' : 'disabled'} class="px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 disabled:opacity-40 border border-amber-400 text-amber-950 font-black">🧹 一鍵清除測試範本（保留承辦人正式資料）</button>
+          </div>
+
+          <details class="rounded-xl border border-violet-200 bg-violet-50/40 p-2.5">
+            <summary class="cursor-pointer font-black text-violet-900 flex items-center justify-between">
+              <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-violet-500">▶</span><span>📋 檢視 6 場測試活動情境與專屬測試帳號清單</span></span>
+              <span class="text-[11px] font-bold text-violet-600">展開 / 收合</span>
+            </summary>
+            <div class="mt-2.5 pt-2.5 border-t border-violet-200 space-y-2.5 text-[11px]">
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead class="bg-violet-900 text-white">
+                    <tr>
+                      <th class="p-1.5">活動代碼</th>
+                      <th class="p-1.5">賽制與階段</th>
+                      <th class="p-1.5">人數／組別</th>
+                      <th class="p-1.5">涵蓋示範情境</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y bg-white">
+                    <tr><td class="p-1.5 mono font-bold">TEST-DIST-REG</td><td class="p-1.5 font-bold text-emerald-700">距離賽 ① 報名中</td><td class="p-1.5">10 人（100K/50K）</td><td class="p-1.5">早鳥＋加購＋自訂欄位、個人已繳×3、團報 GRP-TEST-01×3、聯合報名 BND-TEST-01×1、未繳×2、取消×1</td></tr>
+                    <tr><td class="p-1.5 mono font-bold">TEST-DIST-LIVE</td><td class="p-1.5 font-bold text-amber-700">距離賽 ② 晶片進行中</td><td class="p-1.5">10 人（100K/50K）</td><td class="p-1.5">已鎖報名配號、6H 前開跑；含完賽×2、賽中降組完賽×1、在途過 CP2/CP1×4、已報到×1、DNF×1、DNS×1</td></tr>
+                    <tr><td class="p-1.5 mono font-bold">TEST-DIST-DONE</td><td class="p-1.5 font-bold text-sky-700">距離賽 ③ 已結案</td><td class="p-1.5">10 人（100K/50K）</td><td class="p-1.5">八百壯士 100K×4（含 USA/JPN 外籍）、50K×3、降組 Non-competitive×1、DNF×1、DNS×1、自訂證書底圖</td></tr>
+                    <tr><td class="p-1.5 mono font-bold">TEST-LAP-REG</td><td class="p-1.5 font-bold text-emerald-700">計圈賽 ① 報名中</td><td class="p-1.5">10 人（12H/6H）</td><td class="p-1.5">每圈 2.0 km 早鳥開啟、個人已繳×3、團報 GRP-TEST-02×3（待整團入帳）、聯合報名 BND-TEST-01×1、未繳×2、取消×1</td></tr>
+                    <tr><td class="p-1.5 mono font-bold">TEST-LAP-LIVE</td><td class="p-1.5 font-bold text-amber-700">計圈賽 ② 晶片進行中</td><td class="p-1.5">10 人（12H/6H）</td><td class="p-1.5">每圈 2.0 km、4H 前開跑；高圈數 15–22 圈×5（含手動補圈）、中段 9–12 圈×2、已報到 0 圈×1、DNF 6 圈×1、DNS×1</td></tr>
+                    <tr><td class="p-1.5 mono font-bold">TEST-LAP-DONE</td><td class="p-1.5 font-bold text-sky-700">計圈賽 ③ 已結案</td><td class="p-1.5">10 人（12H/6H）</td><td class="p-1.5">每圈 5.0 km、12H 破百 K 八百壯士×4（含 1 筆逾時超時圈）、6H×3、原 12H 降 6H 降組×1、DNF×1、DNS×1</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="p-2 rounded-lg bg-white border border-violet-200 leading-relaxed">
+                <b class="text-violet-950">🔑 專屬測試帳號（清除範本時一併移除）：</b>
+                <span class="mono">test_org_demo</span>（測試承辦人／密碼 <code class="mono font-bold">test1234</code>）、
+                <span class="mono">test_op_dist_writer</span>（距離賽②寫卡）、
+                <span class="mono">test_op_dist_cp1</span>（距離賽② CP1）、
+                <span class="mono">test_op_dist_fin</span>（距離賽②終點）、
+                <span class="mono">test_op_lap_main</span>（計圈賽②繞圈主拱門），站點作業員密碼皆為 <code class="mono font-bold">1234</code>。
+              </div>
+            </div>
+          </details>
+        </div>
+
         <!-- （三）全站完整備份與高風險覆蓋／清空（僅最高管理員限定＋二次密碼防護） -->
         <div class="bg-white p-4 rounded-2xl border-2 border-rose-200 shadow-sm space-y-3 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
@@ -7127,6 +7208,57 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     };
     $('#btnZ5Pull').onclick = () => App.syncBidirectional(false);
     $('#btnZ5Push').onclick = () => App.syncPushNow(false);
+    if ($('#btnZ5UseCurUrl')) {
+      $('#btnZ5UseCurUrl').onclick = () => {
+        const u = `${window.location.origin}${String(window.location.pathname || '/').replace(/index\.html$/i, '')}`;
+        if ($('#z5SiteUrl')) $('#z5SiteUrl').value = u.endsWith('/') ? u : (u + '/');
+        App.toast('已帶入目前瀏覽器網址，請點「💾 儲存網址」套用至雲端', 'info');
+      };
+    }
+    if ($('#btnZ5SaveSiteUrl')) {
+      $('#btnZ5SaveSiteUrl').onclick = async () => {
+        const val = String($('#z5SiteUrl')?.value || '').trim();
+        if (!/^https?:\/\//i.test(val)) return App.toast('請輸入以 https:// 開頭的正確網站網址', 'error');
+        const rec = { configKey: 'siteUrl', configValue: val, description: '系統公開網頁網址（自動附於跑者報名與入帳通知信）', updatedAt: C.formatDateTime() };
+        const idx = (App.State.globalConfig || []).findIndex((g) => g.configKey === 'siteUrl');
+        if (idx >= 0) App.State.globalConfig[idx] = rec;
+        else App.State.globalConfig.push(rec);
+        await C.TurDB.put('globalConfig', rec);
+        await App.enqueueSync('saveGlobalConfig', { items: [rec] });
+        App.toast(`💾 已儲存通知信網頁網址：${val}`, 'success');
+      };
+    }
+    if ($('#btnZ5PreviewMail')) {
+      $('#btnZ5PreviewMail').onclick = () => {
+        const boxEl = $('#z5MailPreviewBox');
+        const preEl = $('#z5MailPreviewText');
+        if (!boxEl || !preEl) return;
+        const url = String($('#z5SiteUrl')?.value || '').trim() || 'https://running-beta-ten.vercel.app/';
+        preEl.textContent = [
+          '主旨：【TUR 跑管家】報名成功通知 / 匯款入帳確認通知（個人報名／團體報名／聯合報名）- <活動名稱>',
+          '------------------------------------------------------------',
+          '跑者 您好：',
+          '',
+          '一、本次報名情形與訂單明細（自動判定個人報名 / 團體報名 / 聯合報名，完整列出各場次、組別、團員、序號、號碼布與總額）',
+          '',
+          '二、TUR 跑管家官方網站',
+          `👉 官方網頁網址：${url}`,
+          '',
+          '三、報名資料查詢與修改方式',
+          '開啟上方網站 → 點選「活動報名」→「查詢與修改」→ 輸入身分證字號與報名序號即可線上修改聯絡資料、飲食（葷/素）或補填匯款末五碼。',
+          '',
+          '四、賽前／當日自助報到、晶片作業與賽道戰情查詢指南',
+          '1. ✍️ 自助寫卡與報到：晶片計時 → 選擇場次 → 選手自助作業 → 自助寫卡/報到（Android Chrome 開啟 NFC 貼空卡秒速完成；iPhone 請至現場櫃檯協助）。',
+          '2. 🔍 自助查詢晶片：同一頁面貼卡即刻核對姓名、組別與報到狀態。',
+          '3. ⚡ 賽道戰情室：選擇場次後直接點「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），掌握即時名次、各站通過時間，結案後直接下載完賽證書。',
+          '4. 🛑 賽道棄賽回報（DNF）：賽途中不適退賽請至「晶片計時 → 🛑 棄賽回報」感應晶片或請志工代辦，確保安全與接駁。'
+        ].join('\n');
+        boxEl.classList.toggle('hidden');
+      };
+    }
+    if ($('#btnZ5CloseMailPreview')) {
+      $('#btnZ5CloseMailPreview').onclick = () => $('#z5MailPreviewBox')?.classList.add('hidden');
+    }
     if ($('#btnZ5PullOnly')) $('#btnZ5PullOnly').onclick = () => App.syncPullOnlyFromCloud();
     if ($('#btnZ5ForcePushAll')) $('#btnZ5ForcePushAll').onclick = () => App.syncForcePushAllToCloud();
     if ($('#btnZ5CopyConfigJs')) {
@@ -7212,6 +7344,135 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     }
 
     if (isSuper) {
+      const btnSeedTest = $('#btnZ5SeedTestSuite');
+      if (btnSeedTest) {
+        btnSeedTest.onclick = async () => {
+          const hasCloud = Boolean(App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine);
+          const realEvCnt = (App.State.events || []).filter((e) => !C.isTestSuiteRecord('events', e)).length;
+          const ok = confirm(
+            `確定要建立（或重置更新）6 場全流程隔離測試範本（共 60 名選手）？\n\n` +
+            `• 包含：距離賽 ×3（報名中／進行中／已結案）＋計圈賽 ×3（報名中／進行中／已結案）\n` +
+            `• 專屬測試帳號：test_org_demo 與 4 組站點作業員\n` +
+            `• 🛡️ 隔離保證：您現有的 ${realEvCnt} 場正式活動、正式選手、會員與歷屆成績 100% 完整保留不受影響。\n` +
+            `• 執行範圍：${hasCloud ? '本機資料庫 ＋ 雲端 Google 試算表（安全 Upsert 寫入）' : '純本機資料庫（單機離線模式）'}`
+          );
+          if (!ok) return;
+
+          btnSeedTest.disabled = true;
+          const prevLabel = btnSeedTest.textContent;
+          btnSeedTest.textContent = '⏳ 正在建立 6 場測試範本…';
+          try {
+            const { suite, merged } = C.mergeTestSuiteIntoState(App.State);
+            const cleanedQueue = (App.State.syncQueue || []).filter((q) => !C.isTestSuiteSyncQueueItem(q));
+            const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'users'];
+            stores.forEach((st) => { App.State[st] = merged[st]; });
+            App.State.syncQueue = cleanedQueue;
+            await Promise.all([
+              ...stores.map((st) => C.TurDB.clearAndFill(st, App.State[st])),
+              C.TurDB.clearAndFill('syncQueue', App.State.syncQueue)
+            ]);
+
+            let cloudMsg = '（純本機模式）';
+            if (hasCloud) {
+              App.toast('☁️ 正在將 6 場測試範本安全寫入雲端試算表（僅更新 TEST-*，不動正式資料）…', 'info');
+              try {
+                // 先清雲端殘留 TEST-* 再逐表 Upsert，避免舊手動測試殘留且不覆寫任何正式列
+                await C.gasPost(App.State.gasUrl, { action: 'clearTestSuiteData' });
+                const sheetPairs = [
+                  ['Events', suite.events],
+                  ['Categories', suite.categories],
+                  ['Stations', suite.stations],
+                  ['Participants', suite.participants],
+                  ['TimingLogs', suite.timingLogs],
+                  ['Users', suite.users]
+                ];
+                for (const [sheetName, rows] of sheetPairs) {
+                  if (!rows || !rows.length) continue;
+                  const res = await C.gasPost(App.State.gasUrl, {
+                    action: 'adminBatchUpdateSheet', sheetName, rows, mode: 'upsert'
+                  });
+                  if (!res || !res.ok) throw new Error(`${sheetName}: ${res?.error || '雲端寫入失敗'}`);
+                }
+                cloudMsg = '（☁️ 本機與雲端已同步建立，正式活動資料 100% 保留！）';
+              } catch (err) {
+                cloudMsg = `（⚠️ 本機已建立，但雲端同步異常：${err.message}）`;
+              }
+            }
+
+            App.State._dataRev = (App.State._dataRev || 0) + 1;
+            invalidateZ1Cache();
+            App.rebuildIndices();
+            App.renderAll();
+            App.toast(`🧪 已建立 6 場測試範本（${suite.participants.length} 名選手／${suite.timingLogs.length} 筆計時／${suite.users.length} 組測試帳號）${cloudMsg}`, 'success');
+          } catch (err) {
+            App.toast(`建立測試範本失敗：${err.message}`, 'error');
+          } finally {
+            btnSeedTest.disabled = false;
+            btnSeedTest.textContent = prevLabel;
+          }
+        };
+      }
+
+      const btnClearTest = $('#btnZ5ClearTestSuite');
+      if (btnClearTest) {
+        btnClearTest.onclick = async () => {
+          const stats = C.countTestSuiteStats(App.State);
+          const testQueueCnt = (App.State.syncQueue || []).filter((q) => C.isTestSuiteSyncQueueItem(q)).length;
+          if (stats.total === 0 && testQueueCnt === 0) {
+            return App.toast('目前沒有任何測試範本資料可清除', 'info');
+          }
+          const hasCloud = Boolean(App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine);
+          const realEvCnt = (App.State.events || []).filter((e) => !C.isTestSuiteRecord('events', e)).length;
+          const ok = confirm(
+            `確定要一鍵清除所有測試範本資料？\n\n` +
+            `將清除（僅限 TEST-*／test_* 隔離範圍，含試用期間新增於測試活動內的紀錄）：\n` +
+            `• 測試活動：${stats.events} 場\n` +
+            `• 測試選手：${stats.participants} 人\n` +
+            `• 測試計時：${stats.timingLogs} 筆\n` +
+            `• 測試帳號：${stats.users} 組\n\n` +
+            `🛡️ 完整保留：全部 ${realEvCnt} 場正式活動、承辦人帳號、會員庫與歷屆成績皆絲毫不受影響。\n` +
+            `執行範圍：${hasCloud ? '本機資料庫 ＋ 雲端 Google 試算表' : '純本機資料庫（單機離線模式）'}`
+          );
+          if (!ok) return;
+
+          btnClearTest.disabled = true;
+          const prevLabel = btnClearTest.textContent;
+          btnClearTest.textContent = '⏳ 正在清除測試範本…';
+          try {
+            const { cleaned, totalRemoved } = C.stripTestSuiteFromState(App.State);
+            const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'users', 'syncQueue'];
+            stores.forEach((st) => { App.State[st] = cleaned[st]; });
+            await Promise.all(stores.map((st) => C.TurDB.clearAndFill(st, App.State[st])));
+
+            if (C.isTestSuiteId(App.State.z1EventId)) App.State.z1EventId = '';
+            if (C.isTestSuiteId(App.State.z2EventId)) App.State.z2EventId = '';
+
+            let cloudMsg = '（純本機模式）';
+            if (hasCloud) {
+              App.toast('☁️ 正在同步清除雲端測試範本（保留所有正式承辦人資料）…', 'info');
+              try {
+                const res = await C.gasPost(App.State.gasUrl, { action: 'clearTestSuiteData' });
+                if (res && res.ok) cloudMsg = `（☁️ 雲端已清除 ${res.totalDeleted ?? res.totalRemoved ?? 0} 筆測試資料，正式活動完全保留！）`;
+                else cloudMsg = `（⚠️ 雲端清除回報：${res?.error || '失敗'}）`;
+              } catch (err) {
+                cloudMsg = `（⚠️ 本機已清除，雲端清除失敗：${err.message}）`;
+              }
+            }
+
+            App.State._dataRev = (App.State._dataRev || 0) + 1;
+            invalidateZ1Cache();
+            App.rebuildIndices();
+            App.renderAll();
+            App.toast(`🧹 已清除全部測試範本（共 ${totalRemoved} 筆測試紀錄），正式承辦人活動完整保留！${cloudMsg}`, 'success');
+          } catch (err) {
+            App.toast(`清除測試範本失敗：${err.message}`, 'error');
+          } finally {
+            btnClearTest.disabled = false;
+            btnClearTest.textContent = prevLabel;
+          }
+        };
+      }
+
       $$('[data-pick-sheet]').forEach((b) => { b.onclick = () => { directSheetName = b.dataset.pickSheet; renderZone5(App); }; });
 
       $('#btnZ5DirectBatchSave').onclick = async () => {
