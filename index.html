@@ -747,29 +747,25 @@
       </div>
 
       <!-- 作業人員登入區（需帳密） -->
-      <div id="opInlineLoginCard" class="hidden bg-white rounded-2xl border-2 border-indigo-300 shadow-sm p-5 space-y-4 text-xs">
-        <div class="border-b pb-2.5">
-          <h3 class="text-base font-black text-slate-900">🔐 作業人員登入（依站點權限作業）</h3>
-          <p class="text-[11px] text-slate-500 mt-0.5">點選本活動站點組別 → 輸入作業員帳號與密碼進入執勤畫面</p>
+      <div id="opInlineLoginCard" class="hidden bg-white rounded-2xl border-2 border-indigo-300 shadow-sm p-4 space-y-3 text-xs">
+        <div class="border-b pb-2 flex items-center justify-between gap-2">
+          <h3 class="text-base font-black text-slate-900">🔐 作業人員登入</h3>
+          <span id="opInlinePickedHint" class="text-[11px] font-bold text-indigo-700">請選擇站點</span>
         </div>
-        <form id="opInlineLoginForm" autocomplete="off" class="space-y-4">
-          <div class="space-y-1.5">
-            <label class="block font-black text-sm text-slate-800">點選本活動作業站點</label>
-            <div id="opInlineStationGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border">
+        <form id="opInlineLoginForm" autocomplete="off" class="space-y-3">
+          <div id="opInlineStationGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl bg-slate-50 border">
             <div>
               <label class="block font-bold mb-1 text-slate-700">登錄帳號</label>
-              <input id="opInlineUser" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="點選站點自動帶入或輸入帳號" class="w-full px-3 py-2 border rounded-lg text-sm mono bg-white font-bold" />
+              <input id="opInlineUser" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="點選站點自動帶入" class="w-full px-3 py-2 border rounded-lg text-sm mono bg-white font-bold" />
             </div>
             <div>
               <label class="block font-bold mb-1 text-slate-700">登錄密碼</label>
-              <input id="opInlinePass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="輸入作業密碼" class="w-full px-3 py-2 border rounded-lg text-sm bg-white masked-pin-input" />
+              <input id="opInlinePass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="輸入密碼" class="w-full px-3 py-2 border rounded-lg text-sm bg-white masked-pin-input" />
             </div>
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span id="opInlinePickedHint" class="text-[11px] font-bold text-indigo-700">請先選擇作業站點</span>
-            <button type="submit" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm shadow">📡 進入作業人員感應畫面</button>
+          <div class="flex justify-end">
+            <button type="submit" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm shadow">📡 進入感應作業</button>
           </div>
         </form>
       </div>
@@ -1016,16 +1012,15 @@
       <button id="btnCloseLogin" class="text-slate-400 hover:text-slate-800 text-lg">✕</button>
     </div>
 
-    <div class="grid grid-cols-3 gap-1.5 text-xs">
+    <div class="grid grid-cols-2 gap-2 text-xs">
       <button type="button" id="loginModeSuper" class="py-2 px-2 rounded-xl bg-slate-900 text-amber-300 font-black">🛡️ 管理員</button>
       <button type="button" id="loginModeOrg" class="py-2 px-2 rounded-xl bg-slate-100 text-slate-700 font-bold">👤 承辦人</button>
-      <button type="button" id="loginModeOp" class="py-2 px-2 rounded-xl bg-slate-100 text-slate-700 font-bold">📡 作業人員</button>
     </div>
 
     <!-- 模式：管理員 / 承辦人 -->
     <form id="adminLoginForm" autocomplete="off" class="space-y-3 text-xs">
       <div id="adminLoginRoleHint" class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold">
-        🛡️ 管理員：檢視全平台所有活動細部，並於專區管理帳號權限
+        🛡️ 管理員：管理全平台活動與帳號權限
       </div>
       <div>
         <label class="block font-bold mb-1">帳號</label>
@@ -1038,30 +1033,12 @@
       <button type="submit" id="btnAdminLoginSubmit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm">🛡️ 登入管理員後台</button>
     </form>
 
-    <!-- 模式：作業人員 -->
-    <form id="opLoginForm" autocomplete="off" class="hidden space-y-3 text-xs">
-      <div>
-        <label class="block font-bold mb-1">執勤活動</label>
-        <select id="opLoginEventSelect" class="w-full px-3 py-2 border rounded-lg text-sm font-semibold"></select>
-      </div>
-      <div>
-        <label class="block font-bold mb-1">選擇站點</label>
-        <div id="opStationCardGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
-      </div>
-      <div>
-        <label class="block font-bold mb-1">站點密碼（<span id="opPickedAccountHint" class="text-indigo-600">請先選站點</span>）</label>
-        <input id="opLoginPass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" value="" placeholder="輸入密碼" class="w-full px-3 py-2 border rounded-lg text-sm masked-pin-input" />
-      </div>
-      <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm">進入站點</button>
-    </form>
-
     <details class="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border">
       <summary class="cursor-pointer font-bold text-slate-700">📖 測試帳號參考</summary>
       <div class="mt-1.5 space-y-0.5 mono">
         <div>• 管理員：<b>superadmin</b> / <b>1234</b></div>
         <div>• 北區承辦人：<b>org_north</b> / <b>1234</b></div>
         <div>• 南區承辦人：<b>org_south</b> / <b>1234</b></div>
-        <div>• 作業人員：<b>writer01</b>、<b>checkin01</b>、<b>cp1</b>、<b>finish01</b>、<b>lap01</b> / <b>1234</b></div>
       </div>
     </details>
   </div>
@@ -1587,7 +1564,7 @@
 <script src="js/tur-core.js?v=7.3-collab-r14"></script>
 <script src="js/tur-map.js?v=6.4-map"></script>
 <script src="js/tur-scores.js?v=6.4-map"></script>
-<script src="js/tur-zones.js?v=7.3-collab-r12"></script>
-<script src="js/tur-app.js?v=7.3-collab-r15"></script>
+<script src="js/tur-zones.js?v=7.3-collab-r16"></script>
+<script src="js/tur-app.js?v=7.3-collab-r16"></script>
 </body>
 </html>

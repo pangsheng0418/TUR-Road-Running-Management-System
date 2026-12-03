@@ -4,7 +4,7 @@
  * - 連網一律優先取最新程式，絕不卡舊快取；離線時自動回退本機快取
  * - 完全略過 GAS / 外部網域與非 GET 請求，確保同步與金流/報名不受干擾
  */
-const CACHE_NAME = 'tur-run-manager-v7.3-collab-r15';
+const CACHE_NAME = 'tur-run-manager-v7.3-collab-r16';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -14,8 +14,8 @@ const CORE_ASSETS = [
   './js/tur-core.js?v=7.3-collab-r14',
   './js/tur-map.js?v=6.4-map',
   './js/tur-scores.js?v=6.4-map',
-  './js/tur-zones.js?v=7.3-collab-r12',
-  './js/tur-app.js?v=7.3-collab-r15',
+  './js/tur-zones.js?v=7.3-collab-r16',
+  './js/tur-app.js?v=7.3-collab-r16',
   './manifest.webmanifest?v=6.3-icon2',
   './assets/icon-180.png?v=6.3-icon2',
   './assets/icon-192.png?v=6.3-icon2',

@@ -7117,13 +7117,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
   }
 
   /* --------------------------------------------------------------------------
-   * 專區 4：📚 歷年成績 13 欄標準匯入、多條件交叉查詢與手動標示八百壯士
+   * 專區 4：📚 歷年活動成績 Excel 匯入、當年度預設篩選與歷屆資料庫交叉查詢
    * -------------------------------------------------------------------------- */
-  let pendingHistoryPreview = [];
   let pendingHisRawMatrix = null;
-  let pendingHisColSummary = '';
-  const z4EvFilter = { year: 'all', eventName: 'all', w800Mode: 'all', q: '' };
-  const z4Filter = { year: 'all', eventName: 'all', onlyW800: false, q: '' };
+  let pendingHisFileName = '';
+  const getZ4CurrentYear = () => String(new Date().getFullYear());
+  const z4EvFilter = { year: getZ4CurrentYear(), eventName: 'all', w800Mode: 'all', q: '' };
+  const z4Filter = { year: getZ4CurrentYear(), eventName: 'all', onlyW800: false, q: '' };
 
   function renderZone4(App) {
     const box = $('#view-zone4');
@@ -7133,27 +7133,17 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     }
     const isHisW800 = (h) => C.resolveHistoryWarrior800(h);
     const warriors = App.State.historyResults.filter((h) => isHisW800(h));
-    const prevW800Cnt = pendingHistoryPreview.filter((r) => r.isWarrior800).length;
-    const prevFinishCnt = pendingHistoryPreview.filter((r) => C.isFinishedStatus(r.status)).length;
-    const prevWarnCnt = pendingHistoryPreview.filter((r) => (r._warnings || []).length > 0).length;
-    const prevGroupMap = new Map();
-    pendingHistoryPreview.forEach((r) => {
-      const g = r.categoryName || '未分組';
-      if (!prevGroupMap.has(g)) prevGroupMap.set(g, { total: 0, marked: 0 });
-      const info = prevGroupMap.get(g);
-      info.total++;
-      if (r.isWarrior800) info.marked++;
-    });
+    const currentYear = getZ4CurrentYear();
 
-    // 整理已存檔歷屆資料的年度與活動清單供多條件交叉篩選
-    const yearSet = new Set();
+    // 整理已存檔歷屆資料的年度與活動清單（永遠保留當年度，避免當年度尚無資料時自動展開全歷屆）
+    const yearSet = new Set([currentYear]);
     App.State.historyResults.forEach((h) => {
       const d = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10);
       const m = d.match(/^(\d{4})/);
       if (m) yearSet.add(m[1]);
     });
     const years = [...yearSet].sort((a, b) => b.localeCompare(a));
-    if (z4Filter.year !== 'all' && !years.includes(z4Filter.year)) z4Filter.year = 'all';
+    if (z4Filter.year !== 'all' && !years.includes(z4Filter.year)) z4Filter.year = currentYear;
 
     const evNameSet = new Set();
     App.State.historyResults.forEach((h) => {
@@ -7169,13 +7159,10 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
           <div>
-            <h2 class="font-black text-base">📚 歷年成績 13 欄標準匯入</h2>
-            <p class="text-[11px] text-slate-500 mt-0.5">嚴格依序對應 13 欄標準規格；身分證欄位僅於後端雜湊歸併，預覽與列表全面隱匿個資；完賽狀態為 FINISH/完賽 即刻點亮前台證書。</p>
+            <h2 class="font-black text-base">📚 歷年活動成績匯入</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">上傳 13 欄標準 Excel（.xlsx / .xls）；完賽狀態為 FINISH / 完賽 即點亮前台證書。</p>
           </div>
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">📥 13 欄 Excel 範本</button>
-            <button type="button" id="btnHisDlCsv" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border font-bold text-slate-800">📄 13 欄 CSV 範本</button>
-          </div>
+          <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm">📥 13 欄 Excel 範本</button>
         </div>
 
         <details class="rounded-xl border border-amber-300 overflow-hidden">
@@ -7208,95 +7195,16 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           </div>
         </details>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <input id="hisFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" class="text-[11px]" />
-          <button type="button" id="btnHisSample" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200">✨ 載入 13 欄範例</button>
-        </div>
-        <textarea id="hisRawInput" rows="4" placeholder="1.活動日期*,2.活動名稱*,3.組別*,4.參賽編號*,5.姓名*,6.身份證字號*,7.完賽時間*,8.完賽里程km,9.圈數,10.總名次,11.組名次,12.完賽狀態*,13.備註" class="w-full p-2.5 border rounded-lg mono bg-slate-50"></textarea>
-        <button type="button" id="btnHisAnalyze" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">🔍 解析 13 欄預覽</button>
-
-        <div id="hisGoldenBox" class="${pendingHistoryPreview.length ? '' : 'hidden'} p-4 rounded-2xl border-4 border-amber-400 bg-amber-50/70 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="font-black text-amber-950 text-sm">🛡️ 預覽核對與八百壯士標示（共 ${pendingHistoryPreview.length} 筆｜FINISH 可印證書：${prevFinishCnt} 筆${prevWarnCnt ? `｜⚠️ 格式警示：${prevWarnCnt} 筆` : ''}）</div>
-              <div class="text-[11px] text-amber-900 mt-0.5">🔒 身分證字號已完成雜湊歸併並於預覽隱匿｜已標示八百壯士：<b class="text-rose-700 mono">${prevW800Cnt} / ${pendingHistoryPreview.length}</b> 人</div>
-              ${pendingHisColSummary ? `<div class="text-[11px] text-slate-700 mt-1 mono bg-white/80 px-2 py-1 rounded border border-amber-300">🧭 欄位偵測：${C.escapeHtml(pendingHisColSummary)}</div>` : ''}
-            </div>
-            <button type="button" id="btnHisConfirmCommit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">✅ 確認存檔匯入</button>
+        <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <input id="hisFileInput" type="file" accept=".xlsx,.xls" class="text-xs" />
+            <span id="hisSelectedFileLabel" class="text-[11px] font-bold text-slate-600">${pendingHisFileName ? `已載入：${C.escapeHtml(pendingHisFileName)}（${pendingHisRawMatrix ? pendingHisRawMatrix.length : 0} 列）` : '請選擇 Excel 檔（.xlsx / .xls）'}</span>
           </div>
-
-          <!-- 依組別快速批次標示工具列 -->
-          <div class="p-2.5 rounded-xl bg-white border border-amber-300 space-y-1.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-black text-slate-800">🏷️ 依組別快速標示 / 取消八百壯士：</span>
-              <div class="flex gap-1.5">
-                <button type="button" id="btnHisW800All" class="px-2 py-0.5 rounded bg-rose-600 text-white font-bold text-[11px]">全選八百壯士</button>
-                <button type="button" id="btnHisW800None" class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold text-[11px]">全部取消</button>
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${[...prevGroupMap.entries()].map(([grpName, info]) => {
-                const allOn = info.marked === info.total && info.total > 0;
-                return `<button type="button" data-his-grp-w800="${C.escapeHtml(grpName)}" class="px-2.5 py-1 rounded-lg font-bold text-[11px] border ${allOn ? 'bg-rose-600 border-rose-700 text-white' : (info.marked > 0 ? 'bg-amber-200 border-amber-400 text-amber-950' : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-amber-50')}">
-                  ${allOn ? '🏅 ' : '☆ '}${C.escapeHtml(grpName)}（${info.marked}/${info.total}）
-                </button>`;
-              }).join('')}
-            </div>
-          </div>
-
-          <div class="overflow-x-auto max-h-72">
-            <table class="w-full text-left bg-white rounded-lg overflow-hidden">
-              <thead class="bg-amber-200/70 sticky top-0">
-                <tr>
-                  <th class="p-2">八百壯士</th>
-                  <th class="p-2">活動日期</th>
-                  <th class="p-2">活動名稱</th>
-                  <th class="p-2">組別 / 編號</th>
-                  <th class="p-2">姓名</th>
-                  <th class="p-2">完賽時間</th>
-                  <th class="p-2">里程 / 圈數</th>
-                  <th class="p-2">總 / 組名次</th>
-                  <th class="p-2">完賽狀態</th>
-                  <th class="p-2">檢核 / 備註</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y">
-                ${pendingHistoryPreview.map((r, idx) => {
-                  const okFin = C.isFinishedStatus(r.status);
-                  const warns = r._warnings || [];
-                  return `
-                  <tr class="${warns.length ? 'bg-rose-50/70' : (r.isWarrior800 ? 'bg-amber-50/70' : '')}">
-                    <td class="p-2 whitespace-nowrap">
-                      <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold">
-                        <input type="checkbox" data-his-prev-w800="${idx}" ${r.isWarrior800 ? 'checked' : ''} class="accent-rose-600" />
-                        ${r.isWarrior800 ? '<span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">🏅 八百壯士</span>' : '<span class="text-slate-400 text-[10px]">一般</span>'}
-                      </label>
-                    </td>
-                    <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(r.eventDate || '-')}</td>
-                    <td class="p-2 font-semibold">${C.escapeHtml(r.eventName || '-')}</td>
-                    <td class="p-2 whitespace-nowrap">${C.escapeHtml(r.categoryName || '-')} / <span class="mono font-bold">${C.escapeHtml(r.bibNumber)}</span></td>
-                    <td class="p-2 font-black whitespace-nowrap">${C.escapeHtml(r.name || '-')}</td>
-                    <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(r.finishTime)}</td>
-                    <td class="p-2 mono whitespace-nowrap">${r.distanceKm ? `${C.formatDistanceKm(r.distanceKm)} km` : '-'}${r.lapCount ? ` / ${r.lapCount} 圈` : ''}</td>
-                    <td class="p-2 mono whitespace-nowrap">${r.overallRank || '-'} / ${r.catRank || '-'}</td>
-                    <td class="p-2 whitespace-nowrap">
-                      ${okFin
-                        ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">✅ FINISH（可印證書）</span>'
-                        : `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold text-[10px]">${C.escapeHtml(r.status || 'DNF')}</span>`}
-                    </td>
-                    <td class="p-2 text-[11px]">
-                      ${warns.length ? `<div class="text-rose-700 font-bold">⚠️ ${C.escapeHtml(warns.join('；'))}</div>` : ''}
-                      ${r.remark ? `<div class="text-slate-600">${C.escapeHtml(r.remark)}</div>` : (!warns.length ? '<span class="text-emerald-600">✓ 正常</span>' : '')}
-                    </td>
-                  </tr>`;
-                }).join('')}
-              </tbody>
-            </table>
-          </div>
+          <button type="button" id="btnHisImportExcel" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-sm shrink-0">📥 匯入 Excel 成績</button>
         </div>
       </div>
 
-      <!-- 已匯入歷年活動場次清單（支援年度／場次篩選 ＋ 整場一鍵標示/取消八百壯士 ＋ 改名 ＋ 刪除整場） -->
+      <!-- 已匯入歷年活動場次清單（預設當年度） -->
       ${(() => {
         const grpEvMap = new Map();
         App.State.historyResults.forEach((h) => {
@@ -7310,7 +7218,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           if (isHisW800(h)) g.w800++;
         });
         const allGrpEvList = [...grpEvMap.values()].sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)));
-        if (z4EvFilter.year !== 'all' && !years.includes(z4EvFilter.year)) z4EvFilter.year = 'all';
+        if (z4EvFilter.year !== 'all' && !years.includes(z4EvFilter.year)) z4EvFilter.year = currentYear;
         const evScopedNames = [...new Set(allGrpEvList.filter((g) => z4EvFilter.year === 'all' || g.year === z4EvFilter.year).map((g) => g.eventName))].sort((a, b) => a.localeCompare(b));
         if (z4EvFilter.eventName !== 'all' && !evScopedNames.includes(z4EvFilter.eventName)) z4EvFilter.eventName = 'all';
         const evQ = String(z4EvFilter.q || '').trim().toUpperCase();
@@ -7326,12 +7234,12 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-2.5 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
             <h3 class="font-black text-sm text-slate-900">📋 已匯入歷年活動場次（顯示 ${grpEvList.length} / 共 ${allGrpEvList.length} 場・${App.State.historyResults.length} 筆）</h3>
-            <span class="text-[11px] text-slate-500">可依年度與場次篩選，並一次針對全場標示／取消八百壯士</span>
+            <span class="text-[11px] text-slate-500">預設顯示 ${currentYear} 年度，如需他年請下拉選取</span>
           </div>
           <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2.5 rounded-xl border">
             <select id="z4EvFilterYear" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+              ${years.map((y) => `<option value="${y}" ${z4EvFilter.year === y ? 'selected' : ''}>${y} 年度${y === currentYear ? '（當年度）' : ''}</option>`).join('')}
               <option value="all" ${z4EvFilter.year === 'all' ? 'selected' : ''}>全部年度</option>
-              ${years.map((y) => `<option value="${y}" ${z4EvFilter.year === y ? 'selected' : ''}>${y} 年度</option>`).join('')}
             </select>
             <select id="z4EvFilterEvent" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold max-w-[260px]">
               <option value="all" ${z4EvFilter.eventName === 'all' ? 'selected' : ''}>全部場次（${evScopedNames.length} 場）</option>
@@ -7375,14 +7283,14 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                         <button type="button" data-his-del-event-date="${C.escapeHtml(g.eventDate)}" data-his-del-event-name="${C.escapeHtml(g.eventName)}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 刪除整場</button>
                       </div>
                     </td>
-                  </tr>`).join('') || '<tr><td colspan="5" class="p-5 text-center text-slate-400">查無符合條件之歷年活動場次</td></tr>'}
+                  </tr>`).join('') || `<tr><td colspan="5" class="p-5 text-center text-slate-400">${z4EvFilter.year === 'all' ? '尚無歷年活動場次' : `${z4EvFilter.year} 年度尚無匯入場次（可切換上方年度查看歷屆）`}</td></tr>`}
               </tbody>
             </table>
           </div>
         </div>`;
       })()}
 
-      <!-- 多條件交叉查詢 + 歷屆資料庫總覽（年度 × 活動名稱 × 八百壯士標籤） -->
+      <!-- 多條件交叉查詢 + 歷屆資料庫總覽（預設當年度） -->
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-2.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-black text-sm text-rose-900">🏅 歷屆資料庫交叉查詢（八百壯士 ${warriors.length} 筆 / 全歷屆 ${App.State.historyResults.length} 筆）</h3>
@@ -7390,8 +7298,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         </div>
         <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2.5 rounded-xl border">
           <select id="z4FilterYear" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+            ${years.map((y) => `<option value="${y}" ${z4Filter.year === y ? 'selected' : ''}>${y} 年度${y === currentYear ? '（當年度）' : ''}</option>`).join('')}
             <option value="all" ${z4Filter.year === 'all' ? 'selected' : ''}>全部年度</option>
-            ${years.map((y) => `<option value="${y}" ${z4Filter.year === y ? 'selected' : ''}>${y} 年度</option>`).join('')}
           </select>
           <select id="z4FilterEvent" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold max-w-[260px]">
             <option value="all" ${z4Filter.eventName === 'all' ? 'selected' : ''}>全部活動名稱</option>
@@ -7520,7 +7428,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     $('#z4FilterW800').onchange = (e) => { z4Filter.onlyW800 = e.target.checked; z4Filter.page = 1; renderZ4HistoryRows(); };
     C.bindFastInput($('#z4FilterSearch'), (e) => { z4Filter.q = e.target.value; z4Filter.page = 1; renderZ4HistoryRows(); }, 150);
     $('#btnZ4ResetFilter').onclick = () => {
-      z4Filter.year = 'all'; z4Filter.eventName = 'all'; z4Filter.onlyW800 = false; z4Filter.q = ''; z4Filter.page = 1;
+      z4Filter.year = currentYear; z4Filter.eventName = 'all'; z4Filter.onlyW800 = false; z4Filter.q = ''; z4Filter.page = 1;
       renderZone4(App);
     };
 
@@ -7533,108 +7441,52 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         global.XLSX.writeFile(wb, 'TUR_歷年成績13欄標準範本.xlsx');
         App.toast('📥 已下載 13 欄歷年成績 Excel 範本 (.xlsx)', 'success');
       } else {
-        $('#btnHisDlCsv').click();
+        App.toast('Excel 元件載入失敗，請確認網路連線後重試', 'error');
       }
-    };
-    $('#btnHisDlCsv').onclick = () => {
-      const rows = buildHisSampleRows();
-      const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
-      downloadText('TUR_歷年成績13欄標準範本.csv', csv, 'text/csv;charset=utf-8');
-      App.toast('📄 已下載 13 欄歷年成績 CSV 範本 (.csv)', 'success');
     };
 
     $('#hisFileInput').onchange = async (e) => {
       const f = e.target.files?.[0];
-      if (!f) return;
-      if (/\.(xlsx|xls)$/i.test(f.name)) {
-        await C.ensureExternalLib('xlsx');
-        if (global.XLSX) {
-          const buf = await f.arrayBuffer();
-          const wb = global.XLSX.read(buf, { type: 'array' });
-          const sheet = wb.Sheets[wb.SheetNames[0]];
-          const mat = global.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-          pendingHisRawMatrix = mat;
-          $('#hisRawInput').value = mat.map((r) => r.map((v) => String(v ?? '')).join(',')).join('\n');
-          return App.toast(`已載入 Excel 檔案（${mat.length} 列，保留原始日期/時間數值），請按「1. 解析 13 欄預覽」`, 'info');
-        }
+      if (!f) {
+        pendingHisRawMatrix = null;
+        pendingHisFileName = '';
+        if ($('#hisSelectedFileLabel')) $('#hisSelectedFileLabel').textContent = '請選擇 Excel 檔（.xlsx / .xls）';
+        return;
       }
-      pendingHisRawMatrix = null;
-      $('#hisRawInput').value = await f.text();
-    };
-
-    $('#hisRawInput').oninput = () => { pendingHisRawMatrix = null; };
-
-    $('#btnHisSample').onclick = () => {
-      pendingHisRawMatrix = null;
-      $('#hisRawInput').value = buildHisSampleRows().map((r) => r.join(',')).join('\n');
-    };
-
-    $('#btnHisAnalyze').onclick = async () => {
-      const raw = $('#hisRawInput').value.trim();
-      if (!raw && (!pendingHisRawMatrix || !pendingHisRawMatrix.length)) {
-        return App.toast('請先上傳 13 欄 Excel/CSV 或貼上歷年成績資料', 'warn');
+      if (!/\.(xlsx|xls)$/i.test(f.name)) {
+        pendingHisRawMatrix = null;
+        pendingHisFileName = '';
+        e.target.value = '';
+        if ($('#hisSelectedFileLabel')) $('#hisSelectedFileLabel').textContent = '請選擇 Excel 檔（.xlsx / .xls）';
+        return App.toast('僅支援 Excel 檔案（.xlsx / .xls）', 'warn');
       }
-      const rawMatrix = pendingHisRawMatrix && pendingHisRawMatrix.length
-        ? pendingHisRawMatrix
-        : C.parseDelimitedTextToMatrix(raw);
-      const { items, hasHeader, colMap, headerRow } = await C.parseHistory13Rows(rawMatrix);
-      if (!items.length) return App.toast('未解析到有效資料列，請檢查 13 欄格式', 'warn');
-      const colDesc = (key, label) => {
-        const idx = colMap?.[key];
-        if (idx === undefined) return `${label}=未對應`;
-        const hdr = headerRow?.[idx] ? `「${String(headerRow[idx]).trim()}」` : '';
-        return `${label}=第${idx + 1}欄${hdr}`;
-      };
-      pendingHisColSummary = [
-        colDesc('eventDate', '活動日期'),
-        colDesc('eventName', '活動名稱'),
-        colDesc('categoryName', '組別'),
-        colDesc('bibNumber', '參賽編號'),
-        colDesc('name', '姓名'),
-        colDesc('finishTime', '完賽時間'),
-        colDesc('status', '完賽狀態')
-      ].join(' ｜ ');
-      pendingHistoryPreview = items;
-      renderZone4(App);
-      const warnCnt = items.filter((x) => (x._warnings || []).length > 0).length;
-      App.toast(`✨ 已${hasHeader ? '對應表頭' : '依 13 欄標準順序'}解析 ${items.length} 筆明細${warnCnt ? `（⚠️ ${warnCnt} 筆含警示）` : ''}！確認無誤後請按「✅ 3. 確認存檔匯入」`, warnCnt ? 'warn' : 'success');
+      await C.ensureExternalLib('xlsx');
+      if (!global.XLSX) return App.toast('Excel 解析元件載入失敗，請確認網路連線', 'error');
+      const buf = await f.arrayBuffer();
+      const wb = global.XLSX.read(buf, { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const mat = global.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+      pendingHisRawMatrix = mat;
+      pendingHisFileName = f.name;
+      if ($('#hisSelectedFileLabel')) {
+        $('#hisSelectedFileLabel').textContent = `已載入：${f.name}（${mat.length} 列）`;
+      }
+      App.toast(`已載入 Excel（${mat.length} 列），請按「📥 匯入 Excel 成績」`, 'info');
     };
 
-    if ($('#btnHisW800All')) {
-      $('#btnHisW800All').onclick = () => {
-        pendingHistoryPreview.forEach((r) => { r.isWarrior800 = true; });
-        renderZone4(App);
-      };
-    }
-    if ($('#btnHisW800None')) {
-      $('#btnHisW800None').onclick = () => {
-        pendingHistoryPreview.forEach((r) => { r.isWarrior800 = false; });
-        renderZone4(App);
-      };
-    }
-    $$('[data-his-grp-w800]').forEach((b) => {
-      b.onclick = () => {
-        const grp = b.dataset.hisGrpW800;
-        const targets = pendingHistoryPreview.filter((r) => (r.categoryName || '未分組') === grp);
-        const allOn = targets.length > 0 && targets.every((r) => r.isWarrior800);
-        targets.forEach((r) => { r.isWarrior800 = !allOn; });
-        renderZone4(App);
-      };
-    });
-    $$('[data-his-prev-w800]').forEach((cb) => {
-      cb.onchange = () => {
-        const idx = Number(cb.dataset.hisPrevW800);
-        if (pendingHistoryPreview[idx]) {
-          pendingHistoryPreview[idx].isWarrior800 = cb.checked;
-          renderZone4(App);
+    if ($('#btnHisImportExcel')) {
+      $('#btnHisImportExcel').onclick = async () => {
+        if (!pendingHisRawMatrix || !pendingHisRawMatrix.length) {
+          return App.toast('請先選擇 13 欄標準 Excel 檔案（.xlsx / .xls）', 'warn');
         }
-      };
-    });
+        const { items } = await C.parseHistory13Rows(pendingHisRawMatrix);
+        if (!items.length) return App.toast('未解析到有效資料列，請檢查 13 欄 Excel 格式', 'warn');
+        const finCnt = items.filter((r) => C.isFinishedStatus(r.status)).length;
+        const evList = [...new Set(items.map((r) => r.eventName).filter(Boolean))];
+        const evPreview = evList.slice(0, 3).join('、') + (evList.length > 3 ? ` 等 ${evList.length} 場` : '');
+        if (!confirm(`確認匯入 Excel 歷年成績？\n\n檔案：${pendingHisFileName || 'Excel'}\n活動：${evPreview || '-'}\n共 ${items.length} 筆（FINISH 可印證書：${finCnt} 筆）`)) return;
 
-    if ($('#btnHisConfirmCommit')) {
-      $('#btnHisConfirmCommit').onclick = async () => {
-        if (!pendingHistoryPreview.length) return;
-        const rowsToSave = pendingHistoryPreview.map((r) => {
+        const rowsToSave = items.map((r) => {
           const clean = { ...r };
           delete clean._warnings;
           delete clean._rowNum;
@@ -7642,11 +7494,10 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           clean.isWarrior800 = Boolean(clean.isWarrior800);
           return clean;
         });
-        // 單一 IndexedDB 批次交易寫入（匯入千筆 < 80ms）
         App.State.historyResults.push(...rowsToSave);
         App.State._dataRev = (App.State._dataRev || 0) + 1;
         await C.TurDB.bulkPut('historyResults', rowsToSave);
-        // 超過 400 筆自動分批入雲端佇列，避免超過 GAS 單次請求大小與逾時上限
+
         const CHUNK_SIZE = 400;
         const totalChunks = Math.ceil(rowsToSave.length / CHUNK_SIZE);
         for (let i = 0; i < totalChunks; i++) {
@@ -7656,14 +7507,22 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             App.toast(`📤 歷屆匯入分批排程中（第 ${i + 1} / ${totalChunks} 批，累計 ${Math.min((i + 1) * CHUNK_SIZE, rowsToSave.length)} / ${rowsToSave.length} 筆）…`, 'info');
           }
         }
+        // 自動切至剛匯入資料之年度以便立即檢視
+        const importedYears = rowsToSave
+          .map((r) => ((C.normalizeExcelDate(r.eventDate) || String(r.eventDate || '')).match(/^(\d{4})/) || [])[1])
+          .filter(Boolean)
+          .sort((a, b) => b.localeCompare(a));
+        if (importedYears.length) {
+          z4EvFilter.year = importedYears[0];
+          z4Filter.year = importedYears[0];
+          z4Filter.page = 1;
+        }
         const cnt = rowsToSave.length;
-        const finCnt = rowsToSave.filter((r) => C.isFinishedStatus(r.status)).length;
         const wCnt = rowsToSave.filter((r) => r.isWarrior800).length;
-        pendingHistoryPreview = [];
         pendingHisRawMatrix = null;
-        pendingHisColSummary = '';
+        pendingHisFileName = '';
         renderZone4(App);
-        App.toast(`✅ 已存檔匯入 ${cnt} 筆歷年成績（可列印證書 ${finCnt} 筆／八百壯士 ${wCnt} 人），前台成績查詢與證書已即刻同步！`, 'success');
+        App.toast(`✅ 已存檔匯入 ${cnt} 筆歷年成績（可列印證書 ${finCnt} 筆／八百壯士 ${wCnt} 人）`, 'success');
       };
     }
 
@@ -7672,7 +7531,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     if ($('#z4EvFilterW800')) $('#z4EvFilterW800').onchange = (e) => { z4EvFilter.w800Mode = e.target.value; renderZone4(App); };
     if ($('#z4EvFilterSearch')) C.bindFastInput($('#z4EvFilterSearch'), (e) => { z4EvFilter.q = e.target.value; renderZone4(App); }, 150);
     if ($('#btnZ4EvResetFilter')) $('#btnZ4EvResetFilter').onclick = () => {
-      z4EvFilter.year = 'all'; z4EvFilter.eventName = 'all'; z4EvFilter.w800Mode = 'all'; z4EvFilter.q = '';
+      z4EvFilter.year = currentYear; z4EvFilter.eventName = 'all'; z4EvFilter.w800Mode = 'all'; z4EvFilter.q = '';
       renderZone4(App);
     };
 

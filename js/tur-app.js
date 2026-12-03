@@ -5642,28 +5642,22 @@
     if (State.pickedOpUser && !ops.some((x) => x.username === State.pickedOpUser.username)) {
       State.pickedOpUser = null;
       if ($('#opInlineUser')) $('#opInlineUser').value = '';
-      if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = '請點選本活動作業組別';
+      if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = '請選擇站點';
     }
     if (!ops.length) {
-      grid.innerHTML = '<div class="col-span-full p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center">本活動尚未設定作業人員帳號，請承辦人至「後台管理 → 賽事作業區 → 作業員帳號設定」新增</div>';
+      grid.innerHTML = '<div class="col-span-full p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center">本活動尚未設定站點作業帳號</div>';
       return;
     }
     grid.innerHTML = ops.map((op) => {
       const stCode = String(op.allowedStation || '').toUpperCase();
-      const customStName = stCode === 'WRITER' ? '發卡寫入組' : (stNameMap.get(stCode) || '');
+      const customStName = stCode === 'WRITER' ? '發卡寫入站' : (stNameMap.get(stCode) || '');
+      const stationTitle = customStName || stCode;
+      const showSubCode = Boolean(customStName && stCode && customStName.toUpperCase() !== stCode);
       const picked = State.pickedOpUser?.username === op.username;
-      const tGuard = evObj ? C.evaluateStationTimeGuard(evObj, stCode, { categories: State.categories }) : { allowed: true };
-      const timeBadge = (stCode === 'WRITER' || stCode === 'CHECKIN')
-        ? '<div class="mt-1 text-[10px] font-bold text-emerald-700">🟢 可提前報到／寫卡</div>'
-        : (tGuard.allowed
-          ? '<div class="mt-1 text-[10px] font-bold text-emerald-700">🟢 已開賽・可感應</div>'
-          : `<div class="mt-1 text-[10px] font-bold text-amber-800">🔒 ${C.escapeHtml(tGuard.startTimeStr ? `${tGuard.startTimeStr.slice(0, 16)} 開放` : '未設開賽時間')}</div>`);
       return `
-        <button type="button" data-inline-pick-op="${C.escapeHtml(op.username)}" class="p-3 rounded-xl border-2 text-left transition ${picked ? 'border-emerald-600 bg-emerald-50 shadow-sm' : 'border-slate-200 hover:border-slate-400 bg-white'}">
-          <div class="font-black text-xs mono text-slate-900">${C.escapeHtml(op.allowedStation)}</div>
-          ${customStName ? `<div class="text-[11px] font-bold text-indigo-700 truncate">${C.escapeHtml(customStName)}</div>` : ''}
-          <div class="text-[11px] text-slate-500 truncate">${C.escapeHtml(op.displayName)} (${C.escapeHtml(op.username)})</div>
-          ${timeBadge}
+        <button type="button" data-inline-pick-op="${C.escapeHtml(op.username)}" class="px-3 py-2.5 rounded-xl border-2 text-center transition ${picked ? 'border-emerald-600 bg-emerald-50 shadow-sm' : 'border-slate-200 hover:border-indigo-400 bg-white'}">
+          <div class="font-black text-sm text-slate-900 truncate">${C.escapeHtml(stationTitle)}</div>
+          ${showSubCode ? `<div class="text-[11px] font-bold mono text-slate-500 mt-0.5">${C.escapeHtml(stCode)}</div>` : ''}
         </button>`;
     }).join('');
     $$('[data-inline-pick-op]').forEach((b) => {
@@ -5671,9 +5665,10 @@
         State.pickedOpUser = ops.find((x) => x.username === b.dataset.inlinePickOp) || null;
         if (State.pickedOpUser) {
           const stCode = String(State.pickedOpUser.allowedStation || '').toUpperCase();
-          const stNm = stCode === 'WRITER' ? '發卡寫入組' : (stNameMap.get(stCode) || '');
+          const stNm = stCode === 'WRITER' ? '發卡寫入站' : (stNameMap.get(stCode) || '');
+          const label = stNm || stCode;
           if ($('#opInlineUser')) $('#opInlineUser').value = State.pickedOpUser.username;
-          if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = `已選組別：${State.pickedOpUser.allowedStation}${stNm ? ' ' + stNm : ''}（帳號 ${State.pickedOpUser.username}）`;
+          if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = `已選：${label}`;
           if ($('#opInlinePass')) $('#opInlinePass').focus();
         }
         renderOpInlineStationGrid();
@@ -6326,78 +6321,21 @@
   }
 
   /* --------------------------------------------------------------------------
-   * Zero-Trace Login Modal & 3-Step Operator Login
+   * Zero-Trace Login Modal（管理員 / 承辦人；作業人員統一於晶片計時登入）
    * -------------------------------------------------------------------------- */
   function openLoginModal(defaultTab = 'super_admin') {
-    // 強制清空所有帳密欄位（零紀錄安全防護）
-    $('#loginUser').value = '';
-    $('#loginPass').value = '';
-    $('#opLoginPass').value = '';
-    State.pickedOpUser = null;
-    $('#opPickedAccountHint').textContent = '請先點選卡片';
-
-    const chipEvs = getChipReadyEvents();
-    $('#opLoginEventSelect').innerHTML = chipEvs.map((e) => {
-      const stInfo = C.evaluateChipEventStatus(e, { participants: State.participants });
-      return `<option value="${e.eventId}">${C.escapeHtml(C.formatChipEventOptionLabel(e, stInfo))}</option>`;
-    }).join('')
-      || '<option value="">目前無可作業場次</option>';
-    renderOpStationCards();
-    if (defaultTab === 'organizer') $('#loginModeOrg')?.click();
-    else if (defaultTab === 'operator') $('#loginModeOp')?.click();
-    else $('#loginModeSuper')?.click();
-    $('#loginModal').classList.remove('hidden');
-  }
-
-  function renderOpStationCards() {
-    const evId = $('#opLoginEventSelect').value;
-    const evObj = State.events.find((e) => e.eventId === evId);
-    const evOwner = evObj ? String(evObj.ownerUsername || '') : '';
-    const stNameMap = new Map(
-      State.stations.filter((s) => s.eventId === evId).map((s) => [String(s.stationCode || '').toUpperCase(), s.name])
-    );
-    const ops = State.users.filter((u) => {
-      if (String(u.role || '').trim().toLowerCase() !== 'operator' || !C.isUserEnabled(u)) return false;
-      if (u.allowedEventId === evId) return true;
-      if (u.allowedEventId === 'ALL') return !u.parentOrganizer || u.parentOrganizer === evOwner;
-      return false;
-    });
-    if (State.pickedOpUser && !ops.some((x) => x.username === State.pickedOpUser.username)) {
-      State.pickedOpUser = null;
-      $('#opPickedAccountHint').textContent = '請先點選站點';
-    }
-    if (!ops.length) {
-      $('#opStationCardGrid').innerHTML = '<div class="col-span-full p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center">本活動尚未設定作業人員，請承辦人登入後點入活動至「作業員帳號設定」建立站點帳密</div>';
+    if (defaultTab === 'operator') {
+      State.timingEntryMode = 'staff';
+      switchView('operator-station');
+      setTimingEntryMode('staff');
       return;
     }
-    $('#opStationCardGrid').innerHTML = ops.map((op) => {
-      const stCode = String(op.allowedStation || '').toUpperCase();
-      const customStName = stCode === 'WRITER' ? '發卡寫入站' : (stNameMap.get(stCode) || '');
-      const tGuard = evObj ? C.evaluateStationTimeGuard(evObj, stCode, { categories: State.categories }) : { allowed: true };
-      const timeBadge = (stCode === 'WRITER' || stCode === 'CHECKIN')
-        ? '<div class="mt-0.5 text-[10px] font-bold text-emerald-700">🟢 可提前報到／寫卡</div>'
-        : (tGuard.allowed
-          ? '<div class="mt-0.5 text-[10px] font-bold text-emerald-700">🟢 已開賽・可感應</div>'
-          : `<div class="mt-0.5 text-[10px] font-bold text-amber-800">🔒 ${C.escapeHtml(tGuard.startTimeStr ? `${tGuard.startTimeStr.slice(0, 16)} 開放` : '未設開賽時間')}</div>`);
-      return `
-        <button type="button" data-pick-op="${C.escapeHtml(op.username)}" class="p-2.5 rounded-xl border-2 text-left transition ${State.pickedOpUser?.username === op.username ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 hover:border-slate-400'}">
-          <div class="font-black text-xs mono text-slate-900">${C.escapeHtml(op.allowedStation)}</div>
-          ${customStName ? `<div class="text-[11px] font-bold text-indigo-700 truncate">${C.escapeHtml(customStName)}</div>` : ''}
-          <div class="text-[11px] text-slate-500 truncate">${C.escapeHtml(op.displayName)}</div>
-          ${timeBadge}
-        </button>`;
-    }).join('');
-    $$('[data-pick-op]').forEach((b) => {
-      b.onclick = () => {
-        State.pickedOpUser = ops.find((x) => x.username === b.dataset.pickOp) || null;
-        if (State.pickedOpUser) {
-          const stCode = String(State.pickedOpUser.allowedStation || '').toUpperCase();
-          const stNm = stCode === 'WRITER' ? '發卡寫入站' : (stNameMap.get(stCode) || '');
-          $('#opPickedAccountHint').textContent = `已選：${State.pickedOpUser.username} (${State.pickedOpUser.allowedStation}${stNm ? ' ' + stNm : ''})`;
-        }
-        renderOpStationCards();
-      };
-    });
+    // 強制清空所有帳密欄位（零紀錄安全防護）
+    if ($('#loginUser')) $('#loginUser').value = '';
+    if ($('#loginPass')) $('#loginPass').value = '';
+    if (defaultTab === 'organizer') $('#loginModeOrg')?.click();
+    else $('#loginModeSuper')?.click();
+    $('#loginModal').classList.remove('hidden');
   }
 
   function applySessionLogin(user, opEventId = '') {
@@ -6646,26 +6584,22 @@
     }
 
     const setLoginTab = (mode) => {
-      const isSuper = mode === 'super_admin';
-      const isOrg = mode === 'organizer';
-      const isOp = mode === 'operator';
-      if (isSuper || isOrg) State.loginAdminTab = mode;
-      $('#adminLoginForm').classList.toggle('hidden', isOp);
-      $('#opLoginForm').classList.toggle('hidden', !isOp);
+      const isSuper = mode !== 'organizer';
+      const isOrg = !isSuper;
+      State.loginAdminTab = isSuper ? 'super_admin' : 'organizer';
       $('#loginModeSuper').className = `py-2 px-2 rounded-xl font-black transition ${isSuper ? 'bg-slate-900 text-amber-300 shadow' : 'bg-slate-100 text-slate-700 font-bold hover:bg-slate-200'}`;
       $('#loginModeOrg').className = `py-2 px-2 rounded-xl font-black transition ${isOrg ? 'bg-sky-600 text-white shadow' : 'bg-slate-100 text-slate-700 font-bold hover:bg-slate-200'}`;
-      $('#loginModeOp').className = `py-2 px-2 rounded-xl font-black transition ${isOp ? 'bg-emerald-600 text-white shadow' : 'bg-slate-100 text-slate-700 font-bold hover:bg-slate-200'}`;
       const hint = $('#adminLoginRoleHint');
       const submitBtn = $('#btnAdminLoginSubmit');
       if (hint && submitBtn) {
         if (isSuper) {
           hint.className = 'p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold';
-          hint.textContent = '🛡️ 管理員：檢視全平台所有活動細部，並於專區管理帳號權限';
+          hint.textContent = '🛡️ 管理員：管理全平台活動與帳號權限';
           submitBtn.className = 'w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm';
           submitBtn.textContent = '🛡️ 登入管理員後台';
-        } else if (isOrg) {
+        } else {
           hint.className = 'p-2.5 rounded-xl bg-sky-50 border border-sky-300 text-sky-950 font-bold';
-          hint.textContent = '👤 承辦人：僅顯示本人名下活動，點入配置管制點站名與作業人員帳號';
+          hint.textContent = '👤 承辦人：管理名下活動、管制點站名與作業人員帳號';
           submitBtn.className = 'w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm';
           submitBtn.textContent = '👤 登入承辦人活動專區';
         }
@@ -6673,9 +6607,7 @@
     };
     $('#loginModeSuper').onclick = () => setLoginTab('super_admin');
     $('#loginModeOrg').onclick = () => setLoginTab('organizer');
-    $('#loginModeOp').onclick = () => setLoginTab('operator');
     setLoginTab('super_admin');
-    $('#opLoginEventSelect').onchange = renderOpStationCards;
 
     $('#adminLoginForm').onsubmit = async (e) => {
       e.preventDefault();
@@ -6687,8 +6619,7 @@
       if (!matched) return toast('查無此帳號，請確認帳號拼字是否正確', 'error');
       const role = String(matched.role || '').trim().toLowerCase();
       if (role === 'operator') {
-        setLoginTab('operator');
-        return toast('此帳號為「📡 作業人員」，已為您切至作業人員分頁，請選擇場次與站點登入', 'warn');
+        return toast('此帳號為「📡 作業人員」，請至「晶片計時 → 作業人員登入」登入', 'warn');
       }
       if (role !== 'super_admin' && role !== 'organizer') {
         return toast('此帳號無後台登入權限', 'error');
@@ -6705,24 +6636,6 @@
         setLoginTab(role);
       }
       applySessionLogin(matched);
-    };
-
-    $('#opLoginForm').onsubmit = async (e) => {
-      e.preventDefault();
-      if (!State.pickedOpUser) return toast('請先點選執勤站點卡片', 'warn');
-      const selEvId = ($('#opLoginEventSelect')?.value || '').trim();
-      if (!selEvId) return toast('目前無可執勤之已配號活動', 'warn');
-      if (State.pickedOpUser.allowedEventId !== 'ALL' && State.pickedOpUser.allowedEventId !== selEvId) {
-        return toast('🔒 此站點帳號不屬於目前選擇的活動，請重新點選', 'error');
-      }
-      if (!C.isUserEnabled(State.pickedOpUser)) {
-        return toast('🔒 此站點帳號已停用，請洽承辦人或管理員啟用', 'error');
-      }
-      const pw = $('#opLoginPass').value.trim();
-      const pwHash = await C.sha256Hex(pw);
-      const storedPw = String(State.pickedOpUser.passwordHash ?? '').trim();
-      if (storedPw !== pw && storedPw.toLowerCase() !== pwHash.toLowerCase()) return toast('站點密碼錯誤', 'error');
-      applySessionLogin(State.pickedOpUser, selEvId);
     };
 
     // Public Navigation & Form
