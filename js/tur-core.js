@@ -7,8 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v7.8';
-  const APP_UPDATED_AT = '2026-12-06 23:20';
+  const APP_VERSION = 'v8.0';
+  const APP_UPDATED_AT = '2026-12-07 00:05';
+  const APP_ASSET_TAG = '8.0-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -5515,6 +5516,29 @@
     return _extLibPromises[name];
   }
 
+  const _appModPromises = {};
+  const APP_MODULE_SPECS = {
+    zones: { src: () => `js/tur-zones.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TurZones) },
+    map: { src: () => `js/tur-map.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TurMap) }
+  };
+
+  function ensureAppModule(name) {
+    const spec = APP_MODULE_SPECS[name];
+    if (!spec) return Promise.resolve(false);
+    if (spec.ready()) return Promise.resolve(true);
+    if (_appModPromises[name]) return _appModPromises[name];
+    _appModPromises[name] = new Promise((resolve) => {
+      if (!global.document) return resolve(false);
+      const s = global.document.createElement('script');
+      s.src = spec.src();
+      s.async = true;
+      s.onload = () => resolve(spec.ready());
+      s.onerror = () => { delete _appModPromises[name]; resolve(false); };
+      global.document.head.appendChild(s);
+    });
+    return _appModPromises[name];
+  }
+
   let _certFontsLoaded = false;
   function ensureCertFonts() {
     if (_certFontsLoaded || !global.document) return;
@@ -5952,14 +5976,14 @@
 
   function buildCleanBaseUsers() {
     return [
-      { username: 'superadmin', passwordHash: '1234', displayName: '管理員', role: 'super_admin', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
-      { username: 'org_north', passwordHash: '1234', displayName: '北區承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
-      { username: 'org_south', passwordHash: '1234', displayName: '南區承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
-      { username: 'writer01', passwordHash: '1234', displayName: '晶片寫入發卡組 01', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'WRITER', enabled: 1 },
-      { username: 'checkin01', passwordHash: '1234', displayName: '報到檢錄組 01', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'CHECKIN', enabled: 1 },
-      { username: 'cp1', passwordHash: '1234', displayName: 'CP1 檢查站', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'CP1', enabled: 1 },
-      { username: 'finish01', passwordHash: '1234', displayName: '終點衝線站', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'FINISH', enabled: 1 },
-      { username: 'lap01', passwordHash: '1234', displayName: '繞圈主拱門站', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'LAP', enabled: 1 }
+      { username: 'superadmin', passwordHash: 'Tur@2026', displayName: '管理員', role: 'super_admin', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'org_north', passwordHash: '1357', displayName: '北區承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'org_south', passwordHash: '1357', displayName: '南區承辦人', role: 'organizer', parentOrganizer: '', allowedEventId: 'ALL', allowedStation: 'ALL', enabled: 1 },
+      { username: 'writer01', passwordHash: '1357', displayName: '晶片寫入發卡組 01', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'WRITER', enabled: 1 },
+      { username: 'checkin01', passwordHash: '1357', displayName: '報到檢錄組 01', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'CHECKIN', enabled: 1 },
+      { username: 'cp1', passwordHash: '1357', displayName: 'CP1 檢查站', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'CP1', enabled: 1 },
+      { username: 'finish01', passwordHash: '1357', displayName: '終點衝線站', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'FINISH', enabled: 1 },
+      { username: 'lap01', passwordHash: '1357', displayName: '繞圈主拱門站', role: 'operator', parentOrganizer: 'org_north', allowedEventId: 'ALL', allowedStation: 'LAP', enabled: 1 }
     ];
   }
 
@@ -7048,7 +7072,7 @@
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,
     buildGroupShareUrl, buildGroupLineInviteText, recalcDraftMemberAmount,
     FONT_SCALE_MODES, applyFontScale, getSavedFontScale, getRaceTypeWorkflow, getStationSopInfo,
-    bindFastInput, ensureExternalLib, ensureCertFonts,
+    bindFastInput, ensureExternalLib, ensureAppModule, ensureCertFonts,
     CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, CHIP_SPLIT_FORMATS, defaultChipSplitsConfig, defaultOfficialSealConfig, getMergedChipSplitsConfig, getMergedOfficialSealConfig, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, renderCertificateCanvas,
     buildFull5EventsSeed, buildCleanBaseUsers,
     TEST_SUITE_PREFIX, isTestSuiteId, isTestSuiteRecord, isTestSuiteSyncQueueItem, countTestSuiteStats, buildTestSuite6Stages, buildTestSuite10Scenarios, mergeTestSuiteIntoState, stripTestSuiteFromState

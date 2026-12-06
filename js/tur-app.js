@@ -8,9 +8,32 @@
   'use strict';
 
   const C = global.TurCore;
-  const Z = global.TurZones;
+  const getZ = () => global.TurZones;
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  async function ensureZonesLoaded(targetSelector = '') {
+    if (global.TurZones) return global.TurZones;
+    const box = targetSelector ? $(targetSelector) : null;
+    if (box) {
+      box.innerHTML = '<div class="bg-white p-8 rounded-2xl border shadow-sm text-center text-sky-700 font-black text-sm">⏳ 正在按需載入後台管理模組，請稍候…</div>';
+    }
+    const ok = await C.ensureAppModule('zones');
+    if (!ok || !global.TurZones) {
+      if (box) box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-2xl border font-bold text-center text-xs">⚠️ 後台模組載入失敗，請確認網路連線後重新整理。</div>';
+      return null;
+    }
+    return global.TurZones;
+  }
+
+  function mergeVerifiedParticipants(list = []) {
+    (list || []).forEach((p) => {
+      if (!p || !p.participantId) return;
+      const idx = State.participants.findIndex((x) => x.participantId === p.participantId);
+      if (idx >= 0) State.participants[idx] = { ...State.participants[idx], ...p };
+      else State.participants.push(p);
+    });
+  }
 
   function toast(msg, type = 'info') {
     const colors = { success: 'bg-emerald-600 text-white', warn: 'bg-amber-500 text-slate-950', error: 'bg-rose-600 text-white', info: 'bg-slate-900 text-white' };
@@ -66,7 +89,9 @@
 
   const State = {
     events: [], categories: [], stations: [], participants: [], timingLogs: [],
-    historyResults: [], members: [], users: [], globalConfig: [], announcements: [], eventComments: [], syncQueue: [],
+    historyResults: [], members: [], users: [], operatorHints: [], globalConfig: [], announcements: [], eventComments: [], syncQueue: [],
+    authToken: '',
+    lastCloudSyncAt: '',
     publicHomeTab: 'open', // 'open' | 'finished'
     openCommentEventIds: new Set(),
     lastCommentAtByMember: {},
@@ -283,7 +308,7 @@
         toast('🌐 已切換至「雲端連線」模式：多機即時共用 Google 試算表', 'success');
       }
     }
-    if (State.activeView === 'zone5') Z.renderZone5(AppBridge);
+    if (State.activeView === 'zone5' && getZ()) getZ().renderZone5(AppBridge);
   }
 
   function matchHistoryEventTarget(row, targets) {
@@ -641,17 +666,27 @@
 
   async function applyCloudBootstrap(d, { silent = false, historySkipped = false, historyVersion = '' } = {}) {
     const keys = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements', 'eventComments'];
+    if (Array.isArray(d.operatorHints)) {
+      State.operatorHints = d.operatorHints;
+    }
     const dbWrites = [];
     for (const k of keys) {
       if (k === 'historyResults' && historySkipped) continue; // 歷屆版本未變更時完全跳過重寫 IndexedDB
       if (!Array.isArray(d[k])) continue;
       if (k === 'users') {
-        if (!d[k].length) continue;
+        if (!d[k].length) {
+          // 公開訪客拉取時伺服器會回傳空 users（防密碼外洩），切勿清空本機離線快取或覆蓋角色
+          continue;
+        }
         const normalizedUsers = d[k].map((u) => C.normalizeUserRecord(u)).filter((u) => u && u.username);
         const hasValidSuper = normalizedUsers.some((u) => u.role === 'super_admin' && C.isUserEnabled(u) && u.passwordHash);
-        const finalUsers = hasValidSuper ? normalizedUsers : ensureBaseSuperAdmin(normalizedUsers).users;
+        const finalUsers = hasValidSuper ? normalizedUsers : (State.currentUser?.role === 'super_admin' ? ensureBaseSuperAdmin(normalizedUsers).users : normalizedUsers);
         State.users = finalUsers;
         dbWrites.push(C.TurDB.clearAndFill('users', finalUsers));
+        continue;
+      }
+      if (k === 'members' && !d[k].length && State.currentUser?.role !== 'super_admin') {
+        // 公開訪客與非管理員拉取時伺服器刻意回傳空 members（防密碼外洩）
         continue;
       }
       const rows = k === 'events' ? d[k].map((e) => C.normalizeEventData({ ...e })) : d[k];
@@ -659,6 +694,7 @@
       dbWrites.push(C.TurDB.clearAndFill(k, rows));
     }
     if (dbWrites.length) await Promise.all(dbWrites);
+    State.lastCloudSyncAt = C.formatDateTime();
     if (historyVersion) {
       State.historyVersion = String(historyVersion);
       try { localStorage.setItem('TUR_HISTORY_VER', State.historyVersion); } catch (_) {}
@@ -671,7 +707,7 @@
       try {
         const savedMem = JSON.parse(sessionStorage.getItem('TUR_MEMBER_SESSION') || 'null');
         if (savedMem && savedMem.memberId) {
-          const foundMem = State.members.find((m) => m.memberId === savedMem.memberId);
+          const foundMem = State.members.find((m) => m.memberId === savedMem.memberId) || (savedMem.member || null);
           if (foundMem) State.currentMember = foundMem;
         }
       } catch (_) {}
@@ -680,12 +716,12 @@
     if (cloudInited || (Array.isArray(d.events) && d.events.length === 0)) {
       localStorage.setItem('TUR_CLEAN_RESET', '1');
     }
-    if (State.currentUser && State.currentUser.role !== 'public') {
+    if (State.currentUser && State.currentUser.role !== 'public' && Array.isArray(d.users) && d.users.length > 0) {
       const curUn = String(State.currentUser.username || '').trim().toLowerCase();
       const refreshed = State.users.find((x) => String(x.username || '').trim().toLowerCase() === curUn && C.isUserEnabled(x));
       if (refreshed) {
         State.currentUser = refreshed;
-      } else if (State.users.length > 0) {
+      } else {
         toast('⚠️ 您的帳號已於雲端停用或移除，系統已自動登出', 'warn');
         logoutZeroTrace();
         return;
@@ -738,6 +774,7 @@
         pushed = pushRes.uploaded || 0;
       }
       const queryParams = silent ? { action: 'getBootstrapData' } : { action: 'getBootstrapData', nocache: '1' };
+      if (State.authToken) queryParams.token = State.authToken;
       // 若本機已有歷屆資料且保存過版本戳，傳給 GAS 檢查；未異動時直接跳過 6000+ 列歷屆，速度提升 5~10 倍
       if (State.historyResults.length > 0 && State.historyVersion) {
         queryParams.historyVer = State.historyVersion;
@@ -781,7 +818,9 @@
     if (!confirm(msg)) return;
     try {
       toast('⬇️ 正在從雲端抓取全量資料...', 'info');
-      const res = await C.gasGet(State.gasUrl, { action: 'getBootstrapData', nocache: '1' }, { timeoutMs: 35000 });
+      const pullParams = { action: 'getBootstrapData', nocache: '1' };
+      if (State.authToken) pullParams.token = State.authToken;
+      const res = await C.gasGet(State.gasUrl, pullParams, { timeoutMs: 35000 });
       if (!res || !res.ok) throw new Error(res?.error || '拉取失敗');
       State.syncQueue = [];
       await C.TurDB.clear('syncQueue');
@@ -1806,12 +1845,19 @@
     }
     else if (v === 'runner-zone') renderRunnerZone();
     else if (v === 'operator-station') renderOperatorStation();
-    else if (v === 'zone1') Z.renderZone1(AppBridge);
-    else if (v === 'zone2') Z.renderZone2(AppBridge);
-    else if (v === 'zone-news') Z.renderZoneNews(AppBridge);
-    else if (v === 'zone3') Z.renderZone3(AppBridge);
-    else if (v === 'zone4') Z.renderZone4(AppBridge);
-    else if (v === 'zone5') Z.renderZone5(AppBridge);
+    else if (v === 'zone1' || v === 'zone2' || v === 'zone-news' || v === 'zone3' || v === 'zone4' || v === 'zone5') {
+      const runZone = (zm) => {
+        if (!zm) return;
+        if (v === 'zone1') zm.renderZone1(AppBridge);
+        else if (v === 'zone2') zm.renderZone2(AppBridge);
+        else if (v === 'zone-news') zm.renderZoneNews(AppBridge);
+        else if (v === 'zone3') zm.renderZone3(AppBridge);
+        else if (v === 'zone4') zm.renderZone4(AppBridge);
+        else if (v === 'zone5') zm.renderZone5(AppBridge);
+      };
+      if (getZ()) runZone(getZ());
+      else ensureZonesLoaded(`#view-${v}`).then((zm) => { if (zm && State.activeView === v) runZone(zm); });
+    }
   }
 
   function renderAll() {
@@ -2282,8 +2328,19 @@
       };
     });
 
-    if (activeEv && Z.renderZ1Recon) {
-      Z.renderZ1Recon(AppBridge, activeEv, '#hostReconDetail');
+    if (activeEv) {
+      const zNow = getZ();
+      if (zNow && zNow.renderZ1Recon) {
+        zNow.renderZ1Recon(AppBridge, activeEv, '#hostReconDetail');
+      } else {
+        const hostEl = $('#hostReconDetail');
+        if (hostEl) hostEl.innerHTML = '<div class="p-4 text-center text-xs text-slate-500">⏳ 載入對帳模組中…</div>';
+        ensureZonesLoaded().then((zMod) => {
+          if (zMod && zMod.renderZ1Recon && $('#hostReconDetail')) {
+            zMod.renderZ1Recon(AppBridge, activeEv, '#hostReconDetail');
+          }
+        }).catch(() => {});
+      }
     }
   }
 
@@ -6415,7 +6472,7 @@
     if (resBox && !State.selfDgVerified) resBox.classList.add('hidden');
   }
 
-  function verifySelfDowngradeRunner() {
+  async function verifySelfDowngradeRunner() {
     const evId = $('#selfDgEventSelect')?.value || State.selfDgEventId;
     const ev = State.events.find((e) => e.eventId === evId);
     const name = ($('#selfDgName')?.value || '').trim();
@@ -6432,12 +6489,21 @@
     if (!name || !idCard) return toast('請輸入姓名與身分證字號', 'warn');
     if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
 
-    const target = State.participants.find((p) =>
+    let target = State.participants.find((p) =>
       p.eventId === ev.eventId &&
       String(p.payStatus || '').toUpperCase() !== 'CANCELLED' &&
       String(p.idCard || '').trim().toUpperCase() === idCard &&
       String(p.name || '').trim() === name
     );
+    if (!target && isCloudSyncEnabled()) {
+      try {
+        const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: ev.eventId, idCard, name, requireName: true }, { timeoutMs: 18000 });
+        if (res && res.ok && res.participant) {
+          mergeVerifiedParticipants([res.participant]);
+          target = State.participants.find((p) => p.participantId === res.participant.participantId);
+        }
+      } catch (_) {}
+    }
     if (!target) {
       Feedback.error();
       if (resBox) {
@@ -6606,12 +6672,21 @@
     if (!name || !idCard) return toast('請輸入姓名與身分證字號', 'warn');
     if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
 
-    const target = State.participants.find((p) =>
+    let target = State.participants.find((p) =>
       p.eventId === evId &&
       String(p.payStatus || '').toUpperCase() === 'PAID' &&
       String(p.idCard || '').trim().toUpperCase() === idCard &&
       String(p.name || '').trim() === name
     );
+    if (!target && isCloudSyncEnabled()) {
+      try {
+        const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, name, requireName: true }, { timeoutMs: 18000 });
+        if (res && res.ok && res.participant) {
+          mergeVerifiedParticipants([res.participant]);
+          target = State.participants.find((p) => p.participantId === res.participant.participantId);
+        }
+      } catch (_) {}
+    }
     if (!target) {
       Feedback.error();
       if (box) {
@@ -6696,6 +6771,15 @@
           p.eventId === evId && String(p.payStatus).toUpperCase() === 'PAID' &&
           ((idPart && String(p.idCard || '').toUpperCase() === idPart) || (rawUid && String(p.chipUid || '').toUpperCase() === rawUid))
         );
+        if (!matched && isCloudSyncEnabled() && (idPart || rawUid)) {
+          try {
+            const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard: idPart, chipUid: rawUid, requireName: false }, { timeoutMs: 15000 });
+            if (res && res.ok && res.participant) {
+              mergeVerifiedParticipants([res.participant]);
+              matched = State.participants.find((p) => p.participantId === res.participant.participantId);
+            }
+          } catch (_) {}
+        }
       } catch (err) {
         Feedback.error();
         return toast(`讀取晶片失敗：${err.message}`, 'error');
@@ -6731,11 +6815,20 @@
     const note = ($('#selfDnfNote')?.value || '').trim();
     if (!C.isValidIdCard10(idCard)) return toast('請輸入正確 10 碼身分證字號', 'error');
 
-    const target = State.participants.find((p) =>
+    let target = State.participants.find((p) =>
       p.eventId === evId &&
       String(p.payStatus || '').toUpperCase() === 'PAID' &&
       String(p.idCard || '').trim().toUpperCase() === idCard
     );
+    if (!target && isCloudSyncEnabled()) {
+      try {
+        const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, requireName: false }, { timeoutMs: 18000 });
+        if (res && res.ok && res.participant) {
+          mergeVerifiedParticipants([res.participant]);
+          target = State.participants.find((p) => p.participantId === res.participant.participantId);
+        }
+      } catch (_) {}
+    }
     if (!target) {
       Feedback.error();
       if (box) {
@@ -6839,8 +6932,12 @@
     const stNameMap = new Map(
       State.stations.filter((s) => s.eventId === evId).map((s) => [String(s.stationCode || '').toUpperCase(), s.name])
     );
-    const ops = State.users.filter((u) => {
-      if (String(u.role || '').trim().toLowerCase() !== 'operator' || !C.isUserEnabled(u)) return false;
+    const opPoolMap = new Map();
+    [...(State.operatorHints || []), ...(State.users || [])].forEach((u) => {
+      if (!u || String(u.role || '').trim().toLowerCase() !== 'operator' || !C.isUserEnabled(u)) return;
+      opPoolMap.set(String(u.username || '').trim().toLowerCase(), u);
+    });
+    const ops = [...opPoolMap.values()].filter((u) => {
       if (u.allowedEventId === evId) return true;
       if (u.allowedEventId === 'ALL') return !u.parentOrganizer || u.parentOrganizer === evOwner;
       return false;
@@ -7721,9 +7818,25 @@
     $('#loginModal').classList.remove('hidden');
   }
 
-  function applySessionLogin(user, opEventId = '') {
+  function applySessionLogin(user, opEventId = '', authToken = '') {
     State.currentUser = user;
-    sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify({ username: user.username, opEventId }));
+    if (authToken) State.authToken = authToken;
+    sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify({
+      username: user.username,
+      opEventId,
+      authToken: State.authToken || '',
+      user: {
+        username: user.username,
+        displayName: user.displayName,
+        role: user.role,
+        parentOrganizer: user.parentOrganizer || '',
+        allowedEventId: user.allowedEventId || 'ALL',
+        allowedStation: user.allowedStation || 'ALL',
+        enabled: 1,
+        email: user.email || '',
+        passwordHash: user.passwordHash || ''
+      }
+    }));
     $('#loginModal').classList.add('hidden');
     if (user.role === 'operator') {
       State.opEventId = opEventId || user.allowedEventId;
@@ -7736,12 +7849,16 @@
       switchView('zone1');
     }
     toast(`✅ 歡迎登入：${user.displayName}`, 'success');
+    if (authToken && isCloudSyncEnabled()) {
+      syncBidirectional(true);
+    }
   }
 
   function logoutZeroTrace() {
     if (C.NFC?.isScanning) C.NFC.stopScanning();
     if (C.NFC?.cancelActiveOperation) C.NFC.cancelActiveOperation();
     sessionStorage.removeItem('TUR_V3_SESSION');
+    State.authToken = '';
     State.currentUser = { username: 'public', displayName: '民眾 / 跑者', role: 'public', allowedStation: '' };
     State.opEventId = '';
     State.opLockedStation = '';
@@ -7919,24 +8036,42 @@
         const idCard = ($('#memLoginId')?.value || '').trim().toUpperCase();
         const pw = ($('#memLoginPass')?.value || '').trim();
         if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
-        const pwHash = await C.sha256Hex(pw);
-        const found = (State.members || []).find((m) =>
-          String(m.idCard || '').trim().toUpperCase() === idCard &&
-          (String(m.passwordHash) === pw || String(m.passwordHash) === pwHash)
-        );
-        if (!found) return toast('身分證字號或會員密碼錯誤', 'error');
-        // 若為舊版 64 碼 SHA-256 雜湊密碼，登入驗證通過後於背景無感升級為可檢視密碼（供最高管理員專區 3 檢視）
-        if (/^[0-9a-f]{64}$/i.test(String(found.passwordHash || '').trim()) && pw && pw.length < 64) {
-          const upgraded = { ...found, passwordHash: pw, updatedAt: C.formatDateTime() };
-          const mIdx = State.members.findIndex((m) => m.memberId === found.memberId);
-          if (mIdx >= 0) State.members[mIdx] = upgraded;
-          C.TurDB.put('members', upgraded).catch(() => {});
-          enqueueSync('saveMember', { member: upgraded, isNew: false, sendWelcomeEmail: false, sendPasswordResetEmail: false }).catch(() => {});
-          State.currentMember = upgraded;
-        } else {
-          State.currentMember = found;
+        if (!pw) return toast('請輸入會員密碼', 'warn');
+
+        let found = null;
+        if (isCloudSyncEnabled()) {
+          try {
+            const res = await C.gasPost(State.gasUrl, { action: 'memberLogin', idCard, password: pw }, { timeoutMs: 18000 });
+            if (res && res.ok && res.member) {
+              found = res.member;
+              const mIdx = State.members.findIndex((m) => m.memberId === found.memberId);
+              if (mIdx >= 0) State.members[mIdx] = found;
+              else State.members.push(found);
+              C.TurDB.put('members', found).catch(() => {});
+            } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
+              return toast(res.error, 'error');
+            }
+          } catch (_) {}
         }
-        try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: found.memberId })); } catch (_) {}
+
+        if (!found) {
+          const pwHash = await C.sha256Hex(pw);
+          found = (State.members || []).find((m) =>
+            String(m.idCard || '').trim().toUpperCase() === idCard &&
+            (String(m.passwordHash) === pw || String(m.passwordHash) === pwHash)
+          );
+          if (!found) return toast('身分證字號或會員密碼錯誤', 'error');
+          if (/^[0-9a-f]{64}$/i.test(String(found.passwordHash || '').trim()) && pw && pw.length < 64) {
+            const upgraded = { ...found, passwordHash: pw, updatedAt: C.formatDateTime() };
+            const mIdx = State.members.findIndex((m) => m.memberId === found.memberId);
+            if (mIdx >= 0) State.members[mIdx] = upgraded;
+            C.TurDB.put('members', upgraded).catch(() => {});
+            enqueueSync('saveMember', { member: upgraded, isNew: false, sendWelcomeEmail: false, sendPasswordResetEmail: false }).catch(() => {});
+            found = upgraded;
+          }
+        }
+        State.currentMember = found;
+        try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: found.memberId, member: found })); } catch (_) {}
         $('#memberModal').classList.add('hidden');
         renderNavAndHeader();
         renderMemberRegBars();
@@ -7945,6 +8080,44 @@
         } else if (State.activeView === 'public-register') syncMemberAutoFillForRegForm(true);
         else if (State.activeView === 'public-multi') applyMemberToRegForm(found, 'm');
         toast(`✅ 歡迎回來，${found.name}！已自動帶入會員基本資料`, 'success');
+      };
+    }
+
+    if ($('#btnToggleMemberForgot')) {
+      $('#btnToggleMemberForgot').onclick = () => {
+        const box = $('#memberForgotBox');
+        if (box) box.classList.toggle('hidden');
+        const loginId = ($('#memLoginId')?.value || '').trim().toUpperCase();
+        if (loginId && $('#memForgotId') && !$('#memForgotId').value) $('#memForgotId').value = loginId;
+      };
+    }
+    if ($('#btnSubmitMemberForgot')) {
+      $('#btnSubmitMemberForgot').onclick = async () => {
+        const idCard = ($('#memForgotId')?.value || '').trim().toUpperCase();
+        const email = ($('#memForgotEmail')?.value || '').trim();
+        if (!C.isValidIdCard10(idCard)) return toast('請輸入正確 10 碼身分證字號', 'error');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return toast('請輸入註冊時填寫之 Email 信箱', 'error');
+        if (!isCloudSyncEnabled()) return toast('📴 忘記密碼寄信須於 🌐 雲端連線模式下使用', 'warn');
+        const btn = $('#btnSubmitMemberForgot');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ 驗證並寄信中…'; }
+        try {
+          const res = await C.gasPost(State.gasUrl, {
+            action: 'memberForgotPassword',
+            idCard,
+            email,
+            siteUrl: getPublicSiteUrl()
+          }, { timeoutMs: 22000 });
+          if (res && res.ok) {
+            toast(res.message || '✅ 已寄發會員密碼通知信至您的註冊信箱！', 'success');
+            if ($('#memberForgotBox')) $('#memberForgotBox').classList.add('hidden');
+          } else {
+            toast(res?.error || '無法寄發密碼通知信，請核對身分證與 Email', 'error');
+          }
+        } catch (err) {
+          toast(`連線失敗：${err.message || '請稍後再試'}`, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = '📧 寄送密碼至註冊信箱'; }
+        }
       };
     }
 
@@ -8032,7 +8205,7 @@
         }
 
         State.currentMember = memberRec;
-        try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: memberRec.memberId })); } catch (_) {}
+        try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: memberRec.memberId, member: memberRec })); } catch (_) {}
         $('#memberModal').classList.add('hidden');
         renderNavAndHeader();
         renderMemberRegBars();
@@ -8115,8 +8288,25 @@
         if (!selEvId) return toast('請先選擇作業活動', 'warn');
         const typedUn = ($('#opInlineUser')?.value || '').trim();
         const pw = ($('#opInlinePass')?.value || '').trim();
-        const opKey = String(typedUn || State.pickedOpUser?.username || '').trim().toLowerCase();
-        const rawOp = State.users.find((x) => String(x.username || '').trim().toLowerCase() === opKey);
+        const opKey = String(typedUn || State.pickedOpUser?.username || '').trim();
+        if (!opKey || !pw) return toast('請選擇站點並輸入登錄密碼', 'warn');
+
+        if (isCloudSyncEnabled()) {
+          try {
+            const res = await C.gasPost(State.gasUrl, { action: 'authLogin', username: opKey, password: pw, eventId: selEvId }, { timeoutMs: 18000 });
+            if (res && res.ok && res.user) {
+              if (res.user.role !== 'operator') return toast('此帳號非現場作業員帳號，請由「🔐 登入」進入後台', 'warn');
+              $('#opInlinePass').value = '';
+              applySessionLogin(res.user, selEvId, res.token || '');
+              return;
+            }
+            if (res && res.error && !/Unknown POST action/i.test(res.error)) {
+              return toast(res.error, 'error');
+            }
+          } catch (_) {}
+        }
+
+        const rawOp = State.users.find((x) => String(x.username || '').trim().toLowerCase() === opKey.toLowerCase());
         if (!rawOp || String(rawOp.role || '').trim().toLowerCase() !== 'operator') return toast('請選擇本活動作業組別或輸入正確作業員帳號', 'error');
         if (!C.isUserEnabled(rawOp)) return toast('🔒 此作業員帳號已停用，請洽承辦人或管理員啟用', 'error');
         const targetOp = rawOp;
@@ -8162,12 +8352,33 @@
       const un = $('#loginUser').value.trim();
       const pw = $('#loginPass').value.trim();
       if (!un || !pw) return toast('請輸入帳號與密碼', 'warn');
+
+      if (isCloudSyncEnabled()) {
+        try {
+          const res = await C.gasPost(State.gasUrl, { action: 'authLogin', username: un, password: pw }, { timeoutMs: 18000 });
+          if (res && res.ok && res.user) {
+            const r = String(res.user.role || '').trim().toLowerCase();
+            if (r === 'operator') return toast('此帳號為「📡 站點執勤」作業員，請由首頁「站點執勤」登入', 'warn');
+            if (r !== 'super_admin' && r !== 'organizer') return toast('此帳號無後台登入權限', 'error');
+            if (r !== State.loginAdminTab) setLoginTab(r);
+            applySessionLogin(res.user, '', res.token || '');
+            if (res.isDefaultWeakPassword && r === 'super_admin') {
+              setTimeout(() => toast('⚠️ 提醒：您目前仍使用預設密碼，建議儘速至「專區 3：帳號管理」修改強密碼！', 'warn'), 1200);
+            }
+            return;
+          }
+          if (res && res.error && !/Unknown POST action/i.test(res.error)) {
+            return toast(res.error, 'error');
+          }
+        } catch (_) {}
+      }
+
       const unLower = un.toLowerCase();
       const matched = State.users.find((x) => String(x.username || '').trim().toLowerCase() === unLower);
       if (!matched) return toast('查無此帳號，請確認帳號拼字是否正確', 'error');
       const role = String(matched.role || '').trim().toLowerCase();
       if (role === 'operator') {
-        return toast('此帳號為「📡 作業人員」，請至「晶片計時 → 作業人員登入」登入', 'warn');
+        return toast('此帳號為「📡 站點執勤」作業員，請由首頁「站點執勤」登入', 'warn');
       }
       if (role !== 'super_admin' && role !== 'organizer') {
         return toast('此帳號無後台登入權限', 'error');
@@ -8184,6 +8395,9 @@
         setLoginTab(role);
       }
       applySessionLogin(matched);
+      if (role === 'super_admin' && (pw === '1234' || pw === 'Tur@2026')) {
+        setTimeout(() => toast('⚠️ 提醒：您目前仍使用預設密碼，建議儘速至「專區 3：帳號管理」修改強密碼！', 'warn'), 1200);
+      }
     };
 
     // Public Navigation & Form
@@ -8761,18 +8975,27 @@
       }
     };
 
-    $('#btnLookupVerify').onclick = () => {
+    $('#btnLookupVerify').onclick = async () => {
       const idCard = $('#lookupIdCard').value.trim().toUpperCase();
       const cred = $('#lookupCred').value.trim().toUpperCase();
       if (!idCard || !cred) return toast('請同時輸入身分證／護照與序號（或團報碼／合併單號／Email）', 'warn');
-      const matched = State.participants.find((x) => String(x.idCard).toUpperCase() === idCard && (
-        String(x.participantId).toUpperCase() === cred ||
-        String(x.email).toUpperCase() === cred ||
+      let matched = State.participants.find((x) => String(x.idCard || '').toUpperCase() === idCard && (
+        String(x.participantId || '').toUpperCase() === cred ||
+        String(x.email || '').toUpperCase() === cred ||
         String(x.merTradeNo || '').toUpperCase() === cred ||
         String(x.groupCode || '').toUpperCase() === cred
       ));
+      if (!matched && isCloudSyncEnabled()) {
+        try {
+          const res = await C.gasPost(State.gasUrl, { action: 'verifyLookupRunner', idCard, cred }, { timeoutMs: 18000 });
+          if (res && res.ok && Array.isArray(res.participants) && res.participants.length) {
+            mergeVerifiedParticipants(res.participants);
+            matched = res.participants.find((x) => String(x.idCard || '').toUpperCase() === idCard) || res.participants[0];
+          }
+        } catch (_) {}
+      }
       if (!matched) return toast('查無報名資料，請確認身分證與序號／團報碼／合併單號／Email', 'error');
-      const ownMatches = State.participants.filter((x) => String(x.idCard).toUpperCase() === idCard && String(x.payStatus || '').toUpperCase() !== 'CANCELLED');
+      const ownMatches = State.participants.filter((x) => String(x.idCard || '').toUpperCase() === idCard && String(x.payStatus || '').toUpperCase() !== 'CANCELLED');
       const allMap = new Map();
       (ownMatches.length ? ownMatches : [matched]).forEach((m) => {
         allMap.set(m.participantId, m);
@@ -8789,9 +9012,9 @@
       if (C.NFC?.isScanning) C.NFC.stopScanning();
       State.z1ViewMode = 'lobby';
       saveNavState();
-      Z.renderZone1(AppBridge);
+      if (getZ()) getZ().renderZone1(AppBridge);
     };
-    $('#z1EventSelect').onchange = (e) => { State.z1EventId = e.target.value; State.z1ViewMode = 'detail'; saveNavState(); Z.renderZone1(AppBridge); };
+    $('#z1EventSelect').onchange = (e) => { State.z1EventId = e.target.value; State.z1ViewMode = 'detail'; saveNavState(); if (getZ()) getZ().renderZone1(AppBridge); };
     $$('[data-z1tab]').forEach((b) => {
       b.onclick = () => {
         State.z1ActiveTab = b.dataset.z1tab;
@@ -8800,7 +9023,7 @@
         b.classList.add('active');
         $$('.z1-panel').forEach((p) => p.classList.add('hidden'));
         $(`#z1-${b.dataset.z1tab}`).classList.remove('hidden');
-        if (Z.renderZone1Tab) Z.renderZone1Tab(AppBridge, b.dataset.z1tab);
+        if (getZ()?.renderZone1Tab) getZ().renderZone1Tab(AppBridge, b.dataset.z1tab);
       };
     });
     // 建立新活動 Modal（先分組設定含一般價格，再連動各組早鳥價 ＋ 距離賽/繞圈賽 ＋ 轉帳/金流）
@@ -9692,12 +9915,13 @@
       await C.TurDB.clearAndFill('users', State.users);
     }
 
-    // 還原工作人員 sessionStorage
+    // 還原工作人員 sessionStorage（含 authToken）
     try {
       const savedSess = JSON.parse(sessionStorage.getItem('TUR_V3_SESSION') || 'null');
       if (savedSess && savedSess.username) {
+        if (savedSess.authToken) State.authToken = String(savedSess.authToken);
         const sUn = String(savedSess.username || '').trim().toLowerCase();
-        const u = State.users.find((x) => String(x.username || '').trim().toLowerCase() === sUn && C.isUserEnabled(x));
+        const u = State.users.find((x) => String(x.username || '').trim().toLowerCase() === sUn && C.isUserEnabled(x)) || savedSess.user || null;
         if (u) {
           State.currentUser = u;
           if (u.role === 'operator') {
@@ -9711,11 +9935,11 @@
       }
     } catch (_) {}
 
-    // 還原會員 sessionStorage
+    // 還原會員 sessionStorage（相容公開個資遮罩模式）
     try {
       const savedMem = JSON.parse(sessionStorage.getItem('TUR_MEMBER_SESSION') || 'null');
       if (savedMem && savedMem.memberId) {
-        const foundMem = State.members.find((m) => m.memberId === savedMem.memberId);
+        const foundMem = State.members.find((m) => m.memberId === savedMem.memberId) || savedMem.member || null;
         if (foundMem) State.currentMember = foundMem;
       }
     } catch (_) {}

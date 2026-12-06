@@ -2316,9 +2316,23 @@
     const paidNoBib = paid.filter((p) => !String(p.bibNumber || '').trim());
     const chippedCnt = parts.filter((p) => Boolean(String(p.chipUid || '').trim())).length;
     const isFinishedEv = ev.status === 'finished';
+    const lastSyncMs = Number(App.State.lastCloudSyncAt || 0);
+    const syncAgeSec = lastSyncMs > 0 ? Math.floor((Date.now() - lastSyncMs) / 1000) : -1;
+    const isSyncStale = App.isCloudSyncEnabled && App.isCloudSyncEnabled() && (syncAgeSec < 0 || syncAgeSec > 60);
+    const lastSyncText = lastSyncMs > 0
+      ? new Date(lastSyncMs).toLocaleTimeString('zh-TW', { hour12: false })
+      : '尚未與雲端同步';
     const box = $(targetSelector);
     if (!box) return;
     box.innerHTML = `
+      ${App.isCloudSyncEnabled && App.isCloudSyncEnabled() ? `
+      <div class="px-3.5 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${isSyncStale ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-sky-50/80 border-sky-200 text-sky-950'}">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-black">${isSyncStale ? '⚠️ 距上次雲端同步已超過 1 分鐘' : '☁️ 多裝置協作同步狀態'}</span>
+          <span class="text-[11px] opacity-80">最後同步：<b class="mono">${lastSyncText}</b>${isSyncStale ? '（對帳／配號前建議先刷新最新名單，避免覆蓋他機異動）' : ''}</span>
+        </div>
+        <button type="button" id="btnZ1RefreshRecon" class="px-3 py-1 rounded-lg font-black shadow-sm transition ${isSyncStale ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-sky-600 hover:bg-sky-500 text-white'}">🔄 刷新最新雲端名單</button>
+      </div>` : ''}
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div class="bg-white p-3 rounded-xl border"><div class="text-slate-500">總報名</div><div class="text-2xl font-black mono">${parts.length}</div></div>
         <div class="bg-rose-50 p-3 rounded-xl border border-rose-200"><div class="text-rose-700 font-bold">待對帳</div><div class="text-2xl font-black mono text-rose-700">${unpaid.length}</div></div>
@@ -2659,6 +2673,23 @@
         })()}
       </div>`;
 
+    const btnRefreshRecon = $('#btnZ1RefreshRecon');
+    if (btnRefreshRecon) {
+      btnRefreshRecon.onclick = async () => {
+        btnRefreshRecon.disabled = true;
+        btnRefreshRecon.textContent = '⏳ 同步中…';
+        try {
+          if (typeof App.syncBidirectional === 'function') {
+            await App.syncBidirectional(false);
+          }
+        } finally {
+          if (btnRefreshRecon.isConnected) {
+            btnRefreshRecon.disabled = false;
+            btnRefreshRecon.textContent = '🔄 刷新最新雲端名單';
+          }
+        }
+      };
+    }
     $('#z1ReconSearch').oninput = (e) => {
       App.State.z1ReconSearch = e.target.value;
       const pos = e.target.selectionStart;

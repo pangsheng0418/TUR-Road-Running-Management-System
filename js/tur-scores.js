@@ -231,7 +231,7 @@
     const statusBadge = ev.status === 'finished'
       ? '<span class="px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-200 font-black text-[11px]">📦 已結案</span>'
       : '<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-black text-[11px]">✅ 已配號定案・進行中</span>';
-    const mapEnabled = Boolean(App.getMapSettings && App.getMapSettings().enableLiveMap && global.TurMap);
+    const mapEnabled = Boolean(App.getMapSettings && App.getMapSettings().enableLiveMap);
     if (!mapEnabled && S.liveSub === 'map') S.liveSub = 'groups';
 
     box.innerHTML = `
@@ -324,14 +324,32 @@
     } else if (S.liveSub === 'stations') {
       renderLiveStationsSub(subBox, ev, A, evSts, scopedData, evCats);
     } else if (S.liveSub === 'map' && mapEnabled) {
-      global.TurMap.mountPublicLiveMap(App, subBox, {
-        event: ev,
-        categories: data.categories,
-        stations: data.allStations,
-        participants: officialParts,
-        timingLogs: data.timingLogs,
-        warRoom: false
-      });
+      if (!global.TurMap) {
+        subBox.innerHTML = '<div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-sky-300 font-bold text-sm">🗺️ 正在按需載入即時賽道地圖引擎…</div>';
+        C.ensureAppModule('map').then((ok) => {
+          if (ok && S.liveSub === 'map' && $('#scLiveSubBody')) {
+            global.TurMap.mountPublicLiveMap(App, $('#scLiveSubBody'), {
+              event: ev,
+              categories: data.categories,
+              stations: data.allStations,
+              participants: officialParts,
+              timingLogs: data.timingLogs,
+              warRoom: false
+            });
+          } else if (!ok && $('#scLiveSubBody')) {
+            $('#scLiveSubBody').innerHTML = '<div class="bg-rose-950/60 border border-rose-500/40 rounded-2xl p-6 text-center text-rose-200 font-bold text-xs">⚠️ 地圖模組載入失敗，請確認網路連線後重試。</div>';
+          }
+        });
+      } else {
+        global.TurMap.mountPublicLiveMap(App, subBox, {
+          event: ev,
+          categories: data.categories,
+          stations: data.allStations,
+          participants: officialParts,
+          timingLogs: data.timingLogs,
+          warRoom: false
+        });
+      }
     } else {
       renderLiveRankingSub(App, subBox, ev, A, rows, evCats);
     }

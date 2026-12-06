@@ -487,14 +487,15 @@ function handleBatchAppendRows(sheetName, objs) {
 
 function getDefaultCleanUsersRows() {
   return [
-    ['superadmin', '1234', '最高管理員 Super Admin', 'super_admin', '', 'ALL', 'ALL', 1],
-    ['org_north', '1234', '北區賽事承辦人', 'organizer', '', 'ALL', 'ALL', 1],
-    ['org_south', '1234', '南區賽事承辦人', 'organizer', '', 'ALL', 'ALL', 1],
-    ['writer01', '1234', '晶片寫入發卡組 01', 'operator', 'org_north', 'ALL', 'WRITER', 1],
-    ['checkin01', '1234', '報到檢錄組 01', 'operator', 'org_north', 'ALL', 'CHECKIN', 1],
-    ['cp1', '1234', 'CP1 檢查站', 'operator', 'org_north', 'ALL', 'CP1', 1],
-    ['finish01', '1234', '終點衝線站', 'operator', 'org_north', 'ALL', 'FINISH', 1],
-    ['lap01', '1234', '繞圈主拱門站', 'operator', 'org_north', 'ALL', 'LAP', 1]
+    ['superadmin', 'Tur@2026', '最高管理員 Super Admin', 'super_admin', '', 'ALL', 'ALL', 1, ''],
+    ['org_north', '1357', '北區賽事承辦人', 'organizer', '', 'ALL', 'ALL', 1, ''],
+    ['org_central', '1357', '中區賽事承辦人', 'organizer', '', 'ALL', 'ALL', 1, ''],
+    ['org_south', '1357', '南區賽事承辦人', 'organizer', '', 'ALL', 'ALL', 1, ''],
+    ['writer01', '1357', '晶片寫入發卡組 01', 'operator', 'org_north', 'ALL', 'WRITER', 1, ''],
+    ['checkin01', '1357', '報到檢錄組 01', 'operator', 'org_north', 'ALL', 'CHECKIN', 1, ''],
+    ['cp1', '1357', 'CP1 檢查站', 'operator', 'org_north', 'ALL', 'CP1', 1, ''],
+    ['finish01', '1357', '終點衝線站', 'operator', 'org_north', 'ALL', 'FINISH', 1, ''],
+    ['lap01', '1357', '繞圈主拱門站', 'operator', 'org_north', 'ALL', 'LAP', 1, '']
   ];
 }
 
@@ -555,7 +556,7 @@ function initTurDatabase() {
 }
 
 function clearEventsDataOnly() {
-  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers'];
+  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers', 'EventComments'];
   targets.forEach(function (name) {
     const sheet = ensureSheet(name);
     const lastRow = sheet.getLastRow();
@@ -564,7 +565,7 @@ function clearEventsDataOnly() {
     }
   });
   invalidateReadCache();
-  return '已清空 8 張活動、草稿與成績工作表（已保留 Users 與 GlobalConfig）。';
+  return '已清空 9 張活動、草稿、留言與成績工作表（已保留 Users 與 GlobalConfig）。';
 }
 
 function clearTestSuiteDataOnly() {
@@ -572,8 +573,8 @@ function clearTestSuiteDataOnly() {
 }
 
 /**
- * 清空雲端全部活動、分組、站點、報名、計時與歷屆成績（含協作團報草稿表），
- * 並將 Users 重建為標準 8 組預設帳號（密碼皆為 1234），
+ * 清空雲端全部活動、分組、站點、報名、計時、留言與歷屆成績（含協作團報草稿表），
+ * 並將 Users 重建為標準預設帳號（符合強密碼規範），
  * 同時保留 GlobalConfig 系統參數並標記 platformInitialized = 1。
  */
 function resetCleanPlatformNow() {
@@ -581,7 +582,7 @@ function resetCleanPlatformNow() {
 }
 
 function handleResetCleanPlatform() {
-  const clearTargets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers'];
+  const clearTargets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers', 'EventComments'];
   clearTargets.forEach(function (name) {
     const sheet = ensureSheet(name);
     const lastRow = sheet.getLastRow();
@@ -609,7 +610,7 @@ function handleResetCleanPlatform() {
     ok: true,
     clearedSheets: clearTargets,
     usersCount: cleanUsersCount,
-    message: '已清空雲端 6 張活動與歷屆工作表，並重建預設帳號（密碼皆為 1234）。'
+    message: '已清空雲端 9 張活動、留言與歷屆工作表，並重建標準帳號。'
   };
 }
 
@@ -633,11 +634,12 @@ function isTestSuiteRow(sheetName, headers, row) {
   if (sheetName === 'GroupDrafts' || sheetName === 'GroupDraftMembers') {
     return /^TEST-/i.test(get('eventId')) || /^GRP-TEST-/i.test(get('groupCode'));
   }
+  if (sheetName === 'EventComments') return /^TEST-/i.test(get('eventId')) || /^TEST-/i.test(get('commentId'));
   return false;
 }
 
 function handleClearTestSuiteData() {
-  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'Users', 'GroupDrafts', 'GroupDraftMembers'];
+  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'Users', 'GroupDrafts', 'GroupDraftMembers', 'EventComments'];
   const deletedBySheet = {};
   let totalDeleted = 0;
   targets.forEach(function (name) {
@@ -709,7 +711,8 @@ function doGet(e) {
       const noCache = String(params.nocache || '') === '1';
       const clientHistoryVer = String(params.historyVer || '').trim();
       const skipHistory = String(params.skipHistory || '') === '1';
-      return apiResponse(handleGetBootstrapData(params.eventId || '', noCache, clientHistoryVer, skipHistory), callback);
+      const authToken = String(params.token || '').trim();
+      return apiResponse(handleGetBootstrapData(params.eventId || '', noCache, clientHistoryVer, skipHistory, authToken), callback);
     }
     if (action === 'getLiveMapFeed') {
       const noCache = String(params.nocache || '') === '1';
@@ -747,6 +750,16 @@ function doPost(e) {
     let result = { ok: false, error: 'Unknown POST action: ' + action };
 
     switch (action) {
+      case 'authLogin':
+        result = handleAuthLogin(payload); break;
+      case 'memberLogin':
+        result = handleMemberLogin(payload); break;
+      case 'memberForgotPassword':
+        result = handleMemberForgotPassword(payload); break;
+      case 'verifySelfRunner':
+        result = handleVerifySelfRunner(payload); break;
+      case 'verifyLookupRunner':
+        result = handleVerifyLookupRunner(payload); break;
       case 'registerRunner':
         result = handleRegisterRunner(payload); break;
       case 'updateSelfRegistration':
@@ -963,15 +976,309 @@ function invalidateReadCache() {
 }
 
 /* ============================================================================
- * 5. GET 讀取接口：getBootstrapData（支援歷屆版本戳跳過）/ getHistoryData / publicLookup
+ * 4B. 伺服器端身分驗證、時效簽章 Token 與分級個資遮罩（OPT-1 / OPT-6）
  * ============================================================================ */
 
-function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory) {
+function getAuthSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let sec = props.getProperty('TUR_AUTH_SECRET');
+  if (!sec || sec.length < 24) {
+    sec = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    props.setProperty('TUR_AUTH_SECRET', sec);
+  }
+  return sec;
+}
+
+function bytesToHex_(bytes) {
+  return bytes.map(function (b) {
+    const v = b < 0 ? b + 256 : b;
+    return (v < 16 ? '0' : '') + v.toString(16);
+  }).join('');
+}
+
+function sha256HexServer_(str) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(str || ''), Utilities.Charset.UTF_8);
+  return bytesToHex_(digest);
+}
+
+function signAuthToken_(payloadObj) {
+  const secret = getAuthSecret_();
+  const body = Utilities.base64EncodeWebSafe(JSON.stringify(payloadObj));
+  const sigBytes = Utilities.computeHmacSha256Signature(body, secret);
+  const sig = bytesToHex_(sigBytes);
+  return body + '.' + sig;
+}
+
+function verifyAuthToken_(token) {
+  try {
+    const raw = String(token || '').trim();
+    if (!raw || raw.indexOf('.') === -1) return null;
+    const parts = raw.split('.');
+    if (parts.length !== 2) return null;
+    const body = parts[0];
+    const sig = parts[1];
+    const expected = bytesToHex_(Utilities.computeHmacSha256Signature(body, getAuthSecret_()));
+    if (sig !== expected) return null;
+    const decoded = Utilities.newBlob(Utilities.base64DecodeWebSafe(body)).getDataAsString('UTF-8');
+    const obj = JSON.parse(decoded);
+    if (!obj || !obj.u || !obj.r || !obj.exp || Date.now() > Number(obj.exp)) return null;
+    return obj;
+  } catch (_) {
+    return null;
+  }
+}
+
+function isUserEnabledServer_(u) {
+  if (!u) return false;
+  const v = u.enabled;
+  if (v === false || v === 0 || String(v).trim() === '0' || String(v).trim().toLowerCase() === 'false') return false;
+  return true;
+}
+
+function sanitizePublicParticipant_(p) {
+  let safeCf = '';
+  try {
+    const cf = p.customFieldsJson ? JSON.parse(String(p.customFieldsJson)) : null;
+    if (cf && typeof cf === 'object') {
+      const keep = {};
+      if (cf.downgrade) keep.downgrade = cf.downgrade;
+      if (cf.dnf) keep.dnf = cf.dnf;
+      if (Object.keys(keep).length) safeCf = JSON.stringify(keep);
+    }
+  } catch (_) {}
+  return {
+    participantId: p.participantId || '',
+    eventId: p.eventId || '',
+    catId: p.catId || '',
+    bibNumber: p.bibNumber || '',
+    groupCode: p.groupCode || '',
+    groupName: p.groupName || '',
+    groupRole: p.groupRole || '',
+    name: p.name || '',
+    gender: p.gender || '',
+    nationality: p.nationality || 'TWN',
+    payStatus: p.payStatus || 'UNPAID',
+    checkinStatus: p.checkinStatus || 'pending',
+    raceStatus: p.raceStatus || 'dns',
+    penaltySeconds: Number(p.penaltySeconds || 0),
+    chipUid: p.chipUid || '',
+    createdAt: p.createdAt || '',
+    customFieldsJson: safeCf,
+    memberId: p.memberId || ''
+  };
+}
+
+function sanitizePublicGlobalConfig_(list) {
+  return (list || []).filter(function (g) {
+    const k = String(g && g.configKey || '').trim().toLowerCase();
+    if (!k) return false;
+    if (/hashkey|hashiv|secret|token|password|adminemail/.test(k)) return false;
+    return true;
+  });
+}
+
+function handleAuthLogin(payload) {
+  const un = String(payload && payload.username || '').trim().toLowerCase();
+  const pw = String(payload && payload.password || '').trim();
+  const requestedEventId = String(payload && payload.eventId || '').trim();
+  if (!un || !pw) return { ok: false, error: '請輸入帳號與密碼' };
+
+  const users = readSheetAsObjects('Users', 'username');
+  const matched = users.find(function (u) {
+    return String(u.username || '').trim().toLowerCase() === un;
+  });
+  if (!matched) return { ok: false, error: '查無此帳號，請確認帳號拼字是否正確' };
+  if (!isUserEnabledServer_(matched)) return { ok: false, error: '🔒 此帳號目前已停用，請洽管理員啟用' };
+
+  const role = String(matched.role || '').trim().toLowerCase();
+  if (role === 'operator' && requestedEventId && matched.allowedEventId && matched.allowedEventId !== 'ALL' && String(matched.allowedEventId) !== requestedEventId) {
+    return { ok: false, error: '🔒 此作業員帳號不屬於目前選擇的活動' };
+  }
+
+  const storedPw = String(matched.passwordHash || '').trim();
+  const pwHash = sha256HexServer_(pw);
+  if (storedPw !== pw && storedPw.toLowerCase() !== pwHash.toLowerCase()) {
+    return { ok: false, error: '密碼錯誤，請重新輸入' };
+  }
+
+  const token = signAuthToken_({
+    u: matched.username,
+    r: role,
+    e: matched.allowedEventId || 'ALL',
+    s: matched.allowedStation || 'ALL',
+    exp: Date.now() + 12 * 3600 * 1000
+  });
+
+  return {
+    ok: true,
+    token: token,
+    isDefaultWeakPassword: storedPw === '1234' || storedPw === 'Tur@2026',
+    user: {
+      username: matched.username,
+      displayName: matched.displayName || matched.username,
+      role: role,
+      parentOrganizer: matched.parentOrganizer || '',
+      allowedEventId: matched.allowedEventId || 'ALL',
+      allowedStation: matched.allowedStation || 'ALL',
+      enabled: 1,
+      email: matched.email || '',
+      passwordHash: storedPw
+    }
+  };
+}
+
+function handleMemberLogin(payload) {
+  const idCard = String(payload && payload.idCard || '').trim().toUpperCase();
+  const pw = String(payload && payload.password || '').trim();
+  if (!idCard || !pw) return { ok: false, error: '請輸入身分證字號與會員密碼' };
+
+  const members = readSheetAsObjects('Members', 'memberId');
+  const pwHash = sha256HexServer_(pw);
+  const found = members.find(function (m) {
+    if (String(m.idCard || '').trim().toUpperCase() !== idCard) return false;
+    const stored = String(m.passwordHash || '').trim();
+    return stored === pw || stored.toLowerCase() === pwHash.toLowerCase();
+  });
+  if (!found) return { ok: false, error: '身分證字號或會員密碼錯誤' };
+
+  // 若為舊版 64 碼 SHA-256 雜湊密碼，登入驗證通過後於後端自動升級為明文供最高管理員專區 3 檢視
+  let outMember = found;
+  if (/^[0-9a-f]{64}$/i.test(String(found.passwordHash || '').trim()) && pw.length < 64) {
+    outMember = Object.assign({}, found, { passwordHash: pw, updatedAt: formatNow() });
+    try { handleUpsertRow('Members', 'memberId', outMember); } catch (_) {}
+  }
+
+  return { ok: true, member: outMember };
+}
+
+function generateStrongTempPassword_() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    out += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return out;
+}
+
+function handleMemberForgotPassword(payload) {
+  const idCard = String(payload && payload.idCard || '').trim().toUpperCase();
+  const email = String(payload && payload.email || '').trim().toLowerCase();
+  if (!idCard || !email) return { ok: false, error: '請同時輸入身分證字號與註冊 Email' };
+
+  const rateKey = 'TUR_FPW_' + idCard;
+  try {
+    if (CacheService.getScriptCache().get(rateKey)) {
+      return { ok: false, error: '⏳ 1 小時內已寄發過密碼通知信，請檢查收件匣或垃圾郵件，稍後再試' };
+    }
+  } catch (_) {}
+
+  const members = readSheetAsObjects('Members', 'memberId');
+  const found = members.find(function (m) {
+    return String(m.idCard || '').trim().toUpperCase() === idCard &&
+      String(m.email || '').trim().toLowerCase() === email;
+  });
+  if (!found) return { ok: false, error: '查無相符之身分證字號與註冊 Email，請核對後再試或聯繫主辦單位' };
+
+  let plainPw = String(found.passwordHash || '').trim();
+  let wasReset = false;
+  if (!plainPw || /^[0-9a-f]{64}$/i.test(plainPw)) {
+    plainPw = generateStrongTempPassword_();
+    wasReset = true;
+    const updated = Object.assign({}, found, { passwordHash: plainPw, updatedAt: formatNow() });
+    handleUpsertRow('Members', 'memberId', updated);
+  }
+
+  const cfg = readGlobalConfigMap();
+  const siteUrl = resolvePublicSiteUrl(payload, cfg);
+  const mail = buildTurMemberWelcomeEmail({
+    kind: 'password_reset',
+    member: found,
+    plainPassword: plainPw,
+    siteUrl: siteUrl
+  });
+  const sent = mail ? sendTurMailSafe(found.email, mail.subject, mail.textBody, mail.htmlBody) : false;
+  if (!sent) return { ok: false, error: '寄信服務暫時無法寄出，請稍後再試或聯繫管理員協助重設' };
+
+  try { CacheService.getScriptCache().put(rateKey, '1', 3600); } catch (_) {}
+  return {
+    ok: true,
+    wasReset: wasReset,
+    message: wasReset
+      ? '✅ 已自動產生新密碼並寄至您的註冊信箱（請查收收件匣或垃圾郵件）'
+      : '✅ 已將會員登入密碼寄至您的註冊信箱（請查收收件匣或垃圾郵件）'
+  };
+}
+
+function handleVerifySelfRunner(payload) {
+  const eventId = String(payload && payload.eventId || '').trim();
+  const idCard = String(payload && payload.idCard || '').trim().toUpperCase();
+  const name = String(payload && payload.name || '').trim();
+  const chipUid = String(payload && payload.chipUid || '').trim().toUpperCase();
+  const requireName = Boolean(payload && payload.requireName);
+  if (!eventId) return { ok: false, error: '缺少活動編號' };
+  if (!idCard && !chipUid) return { ok: false, error: '請輸入身分證字號或感應晶片' };
+
+  const all = readSheetAsObjects('Participants', 'participantId');
+  const found = all.find(function (p) {
+    if (String(p.eventId || '').trim() !== eventId) return false;
+    if (String(p.payStatus || '').trim().toUpperCase() !== 'PAID') return false;
+    const idOk = idCard && String(p.idCard || '').trim().toUpperCase() === idCard;
+    const uidOk = chipUid && String(p.chipUid || '').trim().toUpperCase() === chipUid;
+    if (!idOk && !uidOk) return false;
+    if (requireName && !name) return false;
+    if (name && String(p.name || '').trim() !== name) return false;
+    return true;
+  });
+  if (!found) return { ok: false, error: '查無符合之已繳費參賽紀錄，請確認資料或洽承辦單位' };
+  return { ok: true, participant: found };
+}
+
+function handleVerifyLookupRunner(payload) {
+  const idCard = String(payload && payload.idCard || '').trim().toUpperCase();
+  const cred = String(payload && payload.cred || '').trim().toUpperCase();
+  if (!idCard || !cred) return { ok: false, error: '請同時輸入身分證／護照與序號／團報碼／Email' };
+
+  const all = readSheetAsObjects('Participants', 'participantId');
+  const matched = all.find(function (x) {
+    return String(x.idCard || '').trim().toUpperCase() === idCard && (
+      String(x.participantId || '').trim().toUpperCase() === cred ||
+      String(x.email || '').trim().toUpperCase() === cred ||
+      String(x.merTradeNo || '').trim().toUpperCase() === cred ||
+      String(x.groupCode || '').trim().toUpperCase() === cred
+    );
+  });
+  if (!matched) return { ok: false, error: '查無報名資料，請確認身分證與序號／團報碼／合併單號／Email' };
+
+  const ownMatches = all.filter(function (x) {
+    return String(x.idCard || '').trim().toUpperCase() === idCard && String(x.payStatus || '').toUpperCase() !== 'CANCELLED';
+  });
+  const map = {};
+  (ownMatches.length ? ownMatches : [matched]).forEach(function (m) {
+    map[m.participantId] = m;
+    if (m.groupCode && String(m.groupRole || '').toLowerCase() === 'leader') {
+      all.forEach(function (gm) {
+        if (gm.eventId === m.eventId && gm.groupCode === m.groupCode) map[gm.participantId] = gm;
+      });
+    }
+  });
+  return { ok: true, participants: Object.keys(map).map(function (k) { return map[k]; }) };
+}
+
+/* ============================================================================
+ * 5. GET 讀取接口：getBootstrapData（支援權限分級遮罩＋歷屆版本戳增量同步）
+ * ============================================================================ */
+
+function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory, authToken) {
+  const authCtx = verifyAuthToken_(authToken);
+  const scopeTag = authCtx
+    ? (authCtx.r === 'super_admin' ? 'SUPER' : (authCtx.r.toUpperCase() + '_' + String(authCtx.u || '').toUpperCase()))
+    : 'PUBLIC';
+
   const serverHistoryVer = getHistoryVersion();
   const shouldSkipHistory = Boolean(
     skipHistory || (clientHistoryVer && String(clientHistoryVer) === String(serverHistoryVer))
   );
-  const cacheKey = 'BOOT_' + (eventId || 'ALL') + (shouldSkipHistory ? '_CORE' : '_FULL');
+  const cacheKey = 'BOOT_' + scopeTag + '_' + (eventId || 'ALL') + (shouldSkipHistory ? '_CORE' : '_FULL');
   if (!noCache) {
     const cached = getReadCache(cacheKey);
     if (cached) return cached;
@@ -983,11 +1290,26 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory)
   let participants = readSheetAsObjects('Participants', 'participantId');
   let timingLogs = readSheetAsObjects('TimingLogs', 'logId');
   const historyResults = shouldSkipHistory ? [] : readSheetAsObjects('HistoryResults', 'historyId');
-  const members = readSheetAsObjects('Members', 'memberId');
-  const users = readSheetAsObjects('Users', 'username');
-  const globalConfig = readSheetAsObjects('GlobalConfig', 'configKey');
+  const allMembers = readSheetAsObjects('Members', 'memberId');
+  const allUsers = readSheetAsObjects('Users', 'username');
+  const allGlobalConfig = readSheetAsObjects('GlobalConfig', 'configKey');
   const announcements = readSheetAsObjects('Announcements', 'newsId');
   let eventComments = readSheetAsObjects('EventComments', 'commentId');
+
+  // 零密碼站點按鈕清單（供「📡 站點執勤」選站用，不含密碼與管理員帳號）
+  const operatorHints = allUsers.filter(function (u) {
+    return String(u.role || '').trim().toLowerCase() === 'operator' && isUserEnabledServer_(u);
+  }).map(function (u) {
+    return {
+      username: u.username || '',
+      displayName: u.displayName || u.username || '',
+      role: 'operator',
+      parentOrganizer: u.parentOrganizer || '',
+      allowedEventId: u.allowedEventId || 'ALL',
+      allowedStation: u.allowedStation || '',
+      enabled: 1
+    };
+  });
 
   if (eventId) {
     events = events.filter(function (r) { return String(r.eventId) === String(eventId); });
@@ -998,20 +1320,65 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory)
     eventComments = eventComments.filter(function (r) { return String(r.eventId) === String(eventId); });
   }
 
+  let outUsers = [];
+  let outMembers = [];
+  let outGlobalConfig = sanitizePublicGlobalConfig_(allGlobalConfig);
+  let outParticipants = [];
+
+  if (authCtx && authCtx.r === 'super_admin') {
+    outUsers = allUsers;
+    outMembers = allMembers;
+    outGlobalConfig = allGlobalConfig;
+    outParticipants = participants;
+  } else if (authCtx && authCtx.r === 'organizer') {
+    const ownedEvMap = {};
+    events.forEach(function (ev) {
+      if (String(ev.ownerUsername || '').trim().toLowerCase() === String(authCtx.u || '').trim().toLowerCase()) {
+        ownedEvMap[ev.eventId] = true;
+      }
+    });
+    outUsers = allUsers.filter(function (u) {
+      const r = String(u.role || '').trim().toLowerCase();
+      const un = String(u.username || '').trim().toLowerCase();
+      const par = String(u.parentOrganizer || '').trim().toLowerCase();
+      const me = String(authCtx.u || '').trim().toLowerCase();
+      return un === me || (r === 'operator' && (par === me || ownedEvMap[u.allowedEventId]));
+    });
+    outMembers = [];
+    outParticipants = participants.map(function (p) {
+      return ownedEvMap[p.eventId] ? p : sanitizePublicParticipant_(p);
+    });
+  } else if (authCtx && authCtx.r === 'operator') {
+    const me = String(authCtx.u || '').trim().toLowerCase();
+    outUsers = allUsers.filter(function (u) { return String(u.username || '').trim().toLowerCase() === me; });
+    outMembers = [];
+    outParticipants = participants.map(function (p) {
+      if (authCtx.e === 'ALL' || String(p.eventId) === String(authCtx.e)) return p;
+      return sanitizePublicParticipant_(p);
+    });
+  } else {
+    // 公開未登入訪客：零帳密、零會員資料、全面遮罩選手敏感個資
+    outUsers = [];
+    outMembers = [];
+    outParticipants = participants.map(sanitizePublicParticipant_);
+  }
+
   const res = {
     ok: true,
+    authScope: scopeTag,
     historySkipped: shouldSkipHistory,
     historyVersion: serverHistoryVer,
     data: {
       events: events,
       categories: categories,
       stations: stations,
-      participants: participants,
+      participants: outParticipants,
       timingLogs: timingLogs,
       historyResults: historyResults,
-      members: members,
-      users: users,
-      globalConfig: globalConfig,
+      members: outMembers,
+      users: outUsers,
+      operatorHints: operatorHints,
+      globalConfig: outGlobalConfig,
       announcements: announcements,
       eventComments: eventComments
     },
@@ -3649,7 +4016,8 @@ function handleDeleteEvent(payload) {
     participants: deleteRowsByFieldValue('Participants', 'eventId', eventId),
     groupDrafts: deleteRowsByFieldValue('GroupDrafts', 'eventId', eventId),
     groupDraftMembers: deleteRowsByFieldValue('GroupDraftMembers', 'eventId', eventId),
-    timingLogs: deleteRowsByFieldValue('TimingLogs', 'eventId', eventId)
+    timingLogs: deleteRowsByFieldValue('TimingLogs', 'eventId', eventId),
+    eventComments: deleteRowsByFieldValue('EventComments', 'eventId', eventId)
   };
 
   // 6. 解除專屬此活動之晶片作業員綁定（保留帳號不誤刪）
