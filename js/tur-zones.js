@@ -6689,6 +6689,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     C.onLogoReady(() => { if ($('#z2CertCanvas')) redraw(); });
     syncCustomElemEditorUI();
     redraw();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => { if ($('#z2CertCanvas')) redraw(); }).catch(() => {});
+    }
 
     $('#z2EventSelect').onchange = (e) => { App.State.z2EventId = e.target.value; z2CustomBgImg = null; renderZone2(App); };
     if ($('#z2YearFilter')) {
@@ -6795,7 +6798,14 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     $('#btnZ2CertOfficial').onclick = () => { cfg.certMode = 'official'; syncModeBtns(); };
     $('#btnZ2CertCustom').onclick = () => { cfg.certMode = 'custom_runner'; syncModeBtns(); };
     $('#certOrientSel').onchange = (e) => { cfg.orientation = e.target.value; redraw(); };
-    $('#certFontSel').onchange = (e) => { cfg.fontId = e.target.value; redraw(); };
+    $('#certFontSel').onchange = (e) => {
+      cfg.fontId = e.target.value;
+      C.ensureCertFonts();
+      redraw();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => { if ($('#z2CertCanvas')) redraw(); }).catch(() => {});
+      }
+    };
     $('#certLayoutSel').onchange = (e) => { cfg.layoutId = e.target.value; redraw(); };
     $('#certPaletteSel').onchange = (e) => { cfg.paletteId = e.target.value; redraw(); };
     C.bindFastInput($('#certDirectorInput'), (e) => { cfg.raceDirectorName = e.target.value; redraw(); }, 150);

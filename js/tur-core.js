@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.1';
-  const APP_UPDATED_AT = '2026-12-07 00:30';
-  const APP_ASSET_TAG = '8.0.1-20261207';
+  const APP_VERSION = 'v8.0.4';
+  const APP_UPDATED_AT = '2026-12-07 05:25';
+  const APP_ASSET_TAG = '8.0.4-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -276,24 +276,27 @@
     else logoListeners.push(fn);
   }
 
-  function drawTurLogoBadge(ctx, x, y, w, h, borderColor = '#f59e0b') {
+  function drawTurLogoBadge(ctx, x, y, w, h, borderColor = '#f59e0b', opts = {}) {
     if (!turLogoImg || !turLogoReady) return;
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.28)';
-    ctx.shadowBlur = 14;
-    ctx.fillStyle = '#ffffff';
-    roundRectPath(ctx, x, y, w, h, 14);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = borderColor;
-    ctx.lineWidth = 2.5;
-    roundRectPath(ctx, x, y, w, h, 14);
-    ctx.stroke();
-
-    const padX = 16, padY = 10;
-    const maxW = w - padX * 2, maxH = h - padY * 2;
-    const scale = Math.min(maxW / turLogoImg.width, maxH / turLogoImg.height);
-    const dw = turLogoImg.width * scale, dh = turLogoImg.height * scale;
+    // 去背透明 TUR LOGO 直接融合於證書底圖（不再加白色矩形外框）
+    const isLightBg = Boolean(opts && opts.lightBg);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    if (isLightBg) {
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 2;
+    } else {
+      ctx.shadowColor = 'rgba(56, 189, 248, 0.42)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 2;
+    }
+    const scale = Math.min(w / turLogoImg.width, h / turLogoImg.height);
+    const dw = turLogoImg.width * scale;
+    const dh = turLogoImg.height * scale;
     ctx.drawImage(turLogoImg, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
     ctx.restore();
   }
@@ -1826,9 +1829,9 @@
       enabled: true,
       format: 'compact', // 'compact' | 'table' | 'plain'
       x: 0.50,
-      y: isP ? 0.69 : 0.68,
-      widthPct: 0.80,
-      fontSize: isP ? 22 : 21,
+      y: isP ? 0.72 : 0.71,
+      widthPct: 0.82,
+      fontSize: isP ? 25 : 24,
       color: '',
       align: 'center',
       excludedStations: []
@@ -1883,26 +1886,26 @@
   function defaultCustomBgElements(orientation = 'landscape') {
     const isP = orientation === 'portrait';
     return {
-      eventName:       { visible: true,  x: 0.50, y: isP ? 0.11 : 0.12, size: isP ? 42 : 48, color: '#ffffff', align: 'center' },
-      date:            { visible: true,  x: 0.20, y: 0.92, size: isP ? 22 : 24, color: '#ffffff', align: 'center' },
-      runnerName:      { visible: true,  x: 0.50, y: isP ? 0.27 : 0.28, size: isP ? 84 : 96, color: '#ffffff', align: 'center' },
-      bib:             { visible: true,  x: 0.34, y: isP ? 0.35 : 0.37, size: isP ? 28 : 30, color: '#fde047', align: 'center' },
-      gender:          { visible: true,  x: 0.50, y: isP ? 0.35 : 0.37, size: isP ? 26 : 28, color: '#e2e8f0', align: 'center' },
-      category:        { visible: true,  x: 0.68, y: isP ? 0.35 : 0.37, size: isP ? 28 : 30, color: '#fde047', align: 'center' },
-      primaryResult:   { visible: true,  x: 0.50, y: isP ? 0.47 : 0.49, size: isP ? 68 : 78, color: '#fde047', align: 'center' },
-      secondaryResult: { visible: true,  x: 0.50, y: isP ? 0.54 : 0.57, size: isP ? 28 : 32, color: '#ffffff', align: 'center' },
-      overallRank:     { visible: true,  x: 0.30, y: isP ? 0.61 : 0.64, size: isP ? 24 : 26, color: '#e2e8f0', align: 'center' },
-      catRank:         { visible: true,  x: 0.50, y: isP ? 0.61 : 0.64, size: isP ? 24 : 26, color: '#e2e8f0', align: 'center' },
-      pace:            { visible: true,  x: 0.70, y: isP ? 0.61 : 0.64, size: isP ? 24 : 26, color: '#e2e8f0', align: 'center' },
-      chipTime:        { visible: false, x: 0.35, y: isP ? 0.67 : 0.70, size: isP ? 22 : 24, color: '#cbd5e1', align: 'center' },
-      gunTime:         { visible: false, x: 0.65, y: isP ? 0.67 : 0.70, size: isP ? 22 : 24, color: '#cbd5e1', align: 'center' },
+      eventName:       { visible: true,  x: 0.50, y: isP ? 0.13 : 0.14, size: isP ? 50 : 58, color: '#ffffff', align: 'center' },
+      date:            { visible: true,  x: 0.20, y: 0.92, size: isP ? 26 : 28, color: '#ffffff', align: 'center' },
+      runnerName:      { visible: true,  x: 0.50, y: isP ? 0.35 : 0.37, size: isP ? 108 : 124, color: '#ffffff', align: 'center' },
+      bib:             { visible: true,  x: 0.30, y: isP ? 0.44 : 0.47, size: isP ? 32 : 34, color: '#fde047', align: 'center' },
+      gender:          { visible: true,  x: 0.50, y: isP ? 0.44 : 0.47, size: isP ? 30 : 32, color: '#e2e8f0', align: 'center' },
+      category:        { visible: true,  x: 0.70, y: isP ? 0.44 : 0.47, size: isP ? 32 : 34, color: '#fde047', align: 'center' },
+      primaryResult:   { visible: true,  x: 0.50, y: isP ? 0.55 : 0.59, size: isP ? 82 : 92, color: '#fde047', align: 'center' },
+      secondaryResult: { visible: true,  x: 0.50, y: isP ? 0.62 : 0.66, size: isP ? 34 : 36, color: '#ffffff', align: 'center' },
+      overallRank:     { visible: true,  x: 0.28, y: isP ? 0.68 : 0.72, size: isP ? 28 : 30, color: '#e2e8f0', align: 'center' },
+      catRank:         { visible: true,  x: 0.50, y: isP ? 0.68 : 0.72, size: isP ? 28 : 30, color: '#e2e8f0', align: 'center' },
+      pace:            { visible: true,  x: 0.72, y: isP ? 0.68 : 0.72, size: isP ? 28 : 30, color: '#e2e8f0', align: 'center' },
+      chipTime:        { visible: false, x: 0.35, y: isP ? 0.73 : 0.76, size: isP ? 24 : 26, color: '#cbd5e1', align: 'center' },
+      gunTime:         { visible: false, x: 0.65, y: isP ? 0.73 : 0.76, size: isP ? 24 : 26, color: '#cbd5e1', align: 'center' },
       certNo:          { visible: false, x: 0.16, y: isP ? 0.05 : 0.06, size: isP ? 18 : 20, color: '#94a3b8', align: 'left' },
-      remark:          { visible: false, x: 0.50, y: isP ? 0.73 : 0.75, size: isP ? 20 : 22, color: '#fde68a', align: 'center' },
-      logo:            { visible: true,  x: 0.50, y: isP ? 0.82 : 0.82, size: isP ? 76 : 82, color: '#f59e0b', align: 'center' },
-      chipSplits:      { visible: true,  x: 0.50, y: isP ? 0.70 : 0.71, size: isP ? 22 : 21, color: '#ffffff', align: 'center' },
+      remark:          { visible: false, x: 0.50, y: isP ? 0.76 : 0.77, size: isP ? 22 : 24, color: '#fde68a', align: 'center' },
+      logo:            { visible: true,  x: 0.50, y: isP ? 0.83 : 0.83, size: isP ? 96 : 108, color: '#f59e0b', align: 'center' },
+      chipSplits:      { visible: true,  x: 0.50, y: isP ? 0.72 : 0.71, size: isP ? 25 : 24, color: '#ffffff', align: 'center' },
       officialSeal:    { visible: true,  x: isP ? 0.81 : 0.85, y: isP ? 0.81 : 0.78, size: isP ? 82 : 84, color: '#f59e0b', align: 'center' },
-      organizer:       { visible: true,  x: 0.50, y: 0.92, size: isP ? 22 : 24, color: '#ffffff', align: 'center' },
-      director:        { visible: true,  x: 0.80, y: 0.92, size: isP ? 22 : 24, color: '#fde047', align: 'center' }
+      organizer:       { visible: true,  x: 0.50, y: 0.92, size: isP ? 26 : 28, color: '#ffffff', align: 'center' },
+      director:        { visible: true,  x: 0.80, y: 0.92, size: isP ? 26 : 28, color: '#fde047', align: 'center' }
     };
   }
 
@@ -4454,9 +4457,9 @@
   ];
 
   const CERT_FONTS = [
-    { id: 'sans-modern', name: '1. 現代黑體', family: '"Noto Sans TC", "Microsoft JhengHei", sans-serif', numFamily: '"Noto Sans TC", monospace' },
-    { id: 'serif-classic', name: '2. 典雅明體', family: '"Noto Serif TC", "PMingLiU", Georgia, serif', numFamily: '"Noto Serif TC", Georgia, serif' },
-    { id: 'kai-calligraphy', name: '3. 榮耀楷體', family: '"DFKai-SB", "BiauKai", "標楷體", "Kaiti TC", serif', numFamily: '"DFKai-SB", Georgia, serif' },
+    { id: 'sans-modern', name: '1. ⚡ 現代競速黑體（推薦預設）', family: '"Noto Sans TC", "Microsoft JhengHei", sans-serif', numFamily: '"Oswald", "Bahnschrift Condensed", "Noto Sans TC", sans-serif' },
+    { id: 'serif-classic', name: '2. 🏛️ 典雅榮耀明體（推薦）', family: '"Noto Serif TC", "PMingLiU", "MingLiU", Georgia, serif', numFamily: '"Noto Serif TC", Georgia, "PMingLiU", serif' },
+    { id: 'kai-calligraphy', name: '3. 🖌️ 國風榮耀楷體（推薦）', family: '"DFKai-SB", "BiauKai", "標楷體", "Kaiti TC", serif', numFamily: 'Georgia, "DFKai-SB", "Noto Serif TC", serif' },
     { id: 'rounded-sport', name: '4. 動感圓體', family: '"Zen Maru Gothic", "Microsoft JhengHei UI", "Hiragino Maru Gothic ProN", sans-serif', numFamily: '"Zen Maru Gothic", sans-serif' },
     { id: 'condensed-race', name: '5. 競速窄體', family: '"Oswald", "Arial Narrow", "Microsoft JhengHei", sans-serif', numFamily: '"Oswald", "Arial Narrow", sans-serif' },
     { id: 'mono-tech', name: '6. 數位計時體', family: '"JetBrains Mono", Consolas, "Courier New", "Microsoft JhengHei", monospace', numFamily: '"JetBrains Mono", Consolas, monospace' }
@@ -4761,14 +4764,16 @@
       };
     };
 
-    // 共用頁尾繪製：TUR 官方 LOGO 移至下方置中 ＋ 最下列（比賽日期 / 主辦單位 / 賽事總監）平均置中對齊
+    // 共用頁尾繪製：新版去背 TUR 官方 LOGO 融合於下方置中 ＋ 最下列（比賽日期 / 主辦單位 / 賽事總監）平均置中對齊
     const drawBottomLogoAndFooter = (isCustomBg) => {
-      const logoW = isPortrait ? 340 : 370;
-      const logoH = isPortrait ? 86 : 90;
-      const logoY = H - 252;
+      const logoH = isPortrait ? 104 : 112;
+      const logoW = Math.round(logoH * 3.02);
+      const logoY = isPortrait ? (H - 266) : (H - 262);
 
       if (cfg.showOfficialStamp) {
-        drawTurLogoBadge(ctx, Math.round(cx - logoW / 2), logoY, logoW, logoH, pal.accent);
+        drawTurLogoBadge(ctx, Math.round(cx - logoW / 2), logoY, logoW, logoH, pal.accent, {
+          lightBg: !isCustomBg && pal.id === 'royal'
+        });
       }
       // 獨立高解析向量官方認證章（依 officialSealConfig 座標、縮放、透明度與 5 種風格繪製）
       drawOfficialSealLayer({
@@ -4800,9 +4805,9 @@
       if (footerItems.length > 0) {
         const padX = isPortrait ? 84 : 100;
         const innerW = W - padX * 2;
-        const dividerY = H - 148;
-        const labelY = H - 118;
-        const valY = H - 80;
+        const dividerY = isPortrait ? (H - 152) : (H - 140);
+        const labelY = isPortrait ? (H - 120) : (H - 110);
+        const valY = isPortrait ? (H - 78) : (H - 70);
 
         ctx.save();
         ctx.strokeStyle = isCustomBg ? 'rgba(255,255,255,0.45)' : pal.accent;
@@ -4829,20 +4834,20 @@
             ctx.lineWidth = 1.5;
             const sepX = padX + slotW * idx;
             ctx.beginPath();
-            ctx.moveTo(sepX, dividerY + 18);
-            ctx.lineTo(sepX, H - 72);
+            ctx.moveTo(sepX, dividerY + 16);
+            ctx.lineTo(sepX, H - 64);
             ctx.stroke();
             ctx.restore();
           }
           ctx.globalAlpha = 1;
           ctx.fillStyle = isCustomBg ? '#e2e8f0' : pal.sub;
-          ctx.font = `700 ${isPortrait ? 18 : 19}px ${FF}`;
+          ctx.font = `700 ${isPortrait ? 20 : 21}px ${FF}`;
           ctx.fillText(it.label, itemCx, labelY, slotW - 24);
 
           ctx.fillStyle = it.highlight
             ? (isCustomBg ? '#fde047' : pal.accent)
             : (isCustomBg ? '#ffffff' : pal.text);
-          ctx.font = `900 ${isPortrait ? 26 : 28}px ${FF}`;
+          ctx.font = `900 ${isPortrait ? 30 : 32}px ${FF}`;
           ctx.fillText(it.value, itemCx, valY, slotW - 24);
         });
         ctx.restore();
@@ -4976,10 +4981,12 @@
 
         if (meta.isLogo) {
           const logoH = sz;
-          const logoW = Math.round(logoH * 4.1);
+          const logoW = Math.round(logoH * 3.02);
           const lx = Math.round(px - logoW / 2);
           const ly = Math.round(py - logoH / 2);
-          drawTurLogoBadge(ctx, lx, ly, logoW, logoH, el.color || pal.accent);
+          drawTurLogoBadge(ctx, lx, ly, logoW, logoH, el.color || pal.accent, {
+            lightBg: !userOpts.customBgImg && pal.id === 'royal'
+          });
           hitBoxes.push({ key: meta.key, label: meta.label, x: lx - 8, y: ly - 8, w: logoW + 16, h: logoH + 16, cx: px, cy: py });
           return;
         }
@@ -5083,72 +5090,82 @@
       ctx.strokeStyle = pal.accent2; ctx.lineWidth = 6; ctx.strokeRect(46, 46, W - 92, H - 92);
       ctx.shadowBlur = 0;
     } else if (cfg.layoutId === 'podium') {
-      ctx.fillStyle = pal.accent; ctx.fillRect(0, 0, W, 222);
-      ctx.fillStyle = pal.accent2; ctx.fillRect(0, 222, W, 10);
+      const podiumH = isPortrait ? 268 : 254;
+      ctx.fillStyle = pal.accent; ctx.fillRect(0, 0, W, podiumH);
+      ctx.fillStyle = pal.accent2; ctx.fillRect(0, podiumH, W, 10);
     }
     ctx.restore();
 
-    // 3. 選手個人照片框：僅「選手客製化證書」顯示，官方證書絕對不加入個人照片
-    const showPhoto = isCustomRunner && (userOpts.photoImg || userOpts.showPhotoPlaceholder);
-    const photoBox = isPortrait
-      ? { x: Math.round(cx - 165), y: 246, w: 330, h: 350 }
-      : { x: 1040, y: 246, w: 465, h: 575 };
-
-    if (showPhoto) {
-      drawRunnerPhotoFrame(ctx, photoBox, pal, userOpts);
-    }
-
-    // 4. 置中標題與活動名稱（預設字體大幅放大，清晰易讀）
+    // 3. 置中標題與活動名稱（字體放大，留足上緣呼吸空間）
     const isPodium = cfg.layoutId === 'podium';
+    const podiumH = isPortrait ? 268 : 254;
     ctx.textAlign = 'center';
-    let curY = isPortrait ? 114 : 104;
+    let headerY = isPortrait ? 132 : 122;
 
     ctx.fillStyle = isPodium ? '#0f172a' : pal.accent;
-    ctx.font = `900 ${isPortrait ? 28 : 29}px ${FF}`;
-    ctx.fillText(isCustomRunner ? 'PERSONAL FINISHER CERTIFICATE · 個人客製化完賽證明' : 'OFFICIAL FINISHER CERTIFICATE · 官方完賽證明', cx, curY, W - 160);
-    curY += isPortrait ? 60 : 58;
+    ctx.font = `900 ${isPortrait ? 30 : 32}px ${FF}`;
+    ctx.fillText(isCustomRunner ? 'PERSONAL FINISHER CERTIFICATE · 個人客製化完賽證明' : 'OFFICIAL FINISHER CERTIFICATE · 官方完賽證明', cx, headerY, W - 160);
+    headerY += isPortrait ? 66 : 68;
 
     if (cfg.showEventName) {
       ctx.fillStyle = isPodium ? '#0f172a' : pal.text;
-      ctx.font = `900 ${isPortrait ? 48 : 54}px ${FF}`;
-      ctx.fillText(ev.nameZh || '', cx, curY, W - 160);
-      curY += isPortrait ? 44 : 42;
-      ctx.fillStyle = isPodium ? '#334155' : pal.sub;
-      ctx.font = `600 ${isPortrait ? 23 : 24}px ${FF}`;
-      ctx.fillText(ev.nameEn || '', cx, curY, W - 180);
-      curY += isPortrait ? 22 : 20;
+      ctx.font = `900 ${isPortrait ? 54 : 62}px ${FF}`;
+      ctx.fillText(ev.nameZh || '', cx, headerY, W - 160);
+      if (ev.nameEn) {
+        headerY += isPortrait ? 46 : 46;
+        ctx.fillStyle = isPodium ? '#334155' : pal.sub;
+        ctx.font = `600 ${isPortrait ? 25 : 27}px ${FF}`;
+        ctx.fillText(ev.nameEn || '', cx, headerY, W - 180);
+        headerY += isPortrait ? 24 : 24;
+      } else {
+        headerY += isPortrait ? 24 : 22;
+      }
     } else {
-      curY += 16;
+      headerY += 16;
     }
 
     // 置中金線分隔
     if (!isPodium) {
       ctx.save();
       ctx.fillStyle = pal.accent;
-      ctx.globalAlpha = 0.7;
-      ctx.fillRect(cx - 110, curY, 220, 4);
+      ctx.globalAlpha = 0.78;
+      ctx.fillRect(cx - 140, headerY, 280, 5);
       ctx.restore();
     }
 
-    // 5. 內容主區中心點（官方全幅置中；客製化橫式左欄置中、直式全幅置中於照片下方）
-    const contentLeft = isPortrait ? 84 : 95;
+    if (cfg.showCertNo) {
+      const certNoVal = row?.certNo || `TUR-${String(ev.raceStart || '').slice(0, 4) || '2026'}-${String(p.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`;
+      ctx.save();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isPodium ? '#0f172a' : pal.sub;
+      ctx.font = `700 18px ${NF}`;
+      ctx.fillText(`證書字號：${certNoVal}`, isPortrait ? 72 : 84, 78);
+      ctx.restore();
+    }
+
+    // 4. 計算中段垂直置中可用區間（Header 下緣 ～ 頁尾 LOGO 上緣）
+    const headerBottomY = isPodium ? (podiumH + 14) : (headerY + 8);
+    const zoneTop = headerBottomY + (isPortrait ? 24 : 20);
+    const footerGuardY = isPortrait ? (H - 280) : (H - 270);
+    const zoneH = Math.max(260, footerGuardY - zoneTop);
+
+    // 5. 選手個人照片框：僅「選手客製化證書」顯示，官方證書絕對不加入個人照片
+    const showPhoto = isCustomRunner && (userOpts.photoImg || userOpts.showPhotoPlaceholder);
+    const photoHLand = Math.min(540, Math.max(380, zoneH - 36));
+    const photoBox = isPortrait
+      ? { x: Math.round(cx - 175), y: zoneTop + 10, w: 350, h: 350 }
+      : { x: 1040, y: Math.round(zoneTop + (zoneH - photoHLand) / 2), w: 465, h: photoHLand };
+
+    if (showPhoto) {
+      drawRunnerPhotoFrame(ctx, photoBox, pal, userOpts);
+    }
+
+    // 6. 準備主內容區資料（選手姓名、基本資訊列、成績卡片、晶片分段、備註與感言）
+    const contentLeft = isPortrait ? 80 : 92;
     const contentW = (showPhoto && !isPortrait) ? 900 : (W - contentLeft * 2);
     const contentCx = contentLeft + contentW / 2;
-
-    if (showPhoto && isPortrait) {
-      curY = photoBox.y + photoBox.h + 88;
-    } else {
-      curY += isPortrait ? 102 : 94;
-    }
-
-    if (cfg.showRunnerName) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = pal.text;
-      const nameSize = (showPhoto && !isPortrait) ? 88 : (isPortrait ? 96 : 104);
-      ctx.font = `900 ${nameSize}px ${FF}`;
-      ctx.fillText(p.name || '-', contentCx, curY, contentW - 20);
-      curY += isPortrait ? 62 : 56;
-    }
+    const bodyZoneTop = (showPhoto && isPortrait) ? (photoBox.y + photoBox.h + 24) : zoneTop;
+    const bodyZoneH = Math.max(220, footerGuardY - bodyZoneTop);
 
     const dgStd = row?.downgrade || getParticipantDowngrade(p);
     const isUnrankedStd = Boolean(row?.isUnranked || row?.overallRank === '不計' || row?.catRank === '不計');
@@ -5159,24 +5176,7 @@
     if (cfg.showCategory) metaParts.push(cat.name);
     if (dgStd.isDowngraded && dgStd.fromCatName) metaParts.push(`原 ${dgStd.fromCatName} 降組${isUnrankedStd ? '・不計名次' : ''}`);
     if (cfg.enableWarrior800 && row?.isWarrior800) metaParts.push('★ 八百壯士 100K+ 完賽認證');
-    if (metaParts.length) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = pal.accent2;
-      ctx.font = `800 ${(showPhoto && !isPortrait) ? 28 : 33}px ${NF}`;
-      ctx.fillText(metaParts.join('  ·  '), contentCx, curY, contentW - 10);
-      curY += isPortrait ? 44 : 38;
-    }
-    if (cfg.showCertNo) {
-      const certNoVal = row?.certNo || `TUR-${String(ev.raceStart || '').slice(0, 4) || '2026'}-${String(p.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`;
-      ctx.save();
-      ctx.textAlign = 'left';
-      ctx.fillStyle = pal.sub;
-      ctx.font = `700 18px ${NF}`;
-      ctx.fillText(`證書字號：${certNoVal}`, isPortrait ? 72 : 84, 78);
-      ctx.restore();
-    }
 
-    // 6. 動態成績卡片網格（置中文字、支援完整 15 項開關）
     const finishStrB = row?.finishTimeText || formatDuration(row?.elapsedSec);
     const cards = [];
     if (cfg.showPrimaryResult) {
@@ -5210,40 +5210,124 @@
     }
 
     const cols = (!showPhoto && !isPortrait && cards.length === 4) ? 4 : Math.min(2, Math.max(1, cards.length));
-    const gap = 20;
+    const gap = 22;
     const cardW = (contentW - gap * (cols - 1)) / cols;
-    const cardH = isPortrait ? 132 : (showPhoto ? 116 : 132);
+    const cardsRows = cards.length ? Math.ceil(cards.length / cols) : 0;
 
-    cards.forEach((c, idx) => {
-      const col = idx % cols;
-      const r = Math.floor(idx / cols);
-      const x = contentLeft + col * (cardW + gap);
-      const y = curY + r * (cardH + 16);
-      const cardCx = x + cardW / 2;
-      ctx.fillStyle = pal.id === 'royal' ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.09)';
-      roundRectPath(ctx, x, y, cardW, cardH, 16);
-      ctx.fill();
-      ctx.textAlign = 'center';
-      ctx.fillStyle = pal.sub;
-      ctx.font = `700 ${cols === 4 ? 20 : 21}px ${FF}`;
-      ctx.fillText(c.label, cardCx, y + 38, cardW - 20);
-      ctx.fillStyle = pal.accent;
-      ctx.font = `900 ${cols === 4 ? 44 : 48}px ${NF}`;
-      ctx.fillText(c.val, cardCx, y + (cardH > 120 ? 102 : 92), cardW - 20);
-    });
-
-    curY += Math.ceil(cards.length / cols) * (cardH + 16) + 18;
-
-    // 7. 彈性「晶片分段時間」元件（無有效晶片分段或歷年匯入成績時自動完全隱藏）
-    const footerGuardY = H - 270;
+    const visibleSplits = (chipCfg.enabled && cfg.showSplitAnalysis !== false) ? getVisibleChipSplits() : [];
     const defChip = defaultChipSplitsConfig(cfg.orientation);
     const hasCustomChipPos = Math.abs(chipCfg.x - defChip.x) > 0.02 || Math.abs(chipCfg.y - defChip.y) > 0.02;
-    if (chipCfg.enabled && cfg.showSplitAnalysis !== false && getVisibleChipSplits().length > 0) {
+    const autoFlowSplits = visibleSplits.length > 0 && !hasCustomChipPos;
+
+    const chipFs = Math.max(12, Math.min(38, Number(chipCfg.fontSize || (isPortrait ? 25 : 24))));
+    let estChipH = 0;
+    if (autoFlowSplits) {
+      if (chipCfg.format === 'table') {
+        const maxRows = Math.min(visibleSplits.length, isPortrait ? 8 : 6);
+        estChipH = Math.round(chipFs * 1.75) + maxRows * Math.round(chipFs * 1.58) + 20;
+      } else {
+        const estLines = Math.min(3, Math.max(1, Math.ceil(visibleSplits.length / (isPortrait ? 2 : 3))));
+        const headerH = chipCfg.format === 'plain' ? 0 : Math.round(chipFs * 1.55);
+        estChipH = headerH + estLines * Math.round(chipFs * 1.48) + 26;
+      }
+    }
+
+    const certRemark = String(row?.remark || p.remark || '').trim();
+    const hasRemark = Boolean(cfg.showRemark && certRemark);
+    const quote = String(userOpts.quote || '').trim().slice(0, 40);
+    const hasQuote = Boolean(isCustomRunner && cfg.allowPublicPhotoQuote && quote);
+
+    // 7. 動態量測主內容區塊總高度，自動垂直置中於 [bodyZoneTop, footerGuardY]
+    let nameSize = (showPhoto && !isPortrait) ? 104 : (isPortrait ? 118 : 132);
+    let metaSize = (showPhoto && !isPortrait) ? 31 : (isPortrait ? 36 : 38);
+    let cardH = (showPhoto && !isPortrait) ? 132 : (isPortrait ? 156 : 160);
+    let cardGapY = 20;
+    let nameGap = isPortrait ? 70 : 72;
+    let metaGap = isPortrait ? 48 : 50;
+    let splitsGap = autoFlowSplits ? 22 : 0;
+    let cardLabelFs = cols === 4 ? 23 : 24;
+    let cardValFs = (showPhoto && !isPortrait) ? 46 : (cols === 4 ? 56 : 58);
+
+    const calcBlockH = () => {
+      const nameAscent = cfg.showRunnerName ? Math.round(nameSize * 0.78) : 0;
+      const metaH = metaParts.length ? (cfg.showRunnerName ? nameGap : Math.round(metaSize * 0.9)) : 0;
+      const cardsTopGap = cardsRows ? (metaParts.length ? metaGap : (cfg.showRunnerName ? 54 : 0)) : 0;
+      const cardsH = cardsRows ? (cardsRows * cardH + (cardsRows - 1) * cardGapY) : 0;
+      const rH = hasRemark ? 38 : 0;
+      const qH = hasQuote ? 42 : 0;
+      return nameAscent + metaH + cardsTopGap + cardsH + splitsGap + estChipH + rH + qH;
+    };
+
+    let totalBodyH = calcBlockH();
+    if (totalBodyH > bodyZoneH - 16) {
+      const ratio = Math.max(0.72, (bodyZoneH - 20) / totalBodyH);
+      nameSize = Math.max(76, Math.round(nameSize * Math.min(0.92, ratio + 0.08)));
+      metaSize = Math.max(24, Math.round(metaSize * Math.min(0.94, ratio + 0.08)));
+      cardH = Math.max(108, Math.round(cardH * ratio));
+      cardGapY = Math.max(12, Math.round(cardGapY * ratio));
+      nameGap = Math.max(46, Math.round(nameGap * ratio));
+      metaGap = Math.max(30, Math.round(metaGap * ratio));
+      splitsGap = autoFlowSplits ? Math.max(12, Math.round(splitsGap * ratio)) : 0;
+      cardLabelFs = Math.max(18, Math.round(cardLabelFs * Math.min(0.95, ratio + 0.06)));
+      cardValFs = Math.max(38, Math.round(cardValFs * Math.min(0.92, ratio + 0.06)));
+      totalBodyH = calcBlockH();
+    }
+
+    const startTop = bodyZoneTop + Math.max(10, Math.round((bodyZoneH - totalBodyH) / 2));
+    let curY = startTop;
+
+    if (cfg.showRunnerName) {
+      curY += Math.round(nameSize * 0.78);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = pal.text;
+      ctx.font = `900 ${nameSize}px ${FF}`;
+      ctx.fillText(p.name || '-', contentCx, curY, contentW - 20);
+    }
+
+    if (metaParts.length) {
+      curY += cfg.showRunnerName ? nameGap : Math.round(metaSize * 0.9);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = pal.accent2;
+      ctx.font = `800 ${metaSize}px ${NF}`;
+      ctx.fillText(metaParts.join('  ·  '), contentCx, curY, contentW - 10);
+    }
+
+    if (cardsRows) {
+      curY += metaParts.length ? metaGap : (cfg.showRunnerName ? 54 : 0);
+      cards.forEach((c, idx) => {
+        const col = idx % cols;
+        const r = Math.floor(idx / cols);
+        const x = contentLeft + col * (cardW + gap);
+        const y = curY + r * (cardH + cardGapY);
+        const cardCx = x + cardW / 2;
+        ctx.fillStyle = pal.id === 'royal' ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.10)';
+        roundRectPath(ctx, x, y, cardW, cardH, 18);
+        ctx.fill();
+        ctx.save();
+        ctx.strokeStyle = pal.id === 'royal' ? 'rgba(15,23,42,0.16)' : pal.accent;
+        ctx.globalAlpha = pal.id === 'royal' ? 0.5 : 0.28;
+        ctx.lineWidth = 2;
+        roundRectPath(ctx, x, y, cardW, cardH, 18);
+        ctx.stroke();
+        ctx.restore();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = pal.sub;
+        ctx.font = `700 ${cardLabelFs}px ${FF}`;
+        ctx.fillText(c.label, cardCx, y + Math.round(cardH * 0.29), cardW - 20);
+        ctx.fillStyle = pal.accent;
+        ctx.font = `900 ${cardValFs}px ${NF}`;
+        ctx.fillText(c.val, cardCx, y + Math.round(cardH * 0.76), cardW - 20);
+      });
+      curY += cardsRows * cardH + (cardsRows - 1) * cardGapY;
+    }
+
+    // 8. 彈性「晶片分段時間」元件（無有效晶片分段或歷年匯入成績時自動完全隱藏）
+    if (visibleSplits.length > 0) {
       const chipHb = drawChipSplitsBlock({
         xPx: hasCustomChipPos ? Math.round(W * chipCfg.x) : contentCx,
-        yPx: hasCustomChipPos ? Math.round(H * chipCfg.y) : curY,
+        yPx: hasCustomChipPos ? Math.round(H * chipCfg.y) : (curY + splitsGap),
         maxW: hasCustomChipPos ? Math.round(W * chipCfg.widthPct) : Math.min(contentW, Math.round(W * chipCfg.widthPct)),
-        fontSize: chipCfg.fontSize,
+        fontSize: chipFs,
         color: chipCfg.color,
         align: chipCfg.align,
         format: chipCfg.format,
@@ -5251,28 +5335,26 @@
         anchorTop: !hasCustomChipPos
       });
       if (!hasCustomChipPos && chipHb) {
-        curY += chipHb.h + 4;
+        curY += splitsGap + chipHb.h;
       }
     }
 
-    // 8. 備註欄位與選手 40 字完賽感言
-    const certRemark = String(row?.remark || p.remark || '').trim();
-    if (cfg.showRemark && certRemark && curY + 34 < footerGuardY) {
+    // 9. 備註欄位與選手 40 字完賽感言
+    if (hasRemark && curY + 34 < footerGuardY) {
       ctx.textAlign = 'center';
       ctx.fillStyle = pal.sub;
-      ctx.font = `700 22px ${FF}`;
-      ctx.fillText(`備註：${certRemark}`, contentCx, curY + 24, contentW - 30);
-      curY += 36;
+      ctx.font = `700 23px ${FF}`;
+      ctx.fillText(`備註：${certRemark}`, contentCx, curY + 26, contentW - 30);
+      curY += 38;
     }
-    const quote = String(userOpts.quote || '').trim().slice(0, 40);
-    if (isCustomRunner && cfg.allowPublicPhotoQuote && quote && curY + 42 < footerGuardY) {
+    if (hasQuote && curY + 38 < footerGuardY) {
       ctx.textAlign = 'center';
       ctx.fillStyle = pal.text;
-      ctx.font = `italic 700 26px ${FF}`;
-      ctx.fillText(`「${quote}」`, contentCx, curY + 34, contentW - 30);
+      ctx.font = `italic 700 28px ${FF}`;
+      ctx.fillText(`「${quote}」`, contentCx, curY + 32, contentW - 30);
     }
 
-    // 9. 下方官方 TUR LOGO ＋ 鋼印 ＋ 最下列（比賽日期 / 主辦單位 / 賽事總監姓名）平均置中
+    // 10. 下方官方 TUR LOGO ＋ 鋼印 ＋ 最下列（比賽日期 / 主辦單位 / 賽事總監姓名）平均置中
     drawBottomLogoAndFooter(false);
   }
 
@@ -5556,7 +5638,7 @@
     _certFontsLoaded = true;
     const l = global.document.createElement('link');
     l.rel = 'stylesheet';
-    l.href = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;800&family=Noto+Serif+TC:wght@600;900&family=Oswald:wght@600;700&family=Zen+Maru+Gothic:wght@500;700;900&display=swap';
+    l.href = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;800&family=Noto+Sans+TC:wght@700;900&family=Noto+Serif+TC:wght@600;900&family=Oswald:wght@600;700&family=Zen+Maru+Gothic:wght@500;700;900&display=swap';
     global.document.head.appendChild(l);
   }
 
