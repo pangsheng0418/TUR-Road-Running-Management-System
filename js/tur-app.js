@@ -7925,7 +7925,17 @@
           (String(m.passwordHash) === pw || String(m.passwordHash) === pwHash)
         );
         if (!found) return toast('身分證字號或會員密碼錯誤', 'error');
-        State.currentMember = found;
+        // 若為舊版 64 碼 SHA-256 雜湊密碼，登入驗證通過後於背景無感升級為可檢視密碼（供最高管理員專區 3 檢視）
+        if (/^[0-9a-f]{64}$/i.test(String(found.passwordHash || '').trim()) && pw && pw.length < 64) {
+          const upgraded = { ...found, passwordHash: pw, updatedAt: C.formatDateTime() };
+          const mIdx = State.members.findIndex((m) => m.memberId === found.memberId);
+          if (mIdx >= 0) State.members[mIdx] = upgraded;
+          C.TurDB.put('members', upgraded).catch(() => {});
+          enqueueSync('saveMember', { member: upgraded, isNew: false, sendWelcomeEmail: false, sendPasswordResetEmail: false }).catch(() => {});
+          State.currentMember = upgraded;
+        } else {
+          State.currentMember = found;
+        }
         try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: found.memberId })); } catch (_) {}
         $('#memberModal').classList.add('hidden');
         renderNavAndHeader();
@@ -7969,7 +7979,7 @@
           return toast('此身分證字號已註冊過會員，請直接切換至「會員登入」', 'warn');
         }
         const nowStr = C.formatDateTime();
-        const pwHash = rawPw ? await C.sha256Hex(rawPw) : State.currentMember.passwordHash;
+        const pwHash = rawPw ? rawPw : State.currentMember.passwordHash;
         const memberRec = isEdit
           ? {
             ...State.currentMember,

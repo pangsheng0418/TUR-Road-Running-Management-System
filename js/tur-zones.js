@@ -7642,8 +7642,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               <input id="z3MemEmergPhone" type="tel" maxlength="10" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
             </div>
             <div>
-              <label class="font-bold text-[11px] text-amber-900">🔑 重設會員密碼（選填，留空不變）</label>
-              <input id="z3MemNewPass" type="text" autocomplete="off" placeholder="輸入新密碼（至少 4 碼）" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono" />
+              <label class="font-bold text-[11px] text-amber-900">🔑 會員密碼（目前：<span id="z3MemCurPassBadge" class="mono font-black text-amber-950">-</span>）</label>
+              <input id="z3MemNewPass" type="text" autocomplete="off" placeholder="留空不變；輸入新密碼（至少 4 碼）可重設" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono" />
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200">
@@ -7682,6 +7682,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               <tr>
                 <th class="p-2">姓名 / 性別</th>
                 <th class="p-2">身分證字號</th>
+                <th class="p-2 whitespace-nowrap">會員密碼</th>
                 <th class="p-2">出生年月日</th>
                 <th class="p-2">手機 / Email</th>
                 <th class="p-2">飲食 / 緊急聯絡</th>
@@ -7709,6 +7710,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     if ($('#btnZ3MemCancelEdit')) $('#btnZ3MemCancelEdit').onclick = closeEditCard;
     if ($('#btnZ3MemCancelEdit2')) $('#btnZ3MemCancelEdit2').onclick = closeEditCard;
 
+    const isSha256Hex64 = (s) => /^[0-9a-f]{64}$/i.test(String(s || '').trim());
+
     const openEditMember = (m) => {
       if (!m) return;
       $('#z3MemEditId').value = m.memberId;
@@ -7725,6 +7728,12 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       $('#z3MemEmergName').value = m.emergencyName || '';
       $('#z3MemEmergPhone').value = m.emergencyPhone || '';
       $('#z3MemNewPass').value = '';
+      if ($('#z3MemCurPassBadge')) {
+        const rawPw = String(m.passwordHash || '').trim();
+        $('#z3MemCurPassBadge').textContent = !rawPw
+          ? '未設定'
+          : (isSha256Hex64(rawPw) ? '舊版加密（重設後可顯示）' : rawPw);
+      }
       if ($('#z3MemNotifyPass')) $('#z3MemNotifyPass').checked = true;
       $('#z3MemberEditForm').classList.remove('hidden');
       $('#z3MemberEditForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -7759,6 +7768,14 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               <div class="text-[10px] text-slate-500 mono">${m.gender === 'F' ? '女 (F)' : '男 (M)'} · ${C.escapeHtml(m.nationality || 'TWN')}</div>
             </td>
             <td class="p-2 mono font-bold text-slate-800">${C.escapeHtml(m.idCard || '-')}</td>
+            <td class="p-2 whitespace-nowrap">${(() => {
+              const rawPw = String(m.passwordHash || '').trim();
+              if (!rawPw) return '<span class="text-slate-400">-</span>';
+              if (isSha256Hex64(rawPw)) {
+                return '<span title="舊版 SHA-256 不可逆雜湊；會員下次登入將自動轉明文，或點右側「查看／修改」重設密碼" class="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-600 text-[10px] font-bold">🔒 舊版加密</span>';
+              }
+              return `<span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold select-all">${C.escapeHtml(rawPw)}</span>`;
+            })()}</td>
             <td class="p-2 mono">${C.escapeHtml(String(m.birthday || '-').slice(0, 10))}</td>
             <td class="p-2">
               <div class="mono font-bold">${C.escapeHtml(m.phone || '-')}</div>
@@ -7781,7 +7798,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           </tr>`;
       }).join('') || `
         <tr>
-          <td colspan="7" class="p-6 text-center text-slate-400">
+          <td colspan="8" class="p-6 text-center text-slate-400">
             ${memberList.length ? '查無符合篩選條件的跑者會員' : '目前尚無註冊跑者會員'}
           </td>
         </tr>`;
@@ -7899,7 +7916,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         }
       }
 
-      const pwHash = newPass ? await C.sha256Hex(newPass) : target.passwordHash;
+      const pwHash = newPass ? newPass : target.passwordHash;
       const updated = {
         ...target,
         name, idCard, nationality, gender, birthday, diet, phone, email,
