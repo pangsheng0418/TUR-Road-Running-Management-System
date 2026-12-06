@@ -7,8 +7,8 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v7.6';
-  const APP_UPDATED_AT = '2026-12-06 21:45';
+  const APP_VERSION = 'v7.7';
+  const APP_UPDATED_AT = '2026-12-06 22:00';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -1909,11 +1909,106 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 4. IndexedDB Wrapper (9 Core Stores + syncQueue)
+   * 3B. 軌跡里程插值引擎（Haversine 累計里程 + getPointByKm）與共用語義工具
+   * -------------------------------------------------------------------------- */
+  function haversineDistanceKm(lat1, lng1, lat2, lng2) {
+    const R = 6371.0088;
+    const toRad = (deg) => (Number(deg) * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+  }
+
+  function computeTrackDistances(rawPoints) {
+    if (!Array.isArray(rawPoints) || !rawPoints.length) {
+      return { points: [], totalKm: 0 };
+    }
+    let cum = 0;
+    const points = [];
+    for (let i = 0; i < rawPoints.length; i++) {
+      const lat = Number(rawPoints[i]?.lat);
+      const lng = Number(rawPoints[i]?.lng);
+      if (!isFinite(lat) || !isFinite(lng)) continue;
+      if (points.length > 0) {
+        const prev = points[points.length - 1];
+        cum += haversineDistanceKm(prev.lat, prev.lng, lat, lng);
+      }
+      points.push({ lat, lng, cumKm: Number(cum.toFixed(4)) });
+    }
+    return { points, totalKm: Number(cum.toFixed(3)) };
+  }
+
+  function getPointByKm(trackPoints, targetKm) {
+    if (!Array.isArray(trackPoints) || !trackPoints.length) return null;
+    const needsCum = trackPoints.some((p) => typeof p?.cumKm !== 'number' || !isFinite(p.cumKm));
+    const pts = needsCum ? computeTrackDistances(trackPoints).points : trackPoints;
+    if (!pts.length) return null;
+    const kmNum = Number(targetKm);
+    if (pts.length === 1 || !isFinite(kmNum) || kmNum <= 0) {
+      return { lat: Number(pts[0].lat.toFixed(6)), lng: Number(pts[0].lng.toFixed(6)), km: 0 };
+    }
+    const last = pts[pts.length - 1];
+    if (kmNum >= last.cumKm) {
+      return { lat: Number(last.lat.toFixed(6)), lng: Number(last.lng.toFixed(6)), km: Number(last.cumKm.toFixed(3)) };
+    }
+    let lo = 0;
+    let hi = pts.length - 1;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid].cumKm <= kmNum) lo = mid;
+      else hi = mid;
+    }
+    const a = pts[lo];
+    const b = pts[hi];
+    const span = Math.max(1e-6, b.cumKm - a.cumKm);
+    const t = Math.max(0, Math.min(1, (kmNum - a.cumKm) / span));
+    return {
+      lat: Number((a.lat + (b.lat - a.lat) * t).toFixed(6)),
+      lng: Number((a.lng + (b.lng - a.lng) * t).toFixed(6)),
+      km: Number(kmNum.toFixed(3))
+    };
+  }
+
+  function pickHighestCategory(ev, categories = []) {
+    const list = (categories || []).filter((c) => c && (!ev || c.eventId === ev.eventId));
+    if (!list.length) return null;
+    const isLap = String(ev?.raceType || '').toLowerCase() === 'lap_timed';
+    const sorted = [...list].sort((a, b) => {
+      if (isLap) {
+        const hd = Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0);
+        if (hd !== 0) return hd;
+        return Number(b.distanceKm || 0) - Number(a.distanceKm || 0);
+      }
+      const dd = Number(b.distanceKm || 0) - Number(a.distanceKm || 0);
+      if (dd !== 0) return dd;
+      return Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0);
+    });
+    return sorted[0];
+  }
+
+  function sanitizeCommentText(raw, maxLen = 500) {
+    let s = String(raw || '')
+      .replace(/<[^>]*>/g, '')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+      .trim();
+    if (maxLen && s.length > maxLen) s = s.slice(0, maxLen);
+    return s;
+  }
+
+  function getEventPhotoAlbum(ev) {
+    const url = sanitizeSafeUrl(ev?.photoAlbumUrl || '');
+    const label = String(ev?.photoAlbumLabel || '').trim();
+    return { url, label };
+  }
+
+  /* --------------------------------------------------------------------------
+   * 4. IndexedDB Wrapper (Core Stores + eventComments + syncQueue)
    * -------------------------------------------------------------------------- */
   const TurDB = (() => {
     const DB_NAME = 'TUR_GOVERNANCE_V3_DB';
-    const DB_VERSION = 3;
+    const DB_VERSION = 4;
     const KEY_PATHS = {
       events: 'eventId',
       categories: 'catId',
@@ -1925,6 +2020,7 @@
       users: 'username',
       globalConfig: 'configKey',
       announcements: 'newsId',
+      eventComments: 'commentId',
       syncQueue: 'qid'
     };
     const STORES = Object.keys(KEY_PATHS);
@@ -6075,6 +6171,12 @@
     evaluateDowngradeType,
     getDowngradeTargetCategories,
     isLapRaceLockedForRunner,
+    haversineDistanceKm,
+    computeTrackDistances,
+    getPointByKm,
+    pickHighestCategory,
+    sanitizeCommentText,
+    getEventPhotoAlbum,
     getEffectiveParticipantRaceStart,
     isUserEnabled,
     normalizeUserRecord,

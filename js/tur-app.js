@@ -66,7 +66,10 @@
 
   const State = {
     events: [], categories: [], stations: [], participants: [], timingLogs: [],
-    historyResults: [], members: [], users: [], globalConfig: [], announcements: [], syncQueue: [],
+    historyResults: [], members: [], users: [], globalConfig: [], announcements: [], eventComments: [], syncQueue: [],
+    publicHomeTab: 'open', // 'open' | 'finished'
+    openCommentEventIds: new Set(),
+    lastCommentAtByMember: {},
     portalNewsSort: 'desc', // 'desc' (最新優先) | 'asc' (由舊到新)
     portalNewsExpandedId: '',
     portalNewsPage: 1,
@@ -637,7 +640,7 @@
   }
 
   async function applyCloudBootstrap(d, { silent = false, historySkipped = false, historyVersion = '' } = {}) {
-    const keys = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements'];
+    const keys = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements', 'eventComments'];
     const dbWrites = [];
     for (const k of keys) {
       if (k === 'historyResults' && historySkipped) continue; // 歷屆版本未變更時完全跳過重寫 IndexedDB
@@ -2280,22 +2283,279 @@
     if (typeof fn === 'function') fn();
   }
 
+  async function refreshEventComments(evId = '', includeHidden = false) {
+    if (!isCloudSyncEnabled()) {
+      return (State.eventComments || []).filter((c) => (!evId || c.eventId === evId) && (includeHidden || String(c.status || 'VISIBLE').toUpperCase() === 'VISIBLE'));
+    }
+    try {
+      const params = { action: 'getEventComments' };
+      if (evId) params.eventId = evId;
+      if (includeHidden) params.includeHidden = '1';
+      const res = await C.gasGet(State.gasUrl, params, { timeoutMs: 15000 });
+      if (res && res.ok && Array.isArray(res.comments)) {
+        if (evId) {
+          State.eventComments = [
+            ...(State.eventComments || []).filter((c) => c.eventId !== evId),
+            ...res.comments
+          ];
+        } else {
+          State.eventComments = res.comments;
+        }
+        await C.TurDB.clearAndFill('eventComments', State.eventComments);
+        return res.comments;
+      }
+    } catch (_) {}
+    return (State.eventComments || []).filter((c) => (!evId || c.eventId === evId) && (includeHidden || String(c.status || 'VISIBLE').toUpperCase() === 'VISIBLE'));
+  }
+
+  function openEventScoresAndCert(evId) {
+    if (!evId) return;
+    if (global.TurScores?.openLiveForEvent) {
+      global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: false });
+    } else {
+      State.scoreSubTab = 'live';
+      switchView('scores');
+    }
+  }
+
+  function getVisibleCommentsForEvent(evId) {
+    return (State.eventComments || [])
+      .filter((c) => c && c.eventId === evId && String(c.status || 'VISIBLE').toUpperCase() === 'VISIBLE')
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  }
+
+  function renderEventCommentBoard(evId) {
+    const host = document.getElementById(`eventCommentPanel_${evId}`);
+    if (!host) return;
+    const isOpen = State.openCommentEventIds.has(evId);
+    host.classList.toggle('hidden', !isOpen);
+    if (!isOpen) return;
+
+    const list = getVisibleCommentsForEvent(evId);
+    const cntBadge = document.querySelector(`[data-cmt-count="${evId}"]`);
+    if (cntBadge) cntBadge.textContent = String(list.length);
+
+    const isCloud = isCloudSyncEnabled();
+    const mem = State.currentMember;
+    const badgeHtml = (b) => {
+      if (b === '本場完賽') return '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black">🏆 本場完賽</span>';
+      if (b === '本場參賽') return '<span class="px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900 border border-sky-300 text-[10px] font-black">🏅 本場參賽</span>';
+      return '<span class="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold">👤 會員</span>';
+    };
+
+    const composerHtml = !isCloud
+      ? '<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-bold">📴 目前為單機離線模式，請切換至🌐雲端連線模式即可發表留言。</div>'
+      : (mem
+        ? `
+          <div class="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="font-black text-slate-800">✍️ 會員留言：<b>${C.escapeHtml(mem.name)}</b></span>
+              <span data-cmt-char="${C.escapeHtml(evId)}" class="mono text-slate-400">0 / 500</span>
+            </div>
+            <textarea data-cmt-input="${C.escapeHtml(evId)}" rows="2" maxlength="500" placeholder="輸入給承辦單位或跑友的提問、賽道心得（上限 500 字）…" class="w-full px-2.5 py-1.5 border rounded-lg text-xs bg-slate-50 focus:bg-white focus:border-sky-500 focus:outline-none"></textarea>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] text-slate-400">純文字安全防護・連續留言冷卻 30 秒</span>
+              <button type="button" data-cmt-submit="${C.escapeHtml(evId)}" class="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-xs shadow-sm">📨 送出留言</button>
+            </div>
+          </div>`
+        : `
+          <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] font-bold text-indigo-950">🔐 登入跑者會員即可於本活動留言提問或分享完賽心得</span>
+            <button type="button" data-cmt-login="${C.escapeHtml(evId)}" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-sm">🔐 請先登入會員即可留言</button>
+          </div>`);
+
+    const itemsHtml = list.length
+      ? list.map((cm) => {
+          const isMine = Boolean(mem && mem.memberId && String(cm.memberId || '') === String(mem.memberId));
+          const hasReply = Boolean(String(cm.replyContent || '').trim());
+          const canEditDel = isMine && !hasReply && isCloud;
+          return `
+            <div class="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-black text-slate-900">${C.escapeHtml(cm.authorName || '跑者')}</span>
+                  ${badgeHtml(cm.authorBadge || '會員')}
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <span class="mono text-[10px] text-slate-400">${C.escapeHtml(String(cm.createdAt || '').slice(0, 16))}</span>
+                  ${canEditDel ? `
+                    <button type="button" data-cmt-edit="${C.escapeHtml(cm.commentId)}" data-cmt-ev="${C.escapeHtml(evId)}" class="px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold text-[10px] border border-sky-200">✏️ 編輯</button>
+                    <button type="button" data-cmt-del="${C.escapeHtml(cm.commentId)}" data-cmt-ev="${C.escapeHtml(evId)}" class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[10px] border border-rose-200">🗑️ 刪除</button>
+                  ` : ''}
+                </div>
+              </div>
+              <div class="text-xs text-slate-800 whitespace-pre-wrap break-words leading-relaxed">${C.escapeHtml(cm.content || '')}</div>
+              ${hasReply ? `
+                <div class="p-2 rounded-lg bg-sky-50 border-l-4 border-sky-500 space-y-0.5">
+                  <div class="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                    <span class="font-black text-sky-900">🏟️ 承辦人回覆${cm.replyBy ? `（${C.escapeHtml(cm.replyBy)}）` : ''}</span>
+                    <span class="mono text-sky-700">${C.escapeHtml(String(cm.repliedAt || '').slice(0, 16))}</span>
+                  </div>
+                  <div class="text-xs text-slate-800 whitespace-pre-wrap break-words leading-relaxed">${C.escapeHtml(cm.replyContent || '')}</div>
+                </div>` : ''}
+            </div>`;
+        }).join('')
+      : '<div class="py-4 text-center text-slate-400 text-xs">目前尚無留言，歡迎成為第一位留言的跑友！</div>';
+
+    host.innerHTML = `
+      <div class="mt-2 pt-2.5 border-t border-slate-200 bg-slate-50/90 rounded-xl p-2.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="font-black text-xs text-slate-800">💬 活動專屬留言板（${list.length} 則）</span>
+          <button type="button" data-cmt-refresh="${C.escapeHtml(evId)}" class="px-2 py-0.5 rounded bg-white border border-slate-300 hover:bg-slate-100 text-[10px] font-bold text-slate-600">🔄 刷新</button>
+        </div>
+        ${composerHtml}
+        <div class="space-y-2 max-h-72 overflow-y-auto pr-0.5">${itemsHtml}</div>
+      </div>`;
+
+    const ta = host.querySelector(`[data-cmt-input="${evId}"]`);
+    const ch = host.querySelector(`[data-cmt-char="${evId}"]`);
+    if (ta && ch) {
+      ta.oninput = () => { ch.textContent = `${ta.value.length} / 500`; };
+    }
+    const loginBtn = host.querySelector(`[data-cmt-login="${evId}"]`);
+    if (loginBtn) {
+      loginBtn.onclick = () => {
+        State.pendingMemberAction = () => {
+          State.openCommentEventIds.add(evId);
+          renderPublicHome();
+        };
+        openMemberModal('login');
+      };
+    }
+    const refBtn = host.querySelector(`[data-cmt-refresh="${evId}"]`);
+    if (refBtn) {
+      refBtn.onclick = async () => {
+        refBtn.disabled = true;
+        await refreshEventComments(evId, false);
+        renderEventCommentBoard(evId);
+      };
+    }
+    const subBtn = host.querySelector(`[data-cmt-submit="${evId}"]`);
+    if (subBtn && ta) {
+      subBtn.onclick = async () => {
+        if (!isCloudSyncEnabled()) return toast('📴 離線模式不支援送出留言，請切換至🌐雲端連線', 'error');
+        if (!State.currentMember) return openMemberModal('login');
+        const clean = C.sanitizeCommentText(ta.value, 500);
+        if (!clean) return toast('請輸入留言內容', 'warn');
+        const lastTs = State.lastCommentAtByMember[State.currentMember.memberId] || 0;
+        const diffSec = Math.floor((Date.now() - lastTs) / 1000);
+        if (lastTs && diffSec < 30) {
+          return toast(`⏳ 連續留言防洗版保護：請於 ${30 - diffSec} 秒後再送出`, 'warn');
+        }
+        subBtn.disabled = true;
+        subBtn.textContent = '⏳ 送出中…';
+        try {
+          const res = await C.gasPost(State.gasUrl, {
+            action: 'addEventComment',
+            eventId: evId,
+            memberId: State.currentMember.memberId,
+            content: clean
+          }, { timeoutMs: 20000 });
+          if (!res || !res.ok) throw new Error(res?.error || '留言送出失敗');
+          State.lastCommentAtByMember[State.currentMember.memberId] = Date.now();
+          if (res.comment) {
+            State.eventComments = [res.comment, ...(State.eventComments || []).filter((x) => x.commentId !== res.comment.commentId)];
+            await C.TurDB.put('eventComments', res.comment);
+          }
+          renderEventCommentBoard(evId);
+          toast('✅ 留言已送出！', 'success');
+        } catch (err) {
+          toast(`留言失敗：${err.message}`, 'error');
+          subBtn.disabled = false;
+          subBtn.textContent = '📨 送出留言';
+        }
+      };
+    }
+    host.querySelectorAll('[data-cmt-edit]').forEach((eb) => {
+      eb.onclick = async () => {
+        const cid = eb.dataset.cmtEdit;
+        const cm = (State.eventComments || []).find((x) => x.commentId === cid);
+        if (!cm || !State.currentMember) return;
+        const nextTxt = prompt('✏️ 編輯您的留言（上限 500 字）：', cm.content || '');
+        if (nextTxt === null) return;
+        const clean = C.sanitizeCommentText(nextTxt, 500);
+        if (!clean) return toast('留言內容不可為空白', 'warn');
+        try {
+          const res = await C.gasPost(State.gasUrl, {
+            action: 'updateOrDeleteComment',
+            commentId: cid,
+            memberId: State.currentMember.memberId,
+            op: 'update',
+            content: clean
+          }, { timeoutMs: 18000 });
+          if (!res || !res.ok) throw new Error(res?.error || '更新失敗');
+          cm.content = clean;
+          await C.TurDB.put('eventComments', cm);
+          renderEventCommentBoard(evId);
+          toast('✅ 已更新留言內容', 'success');
+        } catch (err) {
+          toast(`更新失敗：${err.message}`, 'error');
+        }
+      };
+    });
+    host.querySelectorAll('[data-cmt-del]').forEach((db) => {
+      db.onclick = async () => {
+        const cid = db.dataset.cmtDel;
+        if (!State.currentMember) return;
+        if (!confirm('確定刪除此則留言嗎？刪除後無法復原。')) return;
+        try {
+          const res = await C.gasPost(State.gasUrl, {
+            action: 'updateOrDeleteComment',
+            commentId: cid,
+            memberId: State.currentMember.memberId,
+            op: 'delete'
+          }, { timeoutMs: 18000 });
+          if (!res || !res.ok) throw new Error(res?.error || '刪除失敗');
+          State.eventComments = (State.eventComments || []).filter((x) => x.commentId !== cid);
+          await C.TurDB.remove('eventComments', cid);
+          renderEventCommentBoard(evId);
+          toast('🗑️ 已刪除留言', 'info');
+        } catch (err) {
+          toast(`刪除失敗：${err.message}`, 'error');
+        }
+      };
+    });
+  }
+
   function renderPublicHome() {
-    // 保留所有尚未 LOCK 結案且非草稿的活動於大廳（含已完成最終配號交棒之 closed 活動，顯示「🔒 報名已截止」並隱藏報名鈕）
+    const tab = State.publicHomeTab === 'finished' ? 'finished' : 'open';
+    State.publicHomeTab = tab;
+    const isFinishedTab = tab === 'finished';
+
     const openEvents = State.events
       .filter((e) => e.status !== 'finished' && e.status !== 'draft')
       .sort((a, b) => String(a.regStart || '').localeCompare(String(b.regStart || '')));
+    const finishedEvents = State.events
+      .filter((e) => e.status === 'finished')
+      .sort((a, b) => String(b.raceStart || b.regStart || '').localeCompare(String(a.raceStart || a.regStart || '')));
+
+    if ($('#publicHomeTitle')) {
+      $('#publicHomeTitle').textContent = isFinishedTab ? '📦 已結案活動回顧' : '🏁 開放報名賽事';
+    }
+    if ($('#btnPubTabOpen')) {
+      $('#btnPubTabOpen').textContent = `🏁 開放報名 (${openEvents.length})`;
+      $('#btnPubTabOpen').className = `px-3 py-1 rounded-lg transition ${!isFinishedTab ? 'bg-amber-400 text-slate-950 font-black shadow' : 'text-sky-100 hover:bg-white/10 font-bold'}`;
+      $('#btnPubTabOpen').onclick = () => { State.publicHomeTab = 'open'; renderPublicHome(); };
+    }
+    if ($('#btnPubTabFinished')) {
+      $('#btnPubTabFinished').textContent = `📦 已結案活動回顧 (${finishedEvents.length})`;
+      $('#btnPubTabFinished').className = `px-3 py-1 rounded-lg transition ${isFinishedTab ? 'bg-amber-400 text-slate-950 font-black shadow' : 'text-sky-100 hover:bg-white/10 font-bold'}`;
+      $('#btnPubTabFinished').onclick = () => { State.publicHomeTab = 'finished'; renderPublicHome(); };
+    }
+
     const container = $('#publicEventGroups');
-    if (!openEvents.length) {
-      container.innerHTML = '<div class="bg-white p-10 rounded-2xl border text-center text-slate-400">目前暫無開放報名的賽事。</div>';
+    const targetEvents = isFinishedTab ? finishedEvents : openEvents;
+    if (!targetEvents.length) {
+      container.innerHTML = `<div class="bg-white p-10 rounded-2xl border text-center text-slate-400">${isFinishedTab ? '目前尚無已結案的活動可供回顧。' : '目前暫無開放報名的賽事。'}</div>`;
       return;
     }
 
     const grouped = new Map();
-    openEvents.forEach((ev) => {
-      const dtStr = String(ev.regStart || '2026-11-01').slice(0, 7);
+    targetEvents.forEach((ev) => {
+      const refDate = isFinishedTab ? String(ev.raceStart || ev.regStart || '2026-01-01') : String(ev.regStart || '2026-11-01');
+      const dtStr = refDate.slice(0, 7);
       const [y, m] = dtStr.split('-');
-      const label = `${y || '2026'}年 ${m || '11'}月`;
+      const label = `${y || '2026'}年 ${m || '01'}月`;
       if (!grouped.has(label)) grouped.set(label, []);
       grouped.get(label).push(ev);
     });
@@ -2303,11 +2563,12 @@
     container.innerHTML = [...grouped.entries()].map(([monthLabel, evs]) => `
       <div class="space-y-3">
         <h2 class="font-black text-base text-slate-800 flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>${monthLabel}
+          <span class="w-2.5 h-2.5 rounded-full ${isFinishedTab ? 'bg-indigo-500' : 'bg-amber-500'}"></span>${monthLabel}
         </h2>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           ${evs.map((ev) => {
             const regCnt = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+            const paidCnt = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() === 'PAID').length;
             const quotaTxt = Number(ev.maxQuota) > 0 ? `${regCnt} / ${ev.maxQuota} 人` : `${regCnt} 人（不限額）`;
             const cats = State.categories.filter((c) => c.eventId === ev.eventId);
             const evPayMode = C.getEventPaymentMode(ev);
@@ -2315,10 +2576,16 @@
               ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">💳 線上金流</span>'
               : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">🏦 銀行轉帳</span>';
             const winSt = C.getEventRegistrationWindowStatus(ev);
-            const winBadge = winSt.open
-              ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black">報名中</span>'
-              : `<span class="px-2 py-0.5 rounded-full bg-rose-500 text-white font-black">${C.escapeHtml(winSt.code === 'not_started' ? '尚未開放' : '🔒 報名已截止')}</span>`;
+            const winBadge = isFinishedTab
+              ? '<span class="px-2 py-0.5 rounded-full bg-slate-900/85 border border-amber-400/70 text-amber-300 font-black">📦 已圓滿結案</span>'
+              : (winSt.open
+                ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black">報名中</span>'
+                : `<span class="px-2 py-0.5 rounded-full bg-rose-500 text-white font-black">${C.escapeHtml(winSt.code === 'not_started' ? '尚未開放' : '🔒 報名已截止')}</span>`);
             const regPeriodTxt = (winSt.regStart || winSt.regEnd) ? `${winSt.regStart || '-'} ~ ${winSt.regEnd || '-'}` : '依公告';
+            const album = C.getEventPhotoAlbum(ev);
+            const cmtCnt = getVisibleCommentsForEvent(ev.eventId).length;
+            const cmtOpen = State.openCommentEventIds.has(ev.eventId);
+
             return `
               <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col hover:shadow-md transition">
                 <div class="h-40 sm:h-44 p-4 flex flex-col justify-between text-white" style="${C.getBannerStyle(ev.bannerUrl)}">
@@ -2336,15 +2603,25 @@
                 </div>
                 <div class="p-4 flex-1 flex flex-col justify-between space-y-3 text-xs">
                   <div class="space-y-1.5">
-                    <div class="flex justify-between items-center text-slate-600"><span>繳費方式</span>${payBadge}</div>
-                    <div class="flex justify-between text-slate-600"><span>📅 報名期間</span><b class="mono text-slate-800">${C.escapeHtml(regPeriodTxt)}</b></div>
-                    <div class="flex justify-between text-slate-600"><span>🏁 比賽日期</span><b class="mono text-indigo-800">${ev.raceStart ? ev.raceStart.slice(0, 16) : '待公告'}</b></div>
-                    <div class="flex justify-between text-slate-600"><span>名額</span><b class="mono text-slate-900">${quotaTxt}</b></div>
+                    ${isFinishedTab ? `
+                      <div class="flex justify-between text-slate-600"><span>🏁 比賽日期</span><b class="mono text-indigo-800">${ev.raceStart ? ev.raceStart.slice(0, 16) : '已結案'}</b></div>
+                      <div class="flex justify-between text-slate-600"><span>🏢 主辦單位</span><b class="text-slate-800">${C.escapeHtml(ev.organizerZh || 'TUR 台灣超級跑者')}</b></div>
+                      <div class="flex justify-between text-slate-600"><span>👥 參賽人數</span><b class="mono text-slate-900">${paidCnt} 人</b></div>
+                      ${album.url && album.label ? `<div class="p-1.5 rounded-lg bg-pink-50 border border-pink-200 text-pink-900 font-bold text-[11px]">📸 ${C.escapeHtml(album.label)}</div>` : ''}
+                    ` : `
+                      <div class="flex justify-between items-center text-slate-600"><span>繳費方式</span>${payBadge}</div>
+                      <div class="flex justify-between text-slate-600"><span>📅 報名期間</span><b class="mono text-slate-800">${C.escapeHtml(regPeriodTxt)}</b></div>
+                      <div class="flex justify-between text-slate-600"><span>🏁 比賽日期</span><b class="mono text-indigo-800">${ev.raceStart ? ev.raceStart.slice(0, 16) : '待公告'}</b></div>
+                      <div class="flex justify-between text-slate-600"><span>名額</span><b class="mono text-slate-900">${quotaTxt}</b></div>
+                    `}
                     <div class="flex flex-wrap gap-1 pt-1">
-                      ${C.isEarlyBirdActive(ev) ? `<span class="w-full px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-black text-[11px]">🐤 早鳥優惠至 ${C.getEventEarlyBirdConfig(ev).endTime.slice(0, 10)}</span>` : ''}
+                      ${!isFinishedTab && C.isEarlyBirdActive(ev) ? `<span class="w-full px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-black text-[11px]">🐤 早鳥優惠至 ${C.getEventEarlyBirdConfig(ev).endTime.slice(0, 10)}</span>` : ''}
                       ${cats.map((c) => {
                         const pr = C.getEffectiveCategoryPrice(ev, c);
                         const specTxt = ev.raceType === 'lap_timed' ? `${c.timeLimitHours || 12}H` : `${C.formatDistanceKm(c.distanceKm)}km`;
+                        if (isFinishedTab) {
+                          return `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt})</span>`;
+                        }
                         return pr.isEarlyBird
                           ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">${C.escapeHtml(c.name)}(${specTxt}) <b>$${pr.fee}</b> <span class="line-through text-slate-400 font-normal">$${pr.regularFee}</span></span>`
                           : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}) $${pr.fee}</span>`;
@@ -2352,13 +2629,26 @@
                     </div>
                   </div>
                   <div class="space-y-2">
-                    <button type="button" data-open-brochure="${ev.eventId}" class="w-full py-2 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-bold text-xs flex items-center justify-center gap-1.5 transition">📖 查看簡章內容</button>
-                    ${winSt.open ? `
-                    <div class="grid grid-cols-2 gap-2">
-                      <button data-open-reg="${ev.eventId}" data-reg-mode="solo" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">🏃 個人報名</button>
-                      <button data-open-reg="${ev.eventId}" data-reg-mode="group" class="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">👥 團體報名</button>
-                    </div>` : `
-                    <div class="p-2.5 rounded-xl bg-slate-100 text-slate-500 font-bold text-center">🔒 ${C.escapeHtml(winSt.label)}</div>`}
+                    ${isFinishedTab ? `
+                      ${album.url ? `<a href="${C.escapeHtml(album.url)}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 hover:from-pink-500 hover:to-rose-400 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow transition">📸 活動剪影相簿 ↗</a>` : ''}
+                      <button type="button" data-open-ev-scores="${ev.eventId}" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition">🏆 查看本場成績 / 證書</button>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        <button type="button" data-open-brochure="${ev.eventId}" class="py-2 px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-bold text-xs flex items-center justify-center gap-1 transition">📖 回顧簡章</button>
+                        <button type="button" data-toggle-cmt="${ev.eventId}" class="py-2 px-2.5 rounded-xl ${cmtOpen ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-900'} border font-bold text-xs flex items-center justify-center gap-1 transition">💬 活動留言 (<span data-cmt-count="${ev.eventId}">${cmtCnt}</span>)</button>
+                      </div>
+                    ` : `
+                      <div class="grid grid-cols-2 gap-1.5">
+                        <button type="button" data-open-brochure="${ev.eventId}" class="py-2 px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-bold text-xs flex items-center justify-center gap-1 transition">📖 查看簡章</button>
+                        <button type="button" data-toggle-cmt="${ev.eventId}" class="py-2 px-2.5 rounded-xl ${cmtOpen ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-900'} border font-bold text-xs flex items-center justify-center gap-1 transition">💬 活動留言 (<span data-cmt-count="${ev.eventId}">${cmtCnt}</span>)</button>
+                      </div>
+                      ${winSt.open ? `
+                      <div class="grid grid-cols-2 gap-2">
+                        <button data-open-reg="${ev.eventId}" data-reg-mode="solo" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">🏃 個人報名</button>
+                        <button data-open-reg="${ev.eventId}" data-reg-mode="group" class="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">👥 團體報名</button>
+                      </div>` : `
+                      <div class="p-2.5 rounded-xl bg-slate-100 text-slate-500 font-bold text-center">🔒 ${C.escapeHtml(winSt.label)}</div>`}
+                    `}
+                    <div id="eventCommentPanel_${ev.eventId}" class="${cmtOpen ? '' : 'hidden'}"></div>
                   </div>
                 </div>
               </div>`;
@@ -2432,6 +2722,36 @@
 
     $$('[data-open-brochure]').forEach((b) => {
       b.onclick = () => openBrochureModal(b.dataset.openBrochure);
+    });
+
+    $$('[data-open-ev-scores]').forEach((b) => {
+      b.onclick = () => openEventScoresAndCert(b.dataset.openEvScores);
+    });
+
+    $$('[data-toggle-cmt]').forEach((b) => {
+      b.onclick = async () => {
+        const evId = b.dataset.toggleCmt;
+        if (State.openCommentEventIds.has(evId)) {
+          State.openCommentEventIds.delete(evId);
+          b.className = 'py-2 px-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-900 border font-bold text-xs flex items-center justify-center gap-1 transition';
+          renderEventCommentBoard(evId);
+        } else {
+          State.openCommentEventIds.add(evId);
+          b.className = 'py-2 px-2.5 rounded-xl bg-indigo-600 text-white border-indigo-600 border font-bold text-xs flex items-center justify-center gap-1 transition';
+          renderEventCommentBoard(evId);
+          if (isCloudSyncEnabled()) {
+            await refreshEventComments(evId, false);
+            renderEventCommentBoard(evId);
+          }
+        }
+      };
+    });
+
+    // 恢復先前已展開之留言板面板
+    State.openCommentEventIds.forEach((evId) => {
+      if (document.getElementById(`eventCommentPanel_${evId}`)) {
+        renderEventCommentBoard(evId);
+      }
     });
 
     $$('[data-open-reg]').forEach((b) => {
@@ -9292,7 +9612,8 @@
     syncPullOnlyFromCloud, syncForcePushAllToCloud, setSyncMode, buildConfigJsContent,
     updateNetworkBadge, autoAssignBibsForEvent, reassignAllBibsForEvent, confirmFinalBibsForEvent, unlockBibConfirmation,
     rebuildIndices, renderAll, switchView, openLoginModal, saveNavState, isActiveDuplicateIdCard,
-    handleOperatorSense, runChipWrite, getPublicSiteUrl, getMapSettings, detectPwaEnv
+    handleOperatorSense, runChipWrite, getPublicSiteUrl, getMapSettings, detectPwaEnv,
+    isCloudSyncEnabled, refreshEventComments, openEventScoresAndCert
   };
 
   /* --------------------------------------------------------------------------
@@ -9300,7 +9621,7 @@
    * -------------------------------------------------------------------------- */
   async function init() {
     await C.TurDB.open();
-    const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements', 'syncQueue'];
+    const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements', 'eventComments', 'syncQueue'];
     const loaded = await Promise.all(stores.map((s) => C.TurDB.getAll(s)));
     stores.forEach((s, i) => { State[s] = loaded[i] || []; });
     State.events = (State.events || []).map((e) => C.normalizeEventData({ ...e }));

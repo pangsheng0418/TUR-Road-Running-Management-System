@@ -399,8 +399,14 @@
 
   <!-- ==================== 視圖 A：前台公開報名首頁 (/) ==================== -->
   <section id="view-public-home" class="app-view hidden space-y-4">
-    <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow">
-      <h1 class="text-lg sm:text-xl font-black tracking-wide">🏁 開放報名賽事</h1>
+    <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5 shadow">
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 id="publicHomeTitle" class="text-base sm:text-xl font-black tracking-wide">🏁 開放報名賽事</h1>
+        <div class="inline-flex rounded-xl bg-slate-950/70 p-1 border border-white/15 text-xs">
+          <button type="button" id="btnPubTabOpen" class="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 font-black transition">🏁 開放報名</button>
+          <button type="button" id="btnPubTabFinished" class="px-3 py-1 rounded-lg text-sky-100 hover:bg-white/10 font-bold transition">📦 已結案活動回顧</button>
+        </div>
+      </div>
       <div class="flex flex-wrap gap-2 text-xs sm:text-sm">
         <button id="btnGoLookupFromHome" class="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 font-bold">🔍 查詢與修改</button>
       </div>
@@ -2040,12 +2046,35 @@
   </div>
 </div>
 
-<script src="config.js?v=7.6-20261206"></script>
-<script src="js/tur-logo.js?v=7.6-20261206"></script>
-<script src="js/tur-core.js?v=7.6-20261206"></script>
-<script src="js/tur-map.js?v=7.6-20261206"></script>
-<script src="js/tur-scores.js?v=7.6-20261206"></script>
-<script src="js/tur-zones.js?v=7.6-20261206"></script>
-<script src="js/tur-app.js?v=7.6-20261206"></script>
+<!-- 後台活動留言管理 Modal（專區 1 與專區 2 共用，不受 LOCK 結案鎖定限制） -->
+<div id="adminCommentModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden text-xs max-h-[88vh] flex flex-col">
+    <div class="bg-slate-950 text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+      <div class="min-w-0">
+        <div id="adminCmtTitle" class="font-black text-sm text-amber-300 truncate">💬 活動留言管理</div>
+        <div id="adminCmtSub" class="text-[11px] text-slate-300 mt-0.5">回覆會員留言（自動寄發 Email 通知）或隱藏不當留言・不受結案鎖定限制</div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="btnAdminCmtRefresh" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px]">🔄 刷新</button>
+        <button type="button" id="btnCloseAdminCmt" class="text-slate-300 hover:text-white text-lg px-2 py-0.5 rounded-lg hover:bg-white/10">✕</button>
+      </div>
+    </div>
+    <div id="adminCmtOfflineBanner" class="hidden px-4 py-2 bg-amber-50 border-b border-amber-300 text-amber-950 font-bold text-xs">
+      📴 目前為單機離線模式：回覆與隱藏留言須切換至🌐雲端連線模式才能操作。
+    </div>
+    <div id="adminCmtList" class="p-4 overflow-y-auto space-y-3 flex-1 bg-slate-50"></div>
+    <div class="px-4 py-2.5 bg-white border-t flex justify-end shrink-0">
+      <button type="button" id="btnCloseAdminCmtFooter" class="px-4 py-1.5 rounded-xl bg-slate-900 text-white font-black">關閉</button>
+    </div>
+  </div>
+</div>
+
+<script src="config.js?v=7.7-20261206"></script>
+<script src="js/tur-logo.js?v=7.7-20261206"></script>
+<script src="js/tur-core.js?v=7.7-20261206"></script>
+<script src="js/tur-map.js?v=7.7-20261206"></script>
+<script src="js/tur-scores.js?v=7.7-20261206"></script>
+<script src="js/tur-zones.js?v=7.7-20261206"></script>
+<script src="js/tur-app.js?v=7.7-20261206"></script>
 </body>
 </html>

@@ -215,12 +215,18 @@
       event: ev, categories: data.categories, stations: data.stations,
       participants: officialParts, timingLogs: data.timingLogs
     });
-    const evCats = data.categories.filter((c) => c.eventId === ev.eventId);
+    const evCats = data.categories
+      .filter((c) => c.eventId === ev.eventId)
+      .sort((a, b) => ev.raceType === 'lap_timed'
+        ? (Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0) || Number(b.distanceKm || 0) - Number(a.distanceKm || 0))
+        : (Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
+    const highestCat = C.pickHighestCategory ? C.pickHighestCategory(ev, evCats) : evCats[0];
     if (!S.liveCatFilter || !evCats.some((c) => c.catId === S.liveCatFilter)) {
-      S.liveCatFilter = evCats[0]?.catId || '';
+      S.liveCatFilter = highestCat?.catId || evCats[0]?.catId || '';
     }
     const evSts = data.allStations.filter((s) => s.eventId === ev.eventId).sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
     const sum = A.summary;
+    const liveAlbum = C.getEventPhotoAlbum ? C.getEventPhotoAlbum(ev) : { url: '', label: '' };
 
     const statusBadge = ev.status === 'finished'
       ? '<span class="px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-200 font-black text-[11px]">📦 已結案</span>'
@@ -236,9 +242,10 @@
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-xs font-bold text-amber-400">${S.fromTimingWarRoom ? '⚡ 賽道戰情室・即時成績' : '📊 即時成績'}</span>
               ${statusBadge}
-              <span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px] font-bold">${ev.raceType === 'lap_timed' ? `🔁 繞圈計時賽` : '🏃 距離賽'}</span>
-              ${S.fromTimingWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs">← 返回${App.State.currentUser?.role === 'operator' ? '站點執勤' : '選手作業區'}</button>` : ''}
-              <button type="button" id="btnScLiveRefresh" class="ml-auto sm:ml-1 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1">🔄 即時更新</button>
+              <span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px] font-bold whitespace-nowrap">${ev.raceType === 'lap_timed' ? `🔁 繞圈計時賽` : '🏃 距離賽'}</span>
+              ${liveAlbum.url ? `<a href="${C.escapeHtml(liveAlbum.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(liveAlbum.label || '開啟活動剪影相簿')}" class="px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/50 text-pink-200 font-black text-xs whitespace-nowrap">📸 活動剪影</a>` : ''}
+              ${S.fromTimingWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs whitespace-nowrap">← 返回${App.State.currentUser?.role === 'operator' ? '站點執勤' : '選手作業區'}</button>` : ''}
+              <button type="button" id="btnScLiveRefresh" class="ml-auto sm:ml-1 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1 whitespace-nowrap">🔄 即時更新</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <select id="scLiveEventSelect" class="bg-slate-950 border border-slate-700 text-amber-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-black max-w-full">
@@ -251,18 +258,18 @@
               <span class="text-[11px] text-slate-400 mono">起跑：${C.escapeHtml(ev.raceStart || '尚未設定')}${S.liveLastUpdated ? ` ｜ 刷新 ${S.liveLastUpdated}` : ''}</span>
             </div>
           </div>
-          <div class="flex gap-2.5 text-right mono text-xs">
-            <div class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800">
-              <div class="text-[10px] text-slate-400">正式參賽 / 報到</div>
-              <div class="text-base font-black text-white">${sum.paid} / <span class="text-indigo-300">${sum.checkedIn}</span></div>
+          <div class="grid grid-cols-3 gap-2 text-right mono text-xs w-full sm:w-auto shrink-0">
+            <div class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
+              <div class="text-[10px] text-slate-400 whitespace-nowrap">正式參賽 / 報到</div>
+              <div class="text-sm sm:text-base font-black text-white whitespace-nowrap">${sum.paid} / <span class="text-indigo-300">${sum.checkedIn}</span></div>
             </div>
-            <div class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800">
-              <div class="text-[10px] text-slate-400">進行中 / 已完賽</div>
-              <div class="text-base font-black text-sky-300">${sum.onTrack} / <span class="text-emerald-400">${sum.finished}</span></div>
+            <div class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
+              <div class="text-[10px] text-slate-400 whitespace-nowrap">進行中 / 已完賽</div>
+              <div class="text-sm sm:text-base font-black text-sky-300 whitespace-nowrap">${sum.onTrack} / <span class="text-emerald-400">${sum.finished}</span></div>
             </div>
-            <div class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800">
-              <div class="text-[10px] text-slate-400">完賽率</div>
-              <div class="text-base font-black text-amber-400">${sum.finishRate}%</div>
+            <div class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
+              <div class="text-[10px] text-slate-400 whitespace-nowrap">完賽率</div>
+              <div class="text-sm sm:text-base font-black text-amber-400 whitespace-nowrap">${sum.finishRate}%</div>
             </div>
           </div>
         </div>
@@ -402,7 +409,8 @@
 
   function renderLiveStationsSub(subBox, ev, A, evSts, data, evCats = []) {
     if (!S.liveCatFilter || !evCats.some((c) => c.catId === S.liveCatFilter)) {
-      S.liveCatFilter = evCats[0]?.catId || '';
+      const topCat = C.pickHighestCategory ? C.pickHighestCategory(ev, evCats) : evCats[0];
+      S.liveCatFilter = topCat?.catId || evCats[0]?.catId || '';
     }
     const catParts = data.participants.filter((p) => p.eventId === ev.eventId && (!S.liveCatFilter || p.catId === S.liveCatFilter));
     const catA = C.computeEventProgressAnalytics({
@@ -509,7 +517,8 @@
 
   function renderLiveRankingSub(App, subBox, ev, A, rows, evCats) {
     if (!S.liveCatFilter || !evCats.some((c) => c.catId === S.liveCatFilter)) {
-      S.liveCatFilter = evCats[0]?.catId || '';
+      const topCat = C.pickHighestCategory ? C.pickHighestCategory(ev, evCats) : evCats[0];
+      S.liveCatFilter = topCat?.catId || evCats[0]?.catId || '';
     }
     const drawTable = () => {
       const q = (S.liveSearch || '').trim().toUpperCase();
@@ -689,7 +698,10 @@
     box.innerHTML = `
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg border border-slate-800 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <h2 class="font-black text-base sm:text-lg text-white">📚 歷年成績查詢</h2>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-black text-base sm:text-lg text-white">📚 歷年成績查詢</h2>
+            <span id="scHisAlbumSlot"></span>
+          </div>
           <button type="button" id="btnScHisRefresh" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black">🔄 即時更新</button>
         </div>
 
@@ -765,6 +777,17 @@
           <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">查詢明細：<b class="text-white text-sm">${list.length}</b> 筆（${uniqRunners}人）</div>
           <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">累計里程：<b class="text-amber-400 text-sm">${C.formatDistanceKm(totalKm)} km</b></div>
           <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">八百壯士：<b class="text-emerald-400 text-sm">${w800Cnt}</b> 人次</div>`;
+      }
+      const albumSlot = $('#scHisAlbumSlot');
+      if (albumSlot) {
+        let matchedEv = null;
+        if (S.hisEvent && S.hisEvent !== 'all') {
+          matchedEv = (App.State.events || []).find((e) => String(e.nameZh || '').trim() === S.hisEvent && C.getEventPhotoAlbum(e).url);
+        }
+        const alb = matchedEv ? C.getEventPhotoAlbum(matchedEv) : { url: '', label: '' };
+        albumSlot.innerHTML = alb.url
+          ? `<a href="${C.escapeHtml(alb.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(alb.label || '開啟本場活動剪影相簿')}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/60 text-pink-200 font-black text-xs whitespace-nowrap">📸 活動剪影${alb.label ? ` · ${C.escapeHtml(alb.label)}` : ''}</a>`
+          : '';
       }
 
       const tbody = $('#scHisBody');
@@ -1204,7 +1227,16 @@
         <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="font-black text-base text-white">🏆 完賽證書下載</h2>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="font-black text-base text-white">🏆 完賽證書下載</h2>
+                ${(() => {
+                  const matchedEv = (data.events || []).find((e) => e.eventId === ev?.eventId || (ev?.nameZh && String(e.nameZh).trim() === String(ev.nameZh).trim())) || ev;
+                  const alb = C.getEventPhotoAlbum ? C.getEventPhotoAlbum(matchedEv) : { url: '', label: '' };
+                  return alb.url
+                    ? `<a href="${C.escapeHtml(alb.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(alb.label || '開啟活動剪影相簿')}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/60 text-pink-200 font-black text-xs whitespace-nowrap">📸 活動剪影</a>`
+                    : '';
+                })()}
+              </div>
               <p id="scCertHint" class="text-[11px] text-slate-400 mt-0.5"></p>
             </div>
             <div class="flex gap-2">

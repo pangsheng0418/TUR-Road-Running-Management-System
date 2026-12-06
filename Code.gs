@@ -36,7 +36,8 @@ const SHEET_SCHEMAS = {
     'eventId', 'ownerUsername', 'nameZh', 'nameEn', 'organizerZh', 'organizerEn',
     'location', 'raceType', 'lapDistanceKm', 'debounceSeconds', 'status',
     'regStart', 'regEnd', 'raceStart', 'maxQuota', 'bannerUrl',
-    'brochureText', 'formSchemaJson', 'certConfigJson', 'routeConfigJson'
+    'brochureText', 'formSchemaJson', 'certConfigJson', 'routeConfigJson',
+    'photoAlbumUrl', 'photoAlbumLabel'
   ],
   Categories: [
     'catId', 'eventId', 'name', 'distanceKm', 'timeLimitHours',
@@ -85,6 +86,10 @@ const SHEET_SCHEMAS = {
     'nationality', 'phone', 'email', 'city', 'emergencyName', 'emergencyPhone',
     'diet', 'remark', 'totalAmount', 'addonsDetail', 'customFieldsJson',
     'memberId', 'createdAt', 'updatedAt'
+  ],
+  EventComments: [
+    'commentId', 'eventId', 'memberId', 'authorName', 'authorBadge',
+    'content', 'createdAt', 'replyContent', 'replyBy', 'repliedAt', 'status'
   ]
 };
 
@@ -100,7 +105,8 @@ const KEY_FIELDS = {
   GlobalConfig: 'configKey',
   Announcements: 'newsId',
   GroupDrafts: 'groupCode',
-  GroupDraftMembers: 'draftMemberId'
+  GroupDraftMembers: 'draftMemberId',
+  EventComments: 'commentId'
 };
 
 const NUMERIC_COLUMNS = {
@@ -722,6 +728,9 @@ function doGet(e) {
     if (action === 'getGroupDraft') {
       return apiResponse(handleGetGroupDraft(params.groupCode || ''), callback);
     }
+    if (action === 'getEventComments') {
+      return apiResponse(handleGetEventComments(params), callback);
+    }
     return apiResponse({ ok: false, error: 'Unknown GET action: ' + action }, callback);
   } catch (err) {
     return apiResponse({ ok: false, error: err.message || String(err) }, callback);
@@ -780,6 +789,18 @@ function doPost(e) {
         result = handleTriggerGunStart(payload); break;
       case 'saveEvent':
         result = handleUpsertRow('Events', 'eventId', payload.event); break;
+      case 'updateEventPhotoAlbum':
+        result = handleUpdateEventPhotoAlbum(payload); break;
+      case 'getEventComments':
+        result = handleGetEventComments(payload); break;
+      case 'addEventComment':
+        result = handleAddEventComment(payload); break;
+      case 'updateOrDeleteComment':
+        result = handleUpdateOrDeleteComment(payload); break;
+      case 'replyEventComment':
+        result = handleReplyEventComment(payload); break;
+      case 'toggleCommentStatus':
+        result = handleToggleCommentStatus(payload); break;
       case 'deleteEvent':
         result = handleDeleteEvent(payload); break;
       case 'saveCategory':
@@ -966,6 +987,7 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory)
   const users = readSheetAsObjects('Users', 'username');
   const globalConfig = readSheetAsObjects('GlobalConfig', 'configKey');
   const announcements = readSheetAsObjects('Announcements', 'newsId');
+  let eventComments = readSheetAsObjects('EventComments', 'commentId');
 
   if (eventId) {
     events = events.filter(function (r) { return String(r.eventId) === String(eventId); });
@@ -973,6 +995,7 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory)
     stations = stations.filter(function (r) { return String(r.eventId) === String(eventId); });
     participants = participants.filter(function (r) { return String(r.eventId) === String(eventId); });
     timingLogs = timingLogs.filter(function (r) { return String(r.eventId) === String(eventId); });
+    eventComments = eventComments.filter(function (r) { return String(r.eventId) === String(eventId); });
   }
 
   const res = {
@@ -989,7 +1012,8 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory)
       members: members,
       users: users,
       globalConfig: globalConfig,
-      announcements: announcements
+      announcements: announcements,
+      eventComments: eventComments
     },
     serverTime: formatNow()
   };
@@ -2202,6 +2226,340 @@ function handleApplySelfDowngrade(payload) {
     emailSent: emailSent,
     emailTo: emailTo
   };
+}
+
+/* ============================================================================
+ * 6B. 已結案活動剪影連結（不受 LOCK 結案鎖定限制）與各活動專屬留言板（模式 A）
+ * ============================================================================ */
+function sanitizePlainTextServer(str, maxLen) {
+  let s = String(str || '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .trim();
+  if (maxLen && s.length > maxLen) s = s.slice(0, maxLen);
+  return s;
+}
+
+function handleUpdateEventPhotoAlbum(payload) {
+  const evId = String((payload && payload.eventId) || '').trim();
+  if (!evId) return { ok: false, error: '缺少 eventId' };
+  const rawUrl = String((payload && payload.photoAlbumUrl) || '').trim();
+  if (rawUrl && !/^https?:\/\//i.test(rawUrl)) {
+    return { ok: false, error: '活動剪影相簿連結須以 http:// 或 https:// 開頭' };
+  }
+  const label = sanitizePlainTextServer((payload && payload.photoAlbumLabel) || '', 80);
+  // 不受 LOCK 結案鎖定限制，僅更新剪影相簿兩欄
+  return handleUpsertRow('Events', 'eventId', {
+    eventId: evId,
+    photoAlbumUrl: rawUrl,
+    photoAlbumLabel: label
+  });
+}
+
+function verifyStaffPermissionForEventServer(username, eventId) {
+  const un = String(username || '').trim().toLowerCase();
+  if (!un) return { ok: false, error: '請先以管理員或承辦人身分登入' };
+  const users = readSheetAsObjects('Users', 'username');
+  let actor = null;
+  for (let i = 0; i < users.length; i++) {
+    if (String(users[i].username || '').trim().toLowerCase() === un) {
+      actor = users[i];
+      break;
+    }
+  }
+  if (!actor || normalizeEnabledServer(actor.enabled) !== 1) {
+    return { ok: false, error: '帳號不存在或已停用' };
+  }
+  const role = String(actor.role || '').trim().toLowerCase();
+  if (role === 'super_admin') return { ok: true, user: actor, isSuper: true };
+  if (role !== 'organizer') return { ok: false, error: '權限不足：僅限管理員或活動承辦人操作' };
+  const evs = readSheetAsObjects('Events', 'eventId');
+  let ev = null;
+  for (let i = 0; i < evs.length; i++) {
+    if (String(evs[i].eventId || '').trim() === String(eventId || '').trim()) { ev = evs[i]; break; }
+  }
+  if (!ev) return { ok: false, error: '找不到對應活動' };
+  if (String(ev.ownerUsername || '').trim().toLowerCase() !== un) {
+    return { ok: false, error: '權限不足：承辦人僅能管理本人名下活動之留言' };
+  }
+  return { ok: true, user: actor, isSuper: false, event: ev };
+}
+
+function handleGetEventComments(params) {
+  ensureSheet('EventComments');
+  const eventId = String((params && params.eventId) || '').trim();
+  const includeHidden = String((params && params.includeHidden) || '') === '1' || (params && params.includeHidden === true);
+  let rows = readSheetAsObjects('EventComments', 'commentId');
+  if (eventId) {
+    rows = rows.filter(function (c) { return String(c.eventId || '').trim() === eventId; });
+  }
+  if (!includeHidden) {
+    rows = rows.filter(function (c) { return String(c.status || 'VISIBLE').toUpperCase() === 'VISIBLE'; });
+  }
+  rows.sort(function (a, b) {
+    return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
+  return { ok: true, comments: rows };
+}
+
+function handleAddEventComment(payload) {
+  ensureSheet('EventComments');
+  const eventId = String((payload && payload.eventId) || '').trim();
+  const memberId = String((payload && payload.memberId) || '').trim();
+  const content = sanitizePlainTextServer((payload && payload.content) || '', 500);
+  if (!eventId) return { ok: false, error: '缺少活動編號' };
+  if (!memberId) return { ok: false, error: '請先登入跑者會員後再留言' };
+  if (!content) return { ok: false, error: '留言內容不可為空白' };
+
+  const evs = readSheetAsObjects('Events', 'eventId');
+  let ev = null;
+  for (let i = 0; i < evs.length; i++) {
+    if (String(evs[i].eventId || '').trim() === eventId) { ev = evs[i]; break; }
+  }
+  if (!ev) return { ok: false, error: '找不到此活動' };
+
+  const members = readSheetAsObjects('Members', 'memberId');
+  let mem = null;
+  for (let i = 0; i < members.length; i++) {
+    if (String(members[i].memberId || '').trim() === memberId) { mem = members[i]; break; }
+  }
+  if (!mem) return { ok: false, error: '查無此會員資料，請重新登入會員' };
+
+  // 防洗版冷卻：同一會員連續留言間隔須滿 30 秒
+  const existingComments = readSheetAsObjects('EventComments', 'commentId');
+  const nowMs = Date.now();
+  for (let i = existingComments.length - 1; i >= 0; i--) {
+    const cm = existingComments[i];
+    if (String(cm.memberId || '').trim() === memberId && cm.createdAt) {
+      const m = String(cm.createdAt).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+      if (m) {
+        const prevMs = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])).getTime();
+        const diffSec = Math.floor((nowMs - prevMs) / 1000);
+        if (diffSec >= 0 && diffSec < 30) {
+          return { ok: false, error: '留言太頻繁，請於 ' + (30 - diffSec) + ' 秒後再試（30 秒防洗版保護）' };
+        }
+      }
+      break;
+    }
+  }
+
+  // 自動比對該場 Participants 決定徽章：本場完賽 / 本場參賽 / 會員
+  let authorBadge = '會員';
+  const memIdCard = String(mem.idCard || '').trim().toUpperCase();
+  if (memIdCard) {
+    const parts = readSheetAsObjects('Participants', 'participantId');
+    let matchedPart = null;
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (
+        String(p.eventId || '').trim() === eventId &&
+        String(p.payStatus || '').toUpperCase() !== 'CANCELLED' &&
+        String(p.idCard || '').trim().toUpperCase() === memIdCard
+      ) {
+        matchedPart = p;
+        break;
+      }
+    }
+    if (matchedPart) {
+      const rSt = String(matchedPart.raceStatus || '').toLowerCase();
+      if (rSt === 'finished') {
+        authorBadge = '本場完賽';
+      } else if (String(ev.status || '').toLowerCase() === 'finished' && matchedPart.bibNumber) {
+        const logs = readSheetAsObjects('TimingLogs', 'logId');
+        const bibU = String(matchedPart.bibNumber).trim().toUpperCase();
+        const hasFinOrLap = logs.some(function (l) {
+          return String(l.eventId || '').trim() === eventId &&
+            l.isValid !== false &&
+            String(l.bibNumber || '').trim().toUpperCase() === bibU &&
+            (String(l.stationCode || '').toUpperCase() === 'FINISH' || (String(ev.raceType || '').toLowerCase() === 'lap_timed' && String(l.stationCode || '').toUpperCase() === 'LAP'));
+        });
+        authorBadge = (hasFinOrLap && rSt !== 'dnf') ? '本場完賽' : '本場參賽';
+      } else {
+        authorBadge = '本場參賽';
+      }
+    }
+  }
+
+  const nowStr = formatNow();
+  const commentObj = {
+    commentId: 'CMT-' + nowMs + '-' + Math.floor(Math.random() * 900 + 100),
+    eventId: eventId,
+    memberId: memberId,
+    authorName: String(mem.name || '跑者會員').trim(),
+    authorBadge: authorBadge,
+    content: content,
+    createdAt: nowStr,
+    replyContent: '',
+    replyBy: '',
+    repliedAt: '',
+    status: 'VISIBLE'
+  };
+  const up = handleUpsertRow('EventComments', 'commentId', commentObj);
+  if (!up.ok) return up;
+  return { ok: true, comment: commentObj };
+}
+
+function handleUpdateOrDeleteComment(payload) {
+  ensureSheet('EventComments');
+  const commentId = String((payload && payload.commentId) || '').trim();
+  const memberId = String((payload && payload.memberId) || '').trim();
+  const op = String((payload && payload.op) || 'update').trim().toLowerCase();
+  if (!commentId || !memberId) return { ok: false, error: '缺少 commentId 或會員身分' };
+
+  const rows = readSheetAsObjects('EventComments', 'commentId');
+  let target = null;
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i].commentId || '').trim() === commentId) { target = rows[i]; break; }
+  }
+  if (!target) return { ok: false, error: '找不到該筆留言' };
+  if (String(target.memberId || '').trim() !== memberId) {
+    return { ok: false, error: '僅原留言會員可編輯或刪除自己的留言' };
+  }
+  if (String(target.replyContent || '').trim()) {
+    return { ok: false, error: '承辦單位已回覆此留言，不可再自行編輯或刪除' };
+  }
+
+  if (op === 'delete') {
+    const sheet = ensureSheet('EventComments');
+    const lastRow = sheet.getLastRow();
+    const lastCol = sheet.getLastColumn();
+    const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h || '').trim(); });
+    const idIdx = headers.indexOf('commentId');
+    if (lastRow > 1 && idIdx >= 0) {
+      const vals = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+      for (let r = vals.length - 1; r >= 0; r--) {
+        if (String(vals[r][idIdx] || '').trim() === commentId) {
+          sheet.deleteRow(r + 2);
+          break;
+        }
+      }
+    }
+    return { ok: true, deleted: true, commentId: commentId };
+  }
+
+  const content = sanitizePlainTextServer((payload && payload.content) || '', 500);
+  if (!content) return { ok: false, error: '留言內容不可為空白' };
+  const up = handleUpsertRow('EventComments', 'commentId', {
+    commentId: commentId,
+    content: content
+  });
+  if (!up.ok) return up;
+  return { ok: true, comment: Object.assign({}, target, { content: content }) };
+}
+
+function handleReplyEventComment(payload) {
+  ensureSheet('EventComments');
+  const commentId = String((payload && payload.commentId) || '').trim();
+  const username = String((payload && payload.username) || '').trim();
+  const replyContent = sanitizePlainTextServer((payload && payload.replyContent) || '', 1000);
+  if (!commentId) return { ok: false, error: '缺少 commentId' };
+  if (!replyContent) return { ok: false, error: '回覆內容不可為空白' };
+
+  const rows = readSheetAsObjects('EventComments', 'commentId');
+  let target = null;
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i].commentId || '').trim() === commentId) { target = rows[i]; break; }
+  }
+  if (!target) return { ok: false, error: '找不到該筆留言' };
+
+  const perm = verifyStaffPermissionForEventServer(username, target.eventId);
+  if (!perm.ok) return perm;
+
+  const replyBy = String(perm.user.displayName || perm.user.username || '承辦單位').trim();
+  const repliedAt = formatNow();
+  const up = handleUpsertRow('EventComments', 'commentId', {
+    commentId: commentId,
+    replyContent: replyContent,
+    replyBy: replyBy,
+    repliedAt: repliedAt
+  });
+  if (!up.ok) return up;
+
+  let emailSent = false;
+  let emailTo = '';
+  try {
+    const cfg = readGlobalConfigMap();
+    if (String(cfg.autoSendEmail || '1') === '1' && target.memberId) {
+      const members = readSheetAsObjects('Members', 'memberId');
+      let mem = null;
+      for (let i = 0; i < members.length; i++) {
+        if (String(members[i].memberId || '').trim() === String(target.memberId).trim()) { mem = members[i]; break; }
+      }
+      if (mem && mem.email && String(mem.email).indexOf('@') > 0) {
+        const evs = readSheetAsObjects('Events', 'eventId');
+        let evName = String(target.eventId || '路跑賽事');
+        for (let i = 0; i < evs.length; i++) {
+          if (String(evs[i].eventId || '').trim() === String(target.eventId).trim()) { evName = evs[i].nameZh || evName; break; }
+        }
+        const siteUrl = resolvePublicSiteUrl(payload, cfg);
+        const subject = '【活動留言回覆通知】' + evName + '｜承辦單位已回覆您的留言';
+        const bodyText = [
+          (mem.name || '跑友') + ' 您好：',
+          '',
+          '您在「' + evName + '」活動留言板的留言已收到承辦單位回覆：',
+          '',
+          '【您的留言】',
+          String(target.content || ''),
+          '',
+          '【承辦單位回覆（' + replyBy + ' · ' + repliedAt + '）】',
+          replyContent,
+          '',
+          '立即前往查看：' + siteUrl,
+          '',
+          '— 跑管家｜TUR 台灣超級跑者'
+        ].join('\n');
+        const htmlBody = [
+          '<div style="font-family:sans-serif;max-width:560px;margin:0 auto;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;">',
+          '<div style="background:#0f172a;color:#fbbf24;padding:14px 18px;font-weight:bold;font-size:15px;">💬 活動留言回覆通知｜' + escapeHtmlServer(evName) + '</div>',
+          '<div style="padding:16px 18px;font-size:14px;color:#0f172a;line-height:1.7;">',
+          '<p style="margin:0 0 10px;">' + escapeHtmlServer(mem.name || '跑友') + ' 您好，承辦單位已回覆您的留言：</p>',
+          '<div style="padding:10px 12px;background:#f8fafc;border-left:4px solid #94a3b8;border-radius:6px;margin-bottom:10px;font-size:13px;"><b>您的留言：</b><br/>' + escapeHtmlServer(target.content || '').replace(/\n/g, '<br/>') + '</div>',
+          '<div style="padding:10px 12px;background:#eff6ff;border-left:4px solid #0284c7;border-radius:6px;margin-bottom:12px;font-size:13px;"><b>🏟️ 承辦單位回覆（' + escapeHtmlServer(replyBy) + ' · ' + escapeHtmlServer(repliedAt) + '）：</b><br/>' + escapeHtmlServer(replyContent).replace(/\n/g, '<br/>') + '</div>',
+          '<p style="margin:0;"><a href="' + escapeHtmlServer(siteUrl) + '" style="display:inline-block;padding:8px 14px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;font-size:13px;">前往跑管家查看 →</a></p>',
+          '<p style="margin:14px 0 0;font-size:12px;color:#64748b;">— 跑管家｜TUR 台灣超級跑者</p>',
+          '</div></div>'
+        ].join('');
+        emailSent = sendTurMailSafe(mem.email, subject, bodyText, htmlBody);
+        if (emailSent) emailTo = mem.email;
+      }
+    }
+  } catch (_) {}
+
+  return {
+    ok: true,
+    comment: Object.assign({}, target, { replyContent: replyContent, replyBy: replyBy, repliedAt: repliedAt }),
+    emailSent: emailSent,
+    emailTo: emailTo
+  };
+}
+
+function handleToggleCommentStatus(payload) {
+  ensureSheet('EventComments');
+  const commentId = String((payload && payload.commentId) || '').trim();
+  const username = String((payload && payload.username) || '').trim();
+  if (!commentId) return { ok: false, error: '缺少 commentId' };
+
+  const rows = readSheetAsObjects('EventComments', 'commentId');
+  let target = null;
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i].commentId || '').trim() === commentId) { target = rows[i]; break; }
+  }
+  if (!target) return { ok: false, error: '找不到該筆留言' };
+
+  const perm = verifyStaffPermissionForEventServer(username, target.eventId);
+  if (!perm.ok) return perm;
+
+  const curSt = String(target.status || 'VISIBLE').toUpperCase();
+  const nextSt = (payload && payload.status)
+    ? (String(payload.status).toUpperCase() === 'HIDDEN' ? 'HIDDEN' : 'VISIBLE')
+    : (curSt === 'HIDDEN' ? 'VISIBLE' : 'HIDDEN');
+
+  const up = handleUpsertRow('EventComments', 'commentId', {
+    commentId: commentId,
+    status: nextSt
+  });
+  if (!up.ok) return up;
+  return { ok: true, comment: Object.assign({}, target, { status: nextSt }) };
 }
 
 function handleBatchUpdateParticipants(payload) {

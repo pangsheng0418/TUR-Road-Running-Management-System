@@ -184,6 +184,9 @@
     }
 
     function pointAtKm(hydratedPts, targetKm) {
+      if (C && typeof C.getPointByKm === 'function') {
+        return C.getPointByKm(hydratedPts, targetKm);
+      }
       if (!hydratedPts || !hydratedPts.length) return null;
       if (hydratedPts.length === 1 || targetKm <= 0) {
         return { lat: hydratedPts[0].lat, lng: hydratedPts[0].lng, km: 0 };
@@ -192,7 +195,6 @@
       if (targetKm >= last.cumKm) {
         return { lat: last.lat, lng: last.lng, km: Number(last.cumKm.toFixed(3)) };
       }
-      // Binary search
       let lo = 0;
       let hi = hydratedPts.length - 1;
       while (lo < hi - 1) {
@@ -366,8 +368,18 @@
       else if (Array.isArray(cfg.points)) pts = cfg.points;
       if (pts.length < 2) return null;
       const hydrated = hydratePoints(pts);
+      const auxMarkers = Array.isArray(cfg.auxMarkers)
+        ? cfg.auxMarkers
+            .filter((m) => m && typeof m === 'object')
+            .map((m, idx) => ({
+              id: String(m.id || `AUX-${idx + 1}`),
+              km: Number(m.km || 0),
+              name: String(m.name || '輔助標示點').trim()
+            }))
+        : [];
       return {
         ...cfg,
+        auxMarkers,
         points: hydrated.points,
         routeTotalKm: hydrated.totalKm,
         bounds: hydrated.bounds
@@ -379,8 +391,17 @@
       if (simplified.length < 2) throw new Error('有效軌跡點不足 2 點');
       const hydrated = hydratePoints(simplified);
       const polyline = encodePolyline(simplified);
+      const auxMarkers = Array.isArray(meta.auxMarkers)
+        ? meta.auxMarkers
+            .filter((m) => m && String(m.name || '').trim())
+            .map((m, idx) => ({
+              id: String(m.id || `AUX-${Date.now()}-${idx}`),
+              km: Number(Number(m.km || 0).toFixed(2)),
+              name: String(m.name || '').trim().slice(0, 40)
+            }))
+        : [];
       return {
-        version: 1,
+        version: 2,
         name: String(meta.name || '賽道主軌跡').trim(),
         source: String(meta.source || 'gpx').trim(),
         color: String(meta.color || '#0284c7').trim(),
@@ -389,6 +410,7 @@
         routeTotalKm: hydrated.totalKm,
         center: hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : [25.0726, 121.5335],
         updatedAt: C.formatDateTime(),
+        auxMarkers,
         polyline
       };
     }
@@ -695,24 +717,59 @@
     setStations(stationItems, onSelect) {
       this._clearArray(this._stationMarkers);
       if (!this.map || !stationItems || !stationItems.length) return;
-      stationItems.forEach((st) => {
+      stationItems.forEach((st, idx) => {
         if (!isFinite(st.lat) || !isFinite(st.lng)) return;
-        const color = st.stationType === 'finish'
-          ? '#e11d48'
-          : (st.stationType === 'lap' ? '#6366f1' : (st.stationCode === 'START' ? '#10b981' : '#0284c7'));
-        const label = st.badgeText || st.stationCode;
+        const isAux = Boolean(st.isAux);
+        const color = isAux
+          ? '#475569'
+          : (st.stationType === 'finish'
+            ? '#e11d48'
+            : (st.stationType === 'lap' ? '#6366f1' : (st.stationCode === 'START' ? '#10b981' : '#0284c7')));
+        const kmStr = st.kmLabel || (isFinite(Number(st.routeKm ?? st.distanceKm)) ? `${Number((st.routeKm ?? st.distanceKm) || 0)}K` : '');
+        const cleanName = String(st.name || '').trim();
+        const shortName = cleanName.length > 9 ? `${cleanName.slice(0, 9)}…` : cleanName;
+        const defaultLabel = isAux
+          ? `📍 ${shortName}${kmStr ? ` (${kmStr})` : ''}`
+          : `${st.stationCode}${shortName && shortName.toUpperCase() !== String(st.stationCode || '').toUpperCase() ? ' ' + shortName : ''}${kmStr ? ` (${kmStr})` : ''}`;
+        const label = st.badgeText || defaultLabel;
+        // 交錯微調垂直偏移避免相鄰站點標籤重疊
+        const yOffset = isAux ? (idx % 2 === 0 ? -18 : 16) : 0;
         const m = this._createBadgeMarker(st.lat, st.lng, {
           text: label,
           bg: st.selected ? '#f59e0b' : color,
           fg: st.selected ? '#0f172a' : '#ffffff',
-          border: st.selected ? '#fef08a' : '#ffffff',
-          zIndex: st.selected ? 700 : 400,
+          border: st.selected ? '#fef08a' : (isAux ? '#cbd5e1' : '#ffffff'),
+          zIndex: st.selected ? 750 : (isAux ? 300 : 450),
           pulse: Boolean(st.selected),
-          title: `${st.stationCode} ${st.name} (${st.kmLabel || ''})`,
+          small: isAux,
+          yOffset,
+          title: `${isAux ? '📍 輔助標示點' : `📡 ${st.stationCode}`} ${cleanName} (${kmStr})`,
           onClick: () => { if (onSelect) onSelect(st); }
         });
         if (m) this._stationMarkers.push(m);
       });
+    }
+
+    openPopup(lat, lng, htmlContent) {
+      if (!this.map || !isFinite(lat) || !isFinite(lng)) return;
+      try {
+        if (this.engine === 'google') {
+          const g = global.google.maps;
+          if (!this._gInfoWindow) this._gInfoWindow = new g.InfoWindow();
+          this._gInfoWindow.setContent(htmlContent);
+          this._gInfoWindow.setPosition({ lat, lng });
+          this._gInfoWindow.open(this.map);
+        } else {
+          const L = global.L;
+          if (this._lPopup) {
+            try { this.map.closePopup(this._lPopup); } catch (_) {}
+          }
+          this._lPopup = L.popup({ closeButton: true, autoPan: true, offset: [0, -10], maxWidth: 280 })
+            .setLatLng([lat, lng])
+            .setContent(htmlContent)
+            .openOn(this.map);
+        }
+      } catch (_) {}
     }
 
     setRunners(runnerItems, onSelect) {
@@ -816,14 +873,15 @@
         return m;
       }
       const L = global.L;
-      const pad = opt.small ? '1px 6px' : '2px 8px';
-      const fs = opt.small ? '11px' : '11px';
+      const pad = opt.small ? '1px 6px' : '2px 7px';
+      const fs = opt.small ? '10px' : '11px';
+      const yOff = Number(opt.yOffset || 0);
       const shadow = opt.pulse
         ? `0 0 0 4px rgba(245,158,11,0.45), 0 3px 10px rgba(15,23,42,0.45)`
         : `0 2px 6px rgba(15,23,42,0.35)`;
       const icon = L.divIcon({
         className: 'tur-map-badge-wrap',
-        html: `<div style="transform:translate(-50%,-50%);display:inline-flex;align-items:center;justify-content:center;padding:${pad};border-radius:999px;background:${opt.bg};color:${opt.fg};border:2px solid ${opt.border};font-size:${fs};font-weight:900;white-space:nowrap;box-shadow:${shadow};cursor:pointer;font-family:ui-monospace,monospace;">${C.escapeHtml(opt.text)}</div>`,
+        html: `<div style="transform:translate(-50%,calc(-50% + ${yOff}px));display:inline-flex;align-items:center;justify-content:center;padding:${pad};border-radius:999px;background:${opt.bg};color:${opt.fg};border:2px solid ${opt.border};font-size:${fs};font-weight:900;white-space:nowrap;box-shadow:${shadow};cursor:pointer;font-family:ui-monospace,sans-serif;">${C.escapeHtml(opt.text)}</div>`,
         iconSize: [0, 0]
       });
       const m = L.marker([lat, lng], { icon, zIndexOffset: opt.zIndex || 500 }).addTo(this.map);
@@ -1128,6 +1186,12 @@
 
       // 異常停滯警示（戰情室專用：在途且距上次感應超過 150 分鐘）
       const isStalledAlert = stage === 'on_track' && stalledMinutes >= 150;
+      const nextTargetKm = nextStation ? Number(nextStation.distanceKm || nextStation.routeKm || 0) : null;
+      const remainToNextKm = (stage === 'finished' || stage === 'dnf')
+        ? 0
+        : (nextTargetKm !== null && isFinite(nextTargetKm)
+          ? Number(Math.max(0, nextTargetKm - estDisplayKm).toFixed(2))
+          : null);
 
       return {
         participantId: p.participantId,
@@ -1147,6 +1211,7 @@
         lastStationTime: lastStationTimeStr,
         nextStationCode: nextStation ? nextStation.stationCode : '',
         nextStationName: nextStation ? nextStation.name : '',
+        remainToNextKm,
         estKm: Number(estDisplayKm.toFixed(2)),
         estRouteKm: Number(estRouteKm.toFixed(2)),
         officialKm: Number(lastOfficialKm.toFixed(2)),
@@ -1157,6 +1222,7 @@
         isStalledAlert,
         lat,
         lng,
+        steps: ana ? (ana.steps || []) : [],
         splitDetails: lb.splitDetails || []
       };
     });
@@ -1166,6 +1232,27 @@
       st.recentRunners.sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
     });
 
+    // 輔助標示點（折返點、補給站等，純地圖顯示，不影響 NFC 計時站）
+    const auxStations = (hasRoute && Array.isArray(route.auxMarkers))
+      ? route.auxMarkers.map((am, idx) => {
+          const pt = Geo.pointAtKm(route.points, Number(am.km || 0));
+          return {
+            stationId: am.id || `AUX-${idx + 1}`,
+            stationCode: 'AUX',
+            name: am.name || '輔助標示點',
+            stationType: 'aux',
+            distanceKm: Number(am.km || 0),
+            routeKm: Number(am.km || 0),
+            lat: pt ? pt.lat : null,
+            lng: pt ? pt.lng : null,
+            isAux: true,
+            passedCount: 0,
+            headingCount: 0,
+            recentRunners: []
+          };
+        }).filter((a) => isFinite(a.lat) && isFinite(a.lng))
+      : [];
+
     return {
       route,
       hasRoute,
@@ -1173,6 +1260,7 @@
       refTotalKm,
       isLap,
       stations: mapStations,
+      auxStations,
       runners: runnerModels,
       summary: analytics.summary,
       categories: evCats
@@ -1201,14 +1289,22 @@
     if (prev && prev.cleanup) prev.cleanup();
 
     const mapCfg = App.getMapSettings ? App.getMapSettings() : { enableLiveMap: true, mapProvider: 'auto', googleMapsApiKey: '', allowPublicMapSwitch: true, mapPollSeconds: 30 };
+    const evCatsSorted = (categories || [])
+      .filter((c) => c.eventId === event.eventId)
+      .sort((a, b) => event.raceType === 'lap_timed'
+        ? (Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0) || Number(b.distanceKm || 0) - Number(a.distanceKm || 0))
+        : (Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
+    const highestCat = C.pickHighestCategory ? C.pickHighestCategory(event, evCatsSorted) : evCatsSorted[0];
+
     const localState = {
       mode: 'estimated', // 'estimated' | 'exact'
-      catId: 'all',
+      catId: highestCat?.catId || 'all',
       statusFilter: 'all',
       search: '',
       layerStyle: 'road',
       provider: mapCfg.mapProvider || 'auto',
       autoRefresh: true,
+      mapCollapsed: false,
       focusType: 'runner', // 'runner' | 'station'
       focusId: '',
       pinned: loadPinnedSet(event.eventId),
@@ -1223,92 +1319,109 @@
     const dark = !warRoom; // 前台即時成績頁為深色主題，戰情室為淺色卡片主題
 
     hostEl.innerHTML = `
-      <div class="${dark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'} border rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs shadow-sm">
+      <div class="${dark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'} border rounded-2xl p-3 sm:p-4 space-y-3 text-xs shadow-sm">
         <!-- 頂部控制列 -->
-        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b ${dark ? 'border-slate-800' : 'border-slate-200'}">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b ${dark ? 'border-slate-800' : 'border-slate-200'}">
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">${warRoom ? '🗺️ 賽道管制即時戰情地圖' : '🗺️ 賽道即時動態地圖'}</span>
+            <span class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">${warRoom ? '🗺️ 賽道管制即時戰情地圖' : '🗺️ 賽道即時動態追蹤'}</span>
             <span data-lm-engine-badge class="px-2 py-0.5 rounded-full text-[11px] font-bold ${dark ? 'bg-slate-800 text-sky-300' : 'bg-sky-50 text-sky-800 border border-sky-200'}">載入地圖中…</span>
             <span data-lm-sync-time class="mono text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}">更新 ${localState.lastFeedTime}</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-lm-toggle-map class="px-2.5 py-1.5 rounded-lg font-black border ${dark ? 'bg-slate-800 border-slate-700 text-amber-300 hover:bg-slate-700' : 'bg-slate-100 border-slate-300 text-slate-800 hover:bg-slate-200'}">🔼 收合地圖</button>
             <div class="inline-flex rounded-lg p-0.5 ${dark ? 'bg-slate-950 border border-slate-700' : 'bg-slate-100 border border-slate-200'}">
-              <button type="button" data-lm-mode="estimated" class="px-2.5 py-1 rounded-md font-black bg-amber-400 text-slate-950">🏃 動態推估</button>
-              <button type="button" data-lm-mode="exact" class="px-2.5 py-1 rounded-md font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">📍 僅精準過站</button>
+              <button type="button" data-lm-mode="estimated" class="px-2 py-1 rounded-md font-black bg-amber-400 text-slate-950">🏃 推估</button>
+              <button type="button" data-lm-mode="exact" class="px-2 py-1 rounded-md font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">📍 過站</button>
             </div>
-            <button type="button" data-lm-toggle-auto class="px-2.5 py-1.5 rounded-lg font-bold ${dark ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-emerald-50 text-emerald-800 border border-emerald-300'}">🟢 自動刷新 (${mapCfg.mapPollSeconds || 30}s)</button>
-            <button type="button" data-lm-refresh class="px-2.5 py-1.5 rounded-lg font-black bg-emerald-500 hover:bg-emerald-400 text-slate-950">🔄 立即刷新</button>
-            ${!warRoom ? '<button type="button" data-lm-share class="px-2.5 py-1.5 rounded-lg font-bold bg-sky-600 hover:bg-sky-500 text-white">🔗 分享地圖連結</button>' : ''}
-          </div>
-        </div>
-
-        <!-- 篩選列 -->
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <select data-lm-cat class="px-2.5 py-1.5 rounded-lg font-bold border ${dark ? 'bg-slate-950 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-300 text-slate-900'}">
-              <option value="all">全部組別</option>
-              ${(categories || []).filter((c) => c.eventId === event.eventId).map((c) => `<option value="${C.escapeHtml(c.catId)}">${C.escapeHtml(c.name)} (${c.distanceKm}K)</option>`).join('')}
-            </select>
-            <select data-lm-status class="px-2.5 py-1.5 rounded-lg font-bold border ${dark ? 'bg-slate-950 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-300 text-slate-900'}">
-              <option value="all">全部狀態</option>
-              <option value="on_track">🏃 進行中</option>
-              <option value="finished">🏁 已完賽</option>
-              <option value="dnf">🛑 DNF</option>
-              <option value="pinned">⭐ 僅看釘選追蹤</option>
-            </select>
-            <button type="button" data-lm-fit class="px-2.5 py-1.5 rounded-lg font-bold border ${dark ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700' : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'}">🎯 縮放全賽道</button>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <div class="inline-flex rounded-lg p-0.5 ${dark ? 'bg-slate-950 border border-slate-700' : 'bg-slate-100 border border-slate-200'}">
-              <button type="button" data-lm-layer="road" class="px-2 py-1 rounded font-bold bg-sky-600 text-white">街道</button>
-              <button type="button" data-lm-layer="sat" class="px-2 py-1 rounded font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">衛星</button>
-              <button type="button" data-lm-layer="topo" class="px-2 py-1 rounded font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">地形</button>
-            </div>
-            ${canSwitchProvider ? `
-              <div class="inline-flex rounded-lg p-0.5 ${dark ? 'bg-slate-950 border border-slate-700' : 'bg-slate-100 border border-slate-200'}">
-                <button type="button" data-lm-prov="google" class="px-2 py-1 rounded font-bold">Google</button>
-                <button type="button" data-lm-prov="osm" class="px-2 py-1 rounded font-bold">免費圖資</button>
-              </div>` : ''}
+            <button type="button" data-lm-toggle-auto class="px-2.5 py-1.5 rounded-lg font-bold ${dark ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-emerald-50 text-emerald-800 border border-emerald-300'}">🟢 自動 (${mapCfg.mapPollSeconds || 30}s)</button>
+            <button type="button" data-lm-refresh class="px-2.5 py-1.5 rounded-lg font-black bg-emerald-500 hover:bg-emerald-400 text-slate-950">🔄 刷新</button>
+            ${!warRoom ? '<button type="button" data-lm-share class="px-2.5 py-1.5 rounded-lg font-bold bg-sky-600 hover:bg-sky-500 text-white">🔗 分享</button>' : ''}
           </div>
         </div>
 
         <div data-lm-fallback-banner class="hidden p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-300 font-bold"></div>
 
-        <!-- 主視窗：左地圖 + 右追蹤與詳情 -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div class="lg:col-span-8 space-y-2">
-            ${hasCoords ? `
-              <div class="relative rounded-2xl overflow-hidden border ${dark ? 'border-slate-700 bg-slate-950' : 'border-slate-300 bg-slate-100'}" style="height: 460px;">
-                <div data-lm-canvas class="w-full h-full"></div>
+        <!-- 上方：可收合動態賽道地圖區塊 -->
+        <div data-lm-map-wrap class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 text-[11px] ${dark ? 'text-slate-300' : 'text-slate-600'}">
+              <span><b style="color:#0284c7;">■</b> 📡 晶片計時站</span>
+              <span><b style="color:#475569;">■</b> 📍 輔助標示點</span>
+              <span><b style="color:#f59e0b;">●</b> 領先 / 釘選</span>
+              <span><b style="color:#0ea5e9;">●</b> 進行中</span>
+              <span><b style="color:#10b981;">●</b> 完賽</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-lm-fit class="px-2 py-1 rounded-lg font-bold border ${dark ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700' : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'}">🎯 全賽道</button>
+              <div class="inline-flex rounded-lg p-0.5 ${dark ? 'bg-slate-950 border border-slate-700' : 'bg-slate-100 border border-slate-200'}">
+                <button type="button" data-lm-layer="road" class="px-2 py-0.5 rounded font-bold bg-sky-600 text-white">街道</button>
+                <button type="button" data-lm-layer="sat" class="px-2 py-0.5 rounded font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">衛星</button>
+                <button type="button" data-lm-layer="topo" class="px-2 py-0.5 rounded font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">地形</button>
               </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}">
-                <div class="flex flex-wrap items-center gap-3">
-                  <span><b style="color:#f59e0b;">●</b> 領先 / 釘選</span>
-                  <span><b style="color:#0ea5e9;">●</b> 賽道進行中</span>
-                  <span><b style="color:#10b981;">●</b> 已完賽</span>
-                  <span><b style="color:#ef4444;">●</b> DNF</span>
-                </div>
-                <span data-lm-mode-note>動態推估依最新晶片過站＋配速沿軌跡計算（未刷下站前鎖定站前 80m）</span>
-              </div>
-            ` : `
-              <div data-lm-linear-fallback class="p-4 rounded-2xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-3"></div>
-            `}
+              ${canSwitchProvider ? `
+                <div class="inline-flex rounded-lg p-0.5 ${dark ? 'bg-slate-950 border border-slate-700' : 'bg-slate-100 border border-slate-200'}">
+                  <button type="button" data-lm-prov="google" class="px-2 py-0.5 rounded font-bold">Google</button>
+                  <button type="button" data-lm-prov="osm" class="px-2 py-0.5 rounded font-bold">免費</button>
+                </div>` : ''}
+            </div>
           </div>
 
-          <div class="lg:col-span-4 space-y-2.5 flex flex-col">
-            <!-- 焦點資訊卡 -->
-            <div data-lm-focus-card class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2"></div>
-
-            <!-- 選手搜尋與追蹤清單 -->
-            <div class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2 flex-1 flex flex-col">
-              <div class="flex items-center justify-between">
-                <span class="font-black ${dark ? 'text-amber-300' : 'text-slate-900'}">🏃 選手即時動態（點擊定位）</span>
-                <span data-lm-count class="mono ${dark ? 'text-slate-400' : 'text-slate-500'}">0 人</span>
-              </div>
-              <input data-lm-search type="text" placeholder="搜尋號碼布 / 姓名 / 隊伍…"
-                class="w-full px-2.5 py-1.5 rounded-lg border ${dark ? 'bg-slate-900 border-slate-700 text-white placeholder:text-slate-500' : 'bg-white border-slate-300 text-slate-900'}" />
-              <div data-lm-list class="space-y-1 max-h-[250px] overflow-y-auto pr-1"></div>
+          ${hasCoords ? `
+            <div class="relative rounded-2xl overflow-hidden border ${dark ? 'border-slate-700 bg-slate-950' : 'border-slate-300 bg-slate-100'}" style="height: 390px;">
+              <div data-lm-canvas class="w-full h-full"></div>
             </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}">
+              <span>👆 點擊下方任一選手列，地圖將自動聚焦該選手目前推估軌跡位置並彈出資訊卡</span>
+              <span data-lm-mode-note>動態推估依最新晶片過站＋配速沿軌跡計算（未刷下站前鎖定站前 80m）</span>
+            </div>
+          ` : `
+            <div data-lm-linear-fallback class="p-4 rounded-2xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-3"></div>
+          `}
+        </div>
+
+        <!-- 焦點資訊條（精簡顯示目前選取選手或站點） -->
+        <div data-lm-focus-card class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2"></div>
+
+        <!-- 下方：選手明細動態清單（保留分組篩選、號碼布、亮黃最新站點、累計里程、均速與親友釘選） -->
+        <div class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">🏃 選手明細動態追蹤（點擊定位地圖）</span>
+              <span data-lm-count class="px-2 py-0.5 rounded-full mono font-bold ${dark ? 'bg-slate-800 text-amber-300' : 'bg-slate-200 text-slate-800'}">0 人</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <select data-lm-cat class="px-2.5 py-1.5 rounded-lg font-bold border ${dark ? 'bg-slate-900 border-slate-700 text-amber-300' : 'bg-white border-slate-300 text-slate-900'}">
+                <option value="all" ${localState.catId === 'all' ? 'selected' : ''}>全部組別</option>
+                ${evCatsSorted.map((c) => `<option value="${C.escapeHtml(c.catId)}" ${localState.catId === c.catId ? 'selected' : ''}>${C.escapeHtml(c.name)} (${event.raceType === 'lap_timed' ? `${c.timeLimitHours || 0}H` : `${C.formatDistanceKm(c.distanceKm)}K`})</option>`).join('')}
+              </select>
+              <select data-lm-status class="px-2.5 py-1.5 rounded-lg font-bold border ${dark ? 'bg-slate-900 border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'}">
+                <option value="all">全部狀態</option>
+                <option value="on_track">🏃 進行中</option>
+                <option value="finished">🏁 已完賽</option>
+                <option value="dnf">🛑 DNF</option>
+                <option value="pinned">⭐ 僅看釘選追蹤</option>
+              </select>
+              <input data-lm-search type="text" placeholder="🔎 搜尋號碼布 / 姓名…"
+                class="w-40 sm:w-52 px-2.5 py-1.5 rounded-lg border ${dark ? 'bg-slate-900 border-slate-700 text-white placeholder:text-slate-500' : 'bg-white border-slate-300 text-slate-900'}" />
+            </div>
+          </div>
+
+          <div class="overflow-x-auto max-h-[380px]">
+            <table class="w-full text-left">
+              <thead class="${dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700'} sticky top-0 z-10">
+                <tr>
+                  <th class="p-2 whitespace-nowrap">釘選</th>
+                  <th class="p-2 whitespace-nowrap">狀態</th>
+                  <th class="p-2 whitespace-nowrap">號碼布</th>
+                  <th class="p-2 whitespace-nowrap">姓名 / 組別</th>
+                  <th class="p-2">最新過站進度</th>
+                  <th class="p-2 whitespace-nowrap text-right">推估里程</th>
+                  <th class="p-2 whitespace-nowrap text-right">均速</th>
+                  <th class="p-2 whitespace-nowrap text-right">距下站</th>
+                </tr>
+              </thead>
+              <tbody data-lm-list class="divide-y ${dark ? 'divide-slate-800' : 'divide-slate-200'}"></tbody>
+            </table>
           </div>
         </div>
       </div>`;
@@ -1445,7 +1558,29 @@
         }
       }
 
-      // 選手清單
+      const openRunnerPopupOnMap = (target) => {
+        if (!uMap || !target || !isFinite(target.lat) || !isFinite(target.lng)) return;
+        const remainTxt = target.status === 'finished'
+          ? '🏁 已抵達終點完賽'
+          : (target.status === 'dnf'
+            ? '🛑 已通報棄賽 (DNF)'
+            : (target.nextStationCode && target.remainToNextKm !== null
+              ? `距下一站 <b>${C.escapeHtml(target.nextStationCode)} ${C.escapeHtml(target.nextStationName || '')}</b> 剩 <b>${target.remainToNextKm} km</b>`
+              : '持續前進中'));
+        const popupHtml = `
+          <div style="font-family:sans-serif;font-size:12px;line-height:1.5;color:#0f172a;min-width:190px;">
+            <div style="font-weight:900;font-size:13px;border-bottom:1px solid #e2e8f0;padding-bottom:4px;margin-bottom:4px;">
+              <span style="background:#0f172a;color:#fbbf24;padding:1px 6px;border-radius:4px;font-family:monospace;">${C.escapeHtml(target.bib)}</span>
+              <span style="margin-left:4px;">${C.escapeHtml(target.name)}</span>
+            </div>
+            <div><b>剛通過：</b>${C.escapeHtml(target.lastStationCode || '起點')} ${C.escapeHtml(target.lastStationName || '')}${target.lastStationTime ? ` (${C.escapeHtml(target.lastStationTime)})` : ''}</div>
+            <div><b>推估里程：</b><span style="color:#0284c7;font-weight:900;">${target.estKm} km</span>${model.isLap ? ` (${target.lapCount} 圈)` : ''} ｜ 均速 ${C.escapeHtml(target.paceStr)}/km</div>
+            <div style="color:#b45309;font-weight:700;margin-top:2px;">📍 ${remainTxt}</div>
+          </div>`;
+        uMap.openPopup(target.lat, target.lng, popupHtml);
+      };
+
+      // 選手明細表格（上圖下表：完整呈現號碼布徽章、最新站點亮黃框、推估里程、均速、距下站與釘選）
       if (list) {
         const sorted = [...filtered].sort((a, b) => {
           const ap = localState.pinned.has(a.bib) ? 1 : 0;
@@ -1453,33 +1588,81 @@
           if (ap !== bp) return bp - ap;
           return b.estKm - a.estKm;
         });
-        list.innerHTML = sorted.slice(0, 120).map((r) => {
+        const stageBadge = {
+          finished: { txt: '🏁 完賽', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+          on_track: { txt: '🏃 進行中', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+          dnf: { txt: '🛑 DNF', cls: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
+          checked_in: { txt: '✅ 已報到', cls: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' }
+        };
+        list.innerHTML = sorted.slice(0, 150).map((r) => {
           const isFocus = localState.focusType === 'runner' && localState.focusId === r.bib;
           const isPin = localState.pinned.has(r.bib);
+          const sb = stageBadge[r.status] || { txt: '⏳ 待起跑', cls: 'bg-slate-700/60 text-slate-300 border-slate-600' };
+          const courseSteps = (r.steps || []).filter((st) => !['REG', 'PAY'].includes(String(st.code || '').toUpperCase()));
+          let latestIdx = -1;
+          courseSteps.forEach((st, i) => { if (st.state === 'done' || st.state === 'active') latestIdx = i; });
+          const stepsHtml = courseSteps.length
+            ? courseSteps.map((st, idx) => {
+                const isLatest = idx === latestIdx;
+                const cls = isLatest
+                  ? 'station-latest-highlight-dark'
+                  : (st.state === 'done' ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300' : (st.state === 'fail' ? 'bg-rose-500/20 border-rose-500/50 text-rose-300' : 'bg-slate-900 border-slate-700 text-slate-500'));
+                return `<span class="inline-block px-1.5 py-0.5 rounded border text-[10px] ${cls}"><b>${C.escapeHtml(st.label)}</b> <span class="mono">${C.escapeHtml(st.detail)}</span></span>`;
+              }).join('<span class="text-slate-600 mx-0.5">→</span>')
+            : `<span class="opacity-75">${C.escapeHtml(r.lastStationCode)} ${C.escapeHtml(r.lastStationTime || '')}</span>`;
+          const remainStr = r.status === 'finished' ? '已完賽' : (r.status === 'dnf' ? 'DNF' : (r.nextStationCode && r.remainToNextKm !== null ? `${r.remainToNextKm}K → ${r.nextStationCode}` : '-'));
           return `
-            <button type="button" data-lm-pick="${C.escapeHtml(r.bib)}"
-              class="w-full text-left px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 transition ${isFocus
-                ? (dark ? 'bg-slate-800 border-amber-400 text-white font-bold' : 'bg-sky-50 border-sky-500 text-slate-900 font-bold')
-                : (dark ? 'bg-slate-900/60 border-slate-800 hover:bg-slate-800' : 'bg-white border-slate-200 hover:bg-slate-100')}">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="mono font-black ${dark ? 'text-amber-300' : 'text-sky-800'}">${C.escapeHtml(r.bib)}</span>
-                <span class="truncate">${C.escapeHtml(r.name)}</span>
-                ${isPin ? '<span>⭐</span>' : ''}
-                ${warRoom && r.isStalledAlert ? '<span title="長時間未過站">⚠️</span>' : ''}
-              </div>
-              <div class="mono text-[11px] shrink-0 ${dark ? 'text-slate-300' : 'text-slate-600'}">
-                <b>${r.estKm}K</b> <span class="opacity-70">${C.escapeHtml(r.lastStationCode)}</span>
-              </div>
-            </button>`;
-        }).join('') || '<div class="text-center py-6 opacity-60">無符合篩選條件的選手</div>';
+            <tr data-lm-pick="${C.escapeHtml(r.bib)}" class="cursor-pointer transition ${isFocus
+              ? (dark ? 'bg-amber-500/15' : 'bg-sky-50')
+              : (dark ? 'hover:bg-slate-800/60' : 'hover:bg-slate-100')}">
+              <td class="p-2 whitespace-nowrap">
+                <button type="button" data-lm-row-pin="${C.escapeHtml(r.bib)}" class="px-1.5 py-0.5 rounded border text-[11px] font-black ${isPin ? 'bg-amber-400 text-slate-950 border-amber-500' : (dark ? 'border-slate-700 text-slate-400 hover:text-amber-300' : 'border-slate-300 text-slate-500')}" title="釘選追蹤">${isPin ? '⭐' : '☆'}</button>
+              </td>
+              <td class="p-2 whitespace-nowrap">
+                <span class="px-1.5 py-0.5 rounded-full border text-[10px] font-bold ${sb.cls}">${sb.txt}</span>
+              </td>
+              <td class="p-2 whitespace-nowrap">
+                <span class="px-2 py-0.5 rounded bg-slate-800 border border-amber-400/60 mono font-black text-amber-300 text-xs">${C.escapeHtml(r.bib)}</span>
+              </td>
+              <td class="p-2 whitespace-nowrap">
+                <div class="font-bold ${dark ? 'text-white' : 'text-slate-900'}">${C.escapeHtml(r.name)}${warRoom && r.isStalledAlert ? ' <span title="長時間未過站">⚠️</span>' : ''}</div>
+                <div class="text-[10px] ${dark ? 'text-slate-400' : 'text-slate-500'}">${C.escapeHtml(r.catName)}</div>
+              </td>
+              <td class="p-2"><div class="flex flex-wrap items-center gap-0.5">${stepsHtml}</div></td>
+              <td class="p-2 whitespace-nowrap text-right mono">
+                <div class="font-black ${dark ? 'text-sky-300' : 'text-sky-700'}">${r.estKm} km</div>
+                ${model.isLap ? `<div class="text-[10px] opacity-75">${r.lapCount} 圈</div>` : ''}
+              </td>
+              <td class="p-2 whitespace-nowrap text-right mono">${C.escapeHtml(r.paceStr)}</td>
+              <td class="p-2 whitespace-nowrap text-right mono text-[11px] ${dark ? 'text-amber-300' : 'text-amber-700'} font-bold">${C.escapeHtml(remainStr)}</td>
+            </tr>`;
+        }).join('') || '<tr><td colspan="8" class="text-center py-6 opacity-60">無符合篩選條件的選手</td></tr>';
 
-        list.querySelectorAll('[data-lm-pick]').forEach((b) => {
-          b.onclick = () => {
+        list.querySelectorAll('[data-lm-row-pin]').forEach((pb) => {
+          pb.onclick = (evClick) => {
+            evClick.stopPropagation();
+            const bib = pb.dataset.lmRowPin;
+            if (localState.pinned.has(bib)) localState.pinned.delete(bib);
+            else localState.pinned.add(bib);
+            savePinnedSet(event.eventId, localState.pinned);
+            updateUI(false);
+          };
+        });
+        list.querySelectorAll('[data-lm-pick]').forEach((rowEl) => {
+          rowEl.onclick = () => {
             localState.focusType = 'runner';
-            localState.focusId = b.dataset.lmPick;
-            const target = model.runners.find((x) => x.bib === b.dataset.lmPick);
+            localState.focusId = rowEl.dataset.lmPick;
+            if (localState.mapCollapsed) {
+              localState.mapCollapsed = false;
+              q('[data-lm-map-wrap]')?.classList.remove('hidden');
+              if (q('[data-lm-toggle-map]')) q('[data-lm-toggle-map]').textContent = '🔼 收合地圖';
+              setTimeout(() => { try { if (uMap && uMap.engine === 'osm' && uMap.map) uMap.map.invalidateSize(); } catch (_) {} }, 120);
+            }
+            const target = model.runners.find((x) => x.bib === rowEl.dataset.lmPick);
             if (uMap && target && isFinite(target.lat) && isFinite(target.lng)) {
               uMap.panTo(target.lat, target.lng, 15);
+              openRunnerPopupOnMap(target);
+              try { q('[data-lm-map-wrap]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
             }
             updateUI(false);
           };
@@ -1506,13 +1689,25 @@
         if (pts.length) uMap.fitPoints(pts);
       }
 
-      const stItems = model.stations.map((s) => ({
-        ...s,
-        kmLabel: `${s.distanceKm || s.routeKm}K`,
-        badgeText: localState.mode === 'exact' ? `${s.stationCode}(${s.atCount || s.passedCount})` : s.stationCode,
-        selected: localState.focusType === 'station' && localState.focusId === s.stationCode
-      }));
+      const stItems = [
+        ...model.stations.map((s) => ({
+          ...s,
+          isAux: false,
+          kmLabel: `${Number(s.distanceKm || s.routeKm || 0)}K`,
+          selected: localState.focusType === 'station' && localState.focusId === s.stationCode
+        })),
+        ...(model.auxStations || []).map((a) => ({
+          ...a,
+          isAux: true,
+          kmLabel: `${Number(a.routeKm || 0)}K`,
+          selected: false
+        }))
+      ];
       uMap.setStations(stItems, (st) => {
+        if (st.isAux) {
+          uMap.openPopup(st.lat, st.lng, `<div style="font-size:12px;font-weight:700;color:#0f172a;">📍 ${C.escapeHtml(st.name)}（${st.kmLabel}）<div style="font-size:11px;color:#64748b;">輔助標示點（非 NFC 感應站）</div></div>`);
+          return;
+        }
         localState.focusType = 'station';
         localState.focusId = st.stationCode;
         updateUI(false);
@@ -1528,6 +1723,8 @@
       uMap.setRunners(runnerItems, (r) => {
         localState.focusType = 'runner';
         localState.focusId = r.bib;
+        const remainTxt = r.status === 'finished' ? '🏁 已完賽' : (r.nextStationCode && r.remainToNextKm !== null ? `距 ${C.escapeHtml(r.nextStationCode)} 剩 <b>${r.remainToNextKm} km</b>` : '前進中');
+        uMap.openPopup(r.lat, r.lng, `<div style="font-size:12px;color:#0f172a;"><b>${C.escapeHtml(r.bib)} ${C.escapeHtml(r.name)}</b><br/>剛過：${C.escapeHtml(r.lastStationCode)} (${C.escapeHtml(r.lastStationTime || '-')})<br/>推估：<b>${r.estKm} km</b> · ${remainTxt}</div>`);
         updateUI(false);
       });
     };
@@ -1658,6 +1855,17 @@
       };
     });
 
+    if (q('[data-lm-toggle-map]')) {
+      q('[data-lm-toggle-map]').onclick = () => {
+        localState.mapCollapsed = !localState.mapCollapsed;
+        q('[data-lm-map-wrap]')?.classList.toggle('hidden', localState.mapCollapsed);
+        q('[data-lm-toggle-map]').textContent = localState.mapCollapsed ? '🔽 展開地圖' : '🔼 收合地圖';
+        if (!localState.mapCollapsed && uMap && uMap.engine === 'osm' && uMap.map) {
+          setTimeout(() => { try { uMap.map.invalidateSize(); } catch (_) {} }, 120);
+        }
+      };
+    }
+
     if (q('[data-lm-cat]')) q('[data-lm-cat]').onchange = (e) => { localState.catId = e.target.value; updateUI(false); };
     if (q('[data-lm-status]')) q('[data-lm-status]').onchange = (e) => { localState.statusFilter = e.target.value; updateUI(false); };
     if (q('[data-lm-search]')) q('[data-lm-search]').oninput = (e) => { localState.search = e.target.value; updateUI(false); };
@@ -1725,6 +1933,7 @@
     const ed = {
       points: existingRoute ? existingRoute.points.map((p) => ({ lat: p.lat, lng: p.lng })) : [],
       routeMeta: existingRoute ? { name: existingRoute.name, source: existingRoute.source, color: existingRoute.color || '#0284c7' } : { name: `${ev.nameZh} 主賽道`, source: 'manual', color: '#0284c7' },
+      auxMarkers: existingRoute && Array.isArray(existingRoute.auxMarkers) ? existingRoute.auxMarkers.map((m) => ({ ...m })) : [],
       drawMode: false,
       selectedStationId: '',
       syncOfficialKm: true,
@@ -1742,17 +1951,18 @@
       <div class="bg-white border-2 border-sky-200 rounded-2xl p-4 space-y-3 text-xs shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
           <div>
-            <h3 class="font-black text-sm text-slate-900">🗺️ 賽道軌跡與管制站點地圖佈置（民眾即時動態來源）</h3>
-            <p class="text-[11px] text-slate-500 mt-0.5">① 匯入 GPX/KML（或手動繪製）→ ② 點選右側站點後點擊地圖自動吸附 → ③ 儲存同步雲端即可公開顯示即時動態。</p>
+            <h3 class="font-black text-sm text-slate-900">🗺️ 動態賽道軌跡與站點里程標示（免查經緯度・即時自動貼點）</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">① 匯入 GPX / KML 自動依里程貼合所有 CP 站與終點 → ② 於下方表格直接修改里程 (km) 與名稱即時移動圖釘 → ③ 可自由新增折返點／補給站輔助標示點（不影響 NFC 計時）。</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <label class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black cursor-pointer shadow">
-              📥 匯入 GPX / KML / GeoJSON
+              📥 匯入 GPX / KML
               <input data-am-file type="file" accept=".gpx,.kml,.json,.geojson" class="hidden" />
             </label>
-            <button type="button" data-am-draw class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border font-bold text-slate-800">✏️ 手動點畫路線</button>
-            <button type="button" data-am-demo class="px-3 py-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-300 text-violet-900 font-bold">🎯 載入台灣示範軌跡</button>
-            <button type="button" data-am-clear-route class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">清除軌跡</button>
+            <button type="button" data-am-draw class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border font-bold text-slate-800">✏️ 手動點畫</button>
+            <button type="button" data-am-demo class="px-2.5 py-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-300 text-violet-900 font-bold">🎯 台灣示範軌跡</button>
+            <button type="button" data-am-auto-place class="px-2.5 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 font-black">⚡ 全站自動貼合</button>
+            <button type="button" data-am-clear-route class="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">清除</button>
           </div>
         </div>
 
@@ -1764,35 +1974,54 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div class="lg:col-span-8 space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span data-am-hint class="font-bold text-sky-800">👆 選擇右側任一站點後，直接點擊地圖即可吸附至最近賽道並填入座標與里程。</span>
-              <span data-am-stats class="mono text-slate-500">尚未載入軌跡</span>
-            </div>
-            <div class="relative rounded-xl overflow-hidden border border-slate-300 bg-slate-100" style="height: 410px;">
-              <div data-am-canvas class="w-full h-full"></div>
-            </div>
+        <!-- 上方：即時預覽地圖 -->
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span data-am-hint class="font-bold text-sky-800">📡 修改下方任一站點之「里程數 (km)」或「顯示名稱」，上方地圖圖釘與標籤即刻自動移動更新！</span>
+            <span data-am-stats class="mono text-slate-500">尚未載入軌跡</span>
+          </div>
+          <div class="relative rounded-xl overflow-hidden border border-slate-300 bg-slate-100" style="height: 360px;">
+            <div data-am-canvas class="w-full h-full"></div>
+          </div>
+        </div>
+
+        <!-- 下方：表格式快速編輯「站點里程清單」（含晶片管制站 ＋ 輔助標示點） -->
+        <div class="p-3 rounded-xl bg-slate-50 border space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-black text-slate-900 text-xs sm:text-sm">📍 站點里程清單（即時插值定位）</span>
+            <label class="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+              <input data-am-sync-km type="checkbox" checked class="rounded" />
+              <span>點擊地圖吸附時同步更新里程</span>
+            </label>
           </div>
 
-          <div class="lg:col-span-4 flex flex-col gap-2.5">
-            <div class="p-3 rounded-xl bg-slate-50 border space-y-2 flex-1 flex flex-col">
-              <div class="flex items-center justify-between gap-1">
-                <span class="font-black text-slate-900">📍 站點座標佈置清單</span>
-                <button type="button" data-am-auto-place class="px-2 py-1 rounded bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 font-bold text-[11px]" title="依現有站點 distanceKm 自動沿軌跡排佈">⚡ 依里程自動排佈</button>
-              </div>
-              <label class="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
-                <input data-am-sync-km type="checkbox" checked class="rounded" />
-                <span>點擊吸附地圖時同步更新站點「累計距離 (km)」</span>
-              </label>
-              <div data-am-st-list class="space-y-1.5 max-h-[260px] overflow-y-auto pr-1"></div>
-            </div>
-
-            <div class="flex flex-wrap gap-2">
-              <button type="button" data-am-save class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存賽道軌跡與站點座標</button>
-              <button type="button" data-am-copy-link class="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🔗 公開地圖網址</button>
-            </div>
+          <!-- 一鍵新增輔助標示點列（折返點、補給站，僅存路線 JSON，不寫入 NFC 站點） -->
+          <div class="p-2.5 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center gap-2">
+            <span class="font-black text-slate-700 shrink-0">➕ 新增地圖標示點：</span>
+            <input data-am-new-aux-km type="number" step="0.1" min="0" placeholder="里程 (km) 如 21.5" class="w-32 px-2.5 py-1.5 border rounded-lg mono font-bold bg-slate-50" />
+            <input data-am-new-aux-name type="text" placeholder="標示名稱（如：第一折返點、大補給站）" class="flex-1 min-w-[180px] px-2.5 py-1.5 border rounded-lg bg-slate-50" />
+            <button type="button" data-am-add-aux class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-black shrink-0">+ 加入標示點</button>
           </div>
+
+          <div class="overflow-x-auto max-h-[280px]">
+            <table class="w-full text-left">
+              <thead class="bg-slate-200/80 text-slate-700 sticky top-0">
+                <tr>
+                  <th class="p-2 whitespace-nowrap">類型</th>
+                  <th class="p-2 whitespace-nowrap">代碼</th>
+                  <th class="p-2 whitespace-nowrap">里程數 (km)</th>
+                  <th class="p-2">地圖顯示名稱</th>
+                  <th class="p-2 whitespace-nowrap">關門 / 操作</th>
+                </tr>
+              </thead>
+              <tbody data-am-st-list class="divide-y bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" data-am-copy-link class="py-2 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🔗 公開地圖網址</button>
+          <button type="button" data-am-save class="py-2 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存賽道軌跡與全部站點標示</button>
         </div>
       </div>`;
 
@@ -1800,54 +2029,159 @@
     let uMap = null;
     let destroyed = false;
 
-    const renderStationList = () => {
-      const sts = getEvStations();
-      const box = q('[data-am-st-list]');
-      if (!box) return;
-      if (!sts.length) {
-        box.innerHTML = '<div class="text-center py-6 text-slate-400">請先於上方「管制點與站點配置」新增站點（如 CP1、FINISH、LAP）。</div>';
+    const autoPlaceStationsByKm = (silent = false) => {
+      if (ed.points.length < 2) {
+        if (!silent) App.toast('請先匯入 GPX / KML 軌跡或載入示範軌跡', 'warn');
         return;
       }
-      if (!ed.selectedStationId || !sts.some((s) => s.stationId === ed.selectedStationId)) {
+      const hydrated = Geo.hydratePoints(ed.points);
+      const sts = getEvStations();
+      if (!sts.length) return;
+      const maxStKm = Math.max(sts.reduce((m, s) => Math.max(m, Number(s.distanceKm || 0)), 0), hydrated.totalKm, 1);
+      sts.forEach((st, idx) => {
+        let targetKm = 0;
+        if (ev.raceType === 'lap_timed') {
+          targetKm = String(st.stationCode).toUpperCase() === 'LAP' ? 0 : (hydrated.totalKm * (idx / Math.max(1, sts.length)));
+        } else if (String(st.stationCode).toUpperCase() === 'FINISH') {
+          targetKm = hydrated.totalKm;
+        } else if (Number(st.routeKm) > 0) {
+          targetKm = Math.min(hydrated.totalKm, Number(st.routeKm));
+        } else {
+          targetKm = Math.min(hydrated.totalKm, (Number(st.distanceKm || 0) / maxStKm) * hydrated.totalKm);
+        }
+        const pt = Geo.pointAtKm(hydrated.points, targetKm);
+        if (pt) {
+          st.lat = pt.lat;
+          st.lng = pt.lng;
+          st.routeKm = Number(pt.km.toFixed(2));
+        }
+      });
+      ed.dirty = true;
+      renderStationList();
+      redrawMap(true);
+      if (!silent) App.toast(`⚡ 已透過里程插值自動貼合 ${sts.length} 個管制站！記得點「💾 儲存」`, 'success');
+    };
+
+    const renderStationList = () => {
+      const sts = getEvStations();
+      const tbody = q('[data-am-st-list]');
+      if (!tbody) return;
+      if (!sts.length && !ed.auxMarkers.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-6 text-slate-400">尚無站點資料，請先新增站點或加入輔助標示點。</td></tr>';
+        return;
+      }
+      if (sts.length && (!ed.selectedStationId || !sts.some((s) => s.stationId === ed.selectedStationId))) {
         ed.selectedStationId = sts[0].stationId;
       }
-      box.innerHTML = sts.map((s) => {
+      const nfcRows = sts.map((s) => {
         const isSel = s.stationId === ed.selectedStationId;
-        const hasCoord = s.lat !== '' && s.lat !== undefined && isFinite(Number(s.lat)) && Number(s.lat) !== 0;
+        const curKm = s.routeKm !== '' && s.routeKm !== undefined && s.routeKm !== null ? Number(s.routeKm) : Number(s.distanceKm || 0);
         return `
-          <div data-am-pick-st="${C.escapeHtml(s.stationId)}"
-            class="cursor-pointer p-2 rounded-lg border transition ${isSel ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-200' : 'bg-white border-slate-200 hover:bg-slate-100'}">
-            <div class="flex items-center justify-between gap-1">
-              <div class="truncate">
-                <span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 font-black mono text-[10px]">${C.escapeHtml(s.stationCode)}</span>
-                <b class="ml-1 text-slate-900">${C.escapeHtml(s.name)}</b>
-              </div>
-              <span class="mono font-bold text-[11px] ${hasCoord ? 'text-emerald-700' : 'text-rose-600'}">${hasCoord ? `${Number(s.routeKm ?? s.distanceKm ?? 0)}K ✓` : '未放點'}</span>
-            </div>
-            <div class="mt-1 flex items-center justify-between gap-1 text-[10px] text-slate-500 mono">
-              <span>${hasCoord ? `${Number(s.lat).toFixed(5)}, ${Number(s.lng).toFixed(5)}` : '點選後再點地圖放置'}</span>
-              <input type="text" data-am-cutoff="${C.escapeHtml(s.stationId)}" value="${C.escapeHtml(s.cutoffTime || '')}" placeholder="關門 HH:mm" class="w-20 px-1.5 py-0.5 border rounded bg-white text-slate-800 text-[10px]" onclick="event.stopPropagation()" />
-            </div>
-          </div>`;
+          <tr data-am-pick-st="${C.escapeHtml(s.stationId)}" class="cursor-pointer ${isSel ? 'bg-amber-50/80' : 'hover:bg-slate-50'}">
+            <td class="p-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 border border-sky-300 font-black text-[10px]">📡 晶片管制站</span></td>
+            <td class="p-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[10px]">${C.escapeHtml(s.stationCode)}</span></td>
+            <td class="p-2 whitespace-nowrap">
+              <input type="number" step="0.1" min="0" data-am-st-km="${C.escapeHtml(s.stationId)}" value="${isFinite(curKm) ? curKm : 0}" onclick="event.stopPropagation()" class="w-20 px-2 py-1 border border-sky-300 rounded-lg bg-white mono font-black text-xs" />
+            </td>
+            <td class="p-2">
+              <input type="text" data-am-st-name="${C.escapeHtml(s.stationId)}" value="${C.escapeHtml(s.name || '')}" onclick="event.stopPropagation()" class="w-full min-w-[130px] px-2 py-1 border rounded-lg bg-white font-bold text-xs" />
+            </td>
+            <td class="p-2 whitespace-nowrap">
+              <input type="text" data-am-cutoff="${C.escapeHtml(s.stationId)}" value="${C.escapeHtml(s.cutoffTime || '')}" placeholder="關門 HH:mm" onclick="event.stopPropagation()" class="w-24 px-2 py-1 border rounded-lg bg-white mono text-[11px]" />
+            </td>
+          </tr>`;
       }).join('');
 
-      box.querySelectorAll('[data-am-pick-st]').forEach((el) => {
+      const auxRows = ed.auxMarkers.map((am, idx) => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-800 border border-slate-300 font-black text-[10px]">📍 輔助標示點</span></td>
+          <td class="p-2 whitespace-nowrap"><span class="mono text-slate-500 text-[10px]">#${idx + 1}</span></td>
+          <td class="p-2 whitespace-nowrap">
+            <input type="number" step="0.1" min="0" data-am-aux-km="${idx}" value="${Number(am.km || 0)}" class="w-20 px-2 py-1 border border-slate-300 rounded-lg bg-white mono font-black text-xs" />
+          </td>
+          <td class="p-2">
+            <input type="text" data-am-aux-name="${idx}" value="${C.escapeHtml(am.name || '')}" class="w-full min-w-[130px] px-2 py-1 border rounded-lg bg-white font-bold text-xs" />
+          </td>
+          <td class="p-2 whitespace-nowrap">
+            <button type="button" data-am-del-aux="${idx}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px]">✕ 刪除</button>
+          </td>
+        </tr>`).join('');
+
+      tbody.innerHTML = nfcRows + auxRows;
+
+      tbody.querySelectorAll('[data-am-pick-st]').forEach((el) => {
         el.onclick = () => {
           ed.selectedStationId = el.dataset.amPickSt;
           ed.drawMode = false;
           q('[data-am-draw-bar]')?.classList.add('hidden');
-          const chosen = sts.find((x) => x.stationId === ed.selectedStationId);
-          if (chosen && q('[data-am-hint]')) {
-            q('[data-am-hint]').textContent = `👆 正在擺放【${chosen.stationCode} ${chosen.name}】：點擊地圖任一位置即可吸附至賽道！`;
-          }
           redrawMap(false);
           renderStationList();
         };
       });
-      box.querySelectorAll('[data-am-cutoff]').forEach((inp) => {
+
+      // 即時修改晶片站里程 → 立即依 getPointByKm 移動地圖圖釘與標籤
+      tbody.querySelectorAll('[data-am-st-km]').forEach((inp) => {
+        const applyKm = () => {
+          const stObj = App.State.stations.find((x) => x.stationId === inp.dataset.amStKm);
+          if (!stObj) return;
+          const nextKm = Math.max(0, Number(inp.value || 0));
+          stObj.routeKm = Number(nextKm.toFixed(2));
+          if (ev.raceType !== 'lap_timed') stObj.distanceKm = Number(nextKm.toFixed(2));
+          if (ed.points.length >= 2) {
+            const hydrated = Geo.hydratePoints(ed.points);
+            const pt = Geo.pointAtKm(hydrated.points, nextKm);
+            if (pt) { stObj.lat = pt.lat; stObj.lng = pt.lng; }
+          }
+          ed.dirty = true;
+          redrawMap(false);
+        };
+        inp.oninput = applyKm;
+        inp.onchange = applyKm;
+      });
+
+      // 即時修改晶片站顯示名稱 → 立即更新地圖標籤
+      tbody.querySelectorAll('[data-am-st-name]').forEach((inp) => {
+        inp.oninput = () => {
+          const stObj = App.State.stations.find((x) => x.stationId === inp.dataset.amStName);
+          if (stObj) { stObj.name = inp.value; ed.dirty = true; redrawMap(false); }
+        };
+      });
+
+      tbody.querySelectorAll('[data-am-cutoff]').forEach((inp) => {
         inp.onchange = () => {
           const stObj = App.State.stations.find((x) => x.stationId === inp.dataset.amCutoff);
           if (stObj) { stObj.cutoffTime = inp.value.trim(); ed.dirty = true; }
+        };
+      });
+
+      // 即時修改輔助標示點里程與名稱
+      tbody.querySelectorAll('[data-am-aux-km]').forEach((inp) => {
+        const applyAuxKm = () => {
+          const i = Number(inp.dataset.amAuxKm);
+          if (!ed.auxMarkers[i]) return;
+          ed.auxMarkers[i].km = Math.max(0, Number(inp.value || 0));
+          ed.dirty = true;
+          redrawMap(false);
+        };
+        inp.oninput = applyAuxKm;
+        inp.onchange = applyAuxKm;
+      });
+      tbody.querySelectorAll('[data-am-aux-name]').forEach((inp) => {
+        inp.oninput = () => {
+          const i = Number(inp.dataset.amAuxName);
+          if (!ed.auxMarkers[i]) return;
+          ed.auxMarkers[i].name = inp.value;
+          ed.dirty = true;
+          redrawMap(false);
+        };
+      });
+      tbody.querySelectorAll('[data-am-del-aux]').forEach((btn) => {
+        btn.onclick = () => {
+          const i = Number(btn.dataset.amDelAux);
+          ed.auxMarkers.splice(i, 1);
+          ed.dirty = true;
+          renderStationList();
+          redrawMap(false);
         };
       });
     };
@@ -1859,7 +2193,7 @@
       if (statsEl) {
         if (hydrated.points.length >= 2) {
           const polyLen = Geo.encodePolyline(Geo.simplifyPoints(ed.points, 900)).length;
-          statsEl.textContent = `軌跡總長 ${hydrated.totalKm} km ｜ ${hydrated.points.length} 點（壓縮約 ${(polyLen / 1024).toFixed(1)} KB）`;
+          statsEl.textContent = `軌跡總長 ${hydrated.totalKm} km ｜ ${hydrated.points.length} 點（壓縮約 ${(polyLen / 1024).toFixed(1)} KB）｜ 輔助標示 ${ed.auxMarkers.length} 點`;
         } else {
           statsEl.textContent = '尚未載入賽道軌跡';
         }
@@ -1867,23 +2201,40 @@
       uMap.setRoute(hydrated.points, { color: ed.routeMeta.color || '#0284c7', dashed: ev.raceType === 'lap_timed', showMileTicks: true });
       if (shouldFit && hydrated.points.length >= 2) uMap.fitPoints(hydrated.points);
 
-      const stItems = getEvStations()
+      const nfcItems = getEvStations()
         .filter((s) => s.lat !== '' && s.lat !== undefined && isFinite(Number(s.lat)) && Number(s.lat) !== 0)
         .map((s) => ({
           ...s,
+          isAux: false,
           lat: Number(s.lat),
           lng: Number(s.lng),
           kmLabel: `${Number(s.routeKm ?? s.distanceKm ?? 0)}K`,
           selected: s.stationId === ed.selectedStationId
         }));
-      uMap.setStations(stItems, (st) => {
+      const auxItems = (hydrated.points.length >= 2 ? ed.auxMarkers : []).map((am, idx) => {
+        const pt = Geo.pointAtKm(hydrated.points, Number(am.km || 0));
+        return pt ? {
+          stationId: am.id || `AUX-${idx + 1}`,
+          stationCode: 'AUX',
+          name: am.name || '輔助標示點',
+          isAux: true,
+          lat: pt.lat,
+          lng: pt.lng,
+          routeKm: Number(am.km || 0),
+          kmLabel: `${Number(am.km || 0)}K`,
+          selected: false
+        } : null;
+      }).filter(Boolean);
+
+      uMap.setStations([...nfcItems, ...auxItems], (st) => {
+        if (st.isAux) return;
         ed.selectedStationId = st.stationId;
         renderStationList();
         redrawMap(false);
       });
     };
 
-    // 綁定檔案匯入
+    // 綁定檔案匯入（匯入即自動貼合所有起點、CP 站與終點）
     q('[data-am-file]').onchange = async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
@@ -1893,8 +2244,8 @@
         ed.points = Geo.simplifyPoints(parsed.points, 900);
         ed.routeMeta = { name: f.name.replace(/\.(gpx|kml|geojson|json)$/i, ''), source: parsed.format, color: '#0284c7' };
         ed.dirty = true;
-        redrawMap(true);
-        App.toast(`📥 已匯入 ${parsed.format} 軌跡（原始 ${parsed.points.length} 點 → 精簡 ${ed.points.length} 點）`, 'success');
+        autoPlaceStationsByKm(true);
+        App.toast(`📥 已匯入 ${parsed.format} 軌跡並自動依里程貼合所有站點！`, 'success');
       } catch (err) {
         App.toast(`軌跡匯入失敗：${err.message}`, 'error');
       } finally {
@@ -1902,13 +2253,31 @@
       }
     };
 
+    q('[data-am-add-aux]').onclick = () => {
+      const kmInp = q('[data-am-new-aux-km]');
+      const nmInp = q('[data-am-new-aux-name]');
+      const kmVal = Number(kmInp?.value);
+      const nmVal = String(nmInp?.value || '').trim();
+      if (!isFinite(kmVal) || kmVal < 0 || !nmVal) {
+        return App.toast('請輸入有效里程數 (km) 與標示名稱（例：21.5 / 第一折返點）', 'warn');
+      }
+      ed.auxMarkers.push({ id: `AUX-${Date.now()}`, km: Number(kmVal.toFixed(2)), name: nmVal });
+      ed.auxMarkers.sort((a, b) => Number(a.km || 0) - Number(b.km || 0));
+      if (kmInp) kmInp.value = '';
+      if (nmInp) nmInp.value = '';
+      ed.dirty = true;
+      renderStationList();
+      redrawMap(false);
+      App.toast(`📍 已新增輔助標示點「${nmVal} (${kmVal}K)」（僅供地圖標示，不影響 NFC 站點）`, 'success');
+    };
+
     q('[data-am-demo]').onclick = () => {
       const demoPts = Geo.getDemoRoutePoints(ev.raceType === 'lap_timed' ? 'lap' : 'distance');
       ed.points = demoPts;
       ed.routeMeta = { name: ev.raceType === 'lap_timed' ? '大佳河濱繞圈示範線' : '台北河濱示範賽道', source: 'demo', color: '#0284c7' };
       ed.dirty = true;
-      redrawMap(true);
-      App.toast('🎯 已載入台灣河濱示範軌跡！可接著按「⚡ 依里程自動排佈」快速放站', 'success');
+      autoPlaceStationsByKm(true);
+      App.toast('🎯 已載入台灣示範軌跡並自動依里程貼合所有站點！', 'success');
     };
 
     q('[data-am-clear-route]').onclick = () => {
@@ -1932,45 +2301,17 @@
     q('[data-am-draw-done]').onclick = () => {
       ed.drawMode = false;
       q('[data-am-draw-bar]')?.classList.add('hidden');
-      if (q('[data-am-hint]')) q('[data-am-hint]').textContent = '👆 選擇右側任一站點後，直接點擊地圖即可吸附至最近賽道！';
-      App.toast(`✅ 已完成路線繪製（共 ${ed.points.length} 個節點）`, 'success');
+      autoPlaceStationsByKm(true);
+      App.toast(`✅ 已完成路線繪製（共 ${ed.points.length} 個節點）並自動貼合站點`, 'success');
     };
 
     q('[data-am-sync-km]').onchange = (e) => { ed.syncOfficialKm = Boolean(e.target.checked); };
-
-    // 依站點既有的 distanceKm 自動沿軌跡排佈
-    q('[data-am-auto-place]').onclick = () => {
-      if (ed.points.length < 2) return App.toast('請先匯入 GPX 軌跡或載入示範軌跡', 'warn');
-      const hydrated = Geo.hydratePoints(ed.points);
-      const sts = getEvStations();
-      if (!sts.length) return App.toast('尚未建立任何管制站點', 'warn');
-      const maxStKm = Math.max(sts.reduce((m, s) => Math.max(m, Number(s.distanceKm || 0)), 0), hydrated.totalKm, 1);
-      sts.forEach((st, idx) => {
-        let targetKm = 0;
-        if (ev.raceType === 'lap_timed') {
-          targetKm = st.stationCode === 'LAP' ? 0 : (hydrated.totalKm * (idx / Math.max(1, sts.length)));
-        } else if (String(st.stationCode).toUpperCase() === 'FINISH') {
-          targetKm = hydrated.totalKm;
-        } else {
-          targetKm = Math.min(hydrated.totalKm, (Number(st.distanceKm || 0) / maxStKm) * hydrated.totalKm);
-        }
-        const pt = Geo.pointAtKm(hydrated.points, targetKm);
-        if (pt) {
-          st.lat = pt.lat;
-          st.lng = pt.lng;
-          st.routeKm = Number(pt.km.toFixed(2));
-        }
-      });
-      ed.dirty = true;
-      renderStationList();
-      redrawMap(true);
-      App.toast(`⚡ 已自動將 ${sts.length} 個站點依里程排佈到軌跡上！記得點擊下方「💾 儲存」`, 'success');
-    };
+    q('[data-am-auto-place]').onclick = () => autoPlaceStationsByKm(false);
 
     q('[data-am-save]').onclick = async () => {
       try {
         if (ed.points.length >= 2) {
-          const cfgObj = Geo.buildEventRouteConfig(ed.points, ed.routeMeta);
+          const cfgObj = Geo.buildEventRouteConfig(ed.points, { ...ed.routeMeta, auxMarkers: ed.auxMarkers });
           ev.routeConfigJson = JSON.stringify(cfgObj);
         } else {
           ev.routeConfigJson = '';
@@ -1984,7 +2325,7 @@
           await App.enqueueSync('saveStation', { station: st });
         }
         ed.dirty = false;
-        App.toast(`✅ 已儲存賽道軌跡與 ${sts.length} 個站點地圖座標，並加入雲端同步！`, 'success');
+        App.toast(`✅ 已儲存賽道軌跡、${sts.length} 個管制站與 ${ed.auxMarkers.length} 個輔助標示點！`, 'success');
         if (onSaved) onSaved();
       } catch (err) {
         App.toast(`儲存失敗：${err.message}`, 'error');

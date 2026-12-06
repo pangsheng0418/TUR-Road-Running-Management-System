@@ -728,6 +728,11 @@
                       <button type="button" data-lobby-enter="${ev.eventId}" data-lobby-tab="ops" class="py-2 px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">🔑 作業員帳號設定</button>
                     </div>
                     ${(() => {
+                      const cc = getCommentCountsForEvent(App, ev.eventId);
+                      const lbl = cc.pending > 0 ? `💬 留言管理（${cc.pending} 待回 / 共 ${cc.total}）` : `💬 留言管理（${cc.total}）`;
+                      return `<button type="button" data-lobby-cmt="${ev.eventId}" class="w-full py-1.5 px-2.5 rounded-xl ${cc.pending > 0 ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900'} font-black text-[11px]">${lbl}</button>`;
+                    })()}
+                    ${(() => {
                       const delElig = C.evaluateEventDeleteEligibility(ev, {
                         participants: App.State.participants,
                         timingLogs: App.State.timingLogs,
@@ -798,6 +803,12 @@
     }
     $$('[data-lobby-enter]').forEach((b) => {
       b.onclick = () => enterZ1EventDetail(App, b.dataset.lobbyEnter, b.dataset.lobbyTab || 'setup');
+    });
+    $$('[data-lobby-cmt]').forEach((b) => {
+      b.onclick = () => {
+        const target = App.State.events.find((e) => e.eventId === b.dataset.lobbyCmt);
+        if (target) openAdminCommentModal(App, target);
+      };
     });
     $$('[data-lobby-del-ev]').forEach((b) => {
       b.onclick = () => {
@@ -1167,9 +1178,15 @@
       block: { box: 'bg-rose-50 border-rose-300 text-rose-950', tag: 'bg-rose-600 text-white', txt: '管制攔截' },
       locked: { box: 'bg-slate-100 border-slate-200 text-slate-500', tag: 'bg-slate-400 text-white', txt: '待前階段' }
     };
+    const ccDetail = getCommentCountsForEvent(App, ev.eventId);
     bar.innerHTML = `
       <div class="bg-white px-3.5 py-2.5 rounded-xl border shadow-sm space-y-2 text-xs">
-        <div class="font-black text-slate-800">🛡️ 賽事進度（階段 ${g.currentStage} / 5）</div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-black text-slate-800">🛡️ 賽事進度（階段 ${g.currentStage} / 5）</div>
+          <button type="button" id="btnZ1DetailComments" class="px-3 py-1 rounded-lg ${ccDetail.pending > 0 ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900'} font-black text-[11px]">
+            ${ccDetail.pending > 0 ? `💬 留言 (${ccDetail.pending} 待回)` : `💬 留言管理 (${ccDetail.total})`}
+          </button>
+        </div>
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
           ${g.stages.map((s) => {
             const st = stStyles[s.status] || stStyles.locked;
@@ -1184,6 +1201,9 @@
           }).join('')}
         </div>
       </div>`;
+    if ($('#btnZ1DetailComments')) {
+      $('#btnZ1DetailComments').onclick = () => openAdminCommentModal(App, ev);
+    }
     $$('[data-jump-z1tab]').forEach((b) => {
       b.onclick = () => {
         if (b.dataset.jumpZ1sub) App.State.z1ChipSub = b.dataset.jumpZ1sub;
@@ -1679,6 +1699,15 @@
         </div>
       </div>
 
+      <!-- 動態賽道軌跡與站點里程設定（GPX/KML 匯入即自動貼點・即時修改里程與名稱・輔助標示點） -->
+      <details id="z1SetupRouteMapDetails" class="bg-white rounded-xl border-2 border-sky-200 shadow-sm overflow-hidden text-xs">
+        <summary class="px-4 py-3 cursor-pointer flex flex-wrap items-center justify-between gap-2 bg-sky-50/70 font-black text-sky-950 text-sm">
+          <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-sky-600">▶</span><span>🗺️ 動態賽道地圖軌跡與站點里程設定（匯入 GPX/KML ＋ 輔助標示點）</span></span>
+          <span class="text-[11px] font-bold text-sky-700">${ev.routeConfigJson ? '✅ 已載入軌跡（點擊展開編輯）' : '點擊展開匯入軌跡'}</span>
+        </summary>
+        <div id="z1SetupRouteEditorHost" class="p-3 border-t border-sky-200"></div>
+      </details>
+
       ${(() => {
         const delElig = C.evaluateEventDeleteEligibility(ev, {
           participants: App.State.participants,
@@ -1725,6 +1754,19 @@
 
     if ($('#btnZ1DeleteEvent')) {
       $('#btnZ1DeleteEvent').onclick = () => openDeleteEventModal(App, ev);
+    }
+    const routeDetailsEl = $('#z1SetupRouteMapDetails');
+    const routeHostEl = $('#z1SetupRouteEditorHost');
+    if (routeDetailsEl && routeHostEl && global.TurMap?.mountAdminRouteEditor) {
+      let mounted = false;
+      routeDetailsEl.addEventListener('toggle', () => {
+        if (routeDetailsEl.open && !mounted) {
+          mounted = true;
+          global.TurMap.mountAdminRouteEditor(App, ev, routeHostEl, () => {
+            renderZ1StageGateBar(App, ev);
+          });
+        }
+      });
     }
     if ($('#btnZ1DelEvGoRecon')) {
       $('#btnZ1DelEvGoRecon').onclick = () => enterZ1EventDetail(App, ev.eventId, 'recon');
@@ -5796,6 +5838,147 @@
   let z2CustomBgImg = null;
   const z2Filter = { year: 'all', q: '' };
 
+  function getCommentCountsForEvent(App, evId) {
+    const all = (App.State.eventComments || []).filter((c) => c && c.eventId === evId);
+    const visible = all.filter((c) => String(c.status || 'VISIBLE').toUpperCase() === 'VISIBLE');
+    const pending = visible.filter((c) => !String(c.replyContent || '').trim()).length;
+    return { total: visible.length, allTotal: all.length, pending };
+  }
+
+  async function openAdminCommentModal(App, ev) {
+    if (!ev) return;
+    const modal = $('#adminCommentModal');
+    const listBox = $('#adminCmtList');
+    const offBanner = $('#adminCmtOfflineBanner');
+    if (!modal || !listBox) return;
+    const isCloud = Boolean(App.isCloudSyncEnabled && App.isCloudSyncEnabled());
+    if (offBanner) offBanner.classList.toggle('hidden', isCloud);
+    if ($('#adminCmtTitle')) $('#adminCmtTitle').textContent = `💬 活動留言管理｜${ev.nameZh || ev.eventId}`;
+    modal.classList.remove('hidden');
+
+    const closeModal = () => modal.classList.add('hidden');
+    if ($('#btnCloseAdminCmt')) $('#btnCloseAdminCmt').onclick = closeModal;
+    if ($('#btnCloseAdminCmtFooter')) $('#btnCloseAdminCmtFooter').onclick = closeModal;
+
+    const renderList = () => {
+      const comments = (App.State.eventComments || [])
+        .filter((c) => c && c.eventId === ev.eventId)
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      const pendingCnt = comments.filter((c) => String(c.status || 'VISIBLE').toUpperCase() === 'VISIBLE' && !String(c.replyContent || '').trim()).length;
+      if ($('#adminCmtSub')) {
+        $('#adminCmtSub').textContent = `共 ${comments.length} 則留言（待回覆 ${pendingCnt} 則）· 回覆自動寄信通知會員・不受 LOCK 結案鎖定限制`;
+      }
+      if (!comments.length) {
+        listBox.innerHTML = '<div class="py-10 text-center text-slate-400 font-bold">目前尚無會員留言。</div>';
+        return;
+      }
+      listBox.innerHTML = comments.map((cm) => {
+        const isHidden = String(cm.status || 'VISIBLE').toUpperCase() === 'HIDDEN';
+        const hasReply = Boolean(String(cm.replyContent || '').trim());
+        return `
+          <div class="p-3 rounded-xl border ${isHidden ? 'bg-slate-100 border-slate-300 opacity-75' : (hasReply ? 'bg-white border-slate-200' : 'bg-white border-amber-300 ring-1 ring-amber-200')} space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-black text-slate-900 text-sm">${C.escapeHtml(cm.authorName || '會員')}</span>
+                <span class="px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900 font-bold text-[10px]">${C.escapeHtml(cm.authorBadge || '會員')}</span>
+                ${isHidden
+                  ? '<span class="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black text-[10px]">🙈 已隱藏</span>'
+                  : (hasReply
+                    ? '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[10px]">✅ 已回覆</span>'
+                    : '<span class="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-black text-[10px]">⏳ 待回覆</span>')}
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="mono text-[10px] text-slate-400">${C.escapeHtml(String(cm.createdAt || '').slice(0, 16))}</span>
+                <button type="button" data-adm-cmt-toggle="${C.escapeHtml(cm.commentId)}" ${isCloud ? '' : 'disabled'} class="px-2 py-0.5 rounded-lg border font-bold text-[11px] ${isHidden ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-700'} disabled:opacity-40">${isHidden ? '👁️ 恢復顯示' : '🙈 隱藏'}</button>
+              </div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-50 border text-xs text-slate-800 whitespace-pre-wrap break-words">${C.escapeHtml(cm.content || '')}</div>
+            <div class="space-y-1.5">
+              ${hasReply ? `<div class="text-[10px] text-sky-800 font-bold">🏟️ 上次回覆：${C.escapeHtml(cm.replyBy || '')} @ ${C.escapeHtml(String(cm.repliedAt || '').slice(0, 16))}</div>` : ''}
+              <div class="flex flex-col sm:flex-row gap-1.5">
+                <textarea data-adm-cmt-reply-inp="${C.escapeHtml(cm.commentId)}" rows="2" maxlength="1000" ${isCloud ? '' : 'disabled'} placeholder="輸入承辦單位回覆內容（儲存後自動 Email 通知留言會員）…" class="flex-1 px-2.5 py-1.5 border rounded-lg bg-white text-xs">${C.escapeHtml(cm.replyContent || '')}</textarea>
+                <button type="button" data-adm-cmt-reply-btn="${C.escapeHtml(cm.commentId)}" ${isCloud ? '' : 'disabled'} class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shrink-0 self-end sm:self-stretch disabled:opacity-40">${hasReply ? '💾 修改回覆' : '📨 送出回覆'}</button>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+
+      listBox.querySelectorAll('[data-adm-cmt-reply-btn]').forEach((btn) => {
+        btn.onclick = async () => {
+          if (!isCloud) return App.toast('📴 離線模式無法回覆留言', 'error');
+          const cid = btn.dataset.admCmtReplyBtn;
+          const inp = listBox.querySelector(`[data-adm-cmt-reply-inp="${cid}"]`);
+          const txt = C.sanitizeCommentText(inp?.value || '', 1000);
+          if (!txt) return App.toast('請輸入回覆內容', 'warn');
+          btn.disabled = true;
+          btn.textContent = '⏳ 送出中…';
+          try {
+            const res = await C.gasPost(App.State.gasUrl, {
+              action: 'replyEventComment',
+              commentId: cid,
+              username: App.State.currentUser?.username || '',
+              replyContent: txt,
+              siteUrl: App.getPublicSiteUrl ? App.getPublicSiteUrl() : ''
+            }, { timeoutMs: 20000 });
+            if (!res || !res.ok) throw new Error(res?.error || '回覆失敗');
+            const cm = (App.State.eventComments || []).find((x) => x.commentId === cid);
+            if (cm && res.comment) {
+              Object.assign(cm, res.comment);
+              await C.TurDB.put('eventComments', cm);
+            }
+            renderList();
+            App.renderAll();
+            App.toast(`✅ 已回覆留言${res.emailSent ? '並寄發 Email 通知該會員' : ''}`, 'success');
+          } catch (err) {
+            App.toast(`回覆失敗：${err.message}`, 'error');
+            btn.disabled = false;
+            btn.textContent = '📨 送出回覆';
+          }
+        };
+      });
+
+      listBox.querySelectorAll('[data-adm-cmt-toggle]').forEach((btn) => {
+        btn.onclick = async () => {
+          if (!isCloud) return App.toast('📴 離線模式無法異動留言狀態', 'error');
+          const cid = btn.dataset.admCmtToggle;
+          btn.disabled = true;
+          try {
+            const res = await C.gasPost(App.State.gasUrl, {
+              action: 'toggleCommentStatus',
+              commentId: cid,
+              username: App.State.currentUser?.username || ''
+            }, { timeoutMs: 18000 });
+            if (!res || !res.ok) throw new Error(res?.error || '切換狀態失敗');
+            const cm = (App.State.eventComments || []).find((x) => x.commentId === cid);
+            if (cm && res.comment) {
+              cm.status = res.comment.status;
+              await C.TurDB.put('eventComments', cm);
+            }
+            renderList();
+            App.renderAll();
+            App.toast(res.comment?.status === 'HIDDEN' ? '🙈 已隱藏該則留言' : '👁️ 已恢復顯示該則留言', 'info');
+          } catch (err) {
+            App.toast(`切換失敗：${err.message}`, 'error');
+            btn.disabled = false;
+          }
+        };
+      });
+    };
+
+    if ($('#btnAdminCmtRefresh')) {
+      $('#btnAdminCmtRefresh').onclick = async () => {
+        if (App.refreshEventComments) await App.refreshEventComments(ev.eventId, true);
+        renderList();
+      };
+    }
+
+    renderList();
+    if (isCloud && App.refreshEventComments) {
+      await App.refreshEventComments(ev.eventId, true);
+      renderList();
+    }
+  }
+
   function renderZone2(App) {
     C.ensureCertFonts();
     const finishedLive = getManagedEvents(App, true);
@@ -5934,7 +6117,10 @@
           <div class="flex flex-wrap items-center gap-1.5">
             ${isHistoryEv
               ? (isSuper ? '<button type="button" id="btnZ2GoZone4" class="px-3 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">📚 前往專區 4 管理歷屆</button>' : '<span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-bold">👁️ 歷屆唯讀核發</span>')
-              : `<button id="btnZ2Reopen" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold">🔓 解鎖退回</button>${(isSuper || String(ev?.ownerUsername || '') === String(App.State.currentUser?.username || '')) ? '<button type="button" id="btnZ2DeleteEvent" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold">🗑️ 刪除活動</button>' : ''}`}
+              : `${(() => {
+                  const cc2 = getCommentCountsForEvent(App, ev.eventId);
+                  return `<button type="button" id="btnZ2Comments" class="px-3 py-1.5 rounded-lg ${cc2.pending > 0 ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900'} font-black">${cc2.pending > 0 ? `💬 留言 (${cc2.pending} 待回)` : `💬 留言管理 (${cc2.total})`}</button>`;
+                })()}<button id="btnZ2Reopen" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold">🔓 解鎖退回</button>${(isSuper || String(ev?.ownerUsername || '') === String(App.State.currentUser?.username || '')) ? '<button type="button" id="btnZ2DeleteEvent" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold">🗑️ 刪除活動</button>' : ''}`}
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -5947,6 +6133,31 @@
       </div>
 
       ${isHistoryEv ? historyStatsHtml : buildEventRatioStatsHtml(App, ev, '🏁 結案統計')}
+
+      ${!isHistoryEv ? (() => {
+        const alb = C.getEventPhotoAlbum(ev);
+        return `
+        <!-- 📸 設定活動剪影相簿連結（不受 LOCK 結案鎖定限制，結案後隨時可補貼、更換或清空） -->
+        <div class="bg-white p-4 rounded-xl border-2 border-pink-200 shadow-sm space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-black text-sm text-pink-950">📸 設定活動剪影相簿連結 <span class="text-[11px] font-bold text-pink-700">（不受結案 LOCK 鎖定限制，隨時可更新）</span></div>
+            ${alb.url ? `<a href="${C.escapeHtml(alb.url)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-pink-600 hover:bg-pink-500 text-white font-black">🔗 測試開啟相簿 ↗</a>` : ''}
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+            <div class="sm:col-span-6">
+              <label class="block font-bold text-slate-700 mb-0.5">相簿網址（Google 相簿 / Flickr / 相簿雲端連結，留空可清除）</label>
+              <input id="z2PhotoAlbumUrl" type="url" value="${C.escapeHtml(ev.photoAlbumUrl || '')}" placeholder="https://photos.app.goo.gl/..." class="w-full px-3 py-1.5 border border-pink-300 rounded-lg bg-pink-50/30 mono" />
+            </div>
+            <div class="sm:col-span-4">
+              <label class="block font-bold text-slate-700 mb-0.5">相簿備註（選填）</label>
+              <input id="z2PhotoAlbumLabel" type="text" maxlength="80" value="${C.escapeHtml(ev.photoAlbumLabel || '')}" placeholder="例：大會官方相簿／感謝 XX 攝影師" class="w-full px-3 py-1.5 border rounded-lg bg-white" />
+            </div>
+            <div class="sm:col-span-2">
+              <button type="button" id="btnZ2SavePhotoAlbum" class="w-full py-1.5 px-3 rounded-lg bg-pink-600 hover:bg-pink-500 text-white font-black shadow">💾 儲存剪影</button>
+            </div>
+          </div>
+        </div>`;
+      })() : ''}
 
       <!-- 報表與 DUV 送審 -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -6161,6 +6372,40 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       </div>`;
 
     // 確保 10 欄自訂底圖獨立圖層配置已初始化（預設載入原資訊）
+    if (!isHistoryEv) {
+      if ($('#btnZ2Comments')) {
+        $('#btnZ2Comments').onclick = () => openAdminCommentModal(App, ev);
+      }
+      if ($('#btnZ2SavePhotoAlbum')) {
+        $('#btnZ2SavePhotoAlbum').onclick = async () => {
+          const rawUrl = ($('#z2PhotoAlbumUrl')?.value || '').trim();
+          const rawLabel = ($('#z2PhotoAlbumLabel')?.value || '').trim();
+          if (rawUrl && !C.sanitizeSafeUrl(rawUrl)) {
+            return App.toast('活動剪影網址格式不正確，須以 http:// 或 https:// 開頭（或留空清除）', 'error');
+          }
+          ev.photoAlbumUrl = rawUrl;
+          ev.photoAlbumLabel = rawLabel;
+          await C.TurDB.put('events', ev);
+          if (App.isCloudSyncEnabled && App.isCloudSyncEnabled()) {
+            try {
+              const res = await C.gasPost(App.State.gasUrl, {
+                action: 'updateEventPhotoAlbum',
+                eventId: ev.eventId,
+                photoAlbumUrl: rawUrl,
+                photoAlbumLabel: rawLabel
+              }, { timeoutMs: 18000 });
+              if (!res || !res.ok) throw new Error(res?.error || '雲端儲存失敗');
+            } catch (_) {
+              await App.enqueueSync('updateEventPhotoAlbum', { eventId: ev.eventId, photoAlbumUrl: rawUrl, photoAlbumLabel: rawLabel });
+            }
+          } else {
+            await App.enqueueSync('updateEventPhotoAlbum', { eventId: ev.eventId, photoAlbumUrl: rawUrl, photoAlbumLabel: rawLabel });
+          }
+          renderZone2(App);
+          App.toast(rawUrl ? '📸 已儲存活動剪影相簿連結（前台回顧頁、歷年成績與證書頁將同步顯示）！' : '🗑️ 已清除活動剪影相簿連結', 'success');
+        };
+      }
+    }
     cfg.customBgElements = C.getMergedCustomBgElements(cfg);
     let selectedElemKey = 'runnerName';
 
