@@ -169,7 +169,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
       <span class="brand-badge">🏟️ 承辦人與作業員手冊</span>
       <div>
         <div class="brand-title">跑管家｜TUR 台灣超級跑者 路跑賽事管理系統</div>
-        <div class="brand-sub">對應系統版本：v7.8 · 更新於 2026-12-06 22:30</div>
+        <div class="brand-sub">對應系統版本：v8.0.5 · 更新於 2026-12-07 06:35</div>
       </div>
     </div>
     <div class="controls">
@@ -226,7 +226,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
     <div class="hero">
       <h1>🏟️ 跑管家｜承辦人與現場作業員操作手冊</h1>
       <p>營運單位：<strong>TUR 台灣超級跑者</strong>｜適用對象：賽事承辦人、現場發卡組與各計時管制站志工</p>
-      <p>本手冊依最新系統介面（<code>v7.8</code>）編製，帶您一步步完成賽事建置、對帳配號、現場 NFC 計時與賽後證書核發。</p>
+      <p>本手冊依最新系統介面（<code>v8.0.5</code>）編製，帶您一步步完成賽事建置、對帳配號、現場 NFC 計時與賽後證書核發。</p>
       <div class="meta-pills">
         <span class="pill pill-emerald">五階段防呆把關作業流</span>
         <span class="pill pill-amber">支援手機高對比強光模式</span>
@@ -251,7 +251,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
         <span class="flow-step">階段 5｜結案 LOCK</span>
       </div>
       <div class="callout">
-        點進「<b>🏟️ 賽事作業區</b>」的單一活動後，上方會顯示「<b>五階段作業管制節點看板</b>」，與五大分頁（活動明細、名單、起跑與站點、作業員帳號設定、成績結案）即時連動。
+        點進「<b>🏟️ 賽事作業區</b>」時系統會<b>按需自動載入後台模組</b>（不拖慢前台載入速度）；進入單一活動後，上方會顯示「<b>五階段作業管制節點看板</b>」，與五大分頁（活動明細、名單、起跑與站點、作業員帳號設定、成績結案）即時連動。
       </div>
     </section>
 
@@ -295,7 +295,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
     <section class="card" id="p1-s2">
       <h2>3. 階段 2：對帳配號與外部名單匯入（名單分頁）</h2>
       <ul>
-        <li><b>全模式入帳對帳</b>：支援個人報名、單機團報、線上協作團報及多場聯合報名（團報與聯報提供一鍵整批入帳 <code>PAID</code>）。</li>
+        <li><b>全模式入帳對帳</b>：支援個人報名、單機團報、線上協作團報及多場聯合報名（團報與聯報提供一鍵整批入帳 <code>PAID</code>）；另會員註冊與修改均已比照報名表強制檢核身分證檢核碼、性別第 2 碼、年齡 10~80 歲與國籍，大幅降低承辦人賽前人工查錯負擔。</li>
         <li><b>外部 11 欄名單嚴格防呆匯入</b>：上傳外部 Excel / CSV 名單時，系統先逐列檢核必填與格式；採「<b>全批零錯誤才寫入</b>」原則，若有異常列會明確標示行號與原因並攔截，避免不完整名單寫入污染資料庫。</li>
         <li><b>最終配號確認交棒（關鍵節點）</b>：
           <ol>
@@ -376,7 +376,8 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
 
       <h3>7.1 客製化完賽證書設計器（支援批次 <code>.zip</code> 與合併 <code>.pdf</code>）</h3>
       <ul>
-        <li><b>基礎版型與自訂底圖</b>：內建 6 種版型 × 6 種底圖 × 6 種字型，並可上傳自訂底圖啟用畫布自由拖曳排版與 15 項欄位個別開關。</li>
+        <li><b>基礎版型、動態置中與 3 種精選字體樣式</b>：內建 6 種版型 × 6 種底圖 × <b>3 種精選字體樣式</b>（現代競速黑體、典雅榮耀明體、國風榮耀楷體，自動偵測雲端字型載入完成並即時重繪）；全版面採<b>動態垂直置中與放大字級</b>設計，亦可上傳自訂底圖啟用畫布自由拖曳排版與 15 項欄位個別開關。</li>
+        <li><b>✨ 新版去背融合 TUR 官方 LOGO</b>：頁尾 LOGO 改採 720×239 高解析去背透明 PNG 直接融合底圖（移除舊版白底矩形框），深色底自動呈現冷青光暈、象牙白淺底自動切換柔霧深陰影，並與晶片分段區塊保持防重疊安全間距。</li>
         <li><b>⏱️ 晶片分段時間元件</b>：
           <ul>
             <li>提供 3 種排版格式：<b>精簡橫排</b>（<code>CP1 02:15:10 ｜ CP2 05:40:22</code>）、<b>多列明細表</b>（站點／累積里程與區段均速／通過時間）、<b>無框透明純文字</b>（適合對齊自訂底圖格線）。</li>
@@ -477,7 +478,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
 </div>
 
 <footer>
-  跑管家｜TUR 台灣超級跑者 路跑賽事管理系統（v7.8）｜承辦人與現場作業員操作手冊｜支援直接列印或另存 PDF
+  跑管家｜TUR 台灣超級跑者 路跑賽事管理系統（v8.0.5）｜承辦人與現場作業員操作手冊｜支援直接列印或另存 PDF
 </footer>
 
 <script>
