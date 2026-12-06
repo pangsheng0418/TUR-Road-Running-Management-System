@@ -1239,7 +1239,7 @@
             <div class="flex items-center gap-1.5 min-w-0">
               <span id="heroSlideTag" class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shrink-0">${C.escapeHtml(activeSlide.tag || '')}</span>
               <span id="heroSlideTitle" class="hidden sm:inline text-sky-100/85 font-semibold truncate">${C.escapeHtml(activeSlide.title || '')}</span>
-              <button type="button" id="btnOpenSysIntro" class="px-2 py-0.5 rounded-full bg-slate-950/70 hover:bg-sky-900/90 border border-sky-300/60 text-sky-100 hover:text-amber-300 font-bold whitespace-nowrap transition cursor-pointer">📖 系統功能介紹</button>
+              <a id="btnOpenSysIntro" href="./tur_v8_0_2.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-slate-950/70 hover:bg-sky-900/90 border border-sky-300/60 text-sky-100 hover:text-amber-300 font-bold whitespace-nowrap transition cursor-pointer inline-flex items-center gap-0.5">📖 系統功能介紹 ↗</a>
             </div>
             <div class="flex items-center gap-1 shrink-0">
               <button type="button" id="btnHeroPrev" aria-label="上一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
@@ -1605,7 +1605,7 @@
           <span class="font-bold">跑管家｜TUR 台灣超級跑者</span>
           <span>·</span>
           <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-bold mono">${C.escapeHtml(C.APP_VERSION_LABEL || C.APP_VERSION || 'v7.8')}</span>
-          <button type="button" id="btnOpenSysIntroFooter" class="px-2 py-0.5 rounded-full bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold transition cursor-pointer">📖 系統功能介紹</button>
+          <a id="btnOpenSysIntroFooter" href="./tur_v8_0_2.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold transition">📖 系統功能介紹 ↗</a>
           <a href="./manual-runner.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold transition">📘 選手與團長指南 ↗</a>
           <a href="./manual-organizer.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold transition">📙 承辦與作業員手冊 ↗</a>
         </div>
@@ -1649,14 +1649,6 @@
     if ($('#btnPortalNewsManage')) {
       $('#btnPortalNewsManage').onclick = () => switchView('zone-news');
     }
-    const openSysIntro = () => {
-      if ($('#sysIntroVersionText')) {
-        $('#sysIntroVersionText').textContent = C.APP_VERSION_LABEL || C.APP_VERSION || 'v7.4';
-      }
-      $('#sysIntroModal')?.classList.remove('hidden');
-    };
-    if ($('#btnOpenSysIntro')) $('#btnOpenSysIntro').onclick = openSysIntro;
-    if ($('#btnOpenSysIntroFooter')) $('#btnOpenSysIntroFooter').onclick = openSysIntro;
     $$('[data-news-page]').forEach((btn) => {
       btn.onclick = () => {
         const nextP = Number(btn.dataset.newsPage || 1);
@@ -8191,14 +8183,8 @@
       }
     };
     if ($('#btnShareSystem')) $('#btnShareSystem').onclick = triggerSystemShare;
-    if ($('#btnSysIntroShare')) $('#btnSysIntroShare').onclick = triggerSystemShare;
 
-    // 系統功能介紹 Modal & 手動分享視窗關閉綁定
-    const closeSysIntro = () => $('#sysIntroModal')?.classList.add('hidden');
-    if ($('#btnCloseSysIntro')) $('#btnCloseSysIntro').onclick = closeSysIntro;
-    if ($('#btnCloseSysIntroFooter')) $('#btnCloseSysIntroFooter').onclick = closeSysIntro;
-    if ($('#sysIntroModal')) $('#sysIntroModal').onclick = (e) => { if (e.target === $('#sysIntroModal')) closeSysIntro(); };
-
+    // 手動分享視窗關閉綁定
     const closeShareFallback = () => $('#shareFallbackModal')?.classList.add('hidden');
     if ($('#btnCloseShareFallback')) $('#btnCloseShareFallback').onclick = closeShareFallback;
     if ($('#btnCloseShareFallbackFooter')) $('#btnCloseShareFallbackFooter').onclick = closeShareFallback;

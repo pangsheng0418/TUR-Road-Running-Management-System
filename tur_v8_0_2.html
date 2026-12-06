@@ -1,0 +1,1695 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.2)</title>
+  <!-- Google Fonts: Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            tur: {
+              navy: '#0B1F3A',
+              navyLight: '#102A4C',
+              navyMid: '#163761',
+              gold: '#C8A252',
+              goldBright: '#D4AF37',
+              cyan: '#00B4D8',
+              teal: '#06B6D4',
+              light: '#F8FAFC',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background-color: #F8FAFC;
+      color: #0B1F3A;
+      overflow-x: hidden;
+    }
+
+    /* Subtle Scroll Reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(24px);
+      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Slide Mode Overrides */
+    body.slide-mode {
+      overflow: hidden;
+      height: 100vh;
+      background-color: #0B1F3A;
+    }
+    body.slide-mode .slide-section {
+      display: none !important;
+      position: fixed;
+      inset: 64px 0 60px 0;
+      overflow-y: auto;
+      padding-top: 2rem !important;
+      padding-bottom: 2.5rem !important;
+      z-index: 20;
+      animation: slideFadeIn 0.35s ease-out;
+    }
+    body.slide-mode .slide-section.active-slide {
+      display: flex !important;
+      flex-direction: column;
+      justify-content: safe center;
+    }
+    body.slide-mode .reveal {
+      opacity: 1 !important;
+      transform: none !important;
+    }
+
+    @keyframes slideFadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0B1F3A;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #C8A252;
+      border-radius: 4px;
+    }
+
+    /* DNF Banner Animation */
+    @keyframes dnfSlideDown {
+      0% { transform: translateY(-100%); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .dnf-animate {
+      animation: dnfSlideDown 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Pulse Ring for Map Pin */
+    @keyframes pulseRing {
+      0% { transform: scale(0.8); opacity: 0.9; }
+      100% { transform: scale(2.2); opacity: 0; }
+    }
+    .pin-pulse {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-tur-gold selection:text-tur-navy">
+
+  <!-- ==================== STICKY TOP NAVIGATION ==================== -->
+  <header id="topNav" class="fixed top-0 inset-x-0 z-50 bg-tur-navy/95 backdrop-blur-md border-b border-white/10 text-white shadow-lg">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <!-- Brand Logo -->
+      <a href="#slide-1" class="flex items-center gap-2.5 group shrink-0" onclick="if(isSlideMode) goToSlide(1);">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-tur-navyLight to-tur-navy border border-tur-gold/60 flex items-center justify-center shadow-inner">
+          <svg class="w-7 h-7" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M6 34H54L44 24M54 34L44 44" stroke="#D4AF37" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="38" cy="14" r="5" fill="#00B4D8"/>
+            <path d="M22 48L31 32L40 24L49 28M31 32L24 25L14 28" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="leading-tight">
+          <div class="font-black tracking-wide text-base sm:text-lg flex items-center gap-1.5">
+            <span>跑管家</span>
+            <span class="text-tur-gold">| TUR</span>
+          </div>
+          <div class="text-[10px] sm:text-xs text-tur-cyan font-medium tracking-wider">v8.0.2 賽事治理引擎</div>
+        </div>
+      </a>
+
+      <!-- Chapter Jump Links (Desktop) -->
+      <nav id="chapterNav" class="hidden xl:flex items-center gap-1 text-sm font-medium text-slate-200">
+        <a href="#slide-2" class="px-3 py-1.5 rounded-lg hover:bg-white/10 hover:text-tur-gold transition" onclick="handleNavClick(event, 2)">全景架構</a>
+        <a href="#slide-4" class="px-3 py-1.5 rounded-lg hover:bg-white/10 hover:text-tur-gold transition" onclick="handleNavClick(event, 4)">報名與金流</a>
+        <a href="#slide-7" class="px-3 py-1.5 rounded-lg hover:bg-white/10 hover:text-tur-gold transition" onclick="handleNavClick(event, 7)">承辦與匯入</a>
+        <a href="#slide-9" class="px-3 py-1.5 rounded-lg hover:bg-white/10 hover:text-tur-gold transition" onclick="handleNavClick(event, 9)">賽中戰情與賽安</a>
+        <a href="#slide-14" class="px-3 py-1.5 rounded-lg hover:bg-white/10 hover:text-tur-gold transition" onclick="handleNavClick(event, 14)">證書與賽後沉澱</a>
+        <a href="#slide-19" class="px-3 py-1.5 rounded-lg hover:bg-white/10 hover:text-tur-gold transition" onclick="handleNavClick(event, 19)">技術架構</a>
+      </nav>
+
+      <!-- Mode Toggle, Return Home & Mobile Menu -->
+      <div class="flex items-center gap-2">
+        <a href="./index.html"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 border border-sky-400/60 text-white font-bold text-xs sm:text-sm shadow-md active:scale-95 transition whitespace-nowrap">
+          <span>🏠</span>
+          <span>返回主系統</span>
+        </a>
+        <button id="modeToggleBtn" type="button" onclick="togglePresentationMode()"
+          class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-tur-gold to-tur-goldBright text-tur-navy font-bold text-xs sm:text-sm shadow-md hover:brightness-110 active:scale-95 transition cursor-pointer">
+          <svg id="modeIconSlide" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <rect x="2" y="3" width="20" height="14" rx="2" />
+            <path d="M8 21h8M12 17v4" />
+          </svg>
+          <svg id="modeIconWeb" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          <span id="modeToggleLabel">簡報模式</span>
+        </button>
+
+        <button id="mobileMenuBtn" type="button" onclick="toggleMobileMenu()" class="xl:hidden p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition" aria-label="開啟選單">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Dropdown Menu -->
+    <div id="mobileMenu" class="hidden xl:hidden bg-tur-navyLight border-t border-white/10 px-4 py-3 space-y-1 text-sm">
+      <a href="#slide-2" class="block px-3 py-2 rounded-lg hover:bg-white/10 text-slate-100" onclick="handleNavClick(event, 2); toggleMobileMenu();">1. 全景架構與權限隔離</a>
+      <a href="#slide-4" class="block px-3 py-2 rounded-lg hover:bg-white/10 text-slate-100" onclick="handleNavClick(event, 4); toggleMobileMenu();">2. 報名引擎與雙軌金流</a>
+      <a href="#slide-7" class="block px-3 py-2 rounded-lg hover:bg-white/10 text-slate-100" onclick="handleNavClick(event, 7); toggleMobileMenu();">3. 承辦專區與歷年匯入</a>
+      <a href="#slide-9" class="block px-3 py-2 rounded-lg hover:bg-white/10 text-slate-100" onclick="handleNavClick(event, 9); toggleMobileMenu();">4. 賽中戰情、地圖與賽安</a>
+      <a href="#slide-14" class="block px-3 py-2 rounded-lg hover:bg-white/10 text-slate-100" onclick="handleNavClick(event, 14); toggleMobileMenu();">5. 完賽證書、認證章與賽後沉澱</a>
+      <a href="#slide-19" class="block px-3 py-2 rounded-lg hover:bg-white/10 text-slate-100" onclick="handleNavClick(event, 19); toggleMobileMenu();">6. PWA 與 GAS 技術架構</a>
+      <a href="./index.html" class="block px-3 py-2 mt-1 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-white font-bold text-center">🏠 返回跑管家主系統</a>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT (21 SLIDES) ==================== -->
+  <main class="pt-16">
+
+    <!-- ==================== SLIDE 1: HERO ==================== -->
+    <section id="slide-1" data-slide="1" class="slide-section relative overflow-hidden bg-gradient-to-br from-tur-navy via-tur-navyLight to-[#071426] text-white py-20 lg:py-28">
+      <!-- Subtle Background Grid -->
+      <div class="absolute inset-0 opacity-10 pointer-events-none" style="background-image: radial-gradient(#00B4D8 1px, transparent 1px); background-size: 28px 28px;"></div>
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 w-full">
+        <div class="grid lg:grid-cols-12 gap-10 items-center">
+          <!-- Left Copy -->
+          <div class="lg:col-span-7 space-y-6 reveal">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-tur-gold/40 text-tur-goldBright text-xs sm:text-sm font-bold tracking-wider">
+              <span class="w-2 h-2 rounded-full bg-tur-cyan animate-pulse"></span>
+              TUR 台灣超級跑者協會 · 一體化賽事治理引擎 v8.0.2
+            </div>
+
+            <h1 class="text-3xl sm:text-5xl lg:text-6xl font-black leading-tight tracking-tight">
+              <span class="text-white">跑管家</span>
+              <span class="text-tur-gold"> | TUR</span>
+              <span class="block mt-2 text-2xl sm:text-4xl lg:text-[2.6rem] text-slate-100 font-bold">台灣超級跑者路跑賽事管理系統</span>
+            </h1>
+
+            <p class="text-lg sm:text-xl text-tur-cyan font-medium leading-relaxed">
+              從報名、計時到賽安的一體化戰情室
+              <span class="block sm:inline text-slate-300 text-base font-normal mt-1 sm:mt-0 sm:ml-2">(Edge-to-Cloud Race Governance PWA)</span>
+            </p>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+              <a href="#slide-2" onclick="handleNavClick(event, 2)"
+                class="px-6 py-3.5 rounded-xl bg-gradient-to-r from-tur-gold to-tur-goldBright text-tur-navy font-extrabold text-sm sm:text-base shadow-lg shadow-tur-gold/20 hover:brightness-110 transition">
+                探索全景架構
+              </a>
+              <button type="button" onclick="if(!isSlideMode) togglePresentationMode();"
+                class="px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-sm sm:text-base transition flex items-center gap-2 cursor-pointer">
+                <svg class="w-5 h-5 text-tur-cyan" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" />
+                </svg>
+                啟動 21 頁簡報模式
+              </button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-4 pt-4 border-t border-white/10 max-w-lg">
+              <div>
+                <div class="text-2xl sm:text-3xl font-black text-tur-goldBright">4 層</div>
+                <div class="text-xs text-slate-300">權限絕對隔離</div>
+              </div>
+              <div>
+                <div class="text-2xl sm:text-3xl font-black text-tur-cyan">12 秒</div>
+                <div class="text-xs text-slate-300">離線補傳與賽安通報</div>
+              </div>
+              <div>
+                <div class="text-2xl sm:text-3xl font-black text-white">100%</div>
+                <div class="text-xs text-slate-300">協會自主掌握資料</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Stylized TUR Runner Emblem SVG -->
+          <div class="lg:col-span-5 flex justify-center reveal">
+            <div class="relative w-full max-w-md aspect-square rounded-3xl bg-gradient-to-b from-white/10 to-white/5 border border-tur-gold/30 p-6 sm:p-8 flex flex-col items-center justify-center shadow-2xl">
+              <div class="absolute -inset-1 rounded-3xl bg-gradient-to-tr from-tur-cyan/20 via-transparent to-tur-gold/20 blur-xl -z-10"></div>
+              <svg class="w-full h-auto max-w-[320px]" viewBox="0 0 360 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <!-- Speed Lines -->
+                <path d="M20 75H130M10 105H115M25 135H105M15 165H95" stroke="#C8A252" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+                <!-- Forward Arrow -->
+                <path d="M55 132H305L255 82M305 132L255 182" stroke="#D4AF37" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M75 144H295L255 184" stroke="#00B4D8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+                <!-- Runner Silhouette -->
+                <circle cx="225" cy="48" r="20" fill="#FFFFFF"/>
+                <path d="M130 58L172 44L198 76L238 112L264 78" stroke="#D4AF37" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M198 76L164 132L122 186L82 228" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M164 132L218 158L192 214" stroke="#00B4D8" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+                <!-- TUR Wordmark -->
+                <text x="170" y="255" fill="#FFFFFF" font-family="Noto Sans TC, sans-serif" font-weight="900" font-size="56" font-style="italic" letter-spacing="4">TUR</text>
+              </svg>
+              <div class="mt-2 text-center">
+                <span class="px-3 py-1 rounded-full bg-tur-navy/80 border border-tur-cyan/40 text-tur-cyan text-xs font-bold tracking-widest">
+                  EDGE-TO-CLOUD PWA
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 2: 全景賽事治理核心 ==================== -->
+    <section id="slide-2" data-slide="2" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-14 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-tur-navy/10 text-tur-navy font-bold text-xs tracking-wider mb-3">SLIDE 02 · 全景架構</span>
+          <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">告別拼湊工具，擁抱全景賽事治理</h2>
+          <p class="mt-3 text-slate-600">以 <strong class="text-tur-navy">System Core Engine</strong> 為中樞，無縫串聯賽前、賽中、賽安與賽後四大生命週期。</p>
+        </div>
+
+        <!-- Hub-and-Spoke Visual Layout -->
+        <div class="relative grid lg:grid-cols-3 gap-6 lg:gap-8 items-center reveal">
+          <!-- Left Column: Pre-Race & Legacy -->
+          <div class="space-y-6">
+            <div class="bg-white rounded-2xl p-6 shadow-md border-t-4 border-tur-navy hover:shadow-xl transition">
+              <div class="flex items-center gap-3 mb-3">
+                <div class="w-11 h-11 rounded-xl bg-tur-navy text-tur-gold flex items-center justify-center font-black">01</div>
+                <div>
+                  <h3 class="font-bold text-lg text-tur-navy">賽前整備 (Pre-Race)</h3>
+                  <span class="text-xs text-tur-cyan font-semibold">報名與金流把關</span>
+                </div>
+              </div>
+              <ul class="space-y-2 text-sm text-slate-600">
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-tur-gold"></span>會員實名制報名</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-tur-gold"></span>協作式團報（去個資化）</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-tur-gold"></span>雙軌金流（轉帳 / PAYUNI）</li>
+              </ul>
+            </div>
+
+            <div class="bg-white rounded-2xl p-6 shadow-md border-t-4 border-tur-gold hover:shadow-xl transition">
+              <div class="flex items-center gap-3 mb-3">
+                <div class="w-11 h-11 rounded-xl bg-tur-gold text-tur-navy flex items-center justify-center font-black">04</div>
+                <div>
+                  <h3 class="font-bold text-lg text-tur-navy">賽後沉澱 (Legacy)</h3>
+                  <span class="text-xs text-tur-gold font-semibold">榮耀保存與社群凝聚</span>
+                </div>
+              </div>
+              <ul class="space-y-2 text-sm text-slate-600">
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-tur-navy"></span>高清完賽證書引擎</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-tur-navy"></span>相簿回顧與專屬留言板</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-tur-navy"></span>歷年成績與八百壯士英雄榜</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Center Hub -->
+          <div class="flex flex-col items-center justify-center py-4">
+            <div class="relative w-56 h-56 sm:w-64 sm:h-64 rounded-full bg-gradient-to-br from-tur-navy via-tur-navyLight to-tur-navyMid border-4 border-tur-cyan/50 shadow-2xl flex flex-col items-center justify-center text-center p-6 text-white">
+              <div class="absolute -inset-3 rounded-full border-2 border-dashed border-tur-cyan/40 animate-[spin_25s_linear_infinite]"></div>
+              <svg class="w-14 h-14 text-tur-goldBright mb-2" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <div class="text-xl font-black tracking-wide">System Core</div>
+              <div class="text-sm font-bold text-tur-cyan tracking-widest">ENGINE</div>
+              <div class="mt-2 text-[11px] text-slate-300">單一真相來源 · 全週期同步</div>
+            </div>
+          </div>
+
+          <!-- Right Column: Execution & Safety -->
+          <div class="space-y-6">
+            <div class="bg-white rounded-2xl p-6 shadow-md border-t-4 border-tur-cyan hover:shadow-xl transition">
+              <div class="flex items-center gap-3 mb-3">
+                <div class="w-11 h-11 rounded-xl bg-tur-cyan text-tur-navy flex items-center justify-center font-black">02</div>
+                <div>
+                  <h3 class="font-bold text-lg text-tur-navy">賽中戰情 (Execution)</h3>
+                  <span class="text-xs text-tur-cyan font-semibold">極速離線計時與追蹤</span>
+                </div>
+              </div>
+              <ul class="space-y-2 text-sm text-slate-600">
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-tur-cyan"></span>離線 Web NFC 計時</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-tur-cyan"></span>動態 GPX 賽道地圖</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-tur-cyan"></span>上圖下表一指連動聚焦</li>
+              </ul>
+            </div>
+
+            <div class="bg-white rounded-2xl p-6 shadow-md border-t-4 border-rose-600 hover:shadow-xl transition">
+              <div class="flex items-center gap-3 mb-3">
+                <div class="w-11 h-11 rounded-xl bg-rose-600 text-white flex items-center justify-center font-black">03</div>
+                <div>
+                  <h3 class="font-bold text-lg text-tur-navy">賽安防護 (Safety)</h3>
+                  <span class="text-xs text-rose-600 font-semibold">零死角安全通報</span>
+                </div>
+              </div>
+              <ul class="space-y-2 text-sm text-slate-600">
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-rose-600"></span>12 秒背景同步棄賽通報</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-rose-600"></span>高對比戶外強光志工介面</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-rose-600"></span>已棄賽重複刷卡防呆攔截</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 3: 四層角色權責矩陣 ==================== -->
+    <section id="slide-3" data-slide="3" class="slide-section bg-tur-navy text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-12 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-tur-goldBright font-bold text-xs tracking-wider mb-3">SLIDE 03 · 資安隔離</span>
+          <h2 class="text-3xl sm:text-4xl font-black">權限絕對隔離：四層角色權責矩陣</h2>
+          <p class="mt-3 text-slate-300">最小權限原則設計，從底層資料庫到現場志工站點，全面杜絕誤操作與越權風險。</p>
+        </div>
+
+        <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 reveal">
+          <!-- Super Admin -->
+          <div class="rounded-2xl bg-tur-navyLight border border-tur-gold/40 p-6 flex flex-col justify-between shadow-xl">
+            <div>
+              <div class="flex items-center justify-between mb-4">
+                <span class="px-2.5 py-1 rounded-md bg-tur-gold text-tur-navy text-xs font-black">LEVEL 1</span>
+                <span class="text-xs font-bold text-tur-goldBright border border-tur-gold/40 px-2 py-0.5 rounded-full">完全讀寫</span>
+              </div>
+              <h3 class="text-xl font-black text-white">最高管理員</h3>
+              <div class="text-xs text-tur-cyan font-semibold mb-4">Super Admin</div>
+              <p class="text-sm text-slate-300 leading-relaxed">
+                全域掌控、資料庫備份還原、歷年成績智慧匯入。（隱藏測試密碼，確保最高資安防護）
+              </p>
+            </div>
+            <div class="mt-6 pt-4 border-t border-white/10 flex flex-wrap gap-1.5 text-[11px]">
+              <span class="px-2 py-1 rounded bg-white/10 text-tur-goldBright">全域讀寫</span>
+              <span class="px-2 py-1 rounded bg-white/10 text-slate-200">備份還原</span>
+              <span class="px-2 py-1 rounded bg-white/10 text-slate-200">歷年匯入</span>
+            </div>
+          </div>
+
+          <!-- Organizer -->
+          <div class="rounded-2xl bg-tur-navyLight border border-tur-cyan/40 p-6 flex flex-col justify-between shadow-xl">
+            <div>
+              <div class="flex items-center justify-between mb-4">
+                <span class="px-2.5 py-1 rounded-md bg-tur-cyan text-tur-navy text-xs font-black">LEVEL 2</span>
+                <span class="text-xs font-bold text-tur-cyan border border-tur-cyan/40 px-2 py-0.5 rounded-full">受限讀寫</span>
+              </div>
+              <h3 class="text-xl font-black text-white">賽事承辦人</h3>
+              <div class="text-xs text-tur-cyan font-semibold mb-4">Organizer</div>
+              <p class="text-sm text-slate-300 leading-relaxed">
+                僅見本人名下活動、專區 1~2 作業流。隱藏底層連線設定，防呆防誤覆寫。
+              </p>
+            </div>
+            <div class="mt-6 pt-4 border-t border-white/10 flex flex-wrap gap-1.5 text-[11px]">
+              <span class="px-2 py-1 rounded bg-white/10 text-tur-cyan">專區 1~2</span>
+              <span class="px-2 py-1 rounded bg-rose-500/20 text-rose-300">底層隱藏</span>
+            </div>
+          </div>
+
+          <!-- Operator -->
+          <div class="rounded-2xl bg-tur-navyLight border border-white/15 p-6 flex flex-col justify-between shadow-xl">
+            <div>
+              <div class="flex items-center justify-between mb-4">
+                <span class="px-2.5 py-1 rounded-md bg-amber-400 text-tur-navy text-xs font-black">LEVEL 3</span>
+                <span class="text-xs font-bold text-amber-300 border border-amber-400/40 px-2 py-0.5 rounded-full">單站寫入</span>
+              </div>
+              <h3 class="text-xl font-black text-white">現場作業員</h3>
+              <div class="text-xs text-tur-cyan font-semibold mb-4">Operator</div>
+              <p class="text-sm text-slate-300 leading-relaxed">
+                嚴格鎖定單一活動與單一站點 (WRITER / CHECKIN / CP / FINISH)，禁止切換後台。
+              </p>
+            </div>
+            <div class="mt-6 pt-4 border-t border-white/10 flex flex-wrap gap-1.5 text-[11px]">
+              <span class="px-2 py-1 rounded bg-white/10 text-amber-300">鎖定單站寫入</span>
+              <span class="px-2 py-1 rounded bg-rose-500/20 text-rose-300">後台禁入</span>
+            </div>
+          </div>
+
+          <!-- Runner -->
+          <div class="rounded-2xl bg-tur-navyLight border border-emerald-400/30 p-6 flex flex-col justify-between shadow-xl">
+            <div>
+              <div class="flex items-center justify-between mb-4">
+                <span class="px-2.5 py-1 rounded-md bg-emerald-400 text-tur-navy text-xs font-black">LEVEL 4</span>
+                <span class="text-xs font-bold text-emerald-300 border border-emerald-400/40 px-2 py-0.5 rounded-full">自助服務</span>
+              </div>
+              <h3 class="text-xl font-black text-white">跑者會員</h3>
+              <div class="text-xs text-tur-cyan font-semibold mb-4">Runner</div>
+              <p class="text-sm text-slate-300 leading-relaxed">
+                登入帶入個資、45 分鐘查改、選手作業區自助服務、免登入瀏覽成績。
+              </p>
+            </div>
+            <div class="mt-6 pt-4 border-t border-white/10 flex flex-wrap gap-1.5 text-[11px]">
+              <span class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300">自助服務</span>
+              <span class="px-2 py-1 rounded bg-white/10 text-slate-200">限時 45 分修改</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 4: 極速報名引擎 ==================== -->
+    <section id="slide-4" data-slide="4" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="grid lg:grid-cols-12 gap-10 items-center">
+          <div class="lg:col-span-7 space-y-6 reveal">
+            <span class="inline-block px-3 py-1 rounded-full bg-tur-navy/10 text-tur-navy font-bold text-xs tracking-wider">SLIDE 04 · 報名引擎</span>
+            <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">極速報名引擎：會員把關與一頁式確認</h2>
+
+            <div class="space-y-4">
+              <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+                <h3 class="font-bold text-tur-navy text-lg flex items-center gap-2">
+                  <span class="w-7 h-7 rounded-lg bg-tur-navy text-tur-gold text-xs font-black flex items-center justify-center">1</span>
+                  門禁把關
+                </h3>
+                <p class="mt-1.5 text-sm text-slate-600">報名須先登入跑者會員，自動帶入真實身分，確保後續歷年成績歸戶精準無誤。</p>
+              </div>
+
+              <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+                <h3 class="font-bold text-tur-navy text-lg flex items-center gap-2">
+                  <span class="w-7 h-7 rounded-lg bg-tur-cyan text-tur-navy text-xs font-black flex items-center justify-center">2</span>
+                  多元報名分流
+                </h3>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <span class="px-3 py-1.5 rounded-lg bg-tur-navy/5 border border-tur-navy/15 text-tur-navy text-xs font-bold">多場聯報（合併繳費）</span>
+                  <span class="px-3 py-1.5 rounded-lg bg-tur-navy/5 border border-tur-navy/15 text-tur-navy text-xs font-bold">單機個人</span>
+                  <span class="px-3 py-1.5 rounded-lg bg-tur-cyan/10 border border-tur-cyan/30 text-tur-navy text-xs font-bold">協作式團報</span>
+                </div>
+              </div>
+
+              <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+                <h3 class="font-bold text-tur-navy text-lg flex items-center gap-2">
+                  <span class="w-7 h-7 rounded-lg bg-tur-gold text-tur-navy text-xs font-black flex items-center justify-center">3</span>
+                  一頁式確認與通知
+                </h3>
+                <p class="mt-1.5 text-sm text-slate-600">捨棄易消逝的 Toast，改採完整總覽應繳金額與序號，並同步觸發 Email 確認信（僅報名與修改時寄送 Email，節省配額）。</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mobile Mockup -->
+          <div class="lg:col-span-5 flex justify-center reveal">
+            <div class="w-full max-w-xs bg-tur-navy rounded-[2.5rem] p-3.5 shadow-2xl border-4 border-slate-800">
+              <div class="bg-white rounded-[2rem] overflow-hidden">
+                <div class="bg-tur-navy text-white px-5 pt-4 pb-5">
+                  <div class="flex justify-between text-[10px] text-slate-300 mb-3">
+                    <span>9:41</span>
+                    <span>5G · 100%</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-full bg-emerald-400 text-tur-navy flex items-center justify-center font-black text-xs">✓</span>
+                    <span class="font-bold text-base">報名完成確認</span>
+                  </div>
+                </div>
+                <div class="p-5 space-y-4">
+                  <div class="rounded-xl bg-tur-light border border-slate-200 p-4 text-center">
+                    <div class="text-xs text-slate-500">應繳總金額</div>
+                    <div class="text-2xl font-black text-tur-navy mt-0.5">NT$ 1,500</div>
+                    <div class="mt-1 text-[11px] font-mono text-tur-cyan font-bold">序號 #TUR2026-0891</div>
+                  </div>
+                  <div>
+                    <div class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">參賽者名單</div>
+                    <div class="space-y-2 text-sm">
+                      <div class="flex justify-between items-center py-1.5 border-b border-slate-100">
+                        <span class="font-bold text-tur-navy">王小明</span>
+                        <span class="text-xs px-2 py-0.5 rounded bg-tur-navy/10 text-tur-navy">100K 組</span>
+                      </div>
+                      <div class="flex justify-between items-center py-1.5 border-b border-slate-100">
+                        <span class="font-bold text-tur-navy">李大志</span>
+                        <span class="text-xs px-2 py-0.5 rounded bg-tur-navy/10 text-tur-navy">50K 組</span>
+                      </div>
+                      <div class="flex justify-between items-center py-1.5">
+                        <span class="font-bold text-tur-navy">陳雅婷</span>
+                        <span class="text-xs px-2 py-0.5 rounded bg-tur-navy/10 text-tur-navy">50K 組</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-[11px] text-emerald-800 flex items-center gap-2">
+                    <span>📧</span>
+                    <span>已同步寄出 Email 報名確認信</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 5: 協作式線上團報 ==================== -->
+    <section id="slide-5" data-slide="5" class="slide-section bg-tur-navy text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-14 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-tur-goldBright font-bold text-xs tracking-wider mb-3">SLIDE 05 · 協作團報</span>
+          <h2 class="text-3xl sm:text-4xl font-black">協作式線上團報：去個資化的揪團利器</h2>
+          <p class="mt-3 text-slate-300">團長不必再逐一收集身分證與出生年月日，三步驟完成隱私保護與合併結帳。</p>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-6 lg:gap-8 reveal">
+          <!-- Step 1 -->
+          <div class="relative rounded-2xl bg-tur-navyLight border border-white/15 p-6 shadow-xl">
+            <div class="w-12 h-12 rounded-2xl bg-tur-gold text-tur-navy font-black text-lg flex items-center justify-center mb-4">01</div>
+            <h3 class="text-xl font-bold text-white">團長開團 <span class="text-tur-gold text-sm font-semibold">(Generate)</span></h3>
+            <p class="mt-2 text-sm text-slate-300 leading-relaxed">
+              一鍵產生專屬深連結 (Deep Link) 與 LINE 揪團文案，直接貼到跑團群組即可開揪。
+            </p>
+            <div class="mt-5 rounded-xl bg-tur-navy p-3 border border-tur-cyan/30 font-mono text-xs text-tur-cyan truncate">
+              https://tur.tw/event/jointgroup?id=88
+            </div>
+          </div>
+
+          <!-- Step 2 -->
+          <div class="relative rounded-2xl bg-tur-navyLight border border-tur-cyan/40 p-6 shadow-xl">
+            <div class="w-12 h-12 rounded-2xl bg-tur-cyan text-tur-navy font-black text-lg flex items-center justify-center mb-4">02</div>
+            <h3 class="text-xl font-bold text-white">團員自助 <span class="text-tur-cyan text-sm font-semibold">(Self-Serve)</span></h3>
+            <p class="mt-2 text-sm text-slate-300 leading-relaxed">
+              團員點擊連結，登入自身會員自助填表，團員間互相隱藏敏感個資，徹底保護隱私。
+            </p>
+            <div class="mt-5 rounded-xl bg-tur-navy p-3 border border-white/10 text-xs text-slate-300 flex items-center justify-between">
+              <span>🔒 個資互相遮罩</span>
+              <span class="text-emerald-400 font-bold">自動帶入會員</span>
+            </div>
+          </div>
+
+          <!-- Step 3 -->
+          <div class="relative rounded-2xl bg-tur-navyLight border border-tur-gold/40 p-6 shadow-xl">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-400 text-tur-navy font-black text-lg flex items-center justify-center mb-4">03</div>
+            <h3 class="text-xl font-bold text-white">彙整繳費 <span class="text-emerald-300 text-sm font-semibold">(Merge)</span></h3>
+            <p class="mt-2 text-sm text-slate-300 leading-relaxed">
+              團長於協作團報中心即時檢視進度，跨早鳥費率自動重算，一鍵合併結帳單據。
+            </p>
+            <div class="mt-5 rounded-xl bg-tur-navy p-3 border border-tur-gold/30 text-xs text-tur-goldBright flex items-center justify-between">
+              <span>⚡ 早鳥費率自動重算</span>
+              <span class="font-bold">一鍵合併結單</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 6: 雙軌金流對帳 (INTERACTIVE) ==================== -->
+    <section id="slide-6" data-slide="6" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-10 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-tur-navy/10 text-tur-navy font-bold text-xs tracking-wider mb-3">SLIDE 06 · 雙軌金流</span>
+          <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">雙軌金流對帳：精準攔截與極致自動化</h2>
+          <p class="mt-3 text-slate-600">點擊下方切換按鈕，即時體驗承辦人切換金流模式時，跑者前台表單的防呆連動變化。</p>
+        </div>
+
+        <!-- Interactive Mode Switcher -->
+        <div class="flex justify-center mb-8 reveal">
+          <div class="inline-flex p-1.5 rounded-2xl bg-tur-navy/10 border border-tur-navy/15">
+            <button id="payBtnBank" type="button" onclick="setPaymentMode('bank')"
+              class="px-5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer bg-tur-navy text-white shadow">
+              🏦 銀行轉帳（防呆必填）
+            </button>
+            <button id="payBtnPayuni" type="button" onclick="setPaymentMode('payuni')"
+              class="px-5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer text-tur-navy hover:bg-white/60">
+              ⚡ 統一金流 PAYUNI（啟用 ON）
+            </button>
+          </div>
+        </div>
+
+        <div class="grid lg:grid-cols-2 gap-8 items-stretch reveal">
+          <!-- Left: Two Modes Spec -->
+          <div class="space-y-4">
+            <div id="payCardBank" class="p-6 rounded-2xl bg-white border-2 border-tur-navy shadow-md transition">
+              <div class="flex items-center justify-between mb-2">
+                <h3 class="text-lg font-black text-tur-navy">銀行轉帳（防呆必填）</h3>
+                <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-tur-navy/10 text-tur-navy">人工對帳防漏</span>
+              </div>
+              <p class="text-sm text-slate-600 leading-relaxed">
+                承辦人 4 欄收款資訊（<strong>銀行代碼、銀行名稱、收款帳號、戶名</strong>）預設空白且強制必填，防止忘記修改；跑者端強制必填「<strong>匯款帳號末五碼</strong>」。
+              </p>
+            </div>
+
+            <div id="payCardPayuni" class="p-6 rounded-2xl bg-white border-2 border-slate-200 opacity-75 transition">
+              <div class="flex items-center justify-between mb-2">
+                <h3 class="text-lg font-black text-tur-navy">統一金流 PAYUNI（啟用 ON）</h3>
+                <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-tur-cyan/15 text-tur-navy">秒級自動銷帳</span>
+              </div>
+              <p class="text-sm text-slate-600 leading-relaxed">
+                承辦人一鍵勾選啟用。前台<strong>自動隱藏並停用末五碼輸入</strong>。支援信用卡 / 超商代碼 / 虛擬 ATM，秒級自動銷帳配號。
+              </p>
+            </div>
+          </div>
+
+          <!-- Right: Live Runner Form Preview -->
+          <div class="bg-tur-navy text-white rounded-2xl p-6 sm:p-8 shadow-xl flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between pb-4 border-b border-white/10">
+                <span class="text-xs font-bold text-tur-cyan uppercase tracking-wider">跑者前台結帳模擬</span>
+                <span id="payPreviewBadge" class="px-2.5 py-1 rounded-full bg-tur-gold text-tur-navy text-xs font-black">銀行轉帳模式</span>
+              </div>
+
+              <!-- Bank Transfer View -->
+              <div id="payPreviewBank" class="mt-5 space-y-4">
+                <div class="rounded-xl bg-white/10 p-4 text-xs space-y-1.5 border border-white/10">
+                  <div class="text-tur-goldBright font-bold">大會指定收款帳戶（承辦人必填防呆）</div>
+                  <div class="grid grid-cols-2 gap-2 text-slate-200">
+                    <div>代碼：<span class="font-mono text-white">808</span></div>
+                    <div>名稱：<span class="text-white">玉山銀行</span></div>
+                    <div>帳號：<span class="font-mono text-white">0123-940-888123</span></div>
+                    <div>戶名：<span class="text-white">台灣超級跑者協會</span></div>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-tur-goldBright mb-1.5">匯款帳號末五碼 *（強制必填）</label>
+                  <input type="text" maxlength="5" value="54321" readonly
+                    class="w-full px-4 py-2.5 rounded-xl bg-white text-tur-navy font-mono font-bold tracking-widest text-sm" />
+                </div>
+              </div>
+
+              <!-- PAYUNI View -->
+              <div id="payPreviewPayuni" class="hidden mt-5 space-y-4">
+                <div class="rounded-xl bg-tur-cyan/15 border border-tur-cyan/40 p-4 text-xs text-tur-cyan font-medium">
+                  ✓ 已自動隱藏並停用「匯款末五碼」欄位，付款完成立即自動銷帳配號。
+                </div>
+                <div class="grid grid-cols-3 gap-2.5 text-center">
+                  <div class="p-3 rounded-xl bg-white/10 border border-tur-gold/40">
+                    <div class="text-lg">💳</div>
+                    <div class="text-xs font-bold mt-1">信用卡</div>
+                  </div>
+                  <div class="p-3 rounded-xl bg-white/10 border border-white/15">
+                    <div class="text-lg">🏪</div>
+                    <div class="text-xs font-bold mt-1">超商代碼</div>
+                  </div>
+                  <div class="p-3 rounded-xl bg-white/10 border border-white/15">
+                    <div class="text-lg">🏧</div>
+                    <div class="text-xs font-bold mt-1">虛擬 ATM</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-6 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-slate-300">
+              <span>狀態連動</span>
+              <span id="payPreviewStatus" class="text-tur-goldBright font-bold">等待承辦人核對末五碼</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 7: 五階段無錯交棒治理漏斗 ==================== -->
+    <section id="slide-7" data-slide="7" class="slide-section bg-tur-navy text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-12 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-tur-goldBright font-bold text-xs tracking-wider mb-3">SLIDE 07 · 承辦人專區</span>
+          <h2 class="text-3xl sm:text-4xl font-black">承辦人專區：五階段無錯交棒治理漏斗</h2>
+          <p class="mt-3 text-slate-300">層層防呆關卡，從活動建立到永久鎖定成績，確保每一棒交接零失誤。</p>
+        </div>
+
+        <div class="space-y-4 max-w-4xl mx-auto reveal">
+          <!-- Stage 1 -->
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 bg-tur-navyLight rounded-2xl p-5 border-l-4 border-tur-gold shadow-lg">
+            <div class="sm:w-48 shrink-0 font-black text-tur-goldBright text-lg">1. 活動設定</div>
+            <div class="text-sm text-slate-200">內建簡章範例、GPX 里程標點、降組規則設定，快速完成賽事初始化。</div>
+          </div>
+          <!-- Stage 2 -->
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 bg-tur-navyLight rounded-2xl p-5 border-l-4 border-tur-cyan shadow-lg sm:ml-4">
+            <div class="sm:w-48 shrink-0 font-black text-tur-cyan text-lg">2. 對帳配號</div>
+            <div class="text-sm text-slate-200">外部 11 欄名單全批無誤才寫入防呆匯入。最終配號交棒後，前台自動變更為「🔒 報名已截止」。</div>
+          </div>
+          <!-- Stage 3 -->
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 bg-tur-navyLight rounded-2xl p-5 border-l-4 border-tur-gold shadow-lg sm:ml-8">
+            <div class="sm:w-48 shrink-0 font-black text-tur-goldBright text-lg">3. 晶片整備</div>
+            <div class="text-sm text-slate-200">零錯誤寫卡檢核與各站點鳴槍前整備確認。</div>
+          </div>
+          <!-- Stage 4 -->
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 bg-tur-navyLight rounded-2xl p-5 border-l-4 border-tur-cyan shadow-lg sm:ml-12">
+            <div class="sm:w-48 shrink-0 font-black text-tur-cyan text-lg">4. 賽道管制</div>
+            <div class="text-sm text-slate-200">即時監控、計圈賽完賽嚴格判定（限時到達或手動 FINISH 才進行結算）。</div>
+          </div>
+          <!-- Stage 5 -->
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 bg-gradient-to-r from-tur-gold/20 to-tur-navyLight rounded-2xl p-5 border-l-4 border-emerald-400 shadow-lg sm:ml-16">
+            <div class="sm:w-48 shrink-0 font-black text-emerald-300 text-lg">5. 結案鎖定 (LOCK)</div>
+            <div class="text-sm text-slate-100"><strong>3 大阻塞防呆檢查</strong>（未對帳 / 異常感應 / 未完賽）。全部排除後永久鎖定成績。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 8: 歷年成績智慧匯入 ==================== -->
+    <section id="slide-8" data-slide="8" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-12 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-tur-navy/10 text-tur-navy font-bold text-xs tracking-wider mb-3">SLIDE 08 · 智慧匯入</span>
+          <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">歷年成績智慧匯入：純本機零外洩的校對精靈</h2>
+          <p class="mt-3 text-slate-600">全程於瀏覽器本機解析 Excel，個資不經第三方伺服器，紅燈歸零才解鎖寫入。</p>
+        </div>
+
+        <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 reveal">
+          <div class="bg-white rounded-2xl p-6 shadow-md border border-slate-200">
+            <div class="w-10 h-10 rounded-xl bg-tur-navy text-tur-gold font-black flex items-center justify-center mb-4">XLS</div>
+            <h3 class="font-bold text-tur-navy text-lg">自動萃取與預設</h3>
+            <p class="mt-2 text-sm text-slate-600">檔名自動解析日期與活動名稱；自動整合多工作表，省去人工複製貼上。</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-6 shadow-md border border-slate-200">
+            <div class="w-10 h-10 rounded-xl bg-tur-cyan text-tur-navy font-black flex items-center justify-center mb-4">AI</div>
+            <h3 class="font-bold text-tur-navy text-lg">雙重智慧配對</h3>
+            <p class="mt-2 text-sm text-slate-600">同義詞庫 + 特徵偵測（身分證正規表達式）。<strong>超馬時間清洗</strong>：徹底解決 24H+ 小數點換算（例：<code class="bg-slate-100 px-1 rounded">1.25</code> → <code class="bg-slate-100 px-1 rounded font-bold text-tur-navy">30:00:00</code>）。</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-6 shadow-md border border-slate-200">
+            <div class="flex items-center gap-1.5 mb-4">
+              <span class="w-3.5 h-3.5 rounded-full bg-emerald-500"></span>
+              <span class="w-3.5 h-3.5 rounded-full bg-amber-400"></span>
+              <span class="w-3.5 h-3.5 rounded-full bg-rose-500"></span>
+            </div>
+            <h3 class="font-bold text-tur-navy text-lg">線上原地校對（三色燈號）</h3>
+            <p class="mt-2 text-sm text-slate-600">缺身分證自動比對會員補齊；點擊儲存格原地修改；<strong>紅燈歸零才解鎖寫入</strong>。</p>
+          </div>
+
+          <div class="bg-tur-navy text-white rounded-2xl p-6 shadow-md">
+            <div class="w-10 h-10 rounded-xl bg-tur-gold text-tur-navy font-black flex items-center justify-center mb-4">✓</div>
+            <h3 class="font-bold text-tur-goldBright text-lg">無錯存檔</h3>
+            <p class="mt-2 text-sm text-slate-300">確保歷年成績與八百壯士英雄榜 100% 精準歸戶，徹底告別髒資料。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 9: 離線優先計時 ==================== -->
+    <section id="slide-9" data-slide="9" class="slide-section bg-tur-navy text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-12 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-tur-goldBright font-bold text-xs tracking-wider mb-3">SLIDE 09 · 離線計時</span>
+          <h2 class="text-3xl sm:text-4xl font-black">離線優先計時：深山斷網亦能極速感應</h2>
+          <p class="mt-3 text-slate-300">Edge-First 邊緣優先設計，徹底克服山徑與偏遠賽道的網路死角。</p>
+        </div>
+
+        <!-- Architecture Flow -->
+        <div class="grid md:grid-cols-3 gap-6 items-center reveal">
+          <div class="bg-tur-navyLight rounded-2xl p-6 border border-tur-cyan/40 text-center">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-tur-cyan/20 text-tur-cyan flex items-center justify-center text-2xl mb-4">📱</div>
+            <h3 class="text-lg font-black text-white">本機極速寫入</h3>
+            <p class="mt-2 text-sm text-slate-300">Android 手機感應 Web NFC 晶片，毫秒級存入本機 IndexedDB，無懼賽道網路死角。</p>
+          </div>
+
+          <div class="bg-tur-navyLight rounded-2xl p-6 border border-tur-gold/50 text-center relative">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-tur-gold/20 text-tur-goldBright flex items-center justify-center text-2xl mb-4">🔒</div>
+            <h3 class="text-lg font-black text-tur-goldBright">IndexedDB 暫存</h3>
+            <p class="mt-2 text-sm text-slate-300">背景每 <strong class="text-white">12 秒</strong>自動重試智慧補傳，徹底解放現場志工雙手。</p>
+          </div>
+
+          <div class="bg-tur-navyLight rounded-2xl p-6 border border-emerald-400/40 text-center">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-400/20 text-emerald-300 flex items-center justify-center text-2xl mb-4">☁️</div>
+            <h3 class="text-lg font-black text-white">GAS 雲端資料庫</h3>
+            <p class="mt-2 text-sm text-slate-300">恢復訊號即自動完成批次同步，即時更新前台戰情與親友查詢。</p>
+          </div>
+        </div>
+
+        <div class="mt-8 max-w-3xl mx-auto rounded-xl bg-white/5 border border-tur-gold/30 p-4 text-center text-sm text-slate-200 reveal">
+          <span class="text-tur-goldBright font-bold">計圈賽嚴謹防呆：</span>拱門計圈時間內一律為「進行中」，避免提前誤判完賽。
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 10: 站點執勤 HUD (INTERACTIVE) ==================== -->
+    <section id="slide-10" data-slide="10" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="grid lg:grid-cols-12 gap-10 items-center">
+          <div class="lg:col-span-6 space-y-5 reveal">
+            <span class="inline-block px-3 py-1 rounded-full bg-tur-navy/10 text-tur-navy font-bold text-xs tracking-wider">SLIDE 10 · 志工執勤介面</span>
+            <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">站點執勤 HUD：專為賽道高壓環境設計</h2>
+            <ul class="space-y-4 text-sm sm:text-base text-slate-600">
+              <li class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <strong class="text-tur-navy block mb-1">即時戰況膠囊</strong>
+                頂部常駐「已報到人數」與「棄賽通報人數」，現場進度一目了然。
+              </li>
+              <li class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <strong class="text-tur-navy block mb-1">本站紀錄強化</strong>
+                清單同時顯示「編號 + 姓名」，志工一眼核對無誤。
+              </li>
+              <li class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <strong class="text-tur-navy block mb-1">一屏精簡化 & 戶外強光模式</strong>
+                縮減頂部抬頭，確保黑字姓名絕不隱形，感應結果與姓名方塊在第一螢幕內清晰檢視。
+              </li>
+            </ul>
+          </div>
+
+          <!-- Interactive Mini HUD Preview -->
+          <div class="lg:col-span-6 reveal">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-bold text-slate-500">互動預覽：切換戶外強光高對比模式</span>
+              <button id="hudToggleBtn" type="button" onclick="toggleHudContrast()"
+                class="px-4 py-2 rounded-xl bg-tur-navy text-white text-xs font-bold shadow hover:brightness-110 transition cursor-pointer">
+                ☀️ 切換戶外強光高對比
+              </button>
+            </div>
+
+            <div id="hudContainer" class="rounded-2xl p-5 shadow-2xl border-2 transition-all bg-tur-navy text-white border-tur-cyan/40">
+              <!-- Top Status Capsules -->
+              <div class="grid grid-cols-2 gap-3 mb-4">
+                <div id="hudCap1" class="rounded-xl p-3 bg-white/10 border border-white/15 flex items-center justify-between">
+                  <span class="text-xs font-bold opacity-80">已報到人數</span>
+                  <span class="text-xl font-black text-tur-cyan">142</span>
+                </div>
+                <div id="hudCap2" class="rounded-xl p-3 bg-rose-500/20 border border-rose-400/40 flex items-center justify-between">
+                  <span class="text-xs font-bold opacity-80">棄賽通報</span>
+                  <span class="text-xl font-black text-rose-400">2</span>
+                </div>
+              </div>
+
+              <!-- Latest Scan Box -->
+              <div id="hudScanBox" class="rounded-xl p-4 mb-4 bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-between">
+                <div>
+                  <div class="text-[11px] font-bold opacity-80">最新感應成功 (CP3)</div>
+                  <div class="text-2xl font-black tracking-wide">101 桃林碧</div>
+                </div>
+                <div class="font-mono text-lg font-black">09:18:59</div>
+              </div>
+
+              <!-- Recent Records List -->
+              <div class="space-y-2 text-sm font-bold">
+                <div class="hud-row flex justify-between items-center px-3.5 py-2.5 rounded-lg bg-white/5">
+                  <span>102 黃寶郎</span>
+                  <span class="font-mono opacity-80">09:18:30</span>
+                </div>
+                <div class="hud-row flex justify-between items-center px-3.5 py-2.5 rounded-lg bg-white/5">
+                  <span>103 李阿真</span>
+                  <span class="font-mono opacity-80">09:18:51</span>
+                </div>
+                <div class="hud-row flex justify-between items-center px-3.5 py-2.5 rounded-lg bg-white/5">
+                  <span>104 蒲蜜</span>
+                  <span class="font-mono opacity-80">09:19:30</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 11: 動態賽道地圖 (INTERACTIVE) ==================== -->
+    <section id="slide-11" data-slide="11" class="slide-section bg-tur-navy text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-10 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-tur-goldBright font-bold text-xs tracking-wider mb-3">SLIDE 11 · 動態賽道地圖</span>
+          <h2 class="text-3xl sm:text-4xl font-black">動態賽道地圖：上圖下表的一指連動追蹤</h2>
+          <p class="mt-3 text-slate-300">後台匯入 GPX/KML 自動計算里程，輸入數字圖釘即時移位；前台點擊下方選手，上方地圖平滑聚焦。</p>
+        </div>
+
+        <div class="grid lg:grid-cols-12 gap-6 items-start reveal">
+          <!-- Interactive SVG Course Map -->
+          <div class="lg:col-span-7 bg-tur-navyLight rounded-2xl p-4 sm:p-6 border border-tur-cyan/30 shadow-xl">
+            <div class="flex items-center justify-between mb-3 text-xs">
+              <span class="font-bold text-tur-cyan">GPX 互動賽道模擬（點擊下方選手自動聚焦）</span>
+              <span id="mapSelectedBadge" class="px-2.5 py-1 rounded-full bg-tur-gold text-tur-navy font-black">聚焦中：105 張敏</span>
+            </div>
+
+            <div class="relative rounded-xl bg-[#07162B] border border-white/10 overflow-hidden">
+              <svg id="courseSvg" class="w-full h-64 sm:h-72" viewBox="0 0 600 280" xmlns="http://www.w3.org/2000/svg">
+                <!-- Grid Lines -->
+                <path d="M0 70H600M0 140H600M0 210H600M150 0V280M300 0V280M450 0V280" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="4 4"/>
+                <!-- GPX Track Path -->
+                <path d="M50 220 C 120 220, 130 90, 220 95 C 310 100, 320 205, 420 185 C 490 170, 510 70, 555 65"
+                      fill="none" stroke="#00B4D8" stroke-width="6" stroke-linecap="round"/>
+                <!-- Checkpoints -->
+                <circle cx="50" cy="220" r="6" fill="#C8A252"/>
+                <text x="40" y="245" fill="#94A3B8" font-size="11" font-weight="bold">START</text>
+                <circle cx="220" cy="95" r="6" fill="#C8A252"/>
+                <text x="208" y="80" fill="#94A3B8" font-size="11" font-weight="bold">CP2</text>
+                <circle cx="385" cy="186" r="6" fill="#C8A252"/>
+                <text x="373" y="210" fill="#94A3B8" font-size="11" font-weight="bold">CP3</text>
+                <circle cx="555" cy="65" r="6" fill="#10B981"/>
+                <text x="530" y="50" fill="#10B981" font-size="11" font-weight="bold">CP4</text>
+
+                <!-- Runner Focus Ring & Pin -->
+                <g id="activePinGroup" transform="translate(385, 186)" style="transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);">
+                  <circle cx="0" cy="0" r="14" fill="#D4AF37" opacity="0.35" class="pin-pulse"/>
+                  <circle cx="0" cy="0" r="9" fill="#D4AF37" stroke="#0B1F3A" stroke-width="3"/>
+                </g>
+              </svg>
+
+              <!-- Live Telemetry Tooltip -->
+              <div class="p-3.5 bg-tur-navy/90 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <span class="text-slate-400">選手：</span>
+                  <strong id="ttName" class="text-white text-sm">105 張敏</strong>
+                  <span class="mx-2 text-slate-500">|</span>
+                  <span class="text-slate-400">剛通過：</span>
+                  <strong id="ttCp" class="text-tur-cyan">CP3 @ 09:35:12</strong>
+                </div>
+                <div class="text-tur-goldBright font-bold" id="ttDist">推估里程 12.5KM · 距 CP4 2.1KM</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Runner Table -->
+          <div class="lg:col-span-5 bg-tur-navyLight rounded-2xl p-5 border border-white/15 shadow-xl">
+            <h3 class="font-bold text-base text-tur-goldBright mb-3">點擊選手明細，地圖即時連動</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs sm:text-sm">
+                <thead>
+                  <tr class="border-b border-white/10 text-slate-400">
+                    <th class="py-2">編號</th>
+                    <th class="py-2">姓名</th>
+                    <th class="py-2">站點</th>
+                    <th class="py-2 text-right">時間</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-white/10">
+                  <tr onclick="focusRunner(this, '103 張圍停', 'CP2 @ 09:09:04', '推估里程 6.8KM · 距 CP3 3.7KM', 220, 95)"
+                      class="runner-row cursor-pointer hover:bg-white/10 transition">
+                    <td class="py-3 font-mono text-tur-cyan">103</td>
+                    <td class="py-3 font-bold">張圍停</td>
+                    <td class="py-3">CP2</td>
+                    <td class="py-3 text-right font-mono">09:09:04</td>
+                  </tr>
+                  <tr onclick="focusRunner(this, '104 張太青', 'CP3 @ 09:35:15', '推估里程 11.9KM · 距 CP4 2.7KM', 345, 175)"
+                      class="runner-row cursor-pointer hover:bg-white/10 transition">
+                    <td class="py-3 font-mono text-tur-cyan">104</td>
+                    <td class="py-3 font-bold">張太青</td>
+                    <td class="py-3">CP3</td>
+                    <td class="py-3 text-right font-mono">09:35:15</td>
+                  </tr>
+                  <tr onclick="focusRunner(this, '105 張敏', 'CP3 @ 09:35:12', '推估里程 12.5KM · 距 CP4 2.1KM', 385, 186)"
+                      class="runner-row cursor-pointer bg-tur-gold/20 text-tur-goldBright transition">
+                    <td class="py-3 font-mono">105</td>
+                    <td class="py-3 font-bold">張敏</td>
+                    <td class="py-3">CP3</td>
+                    <td class="py-3 text-right font-mono">09:35:12</td>
+                  </tr>
+                  <tr onclick="focusRunner(this, '106 林小湖', 'CP4 @ 09:52:17', '推估里程 14.6KM · 即將完賽', 530, 82)"
+                      class="runner-row cursor-pointer hover:bg-white/10 transition">
+                    <td class="py-3 font-mono text-tur-cyan">106</td>
+                    <td class="py-3 font-bold">林小湖</td>
+                    <td class="py-3">CP4</td>
+                    <td class="py-3 text-right font-mono">09:52:17</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 12: 棄賽安全防護網 (INTERACTIVE) ==================== -->
+    <section id="slide-12" data-slide="12" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-10 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-rose-100 text-rose-700 font-bold text-xs tracking-wider mb-3">SLIDE 12 · 賽安防護網</span>
+          <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">棄賽安全防護網：12 秒通報與防呆警示</h2>
+          <p class="mt-3 text-slate-600">選手自助回報、承辦人即時收信、全場志工 12 秒內同步攔截，構築零死角賽安防線。</p>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-6 mb-8 reveal">
+          <div class="bg-white rounded-2xl p-6 shadow-md border-t-4 border-tur-navy">
+            <h3 class="font-bold text-lg text-tur-navy mb-2">1. 選手端回報</h3>
+            <p class="text-sm text-slate-600">透過「選手作業區」即時回報 DNF，並填寫目前位置與求助原因。</p>
+          </div>
+          <div class="bg-white rounded-2xl p-6 shadow-md border-t-4 border-tur-gold">
+            <h3 class="font-bold text-lg text-tur-navy mb-2">2. 承辦人通報</h3>
+            <p class="text-sm text-slate-600">系統第一時間發送 Email 至承辦人專屬信箱，精準掌握現場醫療與收容車調度。</p>
+          </div>
+          <div class="bg-white rounded-2xl p-6 shadow-md border-t-4 border-rose-600">
+            <h3 class="font-bold text-lg text-tur-navy mb-2">3. 志工端攔截</h3>
+            <p class="text-sm text-slate-600">各站志工畫面 12 秒內滑出醒目「新棄賽通報橫幅」；若已棄賽選手再次刷卡，亮起防呆警示要求現場確認安全！</p>
+          </div>
+        </div>
+
+        <!-- Interactive DNF Alert Simulator -->
+        <div class="max-w-3xl mx-auto bg-tur-navy rounded-2xl p-6 text-white shadow-xl relative overflow-hidden reveal">
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div class="text-xs text-tur-cyan font-bold uppercase">賽安警示模擬器</div>
+              <div class="text-sm text-slate-300 mt-1">點擊按鈕模擬「新棄賽通報」或「已棄賽選手重複刷卡」的防呆攔截橫幅。</div>
+            </div>
+            <button type="button" onclick="triggerDnfAlert()"
+              class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm shadow-lg transition cursor-pointer">
+              🚨 模擬觸發棄賽警示橫幅
+            </button>
+          </div>
+
+          <div id="dnfBanner" class="hidden mt-5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 p-4 border-2 border-white/40 shadow-2xl dnf-animate">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-start gap-3">
+                <span class="text-2xl">🛑</span>
+                <div>
+                  <div class="font-black text-base">新棄賽通報橫幅 · 防呆警示！</div>
+                  <p class="text-xs sm:text-sm text-rose-100 mt-0.5">
+                    選手 #108 王大明 已於 CP3 通報棄賽（原因：抽筋待收容）。若該選手再次刷卡，請立即要求現場確認安全！
+                  </p>
+                </div>
+              </div>
+              <button type="button" onclick="document.getElementById('dnfBanner').classList.add('hidden')" class="text-xs bg-black/25 px-2.5 py-1 rounded-lg hover:bg-black/40 cursor-pointer">關閉</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 13: 雙軌降組機制 ==================== -->
+    <section id="slide-13" data-slide="13" class="slide-section bg-tur-navy text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-12 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-tur-goldBright font-bold text-xs tracking-wider mb-3">SLIDE 13 · 公平治理</span>
+          <h2 class="text-3xl sm:text-4xl font-black">雙軌降組機制：選手自助申請與名次公平性</h2>
+        </div>
+
+        <div class="max-w-4xl mx-auto reveal">
+          <!-- Root Box -->
+          <div class="rounded-2xl bg-tur-navyLight border-2 border-tur-gold p-5 text-center shadow-xl">
+            <div class="text-lg sm:text-xl font-black text-white">選手於「選手作業區」申請降組</div>
+            <div class="text-xs sm:text-sm text-tur-goldBright mt-1">（限已繳費，只降不升，保留原號碼布）</div>
+          </div>
+
+          <!-- Split Branches -->
+          <div class="grid md:grid-cols-2 gap-6 mt-8">
+            <div class="rounded-2xl bg-tur-navyLight border border-emerald-400/50 p-6 shadow-xl">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold mb-3">
+                條件 A：賽前期限內
+              </div>
+              <h3 class="text-xl font-black text-white flex items-center gap-2">
+                <span class="w-3.5 h-3.5 rounded-full bg-emerald-400"></span>
+                賽前降組
+              </h3>
+              <p class="mt-3 text-sm text-slate-200 leading-relaxed">
+                納入新組別一同計算總名次與分組名次。獲頒「賽前降組徽章」。
+              </p>
+            </div>
+
+            <div class="rounded-2xl bg-tur-navyLight border border-amber-400/50 p-6 shadow-xl">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold mb-3">
+                條件 B：逾期至結案前
+              </div>
+              <h3 class="text-xl font-black text-white flex items-center gap-2">
+                <span class="w-3.5 h-3.5 rounded-full bg-amber-400"></span>
+                逾期降組
+              </h3>
+              <p class="mt-3 text-sm text-slate-200 leading-relaxed">
+                不計名次（名次欄留空，不影響他人權益），但仍核發正式完賽證書。
+              </p>
+            </div>
+          </div>
+
+          <div class="mt-6 rounded-xl bg-white/5 border border-white/10 p-4 text-center text-sm text-slate-300">
+            <strong class="text-tur-cyan">後台無縫整合：</strong>承辦人於階段 5（結案鎖定前）保留最終手動修正與補救權限。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 14: 高清完賽證書引擎 (INTERACTIVE) ==================== -->
+    <section id="slide-14" data-slide="14" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="grid lg:grid-cols-12 gap-10 items-center">
+          <div class="lg:col-span-5 space-y-5 reveal">
+            <span class="inline-block px-3 py-1 rounded-full bg-tur-navy/10 text-tur-navy font-bold text-xs tracking-wider">SLIDE 14 · 完賽證書</span>
+            <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">高清完賽證書引擎：Canvas 2D 向量繪製</h2>
+
+            <div class="space-y-3 text-sm text-slate-600">
+              <div class="bg-white p-4 rounded-xl border border-slate-200">
+                <strong class="text-tur-navy block">1. 高清向量匯出</strong>
+                採用 Canvas 即時渲染，支援單張下載、批次 <code class="text-tur-navy font-bold">.zip</code> 與合併 <code class="text-tur-navy font-bold">.pdf</code>，列印絕不失真。
+              </div>
+              <div class="bg-white p-4 rounded-xl border border-slate-200">
+                <strong class="text-tur-navy block">2. 晶片分段時間排版</strong>
+                新增獨立區塊，支援「精簡橫排」、「多列明細表」、「無框透明純文字」3 種排版，無資料時自動隱藏。
+              </div>
+              <div class="bg-white p-4 rounded-xl border border-slate-200">
+                <strong class="text-tur-navy block">3. 即時動態連動</strong>
+                依據雙軌降組結果，自動決定是否顯示名次欄位。
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Certificate Preview -->
+          <div class="lg:col-span-7 reveal">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="setCertLayout('table')" id="certBtnTable" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-tur-navy text-white cursor-pointer">多列明細表</button>
+                <button type="button" onclick="setCertLayout('compact')" id="certBtnCompact" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300 text-tur-navy cursor-pointer">精簡橫排</button>
+                <button type="button" onclick="setCertLayout('plain')" id="certBtnPlain" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300 text-tur-navy cursor-pointer">無框透明純文字</button>
+              </div>
+              <label class="inline-flex items-center gap-1.5 text-xs font-bold text-tur-navy cursor-pointer">
+                <input type="checkbox" id="certLateDowngrade" onchange="toggleCertRank()" class="rounded text-tur-navy" />
+                模擬逾期降組（隱藏名次）
+              </label>
+            </div>
+
+            <!-- Certificate Card -->
+            <div class="bg-tur-navy p-4 sm:p-5 rounded-2xl shadow-2xl">
+              <div class="bg-[#FFFEFA] rounded-xl border-2 border-tur-gold p-5 sm:p-7 text-tur-navy">
+                <div class="text-center border-b border-tur-gold/40 pb-3 mb-4">
+                  <div class="text-xl sm:text-2xl font-black tracking-widest">完賽認證書</div>
+                  <div class="text-[10px] tracking-[0.25em] text-tur-gold font-bold">RACE CERTIFICATE</div>
+                </div>
+
+                <div class="grid sm:grid-cols-2 gap-4 items-start">
+                  <div class="space-y-1.5 text-xs sm:text-sm">
+                    <div><span class="text-slate-500">賽事名稱：</span><strong>2026 TUR 台灣超級馬拉松</strong></div>
+                    <div><span class="text-slate-500">選手姓名：</span><strong class="text-base">陳小明</strong></div>
+                    <div><span class="text-slate-500">參賽號碼：</span><strong class="font-mono">A12345</strong></div>
+                    <div><span class="text-slate-500">完賽時間：</span><strong class="font-mono text-tur-cyan">03:45:21</strong></div>
+                    <div id="certRankRow"><span class="text-slate-500">組別名次：</span><strong class="text-tur-gold">總排 125 · 分組第 3 名</strong></div>
+                  </div>
+
+                  <!-- Dynamic Split Times Area -->
+                  <div id="certSplitsBox" class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                    <div class="font-bold text-tur-navy mb-1.5">晶片分段時間</div>
+                    <table class="w-full text-[11px] font-mono">
+                      <tr class="text-slate-400 border-b"><th class="text-left pb-1">分段</th><th class="text-right pb-1">時間</th><th class="text-right pb-1">Pace</th></tr>
+                      <tr><td class="py-0.5">CP1</td><td class="text-right">00:52:10</td><td class="text-right">05:13</td></tr>
+                      <tr><td class="py-0.5">CP2</td><td class="text-right">01:48:35</td><td class="text-right">05:25</td></tr>
+                      <tr><td class="py-0.5">CP3</td><td class="text-right">02:49:02</td><td class="text-right">05:38</td></tr>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 15: 5+1 款動態官方認證章 ==================== -->
+    <section id="slide-15" data-slide="15" class="slide-section bg-tur-navy text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-12 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-tur-goldBright font-bold text-xs tracking-wider mb-3">SLIDE 15 · 官方認證章</span>
+          <h2 class="text-3xl sm:text-4xl font-black">權威與榮耀：5+1 款動態官方認證章</h2>
+          <p class="mt-3 text-slate-300">自動抓取簡章中的承辦單位名稱沿弧形貼合繪製；外部匯入無承辦單位時，自動智慧降級為「深藍金邊國際超馬徽章」。</p>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 reveal">
+          <!-- 1. 深藍金邊鋼印 -->
+          <div class="bg-tur-navyLight rounded-2xl p-4 border border-tur-gold/40 text-center flex flex-col items-center">
+            <svg class="w-20 h-20 mb-2" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="44" fill="#0B1F3A" stroke="#D4AF37" stroke-width="5"/>
+              <circle cx="50" cy="50" r="35" fill="none" stroke="#C8A252" stroke-width="1.5" stroke-dasharray="3 2"/>
+              <text x="50" y="54" text-anchor="middle" fill="#D4AF37" font-size="13" font-weight="900">TUR</text>
+            </svg>
+            <div class="text-xs font-bold">深藍金邊鋼印</div>
+          </div>
+          <!-- 2. 金箔桂冠 -->
+          <div class="bg-tur-navyLight rounded-2xl p-4 border border-white/10 text-center flex flex-col items-center">
+            <svg class="w-20 h-20 mb-2" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="42" fill="none" stroke="#D4AF37" stroke-width="3"/>
+              <path d="M35 28 L42 36 L50 24 L58 36 L65 28 L62 42 H38 Z" fill="#D4AF37"/>
+              <path d="M26 52 C26 72, 42 80, 50 80 C58 80, 74 72, 74 52" fill="none" stroke="#C8A252" stroke-width="4" stroke-dasharray="5 3"/>
+            </svg>
+            <div class="text-xs font-bold">金箔桂冠</div>
+          </div>
+          <!-- 3. 朱紅官印 -->
+          <div class="bg-tur-navyLight rounded-2xl p-4 border border-white/10 text-center flex flex-col items-center">
+            <svg class="w-20 h-20 mb-2" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="42" fill="#FFFDF8" stroke="#B91C1C" stroke-width="5"/>
+              <circle cx="50" cy="50" r="33" fill="none" stroke="#B91C1C" stroke-width="2"/>
+              <text x="50" y="56" text-anchor="middle" fill="#B91C1C" font-size="18" font-weight="900">官印</text>
+            </svg>
+            <div class="text-xs font-bold">朱紅官印</div>
+          </div>
+          <!-- 4. 半透明鋼印 -->
+          <div class="bg-tur-navyLight rounded-2xl p-4 border border-white/10 text-center flex flex-col items-center">
+            <svg class="w-20 h-20 mb-2" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="42" fill="rgba(255,255,255,0.12)" stroke="#CBD5E1" stroke-width="3"/>
+              <circle cx="50" cy="50" r="30" fill="none" stroke="#94A3B8" stroke-width="1.5"/>
+              <text x="50" y="55" text-anchor="middle" fill="#E2E8F0" font-size="12" font-weight="700">SEAL</text>
+            </svg>
+            <div class="text-xs font-bold">半透明鋼印</div>
+          </div>
+          <!-- 5. 盾牌星芒 -->
+          <div class="bg-tur-navyLight rounded-2xl p-4 border border-white/10 text-center flex flex-col items-center">
+            <svg class="w-20 h-20 mb-2" viewBox="0 0 100 100">
+              <path d="M50 10 L84 22 V52 C84 72 68 84 50 92 C32 84 16 72 16 52 V22 Z" fill="#0B1F3A" stroke="#D4AF37" stroke-width="4"/>
+              <text x="50" y="45" text-anchor="middle" fill="#D4AF37" font-size="14">★★★</text>
+              <text x="50" y="68" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="900">HONOR</text>
+            </svg>
+            <div class="text-xs font-bold">盾牌星芒</div>
+          </div>
+          <!-- 6. 預設版（無單位文字） -->
+          <div class="bg-tur-navyLight rounded-2xl p-4 border border-tur-cyan/40 text-center flex flex-col items-center">
+            <svg class="w-20 h-20 mb-2" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="42" fill="#FFFFFF" stroke="#C8A252" stroke-width="4"/>
+              <circle cx="50" cy="50" r="30" fill="none" stroke="#0B1F3A" stroke-width="2.5"/>
+              <text x="50" y="55" text-anchor="middle" fill="#0B1F3A" font-size="12" font-weight="900">ULTRA</text>
+            </svg>
+            <div class="text-xs font-bold text-tur-cyan">預設版（智慧降級）</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 16: 賽後沉澱樞紐 ==================== -->
+    <section id="slide-16" data-slide="16" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="grid lg:grid-cols-2 gap-10 items-center reveal">
+          <div class="space-y-4">
+            <span class="inline-block px-3 py-1 rounded-full bg-tur-navy/10 text-tur-navy font-bold text-xs tracking-wider">SLIDE 16 · 賽後回顧</span>
+            <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">賽後沉澱樞紐：已結案回顧與剪影相簿</h2>
+            <p class="text-slate-600 leading-relaxed">
+              <strong class="text-tur-navy">不受 LOCK 限制：</strong>承辦人於賽後隨時可於後台（專區 2 相簿管理 <code class="bg-slate-200 px-1.5 py-0.5 rounded text-xs font-bold">photoAlbumUrl</code>）補填相簿連結。
+            </p>
+            <p class="text-slate-600 leading-relaxed">
+              <strong class="text-tur-navy">獨立回顧大廳：</strong>結案 (LOCK) 後自動移至專屬分頁，卡片智慧變形，提供活動剪影相簿、成績/證書、回顧簡章與活動留言等賽後完整回憶樞紐。
+            </p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-6 shadow-xl border border-slate-200">
+            <div class="flex items-center justify-between mb-4">
+              <span class="px-2.5 py-1 rounded-full bg-tur-navy text-tur-goldBright text-xs font-bold">已結案活動回顧</span>
+              <span class="text-xs text-slate-400 font-mono">STATUS: LOCKED</span>
+            </div>
+            <h3 class="text-xl font-black text-tur-navy mb-2">2026 TUR 台灣超級馬拉松</h3>
+            <p class="text-xs text-slate-500 mb-5">所有成績已永久鎖定，點擊下方按鈕回味精彩瞬間。</p>
+            <div class="grid grid-cols-2 gap-3 text-sm font-bold">
+              <div class="p-3 rounded-xl bg-tur-cyan/10 text-tur-navy border border-tur-cyan/30 text-center">📷 活動剪影相簿</div>
+              <div class="p-3 rounded-xl bg-tur-gold/15 text-tur-navy border border-tur-gold/40 text-center">🏆 成績 / 證書</div>
+              <div class="p-3 rounded-xl bg-slate-100 text-slate-700 text-center">📄 回顧簡章</div>
+              <div class="p-3 rounded-xl bg-slate-100 text-slate-700 text-center">💬 活動留言</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 17: 專屬留言板 ==================== -->
+    <section id="slide-17" data-slide="17" class="slide-section bg-tur-navy text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="grid lg:grid-cols-12 gap-10 items-center reveal">
+          <div class="lg:col-span-6 space-y-4">
+            <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-tur-goldBright font-bold text-xs tracking-wider">SLIDE 17 · 專屬留言板</span>
+            <h2 class="text-3xl sm:text-4xl font-black">專屬留言板：凝聚向心力的賽後互動區</h2>
+            <ul class="space-y-3 text-sm text-slate-300">
+              <li><strong class="text-white">會員實名制：</strong>登入會員方可留言，自動鎖定真實姓名，防止匿名洗版，內建 30 秒冷卻與 XSS 淨化。</li>
+              <li><strong class="text-tur-cyan">智慧身分徽章：</strong>自動比對賽事名單，為發言者掛上「本場參賽」或「本場完賽」專屬徽章。</li>
+              <li><strong class="text-tur-goldBright">官方回覆與通知：</strong>後台提示待回覆數，回覆時以醒目底色呈現，不受 LOCK 限制，並可觸發 Email 通知。</li>
+            </ul>
+          </div>
+
+          <div class="lg:col-span-6 bg-white text-tur-navy rounded-2xl p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-9 h-9 rounded-full bg-tur-navy text-white font-bold flex items-center justify-center text-sm">張</span>
+                <div>
+                  <div class="font-bold text-sm flex items-center gap-2">
+                    <span>張偉</span>
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">🏅 本場完賽</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400">2026-05-08 14:20</div>
+                </div>
+              </div>
+            </div>
+            <p class="text-sm text-slate-700 leading-relaxed">
+              這次的賽事安排非常順暢，補給站也很充足，晶片分段證書超漂亮，感謝主辦方！
+            </p>
+            <!-- Official Reply -->
+            <div class="rounded-xl bg-tur-gold/15 border-l-4 border-tur-gold p-4">
+              <div class="text-xs font-black text-tur-navy mb-1">承辦人回覆 · 官方認證</div>
+              <p class="text-xs sm:text-sm text-slate-700">
+                感謝張偉的肯定！很高興您享受這次的賽事，我們會繼續努力提供更好的賽道體驗！
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 18: 歷年成績與八百壯士英雄榜 ==================== -->
+    <section id="slide-18" data-slide="18" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-10 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-tur-navy/10 text-tur-navy font-bold text-xs tracking-wider mb-3">SLIDE 18 · 英雄榜</span>
+          <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">歷年成績與榮耀：彈性查詢與八百壯士英雄榜</h2>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-8 reveal">
+          <div class="bg-white rounded-2xl p-6 shadow-md border border-slate-200 space-y-4">
+            <h3 class="text-xl font-black text-tur-navy">解除順序綁架，秒查跨年戰績</h3>
+            <p class="text-sm text-slate-600">無需強制按順序選擇年度與場次（皆可選全部），輸入姓名部分字元即可秒查歷年戰績。取消明細中重複的日期欄位並提至頂部，版面極簡清晰。</p>
+            <div class="grid grid-cols-3 gap-2 pt-2">
+              <div class="px-3 py-2 rounded-lg bg-slate-100 text-xs font-bold text-slate-600 text-center">年度：全部 ▾</div>
+              <div class="px-3 py-2 rounded-lg bg-slate-100 text-xs font-bold text-slate-600 text-center">場次：全部 ▾</div>
+              <div class="px-3 py-2 rounded-lg bg-tur-navy text-white text-xs font-bold text-center">🔍 搜尋姓名</div>
+            </div>
+          </div>
+
+          <div class="bg-tur-navy text-white rounded-2xl p-6 shadow-xl border border-tur-gold/40 space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xl font-black text-tur-goldBright">八百壯士英雄榜 (100K+)</h3>
+              <span class="px-2.5 py-1 rounded-full bg-tur-gold text-tur-navy text-xs font-black">100K+ 專屬</span>
+            </div>
+            <p class="text-sm text-slate-300">系統精準識別並計算 100K 以上超馬賽事，自動歸戶累計跑者的八百壯士里程進度。</p>
+            <div class="space-y-2">
+              <div class="flex justify-between text-xs font-bold">
+                <span>林超級 · 累計進度</span>
+                <span class="text-tur-cyan">640 KM / 800 KM (80%)</span>
+              </div>
+              <div class="w-full h-3 rounded-full bg-white/10 overflow-hidden">
+                <div class="h-full w-4/5 bg-gradient-to-r from-tur-cyan to-tur-goldBright rounded-full"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 19: 極速輕量架構 PWA ==================== -->
+    <section id="slide-19" data-slide="19" class="slide-section bg-tur-navy text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-12 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-tur-goldBright font-bold text-xs tracking-wider mb-3">SLIDE 19 · 前端架構</span>
+          <h2 class="text-3xl sm:text-4xl font-black">極速輕量架構：按需載入的 PWA 引擎</h2>
+          <p class="mt-3 text-slate-300">免下載 App 即可安裝至手機桌面全螢幕運行，兼顧極速首屏與斷網容錯。</p>
+        </div>
+
+        <div class="max-w-4xl mx-auto space-y-4 reveal">
+          <!-- Modular Lazy-Loaded Bundles -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="rounded-xl bg-tur-navyLight border-t-4 border-tur-gold p-4 text-center">
+              <div class="font-mono font-bold text-tur-goldBright text-sm">tur-core.js</div>
+              <div class="text-xs text-slate-300 mt-1">核心引擎</div>
+            </div>
+            <div class="rounded-xl bg-tur-navyLight border-t-4 border-tur-gold p-4 text-center">
+              <div class="font-mono font-bold text-tur-goldBright text-sm">tur-zones.js</div>
+              <div class="text-xs text-slate-300 mt-1">後台模組</div>
+            </div>
+            <div class="rounded-xl bg-tur-navyLight border-t-4 border-tur-cyan p-4 text-center">
+              <div class="font-mono font-bold text-tur-cyan text-sm">tur-map.js</div>
+              <div class="text-xs text-slate-300 mt-1">地圖引擎</div>
+            </div>
+            <div class="rounded-xl bg-tur-navyLight border-t-4 border-tur-cyan p-4 text-center">
+              <div class="font-mono font-bold text-tur-cyan text-sm">XLSX / jsPDF</div>
+              <div class="text-xs text-slate-300 mt-1">匯出套件</div>
+            </div>
+          </div>
+
+          <!-- PWA Shell -->
+          <div class="rounded-2xl bg-gradient-to-r from-tur-navyLight via-[#14335B] to-tur-navyLight border border-white/20 p-6 text-center shadow-xl">
+            <div class="font-mono text-lg font-black text-white">index.html (PWA 外殼)</div>
+            <div class="text-xs sm:text-sm text-slate-300 mt-1">免下載 App 即可安裝至手機桌面，全螢幕原生級運行</div>
+          </div>
+
+          <!-- Two Pillars -->
+          <div class="grid md:grid-cols-2 gap-4 pt-2">
+            <div class="rounded-xl bg-white/5 border border-white/10 p-4 text-sm">
+              <strong class="text-tur-goldBright block mb-1">按需延遲載入 (Lazy Loading)</strong>
+              首頁僅載入精簡核心，點擊功能時動態載入對應模組，大幅縮短首屏渲染時間。
+            </div>
+            <div class="rounded-xl bg-white/5 border border-white/10 p-4 text-sm">
+              <strong class="text-tur-cyan block mb-1">斷網回退快取 (Network-First SW)</strong>
+              Network-First Service Worker 確保極端網路環境下系統依然穩定不崩潰。
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 20: GAS 後端生態 ==================== -->
+    <section id="slide-20" data-slide="20" class="slide-section bg-tur-light py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div class="text-center max-w-3xl mx-auto mb-12 reveal">
+          <span class="inline-block px-3 py-1 rounded-full bg-tur-navy/10 text-tur-navy font-bold text-xs tracking-wider mb-3">SLIDE 20 · 後端中樞</span>
+          <h2 class="text-3xl sm:text-4xl font-black text-tur-navy">GAS 後端生態：高擴充、零維護的資料中樞</h2>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-6 reveal">
+          <div class="bg-white rounded-2xl p-6 shadow-md border border-slate-200">
+            <div class="text-xs font-mono font-bold text-tur-cyan mb-2">Users / Events / Participants / EventComments</div>
+            <h3 class="text-lg font-black text-tur-navy mb-2">13 張核心工作表</h3>
+            <p class="text-sm text-slate-600 leading-relaxed">將試算表轉化為關聯式資料庫，透過 <code class="bg-slate-100 px-1 rounded font-bold">setupSheets</code> 自動建表補欄，無痛向下相容。</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-6 shadow-md border border-slate-200">
+            <div class="text-xs font-mono font-bold text-tur-gold mb-2">LockService</div>
+            <h3 class="text-lg font-black text-tur-navy mb-2">併發鎖定機制</h3>
+            <p class="text-sm text-slate-600 leading-relaxed">確保多場域同時報名、多站點計時同步時，資料 100% 寫入不遺漏、防吃零設定。</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-6 shadow-md border border-slate-200">
+            <div class="text-xs font-mono font-bold text-emerald-600 mb-2">Vercel / GitHub Pages</div>
+            <h3 class="text-lg font-black text-tur-navy mb-2">前後端分離部署</h3>
+            <p class="text-sm text-slate-600 leading-relaxed">修改前端介面可直接熱更新，完全無需干擾後端 <code class="bg-slate-100 px-1 rounded font-bold">Code.gs</code> 穩定運作。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 21: 結語與戰情室總覽 FOOTER ==================== -->
+    <section id="slide-21" data-slide="21" class="slide-section bg-gradient-to-br from-tur-navy via-tur-navyLight to-[#061224] text-white py-20 lg:py-24">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full text-center reveal">
+        <span class="inline-block px-3.5 py-1 rounded-full bg-tur-gold/20 border border-tur-gold/50 text-tur-goldBright font-bold text-xs tracking-widest mb-4">SLIDE 21 · TUR 一體化戰情室</span>
+        <h2 class="text-3xl sm:text-5xl font-black tracking-tight">讓賽事回歸純粹，讓治理交給跑管家</h2>
+
+        <!-- Core Value Pills -->
+        <div class="flex flex-wrap justify-center gap-3 mt-8">
+          <span class="px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-sm font-bold">🔐 資安絕對隔離</span>
+          <span class="px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-sm font-bold">🏛️ 資料 100% 協會掌握</span>
+          <span class="px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-sm font-bold">🛡️ 高規格賽安防呆防護</span>
+          <span class="px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-sm font-bold">⚡ 跑者極致流暢體驗</span>
+        </div>
+
+        <!-- 3 Manuals Cards -->
+        <div class="grid sm:grid-cols-3 gap-5 max-w-4xl mx-auto mt-10 text-left">
+          <div class="rounded-2xl bg-tur-navyLight border border-tur-cyan/30 p-5">
+            <div class="text-tur-cyan font-bold text-xs mb-1">MANUAL 01</div>
+            <div class="text-lg font-black">承辦人手冊</div>
+            <p class="text-xs text-slate-300 mt-1">涵蓋五階段治理漏斗、金流切換、賽道標點與賽後相簿管理。</p>
+          </div>
+          <div class="rounded-2xl bg-tur-navyLight border border-tur-gold/40 p-5">
+            <div class="text-tur-goldBright font-bold text-xs mb-1">MANUAL 02</div>
+            <div class="text-lg font-black">最高管理員手冊</div>
+            <p class="text-xs text-slate-300 mt-1">涵蓋全域權限控管、備份還原、歷年成績智慧匯入與系統部署。</p>
+          </div>
+          <div class="rounded-2xl bg-tur-navyLight border border-emerald-400/30 p-5">
+            <div class="text-emerald-300 font-bold text-xs mb-1">MANUAL 03</div>
+            <div class="text-lg font-black">跑者指南</div>
+            <p class="text-xs text-slate-300 mt-1">涵蓋協作團報、選手作業區降組與 DNF 回報、高清證書下載。</p>
+          </div>
+        </div>
+
+        <!-- Final CTA -->
+        <div class="mt-12">
+          <a href="#slide-1" onclick="handleNavClick(event, 1)"
+            class="inline-flex items-center gap-2 px-8 py-4 rounded-2xl bg-gradient-to-r from-tur-gold to-tur-goldBright text-tur-navy font-black text-base shadow-xl hover:brightness-110 transition">
+            立即體驗跑管家 v8.0.2 PWA
+          </a>
+          <p class="mt-6 text-xs text-slate-400">© 2026 跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.2)</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== SLIDE MODE BOTTOM CONTROL BAR ==================== -->
+  <div id="slideControlBar" class="hidden fixed bottom-0 inset-x-0 z-50 bg-tur-navy/95 backdrop-blur-md border-t border-white/15 text-white h-[60px] px-4 sm:px-6">
+    <div class="max-w-7xl mx-auto h-full flex items-center justify-between gap-4">
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="prevSlide()" class="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold cursor-pointer">← 上一頁</button>
+        <button type="button" onclick="nextSlide()" class="px-3.5 py-1.5 rounded-lg bg-tur-gold text-tur-navy hover:brightness-110 text-xs sm:text-sm font-black cursor-pointer">下一頁 →</button>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="flex-1 max-w-md hidden sm:flex items-center gap-3">
+        <div class="flex-1 h-2 rounded-full bg-white/15 overflow-hidden cursor-pointer" onclick="handleProgressClick(event)">
+          <div id="slideProgressFill" class="h-full bg-gradient-to-r from-tur-cyan to-tur-goldBright transition-all duration-300" style="width: 4.76%;"></div>
+        </div>
+        <span id="slideCounter" class="text-xs font-mono font-bold text-tur-goldBright w-14 text-right">1 / 21</span>
+      </div>
+
+      <button type="button" onclick="togglePresentationMode()" class="px-3 py-1.5 rounded-lg border border-white/20 hover:bg-white/10 text-xs font-bold cursor-pointer">
+        退出簡報 (ESC)
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== INTERACTIVE SCRIPTS ==================== -->
+  <script>
+    // ---- 1. Scroll Reveal Observer ----
+    const revealEls = document.querySelectorAll('.reveal');
+    const revealObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+        }
+      });
+    }, { threshold: 0.12 });
+    revealEls.forEach(el => revealObserver.observe(el));
+
+    // ---- 2. Mobile Menu Toggle ----
+    function toggleMobileMenu() {
+      document.getElementById('mobileMenu').classList.toggle('hidden');
+    }
+
+    // ---- 3. Dual Mode: Web Mode <-> 21-Slide Presentation Mode ----
+    let isSlideMode = false;
+    let currentSlide = 1;
+    const totalSlides = 21;
+
+    function togglePresentationMode() {
+      isSlideMode = !isSlideMode;
+      document.body.classList.toggle('slide-mode', isSlideMode);
+      document.getElementById('slideControlBar').classList.toggle('hidden', !isSlideMode);
+      document.getElementById('modeIconSlide').classList.toggle('hidden', isSlideMode);
+      document.getElementById('modeIconWeb').classList.toggle('hidden', !isSlideMode);
+      document.getElementById('modeToggleLabel').textContent = isSlideMode ? '網頁模式' : '簡報模式';
+
+      if (isSlideMode) {
+        goToSlide(currentSlide);
+      } else {
+        const target = document.getElementById(`slide-${currentSlide}`);
+        if (target) target.scrollIntoView({ behavior: 'auto' });
+      }
+    }
+
+    function goToSlide(num) {
+      currentSlide = Math.max(1, Math.min(totalSlides, num));
+      document.querySelectorAll('.slide-section').forEach(sec => {
+        sec.classList.toggle('active-slide', Number(sec.dataset.slide) === currentSlide);
+        if (Number(sec.dataset.slide) === currentSlide) sec.scrollTop = 0;
+      });
+      document.getElementById('slideCounter').textContent = `${currentSlide} / ${totalSlides}`;
+      document.getElementById('slideProgressFill').style.width = `${(currentSlide / totalSlides) * 100}%`;
+    }
+
+    function nextSlide() { if (currentSlide < totalSlides) goToSlide(currentSlide + 1); }
+    function prevSlide() { if (currentSlide > 1) goToSlide(currentSlide - 1); }
+
+    function handleProgressClick(e) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ratio = (e.clientX - rect.left) / rect.width;
+      goToSlide(Math.max(1, Math.ceil(ratio * totalSlides)));
+    }
+
+    function handleNavClick(e, slideNum) {
+      if (isSlideMode) {
+        e.preventDefault();
+        goToSlide(slideNum);
+      } else {
+        currentSlide = slideNum;
+      }
+    }
+
+    // Keyboard navigation in Slide Mode
+    document.addEventListener('keydown', (e) => {
+      if (!isSlideMode) return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+        e.preventDefault();
+        nextSlide();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        prevSlide();
+      } else if (e.key === 'Escape') {
+        togglePresentationMode();
+      }
+    });
+
+    // ---- 4. Slide 6: Payment Mode Interactive Toggle ----
+    function setPaymentMode(mode) {
+      const isBank = mode === 'bank';
+      document.getElementById('payBtnBank').className = isBank
+        ? 'px-5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer bg-tur-navy text-white shadow'
+        : 'px-5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer text-tur-navy hover:bg-white/60';
+      document.getElementById('payBtnPayuni').className = !isBank
+        ? 'px-5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer bg-tur-navy text-white shadow'
+        : 'px-5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer text-tur-navy hover:bg-white/60';
+
+      document.getElementById('payCardBank').classList.toggle('border-tur-navy', isBank);
+      document.getElementById('payCardBank').classList.toggle('opacity-75', !isBank);
+      document.getElementById('payCardPayuni').classList.toggle('border-tur-cyan', !isBank);
+      document.getElementById('payCardPayuni').classList.toggle('opacity-75', isBank);
+
+      document.getElementById('payPreviewBank').classList.toggle('hidden', !isBank);
+      document.getElementById('payPreviewPayuni').classList.toggle('hidden', isBank);
+      document.getElementById('payPreviewBadge').textContent = isBank ? '銀行轉帳模式' : 'PAYUNI 自動銷帳';
+      document.getElementById('payPreviewStatus').textContent = isBank ? '等待承辦人核對末五碼' : '秒級自動銷帳配號';
+    }
+
+    // ---- 5. Slide 10: HUD High-Contrast Outdoor Toggle ----
+    let isOutdoorHud = false;
+    function toggleHudContrast() {
+      isOutdoorHud = !isOutdoorHud;
+      const box = document.getElementById('hudContainer');
+      const btn = document.getElementById('hudToggleBtn');
+      if (isOutdoorHud) {
+        box.className = 'rounded-2xl p-5 shadow-2xl border-4 transition-all bg-white text-black border-black';
+        document.getElementById('hudCap1').className = 'rounded-xl p-3 bg-slate-100 border-2 border-black flex items-center justify-between text-black';
+        document.getElementById('hudCap2').className = 'rounded-xl p-3 bg-rose-100 border-2 border-rose-700 flex items-center justify-between text-rose-900';
+        document.getElementById('hudScanBox').className = 'rounded-xl p-4 mb-4 bg-amber-200 border-2 border-black flex items-center justify-between text-black';
+        document.querySelectorAll('.hud-row').forEach(r => r.className = 'hud-row flex justify-between items-center px-3.5 py-2.5 rounded-lg bg-slate-100 border border-black/30 text-black');
+        btn.textContent = '🌙 切回深色戰情模式';
+      } else {
+        box.className = 'rounded-2xl p-5 shadow-2xl border-2 transition-all bg-tur-navy text-white border-tur-cyan/40';
+        document.getElementById('hudCap1').className = 'rounded-xl p-3 bg-white/10 border border-white/15 flex items-center justify-between';
+        document.getElementById('hudCap2').className = 'rounded-xl p-3 bg-rose-500/20 border border-rose-400/40 flex items-center justify-between';
+        document.getElementById('hudScanBox').className = 'rounded-xl p-4 mb-4 bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-between';
+        document.querySelectorAll('.hud-row').forEach(r => r.className = 'hud-row flex justify-between items-center px-3.5 py-2.5 rounded-lg bg-white/5');
+        btn.textContent = '☀️ 切換戶外強光高對比';
+      }
+    }
+
+    // ---- 6. Slide 11: Interactive GPX Runner Map ----
+    function focusRunner(rowEl, name, cp, dist, x, y) {
+      document.querySelectorAll('.runner-row').forEach(r => r.classList.remove('bg-tur-gold/20', 'text-tur-goldBright'));
+      rowEl.classList.add('bg-tur-gold/20', 'text-tur-goldBright');
+      document.getElementById('activePinGroup').setAttribute('transform', `translate(${x}, ${y})`);
+      document.getElementById('mapSelectedBadge').textContent = `聚焦中：${name}`;
+      document.getElementById('ttName').textContent = name;
+      document.getElementById('ttCp').textContent = cp;
+      document.getElementById('ttDist').textContent = dist;
+    }
+
+    // ---- 7. Slide 12: DNF Alert Banner ----
+    function triggerDnfAlert() {
+      const banner = document.getElementById('dnfBanner');
+      banner.classList.remove('hidden');
+    }
+
+    // ---- 8. Slide 14: Certificate Split-Time Layout Switcher ----
+    function setCertLayout(type) {
+      const box = document.getElementById('certSplitsBox');
+      ['certBtnTable', 'certBtnCompact', 'certBtnPlain'].forEach(id => {
+        document.getElementById(id).className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300 text-tur-navy cursor-pointer';
+      });
+      if (type === 'table') {
+        document.getElementById('certBtnTable').className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-tur-navy text-white cursor-pointer';
+        box.className = 'rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs';
+        box.innerHTML = `<div class="font-bold text-tur-navy mb-1.5">晶片分段時間</div>
+          <table class="w-full text-[11px] font-mono">
+            <tr class="text-slate-400 border-b"><th class="text-left pb-1">分段</th><th class="text-right pb-1">時間</th><th class="text-right pb-1">Pace</th></tr>
+            <tr><td class="py-0.5">CP1</td><td class="text-right">00:52:10</td><td class="text-right">05:13</td></tr>
+            <tr><td class="py-0.5">CP2</td><td class="text-right">01:48:35</td><td class="text-right">05:25</td></tr>
+            <tr><td class="py-0.5">CP3</td><td class="text-right">02:49:02</td><td class="text-right">05:38</td></tr>
+          </table>`;
+      } else if (type === 'compact') {
+        document.getElementById('certBtnCompact').className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-tur-navy text-white cursor-pointer';
+        box.className = 'rounded-lg border border-tur-cyan/40 bg-tur-cyan/5 p-3 text-xs';
+        box.innerHTML = `<div class="font-bold text-tur-navy mb-2">晶片分段（精簡橫排）</div>
+          <div class="flex flex-wrap gap-2 font-mono text-[11px]">
+            <span class="px-2 py-1 rounded bg-white border">CP1 00:52:10</span>
+            <span class="px-2 py-1 rounded bg-white border">CP2 01:48:35</span>
+            <span class="px-2 py-1 rounded bg-white border">CP3 02:49:02</span>
+          </div>`;
+      } else {
+        document.getElementById('certBtnPlain').className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-tur-navy text-white cursor-pointer';
+        box.className = 'p-2 text-xs';
+        box.innerHTML = `<div class="font-bold text-slate-500 mb-1">晶片分段（無框透明純文字）</div>
+          <div class="font-mono text-[11px] text-tur-navy leading-relaxed">
+            CP1: 00:52:10 (5:13/km) · CP2: 01:48:35 (5:25/km) · CP3: 02:49:02 (5:38/km)
+          </div>`;
+      }
+    }
+
+    function toggleCertRank() {
+      const checked = document.getElementById('certLateDowngrade').checked;
+      document.getElementById('certRankRow').classList.toggle('hidden', checked);
+    }
+  </script>
+</body>
+</html>
