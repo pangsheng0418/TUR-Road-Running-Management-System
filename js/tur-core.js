@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0';
-  const APP_UPDATED_AT = '2026-12-07 00:05';
-  const APP_ASSET_TAG = '8.0-20261207';
+  const APP_VERSION = 'v8.0.1';
+  const APP_UPDATED_AT = '2026-12-07 00:30';
+  const APP_ASSET_TAG = '8.0.1-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -5528,12 +5528,23 @@
     if (spec.ready()) return Promise.resolve(true);
     if (_appModPromises[name]) return _appModPromises[name];
     _appModPromises[name] = new Promise((resolve) => {
-      if (!global.document) return resolve(false);
+      if (!global.document) { delete _appModPromises[name]; return resolve(false); }
       const s = global.document.createElement('script');
       s.src = spec.src();
       s.async = true;
-      s.onload = () => resolve(spec.ready());
-      s.onerror = () => { delete _appModPromises[name]; resolve(false); };
+      s.onload = () => {
+        const ok = spec.ready();
+        if (!ok) {
+          delete _appModPromises[name];
+          try { s.remove(); } catch (_) {}
+        }
+        resolve(ok);
+      };
+      s.onerror = () => {
+        delete _appModPromises[name];
+        try { s.remove(); } catch (_) {}
+        resolve(false);
+      };
       global.document.head.appendChild(s);
     });
     return _appModPromises[name];

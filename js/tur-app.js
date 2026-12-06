@@ -14,13 +14,31 @@
 
   async function ensureZonesLoaded(targetSelector = '') {
     if (global.TurZones) return global.TurZones;
-    const box = targetSelector ? $(targetSelector) : null;
+    // #view-zone1 內含靜態骨架（#z1EventLobby、#z1EventDetail 與已綁定事件的控制項），
+    // 不可覆寫整個 #view-zone1.innerHTML，改將載入提示放入 #z1EventLobby 並暫隱 #z1EventDetail。
+    const isZone1 = targetSelector === '#view-zone1';
+    let box = null;
+    if (isZone1) {
+      const detail = $('#z1EventDetail');
+      if (detail) detail.classList.add('hidden');
+      const lobby = $('#z1EventLobby');
+      if (lobby) {
+        lobby.classList.remove('hidden');
+        box = lobby;
+      }
+    } else if (targetSelector) {
+      box = $(targetSelector);
+    }
     if (box) {
       box.innerHTML = '<div class="bg-white p-8 rounded-2xl border shadow-sm text-center text-sky-700 font-black text-sm">⏳ 正在按需載入後台管理模組，請稍候…</div>';
     }
     const ok = await C.ensureAppModule('zones');
     if (!ok || !global.TurZones) {
-      if (box) box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-2xl border font-bold text-center text-xs">⚠️ 後台模組載入失敗，請確認網路連線後重新整理。</div>';
+      if (box) {
+        box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-2xl border font-bold text-center text-xs space-y-2"><div>⚠️ 後台模組載入失敗，請確認網路連線後重試。</div><button type="button" data-retry-zones="1" class="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-xs">🔄 重新載入後台模組</button></div>';
+        const retryBtn = box.querySelector('[data-retry-zones="1"]');
+        if (retryBtn) retryBtn.onclick = () => renderCurrentView();
+      }
       return null;
     }
     return global.TurZones;
@@ -1848,12 +1866,17 @@
     else if (v === 'zone1' || v === 'zone2' || v === 'zone-news' || v === 'zone3' || v === 'zone4' || v === 'zone5') {
       const runZone = (zm) => {
         if (!zm) return;
-        if (v === 'zone1') zm.renderZone1(AppBridge);
-        else if (v === 'zone2') zm.renderZone2(AppBridge);
-        else if (v === 'zone-news') zm.renderZoneNews(AppBridge);
-        else if (v === 'zone3') zm.renderZone3(AppBridge);
-        else if (v === 'zone4') zm.renderZone4(AppBridge);
-        else if (v === 'zone5') zm.renderZone5(AppBridge);
+        try {
+          if (v === 'zone1') zm.renderZone1(AppBridge);
+          else if (v === 'zone2') zm.renderZone2(AppBridge);
+          else if (v === 'zone-news') zm.renderZoneNews(AppBridge);
+          else if (v === 'zone3') zm.renderZone3(AppBridge);
+          else if (v === 'zone4') zm.renderZone4(AppBridge);
+          else if (v === 'zone5') zm.renderZone5(AppBridge);
+        } catch (err) {
+          console.error(`[TUR] render ${v} failed:`, err);
+          toast(`⚠️ 畫面渲染異常：${err?.message || err}`, 'error');
+        }
       };
       if (getZ()) runZone(getZ());
       else ensureZonesLoaded(`#view-${v}`).then((zm) => { if (zm && State.activeView === v) runZone(zm); });

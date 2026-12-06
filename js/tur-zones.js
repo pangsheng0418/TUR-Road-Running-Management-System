@@ -1757,11 +1757,20 @@
     }
     const routeDetailsEl = $('#z1SetupRouteMapDetails');
     const routeHostEl = $('#z1SetupRouteEditorHost');
-    if (routeDetailsEl && routeHostEl && global.TurMap?.mountAdminRouteEditor) {
+    if (routeDetailsEl && routeHostEl) {
       let mounted = false;
-      routeDetailsEl.addEventListener('toggle', () => {
+      routeDetailsEl.addEventListener('toggle', async () => {
         if (routeDetailsEl.open && !mounted) {
           mounted = true;
+          if (!global.TurMap?.mountAdminRouteEditor) {
+            routeHostEl.innerHTML = '<div class="p-4 text-center text-xs text-sky-700 font-bold">🗺️ 正在按需載入賽道地圖引擎…</div>';
+            const ok = await C.ensureAppModule('map');
+            if (!ok || !global.TurMap?.mountAdminRouteEditor) {
+              mounted = false;
+              routeHostEl.innerHTML = '<div class="p-4 text-center text-xs text-rose-700 font-bold">⚠️ 地圖模組載入失敗，請確認網路後重新展開。</div>';
+              return;
+            }
+          }
           global.TurMap.mountAdminRouteEditor(App, ev, routeHostEl, () => {
             renderZ1StageGateBar(App, ev);
           });
@@ -4321,7 +4330,7 @@
         <div id="z1ChipStationsHost"></div>
       </div>
 
-      ${(App.getMapSettings && App.getMapSettings().enableLiveMap && global.TurMap) ? `
+      ${(App.getMapSettings && App.getMapSettings().enableLiveMap) ? `
         <div class="mt-4 bg-white border-2 border-sky-200 rounded-2xl p-3.5 shadow-sm text-xs space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -4423,9 +4432,9 @@
       onAssignOp: (stCode) => jumpToOpsForStation(stCode)
     });
 
-    if ($('#btnZ1ToggleRouteMapEditor') && global.TurMap) {
+    if ($('#btnZ1ToggleRouteMapEditor')) {
       let mapMounted = false;
-      $('#btnZ1ToggleRouteMapEditor').onclick = () => {
+      $('#btnZ1ToggleRouteMapEditor').onclick = async () => {
         const host = $('#z1ChipMapEditorHost');
         const btn = $('#btnZ1ToggleRouteMapEditor');
         if (!host) return;
@@ -4434,6 +4443,15 @@
         if (btn) btn.textContent = willOpen ? '🔼 收合地圖佈置器' : '🗺️ 展開地圖佈置器';
         if (willOpen && !mapMounted) {
           mapMounted = true;
+          if (!global.TurMap?.mountAdminRouteEditor) {
+            host.innerHTML = '<div class="p-4 text-center text-xs text-sky-700 font-bold">🗺️ 正在按需載入賽道地圖引擎…</div>';
+            const ok = await C.ensureAppModule('map');
+            if (!ok || !global.TurMap?.mountAdminRouteEditor) {
+              mapMounted = false;
+              host.innerHTML = '<div class="p-4 text-center text-xs text-rose-700 font-bold">⚠️ 地圖模組載入失敗，請確認網路後重試。</div>';
+              return;
+            }
+          }
           global.TurMap.mountAdminRouteEditor(App, ev, host, () => {
             z1DirtyTabs.add('setup');
             renderEventStationsManager(App, ev, $('#z1ChipStationsHost'), () => {
@@ -4514,7 +4532,7 @@
       <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-black text-slate-800">📍 各管制點即時通過進度</div>
-          ${(App.getMapSettings && App.getMapSettings().enableLiveMap && global.TurMap) ? '<button type="button" id="btnZ1TrackToggleWarMap" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow">🗺️ 展開即時賽道戰情地圖</button>' : ''}
+          ${(App.getMapSettings && App.getMapSettings().enableLiveMap) ? '<button type="button" id="btnZ1TrackToggleWarMap" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow">🗺️ 展開即時賽道戰情地圖</button>' : ''}
         </div>
         <div id="z1TrackWarMapHost" class="hidden pt-1"></div>
         <div class="grid grid-cols-2 sm:grid-cols-${Math.min(6, Math.max(2, raceStations.length + 1))} gap-2">
@@ -4795,9 +4813,9 @@
       const nextInp = $('#z1TrackQuickInput'); if (nextInp) nextInp.focus();
     };
 
-    if ($('#btnZ1TrackToggleWarMap') && global.TurMap) {
+    if ($('#btnZ1TrackToggleWarMap')) {
       let warMapMounted = false;
-      $('#btnZ1TrackToggleWarMap').onclick = () => {
+      $('#btnZ1TrackToggleWarMap').onclick = async () => {
         const host = $('#z1TrackWarMapHost');
         const btn = $('#btnZ1TrackToggleWarMap');
         if (!host) return;
@@ -4806,6 +4824,15 @@
         if (btn) btn.textContent = willOpen ? '🔼 收合賽道戰情地圖' : '🗺️ 展開即時賽道戰情地圖';
         if (willOpen && !warMapMounted) {
           warMapMounted = true;
+          if (!global.TurMap?.mountPublicLiveMap) {
+            host.innerHTML = '<div class="p-4 text-center text-xs text-sky-700 font-bold">🗺️ 正在按需載入即時賽道戰情地圖…</div>';
+            const ok = await C.ensureAppModule('map');
+            if (!ok || !global.TurMap?.mountPublicLiveMap) {
+              warMapMounted = false;
+              host.innerHTML = '<div class="p-4 text-center text-xs text-rose-700 font-bold">⚠️ 地圖模組載入失敗，請確認網路後重試。</div>';
+              return;
+            }
+          }
           global.TurMap.mountPublicLiveMap(App, host, {
             event: ev,
             categories: App.State.categories,
