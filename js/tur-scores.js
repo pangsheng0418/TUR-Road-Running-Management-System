@@ -22,8 +22,8 @@
     liveStageFilter: 'all',
     liveSearch: '',
     liveLastUpdated: '',
-    hisYear: String(new Date().getFullYear()),
-    hisEvent: 'all',
+    hisYear: '',
+    hisEvent: '',
     hisWarriorOnly: false,
     hisSearch: '',
     hisPage: 1,
@@ -137,9 +137,9 @@
     if (App.switchView) App.switchView('scores');
     else App.renderAll();
     setTimeout(() => {
-      const cv = $('#scCertCanvas');
-      if (cv && cv.scrollIntoView) cv.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 60);
+      const target = $('#scCertPreviewSection') || $('#scCertCanvas');
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
   }
 
   let _unifiedHisCache = { key: '', rows: null };
@@ -692,15 +692,18 @@
 
   function renderHistoryTab(App, box, all) {
     const currentYear = String(new Date().getFullYear());
-    const years = [...new Set([currentYear, ...all.map((r) => r.year).filter((y) => y && y !== '未知')])].sort((a, b) => String(b).localeCompare(String(a)));
-    if (S.hisYear !== 'all' && !years.includes(S.hisYear)) S.hisYear = currentYear;
+    const years = [...new Set(all.map((r) => r.year).filter((y) => y && y !== '未知'))].sort((a, b) => String(b).localeCompare(String(a)));
+    if (S.hisYear && !years.includes(S.hisYear)) {
+      S.hisYear = '';
+      S.hisEvent = '';
+    }
 
     box.innerHTML = `
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg border border-slate-800 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-black text-base sm:text-lg text-white">📚 歷年成績查詢</h2>
-            <span id="scHisAlbumSlot"></span>
+            <span class="text-[11px] text-slate-400">先選年度與單場活動，再檢視選手成績與證書</span>
           </div>
           <button type="button" id="btnScHisRefresh" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black">🔄 即時更新</button>
         </div>
@@ -708,61 +711,118 @@
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-center">
             <select id="scHisYearSel" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-amber-300 font-bold">
+              <option value="" ${!S.hisYear ? 'selected' : ''}>📅 請先選擇年度</option>
               ${years.map((y) => `<option value="${y}" ${S.hisYear === y ? 'selected' : ''}>${y} 年度${y === currentYear ? '（當年度）' : ''}</option>`).join('')}
-              <option value="all" ${S.hisYear === 'all' ? 'selected' : ''}>📅 全部年度（${years.length} 個年度）</option>
             </select>
             <select id="scHisEventSel" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 font-bold"></select>
             <label id="scHisWarriorLabel" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-950 border ${S.hisWarriorOnly ? 'border-amber-400 text-amber-300' : 'border-slate-700 text-slate-200'} font-bold cursor-pointer">
               <input id="scHisWarriorCb" type="checkbox" ${S.hisWarriorOnly ? 'checked' : ''} class="accent-amber-400" />
               <span>🏅 僅顯示「八百壯士」</span>
             </label>
-            <input id="scHisSearch" type="text" value="${C.escapeHtml(S.hisSearch)}" placeholder="🔎 輸入姓名 / 號碼布 / 組別即時過濾" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-amber-400 focus:outline-none" />
+            <input id="scHisSearch" type="text" value="${C.escapeHtml(S.hisSearch)}" placeholder="🔎 輸入姓名 / 號碼布 / 組別過濾" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-amber-400 focus:outline-none" />
           </div>
-          <div id="scHisStatsBar" class="grid grid-cols-3 gap-2 mono"></div>
         </div>
 
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-x-auto">
-          <table class="w-full text-left">
-            <thead class="bg-slate-800 text-slate-200">
-              <tr>
-                <th class="p-2.5 whitespace-nowrap">日期</th>
-                <th class="p-2.5 whitespace-nowrap">名次</th>
-                <th class="p-2.5">活動名稱</th>
-                <th class="p-2.5 whitespace-nowrap">姓名</th>
-                <th class="p-2.5 whitespace-nowrap">組別</th>
-                <th class="p-2.5 whitespace-nowrap">成績</th>
-                <th class="p-2.5 whitespace-nowrap">證書</th>
-              </tr>
-            </thead>
-            <tbody id="scHisBody" class="divide-y divide-slate-800"></tbody>
-          </table>
+        <div id="scHisEmptyPrompt" class="bg-slate-900/90 border border-dashed border-slate-700 rounded-2xl p-8 text-center space-y-2">
+          <div class="text-3xl">🗓️</div>
+          <div class="text-sm sm:text-base font-black text-amber-300">請先選擇年度與當年度單場活動</div>
+          <p class="text-xs text-slate-400">選定年度與單場活動後，系統將顯示該場活動日期、剪影相簿、完整選手名次成績與完賽證書入口。</p>
         </div>
-        <div id="scHisPager" class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 px-1"></div>
+
+        <div id="scHisResultWrap" class="hidden space-y-3">
+          <div id="scHisEventHeader" class="bg-gradient-to-r from-slate-900 via-slate-900 to-sky-950/60 border border-sky-500/35 rounded-2xl p-3.5 sm:p-4 space-y-2.5"></div>
+
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-x-auto">
+            <table class="w-full text-left">
+              <thead class="bg-slate-800 text-slate-200">
+                <tr>
+                  <th class="p-2.5 whitespace-nowrap">名次</th>
+                  <th class="p-2.5 whitespace-nowrap">姓名 / 編號</th>
+                  <th class="p-2.5 whitespace-nowrap">組別</th>
+                  <th class="p-2.5 whitespace-nowrap">成績</th>
+                  <th class="p-2.5 whitespace-nowrap">證書</th>
+                </tr>
+              </thead>
+              <tbody id="scHisBody" class="divide-y divide-slate-800"></tbody>
+            </table>
+          </div>
+          <div id="scHisPager" class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 px-1"></div>
+        </div>
       </div>`;
 
     const syncEventDropdown = () => {
       const evSel = $('#scHisEventSel');
       if (!evSel) return;
-      const yearScoped = S.hisYear === 'all' ? all : all.filter((h) => h.year === S.hisYear);
-      const evNames = [...new Set(yearScoped.map((r) => r.eventName).filter(Boolean))].sort();
-      if (S.hisEvent !== 'all' && !evNames.includes(S.hisEvent)) S.hisEvent = 'all';
-      evSel.innerHTML = `<option value="all" ${S.hisEvent === 'all' ? 'selected' : ''}>🏁 全部活動名稱（${evNames.length} 場）</option>` +
+      if (!S.hisYear) {
+        S.hisEvent = '';
+        evSel.disabled = true;
+        evSel.innerHTML = '<option value="" selected>🏁 請先選擇年度</option>';
+        return;
+      }
+      evSel.disabled = false;
+      const yearScoped = all.filter((h) => h.year === S.hisYear);
+      const evNames = [...new Set(yearScoped.map((r) => r.eventName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      if (S.hisEvent && !evNames.includes(S.hisEvent)) S.hisEvent = '';
+      evSel.innerHTML = `<option value="" ${!S.hisEvent ? 'selected' : ''}>🏁 請選擇 ${S.hisYear} 年度單場活動（共 ${evNames.length} 場）</option>` +
         evNames.map((n) => `<option value="${C.escapeHtml(n)}" ${S.hisEvent === n ? 'selected' : ''}>${C.escapeHtml(n)}</option>`).join('');
     };
 
     const drawHistoryTable = () => {
+      const emptyEl = $('#scHisEmptyPrompt');
+      const wrapEl = $('#scHisResultWrap');
+      const ready = Boolean(S.hisYear && S.hisEvent);
+      if (emptyEl) emptyEl.classList.toggle('hidden', ready);
+      if (wrapEl) wrapEl.classList.toggle('hidden', !ready);
+      if (!ready) {
+        if (emptyEl) {
+          emptyEl.innerHTML = !S.hisYear
+            ? `<div class="text-3xl">🗓️</div>
+               <div class="text-sm sm:text-base font-black text-amber-300">請先選擇年度與當年度單場活動</div>
+               <p class="text-xs text-slate-400">先於上方下拉選單挑選「年度」，再選擇該年度「單場活動」，即可載入選手成績明細。</p>`
+            : `<div class="text-3xl">🏁</div>
+               <div class="text-sm sm:text-base font-black text-amber-300">已選 ${C.escapeHtml(S.hisYear)} 年度，請繼續選擇單場活動</div>
+               <p class="text-xs text-slate-400">為避免載入過多資料，請於「活動名稱」選單指定單一場次。</p>`;
+        }
+        return;
+      }
+
+      const eventAllRows = all.filter((h) => h.year === S.hisYear && h.eventName === S.hisEvent);
       const q = (S.hisSearch || '').trim().toUpperCase();
-      const list = all.filter((h) => {
-        if (S.hisYear !== 'all' && h.year !== S.hisYear) return false;
-        if (S.hisEvent !== 'all' && h.eventName !== S.hisEvent) return false;
+      const list = eventAllRows.filter((h) => {
         if (S.hisWarriorOnly && !h.isWarrior800) return false;
         if (!q) return true;
-        return `${h.year} ${h.name} ${h.bibNumber} ${h.eventName} ${h.categoryName} ${h.remark || ''}`.toUpperCase().includes(q);
+        return `${h.name} ${h.bibNumber} ${h.categoryName} ${h.remark || ''}`.toUpperCase().includes(q);
       });
 
+      const eventDates = [...new Set(eventAllRows.map((h) => (h.eventDate && h.eventDate !== '-') ? h.eventDate : '').filter(Boolean))].sort();
+      const eventDateLabel = eventDates.length ? eventDates.join(' ～ ') : `${S.hisYear} 年度`;
       const totalKm = Number(list.reduce((s, x) => s + Number(x.distanceKm || 0), 0).toFixed(3));
       const uniqRunners = new Set(list.map((x) => x.name)).size;
       const w800Cnt = list.filter((x) => x.isWarrior800).length;
+
+      const matchedEv = (App.State.events || []).find((e) => String(e.nameZh || '').trim() === S.hisEvent && C.getEventPhotoAlbum(e).url);
+      const alb = matchedEv ? C.getEventPhotoAlbum(matchedEv) : { url: '', label: '' };
+
+      const evHeader = $('#scHisEventHeader');
+      if (evHeader) {
+        evHeader.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="space-y-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 font-black mono text-xs whitespace-nowrap">📅 ${C.escapeHtml(eventDateLabel)}</span>
+                <h3 class="font-black text-base sm:text-lg text-white leading-snug">${C.escapeHtml(S.hisEvent)}</h3>
+              </div>
+            </div>
+            ${alb.url
+              ? `<a href="${C.escapeHtml(alb.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(alb.label || '開啟本場活動剪影相簿')}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/60 text-pink-200 font-black text-xs whitespace-nowrap shrink-0">📸 活動剪影${alb.label ? ` · ${C.escapeHtml(alb.label)}` : ''}</a>`
+              : ''}
+          </div>
+          <div class="grid grid-cols-3 gap-2 mono">
+            <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">選手明細：<b class="text-white text-sm">${list.length}</b> 筆（${uniqRunners}人）</div>
+            <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">累計里程：<b class="text-amber-400 text-sm">${C.formatDistanceKm(totalKm)} km</b></div>
+            <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">八百壯士：<b class="text-emerald-400 text-sm">${w800Cnt}</b> 人次</div>
+          </div>`;
+      }
 
       const pageSize = 50;
       const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
@@ -770,25 +830,6 @@
       if (S.hisPage < 1) S.hisPage = 1;
       const startIdx = (S.hisPage - 1) * pageSize;
       const pageRows = list.slice(startIdx, startIdx + pageSize);
-
-      const statsBar = $('#scHisStatsBar');
-      if (statsBar) {
-        statsBar.innerHTML = `
-          <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">查詢明細：<b class="text-white text-sm">${list.length}</b> 筆（${uniqRunners}人）</div>
-          <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">累計里程：<b class="text-amber-400 text-sm">${C.formatDistanceKm(totalKm)} km</b></div>
-          <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">八百壯士：<b class="text-emerald-400 text-sm">${w800Cnt}</b> 人次</div>`;
-      }
-      const albumSlot = $('#scHisAlbumSlot');
-      if (albumSlot) {
-        let matchedEv = null;
-        if (S.hisEvent && S.hisEvent !== 'all') {
-          matchedEv = (App.State.events || []).find((e) => String(e.nameZh || '').trim() === S.hisEvent && C.getEventPhotoAlbum(e).url);
-        }
-        const alb = matchedEv ? C.getEventPhotoAlbum(matchedEv) : { url: '', label: '' };
-        albumSlot.innerHTML = alb.url
-          ? `<a href="${C.escapeHtml(alb.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(alb.label || '開啟本場活動剪影相簿')}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/60 text-pink-200 font-black text-xs whitespace-nowrap">📸 活動剪影${alb.label ? ` · ${C.escapeHtml(alb.label)}` : ''}</a>`
-          : '';
-      }
 
       const tbody = $('#scHisBody');
       if (!tbody) return;
@@ -807,26 +848,19 @@
       };
       tbody.innerHTML = pageRows.map((h) => {
         const cleanTime = C.normalizeFinishTime(h.finishTime) || '-';
-        const dateFull = (h.eventDate && h.eventDate !== '-') ? h.eventDate : (h.year || '-');
         const dg = h.downgrade || h.certRow?.downgrade || null;
         return `
           <tr class="hover:bg-slate-800/60 align-middle">
             <td class="p-2.5 mono whitespace-nowrap">
-              <div class="text-amber-300 font-bold leading-tight">${C.escapeHtml(dateFull)}</div>
-            </td>
-            <td class="p-2.5 mono whitespace-nowrap">
               ${fmtHistoryRank(h)}
-            </td>
-            <td class="p-2.5 font-semibold text-white max-w-[260px]">
-              <div class="truncate" title="${C.escapeHtml(h.eventName)}">${C.escapeHtml(h.eventName)}</div>
-              <div class="flex flex-wrap gap-1 mt-0.5">
-                ${h.isWarrior800 ? '<span class="inline-block px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px] font-bold">🏅 八百壯士</span>' : ''}
-                ${dg && dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-400/40 text-[10px] font-bold">⬇️ 原 ${C.escapeHtml(dg.fromCatName || '')} 降組</span>` : ''}
-              </div>
             </td>
             <td class="p-2.5 whitespace-nowrap">
               <div class="font-black text-white">${C.escapeHtml(h.name)}</div>
-              ${h.bibNumber ? `<div class="text-[10px] mono text-slate-400">${C.escapeHtml(h.bibNumber)}</div>` : ''}
+              <div class="flex flex-wrap items-center gap-1 mt-0.5">
+                ${h.bibNumber ? `<span class="text-[10px] mono text-slate-400">${C.escapeHtml(h.bibNumber)}</span>` : ''}
+                ${h.isWarrior800 ? '<span class="inline-block px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px] font-bold">🏅 八百壯士</span>' : ''}
+                ${dg && dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-400/40 text-[10px] font-bold">⬇️ 原 ${C.escapeHtml(dg.fromCatName || '')} 降組</span>` : ''}
+              </div>
             </td>
             <td class="p-2.5 whitespace-nowrap">
               <div class="text-slate-200 font-semibold">${C.escapeHtml(h.categoryName)}</div>
@@ -837,11 +871,11 @@
             </td>
             <td class="p-2.5 whitespace-nowrap">
               ${h.canCert
-                ? `<button type="button" data-sc-his-cert="${C.escapeHtml(h.recordId)}" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black">🏆 列印/下載</button>`
+                ? `<button type="button" data-sc-his-cert="${C.escapeHtml(h.recordId)}" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black">🏆 證書</button>`
                 : '<span class="text-slate-500 text-[10px]">未完賽</span>'}
             </td>
           </tr>`;
-      }).join('') || '<tr><td colspan="7" class="p-8 text-center text-slate-500">查無符合條件之歷年成績</td></tr>';
+      }).join('') || '<tr><td colspan="5" class="p-8 text-center text-slate-500">查無符合篩選條件之選手成績</td></tr>';
 
       const pager = $('#scHisPager');
       if (pager) {
@@ -882,6 +916,7 @@
     }
     $('#scHisYearSel').onchange = (e) => {
       S.hisYear = e.target.value;
+      S.hisEvent = '';
       S.hisPage = 1;
       syncEventDropdown();
       drawHistoryTable();
@@ -898,7 +933,6 @@
       if (lbl) lbl.className = `flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-950 border ${S.hisWarriorOnly ? 'border-amber-400 text-amber-300' : 'border-slate-700 text-slate-200'} font-bold cursor-pointer`;
       drawHistoryTable();
     };
-    // 前端記憶體即時 Filter（150ms 防抖 + 分頁 100 筆秒開），保持焦點於輸入框絕不跳轉
     C.bindFastInput($('#scHisSearch'), (e) => {
       S.hisSearch = e.target.value;
       S.hisPage = 1;
@@ -1224,7 +1258,7 @@
           <div id="scCertRunnerList" class="divide-y divide-slate-800 max-h-[420px] overflow-y-auto"></div>
         </div>
 
-        <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5">
+        <div id="scCertPreviewSection" class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5 scroll-mt-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="flex flex-wrap items-center gap-2">
@@ -1349,6 +1383,10 @@
           S.selectedIsExternalCert = activeSrc.kind === 'history';
           drawCertRunnerList();
           drawCertNow(S.selectedRow?.event || activeSrc.event);
+          if (window.innerWidth < 1024) {
+            const target = $('#scCertPreviewSection') || $('#scCertCanvas');
+            if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
         };
       });
     };

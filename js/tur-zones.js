@@ -6103,6 +6103,33 @@
           : '<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-bold">✅ 本場歷屆完賽者之 DUV 性別與出生日期欄位皆已完整就緒！</div>'}
       </div>` : '';
 
+    cfg.chipSplitsConfig = C.getMergedChipSplitsConfig(cfg);
+    cfg.officialSealConfig = C.getMergedOfficialSealConfig(cfg);
+    const z2SplitStationMap = new Map();
+    if (!isHistoryEv) {
+      (App.State.stations || [])
+        .filter((s) => s.eventId === ev.eventId && String(s.stationCode || '').toUpperCase() !== 'CHECKIN')
+        .sort((a, b) => Number(a.seq || 0) - Number(b.seq || 0))
+        .forEach((s) => {
+          const code = String(s.stationCode || '').trim().toUpperCase();
+          if (code && !z2SplitStationMap.has(code)) {
+            z2SplitStationMap.set(code, { code, name: s.name || code });
+          }
+        });
+      certRows.forEach((r) => {
+        (r?.splitDetails || []).forEach((sp) => {
+          const code = String(sp?.code || sp?.stationCode || '').trim().toUpperCase();
+          if (code && !z2SplitStationMap.has(code)) {
+            z2SplitStationMap.set(code, { code, name: sp.name || code });
+          }
+        });
+      });
+    }
+    const z2SplitStations = [...z2SplitStationMap.values()];
+    const sealStyleList = (global.TurSeal && Array.isArray(global.TurSeal.SEAL_STYLES))
+      ? global.TurSeal.SEAL_STYLES
+      : [{ id: 'seal_royal_navy', name: '格式 1｜深藍金邊國際鋼印（預設推薦）' }];
+
     box.innerHTML = `
       <div class="bg-white p-4 rounded-xl border shadow-sm space-y-2.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -6355,6 +6382,121 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               </div>
             </details>
 
+            <!-- 第 5 階段：彈性「晶片分段時間」元件設定 -->
+            <details class="rounded-xl bg-sky-50/70 border border-sky-200">
+              <summary class="px-3 py-2.5 cursor-pointer font-black text-sky-950 flex items-center justify-between">
+                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-sky-600">▶</span><span>⏱️ 晶片分段時間元件（格式 / 站點 / 座標）</span></span>
+                <span class="text-[11px] font-bold ${cfg.chipSplitsConfig.enabled ? 'text-emerald-700' : 'text-slate-400'}">${cfg.chipSplitsConfig.enabled ? '啟用中' : '已關閉'}</span>
+              </summary>
+              <div class="px-3 pb-3 pt-2 space-y-2.5 border-t border-sky-200 text-[11px]">
+                <label class="flex items-center gap-2 font-black text-sky-950 cursor-pointer">
+                  <input type="checkbox" id="z2ChipEnabled" class="accent-sky-600" ${cfg.chipSplitsConfig.enabled ? 'checked' : ''} />
+                  <span>顯示「晶片分段時間」區塊（無有效紀錄或歷年匯入時自動完全隱藏）</span>
+                </label>
+                ${(isHistoryEv || !z2SplitStations.length)
+                  ? '<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">ℹ️ 本場為歷年匯入或尚無晶片分段感應明細，輸出證書時系統將自動隱藏此區塊，絕不留下空白外框。</div>'
+                  : `<div class="p-2 rounded-lg bg-white border border-sky-200 space-y-1.5">
+                      <div class="font-bold text-slate-700">勾選要顯示於證書之計時站點（已自動排除無效紀錄）：</div>
+                      <div class="flex flex-wrap gap-2">
+                        ${z2SplitStations.map((st) => {
+                          const checked = !(cfg.chipSplitsConfig.excludedStations || []).includes(st.code);
+                          return `<label class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 border border-sky-200 cursor-pointer font-bold text-sky-950">
+                            <input type="checkbox" class="z2-chip-station-cb accent-sky-600" value="${C.escapeHtml(st.code)}" ${checked ? 'checked' : ''} />
+                            <span>${C.escapeHtml(st.code)}${st.name && st.name !== st.code ? ` (${C.escapeHtml(st.name)})` : ''}</span>
+                          </label>`;
+                        }).join('')}
+                      </div>
+                    </div>`}
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label class="font-bold text-slate-700 block mb-0.5">呈現格式</label>
+                    <select id="z2ChipFormat" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold">
+                      ${(C.CHIP_SPLIT_FORMATS || []).map((f) => `<option value="${f.id}" ${cfg.chipSplitsConfig.format === f.id ? 'selected' : ''}>${C.escapeHtml(f.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="font-bold text-slate-700 block mb-0.5">文字對齊</label>
+                    <select id="z2ChipAlign" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold">
+                      <option value="center" ${cfg.chipSplitsConfig.align === 'center' ? 'selected' : ''}>置中對齊</option>
+                      <option value="left" ${cfg.chipSplitsConfig.align === 'left' ? 'selected' : ''}>靠左對齊</option>
+                      <option value="right" ${cfg.chipSplitsConfig.align === 'right' ? 'selected' : ''}>靠右對齊</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="grid grid-cols-4 gap-1.5">
+                  <div>
+                    <label class="font-bold text-slate-600 block mb-0.5">X (%)</label>
+                    <input id="z2ChipX" type="number" min="5" max="95" value="${Math.round(cfg.chipSplitsConfig.x * 100)}" class="w-full px-2 py-1 border rounded bg-white mono" />
+                  </div>
+                  <div>
+                    <label class="font-bold text-slate-600 block mb-0.5">Y (%)</label>
+                    <input id="z2ChipY" type="number" min="5" max="95" value="${Math.round(cfg.chipSplitsConfig.y * 100)}" class="w-full px-2 py-1 border rounded bg-white mono" />
+                  </div>
+                  <div>
+                    <label class="font-bold text-slate-600 block mb-0.5">寬度 (%)</label>
+                    <input id="z2ChipW" type="number" min="25" max="96" value="${Math.round(cfg.chipSplitsConfig.widthPct * 100)}" class="w-full px-2 py-1 border rounded bg-white mono" />
+                  </div>
+                  <div>
+                    <label class="font-bold text-slate-600 block mb-0.5">字級 (px)</label>
+                    <input id="z2ChipSize" type="number" min="12" max="40" value="${Math.round(cfg.chipSplitsConfig.fontSize)}" class="w-full px-2 py-1 border rounded bg-white mono" />
+                  </div>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-slate-700">文字顏色：</span>
+                    <input id="z2ChipColor" type="color" value="${cfg.chipSplitsConfig.color || '#ffffff'}" class="w-8 h-6 border rounded cursor-pointer" />
+                    <button type="button" id="btnZ2ChipColorAuto" class="px-2 py-0.5 rounded bg-white border hover:bg-slate-100 text-slate-700 font-bold">↺ 自動色盤</button>
+                  </div>
+                  <button type="button" id="btnZ2ChipReset" class="px-2 py-0.5 rounded bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold">↺ 預設座標</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- 第 5 階段：高解析向量「官方認證章」元件設定 -->
+            <details class="rounded-xl bg-amber-50/70 border border-amber-300">
+              <summary class="px-3 py-2.5 cursor-pointer font-black text-amber-950 flex items-center justify-between">
+                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-600">▶</span><span>🏅 官方認證章（5 種向量印章 / 座標 / 透明度）</span></span>
+                <span class="text-[11px] font-bold ${cfg.officialSealConfig.enabled ? 'text-emerald-700' : 'text-slate-400'}">${cfg.officialSealConfig.enabled ? '顯示中' : '已隱藏'}</span>
+              </summary>
+              <div class="px-3 pb-3 pt-2 space-y-2.5 border-t border-amber-200 text-[11px]">
+                <label class="flex items-center gap-2 font-black text-amber-950 cursor-pointer">
+                  <input type="checkbox" id="z2SealEnabled" class="accent-amber-600" ${cfg.officialSealConfig.enabled ? 'checked' : ''} />
+                  <span>於證書繪製高解析向量「官方認證章」</span>
+                </label>
+                ${isHistoryEv
+                  ? '<div class="p-2 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">🏛️ <b>歷年匯入活動無承辦單位</b>：下方「印章單位覆寫」留空時，自動繪製<b>預設官方認證徽章（不含承辦單位字樣）</b>；填寫覆寫名稱後則套用下方 5 種承辦單位印章樣式。</div>'
+                  : `<div class="p-2 rounded-lg bg-white border border-amber-200 text-slate-700">🏛️ 目前承辦單位：<b class="text-slate-900">${C.escapeHtml(ev.organizerZh || 'TUR 台灣超級跑者')}</b>（支援超長單位名稱自動縮放弧形排版）。</div>`}
+                <div>
+                  <label class="font-bold text-slate-700 block mb-0.5">承辦單位印章風格（5 款高解析向量鋼印）</label>
+                  <select id="z2SealStyle" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold">
+                    ${sealStyleList.map((st) => `<option value="${st.id}" ${cfg.officialSealConfig.styleId === st.id ? 'selected' : ''}>${C.escapeHtml(st.name)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="font-bold text-slate-700 block mb-0.5">印章顯示單位名稱覆寫（選填，留空則自動判定）</label>
+                  <input id="z2SealOrgOverride" type="text" maxlength="36" value="${C.escapeHtml(cfg.officialSealConfig.organizerOverride || '')}" placeholder="${isHistoryEv ? '留空＝預設無承辦單位官方徽章' : `留空＝自動帶入「${C.escapeHtml(ev.organizerZh || 'TUR 台灣超級跑者')}」`}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white font-bold" />
+                </div>
+                <div class="grid grid-cols-4 gap-1.5">
+                  <div>
+                    <label class="font-bold text-slate-600 block mb-0.5">X (%)</label>
+                    <input id="z2SealX" type="number" min="5" max="95" value="${Math.round(cfg.officialSealConfig.x * 100)}" class="w-full px-2 py-1 border rounded bg-white mono" />
+                  </div>
+                  <div>
+                    <label class="font-bold text-slate-600 block mb-0.5">Y (%)</label>
+                    <input id="z2SealY" type="number" min="5" max="95" value="${Math.round(cfg.officialSealConfig.y * 100)}" class="w-full px-2 py-1 border rounded bg-white mono" />
+                  </div>
+                  <div>
+                    <label class="font-bold text-slate-600 block mb-0.5">縮放</label>
+                    <input id="z2SealScale" type="number" min="0.5" max="1.8" step="0.05" value="${Number(cfg.officialSealConfig.scale || 1).toFixed(2)}" class="w-full px-2 py-1 border rounded bg-white mono" />
+                  </div>
+                  <div>
+                    <label class="font-bold text-slate-600 block mb-0.5">透明度</label>
+                    <input id="z2SealOpacity" type="number" min="0.2" max="1" step="0.05" value="${Number(cfg.officialSealConfig.opacity ?? 1).toFixed(2)}" class="w-full px-2 py-1 border rounded bg-white mono" />
+                  </div>
+                </div>
+              </div>
+            </details>
+
             <div>
               <label class="font-bold block mb-1">預覽選手切換（僅列完賽有成績 ${certRows.length} 人）</label>
               <select id="certPreviewRunner" class="w-full px-2.5 py-1.5 border rounded-lg" ${certRows.length ? '' : 'disabled'}>
@@ -6600,13 +6742,127 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     $('#certPaletteSel').onchange = (e) => { cfg.paletteId = e.target.value; redraw(); };
     C.bindFastInput($('#certDirectorInput'), (e) => { cfg.raceDirectorName = e.target.value; redraw(); }, 150);
     $('#certPreviewRunner').onchange = redraw;
+    if ($('#z2ChipEnabled')) {
+      $('#z2ChipEnabled').onchange = (e) => {
+        cfg.chipSplitsConfig.enabled = e.target.checked;
+        cfg.showSplitAnalysis = e.target.checked;
+        if (cfg.customBgElements?.chipSplits) cfg.customBgElements.chipSplits.visible = e.target.checked;
+        const tCb = document.querySelector('.cert-toggle[data-ckey="showSplitAnalysis"]');
+        if (tCb) tCb.checked = e.target.checked;
+        syncCustomElemEditorUI();
+        redraw();
+      };
+    }
+    if ($('#z2ChipFormat')) $('#z2ChipFormat').onchange = (e) => { cfg.chipSplitsConfig.format = e.target.value; redraw(); };
+    if ($('#z2ChipAlign')) $('#z2ChipAlign').onchange = (e) => {
+      cfg.chipSplitsConfig.align = e.target.value;
+      if (cfg.customBgElements?.chipSplits) cfg.customBgElements.chipSplits.align = e.target.value;
+      redraw();
+    };
+    if ($('#z2ChipX')) $('#z2ChipX').oninput = (e) => {
+      const v = Math.max(0.05, Math.min(0.95, Number(e.target.value || 50) / 100));
+      cfg.chipSplitsConfig.x = v;
+      if (cfg.customBgElements?.chipSplits) cfg.customBgElements.chipSplits.x = v;
+      redraw();
+    };
+    if ($('#z2ChipY')) $('#z2ChipY').oninput = (e) => {
+      const v = Math.max(0.05, Math.min(0.95, Number(e.target.value || 70) / 100));
+      cfg.chipSplitsConfig.y = v;
+      if (cfg.customBgElements?.chipSplits) cfg.customBgElements.chipSplits.y = v;
+      redraw();
+    };
+    if ($('#z2ChipW')) $('#z2ChipW').oninput = (e) => {
+      cfg.chipSplitsConfig.widthPct = Math.max(0.25, Math.min(0.96, Number(e.target.value || 80) / 100));
+      redraw();
+    };
+    if ($('#z2ChipSize')) $('#z2ChipSize').oninput = (e) => {
+      const v = Math.max(12, Math.min(40, Number(e.target.value || 21)));
+      cfg.chipSplitsConfig.fontSize = v;
+      if (cfg.customBgElements?.chipSplits) cfg.customBgElements.chipSplits.size = v;
+      redraw();
+    };
+    if ($('#z2ChipColor')) $('#z2ChipColor').oninput = (e) => {
+      cfg.chipSplitsConfig.color = e.target.value;
+      if (cfg.customBgElements?.chipSplits) cfg.customBgElements.chipSplits.color = e.target.value;
+      redraw();
+    };
+    if ($('#btnZ2ChipColorAuto')) $('#btnZ2ChipColorAuto').onclick = () => {
+      cfg.chipSplitsConfig.color = '';
+      redraw();
+    };
+    if ($('#btnZ2ChipReset')) $('#btnZ2ChipReset').onclick = () => {
+      const def = C.defaultChipSplitsConfig(cfg.orientation);
+      cfg.chipSplitsConfig.x = def.x;
+      cfg.chipSplitsConfig.y = def.y;
+      cfg.chipSplitsConfig.widthPct = def.widthPct;
+      cfg.chipSplitsConfig.fontSize = def.fontSize;
+      if (cfg.customBgElements?.chipSplits) {
+        cfg.customBgElements.chipSplits.x = def.x;
+        cfg.customBgElements.chipSplits.y = def.y;
+        cfg.customBgElements.chipSplits.size = def.fontSize;
+      }
+      if ($('#z2ChipX')) $('#z2ChipX').value = String(Math.round(def.x * 100));
+      if ($('#z2ChipY')) $('#z2ChipY').value = String(Math.round(def.y * 100));
+      if ($('#z2ChipW')) $('#z2ChipW').value = String(Math.round(def.widthPct * 100));
+      if ($('#z2ChipSize')) $('#z2ChipSize').value = String(Math.round(def.fontSize));
+      redraw();
+    };
+    $$('.z2-chip-station-cb').forEach((cb) => {
+      cb.onchange = () => {
+        const excl = new Set(cfg.chipSplitsConfig.excludedStations || []);
+        if (cb.checked) excl.delete(cb.value);
+        else excl.add(cb.value);
+        cfg.chipSplitsConfig.excludedStations = [...excl];
+        redraw();
+      };
+    });
+
+    if ($('#z2SealEnabled')) {
+      $('#z2SealEnabled').onchange = (e) => {
+        cfg.officialSealConfig.enabled = e.target.checked;
+        if (cfg.customBgElements?.officialSeal) cfg.customBgElements.officialSeal.visible = e.target.checked;
+        syncCustomElemEditorUI();
+        redraw();
+      };
+    }
+    if ($('#z2SealStyle')) $('#z2SealStyle').onchange = (e) => { cfg.officialSealConfig.styleId = e.target.value; redraw(); };
+    if ($('#z2SealOrgOverride')) C.bindFastInput($('#z2SealOrgOverride'), (e) => { cfg.officialSealConfig.organizerOverride = e.target.value.trim(); redraw(); }, 150);
+    if ($('#z2SealX')) $('#z2SealX').oninput = (e) => {
+      const v = Math.max(0.05, Math.min(0.95, Number(e.target.value || 85) / 100));
+      cfg.officialSealConfig.x = v;
+      if (cfg.customBgElements?.officialSeal) cfg.customBgElements.officialSeal.x = v;
+      redraw();
+    };
+    if ($('#z2SealY')) $('#z2SealY').oninput = (e) => {
+      const v = Math.max(0.05, Math.min(0.95, Number(e.target.value || 78) / 100));
+      cfg.officialSealConfig.y = v;
+      if (cfg.customBgElements?.officialSeal) cfg.customBgElements.officialSeal.y = v;
+      redraw();
+    };
+    if ($('#z2SealScale')) $('#z2SealScale').oninput = (e) => {
+      cfg.officialSealConfig.scale = Math.max(0.4, Math.min(2.2, Number(e.target.value || 1)));
+      redraw();
+    };
+    if ($('#z2SealOpacity')) $('#z2SealOpacity').oninput = (e) => {
+      cfg.officialSealConfig.opacity = Math.max(0.15, Math.min(1, Number(e.target.value || 1)));
+      redraw();
+    };
+
     $$('.cert-toggle').forEach((cb) => {
       cb.onchange = () => {
         cfg[cb.dataset.ckey] = cb.checked;
-        const meta = C.CERT_CUSTOM_ELEMENTS.find((m) => m.toggleKey === cb.dataset.ckey);
-        if (meta && cfg.customBgElements[meta.key]) {
-          cfg.customBgElements[meta.key].visible = cb.checked;
+        if (cb.dataset.ckey === 'showSplitAnalysis') {
+          cfg.chipSplitsConfig.enabled = cb.checked;
+          if ($('#z2ChipEnabled')) $('#z2ChipEnabled').checked = cb.checked;
         }
+        if (cb.dataset.ckey === 'showOfficialStamp') {
+          cfg.officialSealConfig.enabled = cb.checked;
+          if ($('#z2SealEnabled')) $('#z2SealEnabled').checked = cb.checked;
+        }
+        const metas = C.CERT_CUSTOM_ELEMENTS.filter((m) => m.toggleKey === cb.dataset.ckey);
+        metas.forEach((meta) => {
+          if (cfg.customBgElements[meta.key]) cfg.customBgElements[meta.key].visible = cb.checked;
+        });
         syncCustomElemEditorUI();
         redraw();
       };
@@ -6731,6 +6987,17 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       if (Math.abs(nx - 0.5) < 0.012) nx = 0.5;
       cfg.customBgElements[dragElemKey].x = Number(nx.toFixed(4));
       cfg.customBgElements[dragElemKey].y = Number(ny.toFixed(4));
+      if (dragElemKey === 'chipSplits') {
+        cfg.chipSplitsConfig.x = Number(nx.toFixed(4));
+        cfg.chipSplitsConfig.y = Number(ny.toFixed(4));
+        if ($('#z2ChipX')) $('#z2ChipX').value = String(Math.round(nx * 100));
+        if ($('#z2ChipY')) $('#z2ChipY').value = String(Math.round(ny * 100));
+      } else if (dragElemKey === 'officialSeal') {
+        cfg.officialSealConfig.x = Number(nx.toFixed(4));
+        cfg.officialSealConfig.y = Number(ny.toFixed(4));
+        if ($('#z2SealX')) $('#z2SealX').value = String(Math.round(nx * 100));
+        if ($('#z2SealY')) $('#z2SealY').value = String(Math.round(ny * 100));
+      }
       if ($('#ceX')) $('#ceX').value = String(Math.round(nx * 100));
       if ($('#ceY')) $('#ceY').value = String(Math.round(ny * 100));
       redraw();
@@ -7684,10 +7951,41 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
   }
 
   /* --------------------------------------------------------------------------
-   * 專區 4：📚 歷年活動成績 Excel 匯入、當年度預設篩選與歷屆資料庫交叉查詢
+   * 專區 4：📚 歷年活動成績智慧化外部 Excel 匯入校對精靈、當年度預設篩選與歷屆資料庫交叉查詢
    * -------------------------------------------------------------------------- */
-  let pendingHisRawMatrix = null;
-  let pendingHisFileName = '';
+  const z4Wizard = {
+    fileName: '',
+    sheets: [], // [{ name, matrix, headerRowIdx, selected }]
+    headers: [],
+    sampleRows: [],
+    mapping: {},
+    sources: {},
+    samplesByCol: [],
+    defaults: { eventDate: '', eventName: '', categoryName: '', distanceKm: '' },
+    markWarrior800: false,
+    onlyIssues: false,
+    skipDuplicates: true,
+    page: 1,
+    pageSize: 50,
+    items: [],
+    memberNameIndex: null,
+    existingDupIndex: null
+  };
+  function resetZ4Wizard() {
+    z4Wizard.fileName = '';
+    z4Wizard.sheets = [];
+    z4Wizard.headers = [];
+    z4Wizard.sampleRows = [];
+    z4Wizard.mapping = {};
+    z4Wizard.sources = {};
+    z4Wizard.samplesByCol = [];
+    z4Wizard.defaults = { eventDate: '', eventName: '', categoryName: '', distanceKm: '' };
+    z4Wizard.markWarrior800 = false;
+    z4Wizard.onlyIssues = false;
+    z4Wizard.skipDuplicates = true;
+    z4Wizard.page = 1;
+    z4Wizard.items = [];
+  }
   const getZ4CurrentYear = () => String(new Date().getFullYear());
   const z4EvFilter = { year: getZ4CurrentYear(), eventName: 'all', w800Mode: 'all', q: '' };
   const z4Filter = { year: getZ4CurrentYear(), eventName: 'all', onlyW800: false, q: '' };
@@ -7762,12 +8060,19 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           </div>
         </details>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border">
-          <div class="flex flex-wrap items-center gap-2 min-w-0">
-            <input id="hisFileInput" type="file" accept=".xlsx,.xls" class="text-xs" />
-            <span id="hisSelectedFileLabel" class="text-[11px] font-bold text-slate-600">${pendingHisFileName ? `已載入：${C.escapeHtml(pendingHisFileName)}（${pendingHisRawMatrix ? pendingHisRawMatrix.length : 0} 列）` : '請選擇 Excel 檔（.xlsx / .xls）'}</span>
+        <div class="p-3 rounded-xl bg-gradient-to-r from-indigo-50 via-sky-50 to-emerald-50 border-2 border-indigo-200 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-black text-sm text-indigo-950">🧙‍♂️ 智慧化外部 Excel 匯入與線上校對精靈（支援任意格式 .xlsx / .xls / .csv）</div>
+              <div class="text-[11px] text-slate-600 mt-0.5">100% 瀏覽器本機解析清洗 → 兩層式智慧欄位對應 → 紅黃綠燈線上即時校對 → 轉換標準 13 欄寫入資料庫。</div>
+            </div>
+            ${z4Wizard.fileName ? '<button type="button" id="btnZ4WizReset" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold">✖ 清除重選</button>' : ''}
           </div>
-          <button type="button" id="btnHisImportExcel" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-sm shrink-0">📥 匯入 Excel 成績</button>
+          <div class="flex flex-wrap items-center gap-2 bg-white p-2.5 rounded-xl border">
+            <input id="hisFileInput" type="file" accept=".xlsx,.xls,.csv" class="text-xs" />
+            <span id="hisSelectedFileLabel" class="text-[11px] font-bold text-indigo-900">${z4Wizard.fileName ? `✅ 已載入：${C.escapeHtml(z4Wizard.fileName)}（${z4Wizard.sheets.length} 個工作表／解析 ${z4Wizard.items.length} 筆）` : '請上傳任意計時公司或主辦單位之成績表（.xlsx / .xls / .csv）'}</span>
+          </div>
+          <div id="z4WizardMount" class="${z4Wizard.fileName ? '' : 'hidden'} space-y-3"></div>
         </div>
       </div>
 
@@ -8012,88 +8317,425 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       }
     };
 
+    const colIndexToLetter = (idx) => {
+      let n = Number(idx);
+      let s = '';
+      while (n >= 0) {
+        s = String.fromCharCode((n % 26) + 65) + s;
+        n = Math.floor(n / 26) - 1;
+      }
+      return s || 'A';
+    };
+
+    const rebuildWizardFromSheets = (keepMapping = false) => {
+      const selectedSheets = z4Wizard.sheets.filter((s) => s.selected);
+      if (!selectedSheets.length) {
+        z4Wizard.headers = [];
+        z4Wizard.sampleRows = [];
+        z4Wizard.items = [];
+        return;
+      }
+      const primary = selectedSheets[0];
+      const headerRow = Array.isArray(primary.matrix[primary.headerRowIdx]) ? primary.matrix[primary.headerRowIdx] : [];
+      const mergedDataRows = [];
+      selectedSheets.forEach((sh) => {
+        const useSheetAsCat = selectedSheets.length > 1 || (sh.name && !/^sheet\d*$/i.test(sh.name) && !/^工作表\d*$/.test(sh.name));
+        for (let r = sh.headerRowIdx + 1; r < sh.matrix.length; r++) {
+          const cells = sh.matrix[r];
+          if (!Array.isArray(cells) || !cells.some((x) => String(x ?? '').trim() !== '')) continue;
+          mergedDataRows.push({ sheetName: useSheetAsCat ? sh.name : '', cells });
+        }
+      });
+      z4Wizard.headers = headerRow;
+      z4Wizard.sampleRows = mergedDataRows.slice(0, 8).map((x) => x.cells);
+
+      const autoRes = C.autoMapHistoryColumns(headerRow, z4Wizard.sampleRows);
+      z4Wizard.samplesByCol = autoRes.samplesByCol;
+      if (!keepMapping) {
+        z4Wizard.mapping = { ...autoRes.mapping };
+        z4Wizard.sources = { ...autoRes.sources };
+      }
+
+      const built = C.validateAndBuildHistoryImportRows({
+        rawRows: mergedDataRows,
+        mapping: z4Wizard.mapping,
+        defaults: z4Wizard.defaults,
+        members: App.State.members || [],
+        existingHistory: App.State.historyResults || []
+      });
+      z4Wizard.items = built.items;
+      z4Wizard.memberNameIndex = built.memberNameIndex;
+      z4Wizard.existingDupIndex = built.existingDupIndex;
+      z4Wizard.page = 1;
+    };
+
+    const renderZ4Wizard = () => {
+      const mount = $('#z4WizardMount');
+      if (!mount) return;
+      if (!z4Wizard.fileName) {
+        mount.classList.add('hidden');
+        mount.innerHTML = '';
+        return;
+      }
+      mount.classList.remove('hidden');
+      const summary = C.summarizeHistoryImportItems(z4Wizard.items);
+      const writableCount = z4Wizard.items.filter((it) => it.level !== 'error' && !(z4Wizard.skipDuplicates && it.isDuplicate)).length;
+      const canCommit = summary.error === 0 && writableCount > 0;
+      const colCount = Math.max(z4Wizard.headers.length, z4Wizard.samplesByCol.length);
+
+      const filteredItems = z4Wizard.onlyIssues
+        ? z4Wizard.items.filter((it) => it.level === 'error' || it.level === 'warn')
+        : z4Wizard.items;
+      const totalPages = Math.max(1, Math.ceil(filteredItems.length / z4Wizard.pageSize));
+      if (z4Wizard.page > totalPages) z4Wizard.page = totalPages;
+      if (z4Wizard.page < 1) z4Wizard.page = 1;
+      const startIdx = (z4Wizard.page - 1) * z4Wizard.pageSize;
+      const pageItems = filteredItems.slice(startIdx, startIdx + z4Wizard.pageSize);
+
+      mount.innerHTML = `
+        <!-- 步驟 1：共同預設資訊與多工作表合併 -->
+        <div class="bg-white p-3 rounded-xl border border-indigo-200 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-black text-indigo-950">① 步驟 1｜檔案預設資訊與工作表選擇（已自動從檔名擷取日期與活動名稱）</div>
+            <button type="button" id="btnZ4WizReapplyDef" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold">🔄 套用預設並重新清洗</button>
+          </div>
+          ${z4Wizard.sheets.length > 0 ? `
+            <div class="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-slate-50 border text-[11px]">
+              <span class="font-black text-slate-700">📑 勾選要合併匯入的工作表（無組別欄時自動以工作表名作組別）：</span>
+              ${z4Wizard.sheets.map((sh, sIdx) => `
+                <label class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border cursor-pointer font-bold ${sh.selected ? 'border-indigo-500 text-indigo-900' : 'text-slate-500'}">
+                  <input type="checkbox" class="z4-wiz-sheet-cb accent-indigo-600" data-sidx="${sIdx}" ${sh.selected ? 'checked' : ''} />
+                  <span>${C.escapeHtml(sh.name)}（${Math.max(0, sh.matrix.length - sh.headerRowIdx - 1)} 列）</span>
+                </label>`).join('')}
+            </div>` : ''}
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            <div>
+              <label class="font-bold text-slate-600 block mb-0.5">活動日期 (YYYY-MM-DD)</label>
+              <input id="z4WizDefDate" type="text" value="${C.escapeHtml(z4Wizard.defaults.eventDate)}" placeholder="2025-11-08" class="w-full px-2.5 py-1.5 border rounded-lg mono bg-white" />
+            </div>
+            <div class="lg:col-span-2">
+              <label class="font-bold text-slate-600 block mb-0.5">活動名稱（檔名已自動去雜訊）</label>
+              <input id="z4WizDefEvent" type="text" value="${C.escapeHtml(z4Wizard.defaults.eventName)}" placeholder="2025 南橫超級馬拉松" class="w-full px-2.5 py-1.5 border rounded-lg font-bold bg-white" />
+            </div>
+            <div>
+              <label class="font-bold text-slate-600 block mb-0.5">預設組別（選填）</label>
+              <input id="z4WizDefCat" type="text" value="${C.escapeHtml(z4Wizard.defaults.categoryName)}" placeholder="例：100K組" class="w-full px-2.5 py-1.5 border rounded-lg bg-white" />
+            </div>
+            <div>
+              <label class="font-bold text-slate-600 block mb-0.5">預設完賽里程 km（選填）</label>
+              <input id="z4WizDefDist" type="number" step="0.001" min="0" value="${C.escapeHtml(z4Wizard.defaults.distanceKm)}" placeholder="自動從組別推算" class="w-full px-2.5 py-1.5 border rounded-lg mono bg-white" />
+            </div>
+          </div>
+          <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-800 cursor-pointer">
+            <input type="checkbox" id="z4WizMarkW800" ${z4Wizard.markWarrior800 ? 'checked' : ''} class="accent-rose-600" />
+            <span>🏅 本批匯入場次全場標註為「八百壯士」認證賽事</span>
+          </label>
+        </div>
+
+        <!-- 步驟 2：兩層式智慧欄位對應 -->
+        <details open class="bg-white rounded-xl border border-sky-200 overflow-hidden">
+          <summary class="px-3 py-2 bg-sky-50 font-black text-sky-950 cursor-pointer flex flex-wrap items-center justify-between gap-2">
+            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-sky-600">▶</span><span>② 步驟 2｜智慧欄位自動對應（13 欄標準對應・可手動微調晶片／大會時間）</span></span>
+            <span class="text-[11px] font-bold text-sky-700">共偵測 ${colCount} 欄來源欄位</span>
+          </summary>
+          <div class="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            ${(C.HISTORY_IMPORT_SPEC || []).map((spec) => {
+              const curCol = typeof z4Wizard.mapping[spec.key] === 'number' ? z4Wizard.mapping[spec.key] : -1;
+              const srcType = z4Wizard.sources[spec.key] || 'none';
+              const badge = curCol >= 0
+                ? (srcType === 'sample'
+                  ? '<span class="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-bold">🔍 內容抽樣</span>'
+                  : (srcType === 'manual'
+                    ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">✏️ 手動指定</span>'
+                    : '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">✨ 表頭命中</span>'))
+                : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">未對應</span>';
+              const curSamples = curCol >= 0 ? (z4Wizard.samplesByCol[curCol] || []) : [];
+              return `
+                <div class="p-2 rounded-lg border ${curCol >= 0 ? 'border-emerald-200 bg-emerald-50/30' : (spec.required ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200 bg-slate-50/40')} space-y-1">
+                  <div class="flex items-center justify-between gap-1">
+                    <span class="font-black text-slate-800">${spec.order}. ${C.escapeHtml(spec.label)}</span>
+                    ${badge}
+                  </div>
+                  <select data-z4-wiz-map="${spec.key}" class="w-full px-2 py-1 border rounded bg-white text-[11px] font-bold">
+                    <option value="-1" ${curCol < 0 ? 'selected' : ''}>— 不對應（使用預設或留空）</option>
+                    ${Array.from({ length: colCount }, (_, ci) => {
+                      const hTxt = String(z4Wizard.headers[ci] ?? '').trim() || `未命名欄 ${ci + 1}`;
+                      const spTxt = (z4Wizard.samplesByCol[ci] || []).slice(0, 2).join(' / ');
+                      return `<option value="${ci}" ${curCol === ci ? 'selected' : ''}>欄 ${colIndexToLetter(ci)}｜${C.escapeHtml(hTxt)}${spTxt ? `（${C.escapeHtml(spTxt.slice(0, 28))}）` : ''}</option>`;
+                    }).join('')}
+                  </select>
+                  ${curSamples.length ? `<div class="text-[10px] text-slate-500 truncate mono">樣本：${C.escapeHtml(curSamples.join(' ｜ '))}</div>` : ''}
+                </div>`;
+            }).join('')}
+          </div>
+        </details>
+
+        <!-- 步驟 3-4：互動式總覽校對表格與防重複寫入 -->
+        <div class="bg-white p-3 rounded-xl border border-emerald-200 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-black text-slate-900">③ 步驟 3–4｜線上清洗校對總覽（點任一格可直接修改，紅燈錯誤歸零即解鎖寫入）</div>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-black">
+              <span id="z4WizCntOk" class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">🟢 正常 (${summary.ok})</span>
+              <span id="z4WizCntWarn" class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">🟡 警告待確認 (${summary.warn})</span>
+              <span id="z4WizCntErr" class="px-2.5 py-1 rounded-full ${summary.error > 0 ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-500'}">🔴 錯誤需修正 (${summary.error})</span>
+              ${summary.dup > 0 ? `<span id="z4WizCntDup" class="px-2.5 py-1 rounded-full bg-orange-100 text-orange-900">⚠️ 重複 (${summary.dup})</span>` : ''}
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2 rounded-lg border text-[11px]">
+            <div class="flex flex-wrap items-center gap-3">
+              <label class="inline-flex items-center gap-1.5 font-bold text-amber-900 cursor-pointer">
+                <input type="checkbox" id="z4WizOnlyIssues" ${z4Wizard.onlyIssues ? 'checked' : ''} class="accent-amber-600" />
+                <span>🔍 只顯示異常列（黃燈／紅燈）</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 font-bold text-indigo-900 cursor-pointer">
+                <input type="checkbox" id="z4WizSkipDup" ${z4Wizard.skipDuplicates ? 'checked' : ''} class="accent-indigo-600" />
+                <span>🛡️ 自動跳過重複資料（已存在場次＋選手）</span>
+              </label>
+            </div>
+            <span class="text-slate-500">共 ${z4Wizard.items.length} 筆｜預計寫入 <b id="z4WizWritableCnt" class="text-emerald-700">${writableCount}</b> 筆</span>
+          </div>
+
+          <div class="overflow-x-auto max-h-[420px] border rounded-lg">
+            <table class="w-full text-left text-[11px]">
+              <thead class="bg-slate-900 text-white sticky top-0 z-10">
+                <tr>
+                  <th class="p-1.5 whitespace-nowrap">燈號 / 診斷</th>
+                  <th class="p-1.5 whitespace-nowrap">日期*</th>
+                  <th class="p-1.5 whitespace-nowrap">活動名稱*</th>
+                  <th class="p-1.5 whitespace-nowrap">組別</th>
+                  <th class="p-1.5 whitespace-nowrap">編號</th>
+                  <th class="p-1.5 whitespace-nowrap">姓名*</th>
+                  <th class="p-1.5 whitespace-nowrap">身分證字號（黃燈可留空）</th>
+                  <th class="p-1.5 whitespace-nowrap">完賽時間*</th>
+                  <th class="p-1.5 whitespace-nowrap">里程km</th>
+                  <th class="p-1.5 whitespace-nowrap">圈數</th>
+                  <th class="p-1.5 whitespace-nowrap">總/組名</th>
+                  <th class="p-1.5 whitespace-nowrap">狀態*</th>
+                  <th class="p-1.5 whitespace-nowrap">刪</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y">
+                ${pageItems.map((it) => {
+                  const rowBg = it.level === 'error' ? 'bg-rose-50' : (it.isDuplicate ? 'bg-orange-50/70' : (it.level === 'warn' ? 'bg-amber-50/60' : 'bg-white hover:bg-slate-50'));
+                  const light = it.level === 'error' ? '🔴' : (it.level === 'warn' ? '🟡' : '🟢');
+                  const diagMsgs = [...(it.errors || []), ...(it.warnings || [])];
+                  return `
+                    <tr data-wiz-row="${C.escapeHtml(it._uid)}" class="${rowBg} align-top">
+                      <td class="p-1.5 min-w-[135px]">
+                        <div class="font-black whitespace-nowrap">${light} ${it.level === 'error' ? '錯誤' : (it.level === 'warn' ? '警告' : '正常')}${it.isDuplicate ? ' <span class="text-orange-700">重複</span>' : ''}</div>
+                        ${diagMsgs.length ? `<div class="text-[10px] leading-tight mt-0.5 ${it.level === 'error' ? 'text-rose-700 font-bold' : 'text-amber-800'}">${C.escapeHtml(diagMsgs.join('；'))}</div>` : '<div class="text-[10px] text-emerald-700">欄位格式正確</div>'}
+                      </td>
+                      <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="eventDate" value="${C.escapeHtml(it.eventDate)}" class="w-[92px] px-1 py-0.5 border rounded mono bg-white" /></td>
+                      <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="eventName" value="${C.escapeHtml(it.eventName)}" class="w-[140px] px-1 py-0.5 border rounded bg-white" /></td>
+                      <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="categoryName" value="${C.escapeHtml(it.categoryName)}" class="w-[96px] px-1 py-0.5 border rounded bg-white" /></td>
+                      <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="bibNumber" value="${C.escapeHtml(it.bibNumber)}" class="w-[62px] px-1 py-0.5 border rounded mono bg-white" /></td>
+                      <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="name" value="${C.escapeHtml(it.name)}" class="w-[74px] px-1 py-0.5 border rounded font-bold bg-white" /></td>
+                      <td class="p-1">
+                        <input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="idCard" value="${C.escapeHtml(it.idCard)}" placeholder="可補填或留空" class="w-[100px] px-1 py-0.5 border rounded mono ${it.idRecoveryState === 'auto_matched' ? 'bg-amber-100 border-amber-400' : 'bg-white'}" />
+                        ${it.idRecoveryState === 'auto_matched' ? '<div class="text-[9px] text-amber-800 font-bold">✨ 會員比對</div>' : ''}
+                      </td>
+                      <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="finishTime" value="${C.escapeHtml(it.finishTime)}" class="w-[76px] px-1 py-0.5 border rounded mono bg-white" /></td>
+                      <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="distanceKm" value="${C.escapeHtml(String(it.distanceKm || ''))}" class="w-[56px] px-1 py-0.5 border rounded mono bg-white" /></td>
+                      <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="lapCount" value="${C.escapeHtml(String(it.lapCount || ''))}" class="w-[42px] px-1 py-0.5 border rounded mono bg-white" /></td>
+                      <td class="p-1 whitespace-nowrap">
+                        <input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="overallRank" value="${C.escapeHtml(String(it.overallRank || ''))}" class="w-[36px] px-1 py-0.5 border rounded mono bg-white" title="總名次" />
+                        <input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="catRank" value="${C.escapeHtml(String(it.catRank || ''))}" class="w-[36px] px-1 py-0.5 border rounded mono bg-white" title="組名次" />
+                      </td>
+                      <td class="p-1">
+                        <select data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="status" class="px-1 py-0.5 border rounded bg-white font-bold">
+                          <option value="FINISH" ${it.status === 'FINISH' ? 'selected' : ''}>FINISH</option>
+                          <option value="DNF" ${it.status === 'DNF' ? 'selected' : ''}>DNF</option>
+                          <option value="DQ" ${it.status === 'DQ' ? 'selected' : ''}>DQ</option>
+                        </select>
+                      </td>
+                      <td class="p-1 text-center">
+                        <button type="button" data-wiz-del="${C.escapeHtml(it._uid)}" title="刪除此雜訊列" class="px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold">🗑️</button>
+                      </td>
+                    </tr>`;
+                }).join('') || '<tr><td colspan="13" class="p-6 text-center text-slate-400">目前篩選條件下無異常資料列</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-1.5 text-[11px]">
+              <button type="button" id="btnZ4WizPrev" ${z4Wizard.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded border bg-white hover:bg-slate-100 font-bold disabled:opacity-40">◀ 上一頁</button>
+              <span class="mono font-bold px-1.5">第 ${z4Wizard.page} / ${totalPages} 頁（檢視 ${filteredItems.length} 筆）</span>
+              <button type="button" id="btnZ4WizNext" ${z4Wizard.page >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded border bg-white hover:bg-slate-100 font-bold disabled:opacity-40">下一頁 ▶</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${summary.error > 0 ? `<span class="text-[11px] font-black text-rose-700">⛔ 尚有 ${summary.error} 筆紅燈錯誤未修正（請點紅燈列修改或刪除雜訊列）</span>` : ''}
+              <button type="button" id="btnZ4WizCommit" ${canCommit ? '' : 'disabled'} class="px-4 py-2 rounded-xl font-black shadow-sm transition ${canCommit ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}">✅ 確認寫入歷年成績資料庫（${writableCount} 筆）</button>
+            </div>
+          </div>
+        </div>`;
+
+      // Bind Step 1-4 events
+      $$('.z4-wiz-sheet-cb').forEach((cb) => {
+        cb.onchange = () => {
+          const idx = Number(cb.dataset.sidx);
+          if (z4Wizard.sheets[idx]) z4Wizard.sheets[idx].selected = cb.checked;
+          rebuildWizardFromSheets(false);
+          renderZ4Wizard();
+        };
+      });
+      if ($('#btnZ4WizReapplyDef')) {
+        $('#btnZ4WizReapplyDef').onclick = () => {
+          z4Wizard.defaults.eventDate = ($('#z4WizDefDate')?.value || '').trim();
+          z4Wizard.defaults.eventName = ($('#z4WizDefEvent')?.value || '').trim();
+          z4Wizard.defaults.categoryName = ($('#z4WizDefCat')?.value || '').trim();
+          z4Wizard.defaults.distanceKm = ($('#z4WizDefDist')?.value || '').trim();
+          rebuildWizardFromSheets(true);
+          renderZ4Wizard();
+          App.toast('🔄 已套用共同預設並重新清洗所有資料列', 'info');
+        };
+      }
+      if ($('#z4WizMarkW800')) $('#z4WizMarkW800').onchange = (e) => { z4Wizard.markWarrior800 = e.target.checked; };
+      $$('[data-z4-wiz-map]').forEach((sel) => {
+        sel.onchange = () => {
+          const key = sel.dataset.z4WizMap;
+          const val = Number(sel.value);
+          z4Wizard.mapping[key] = isNaN(val) ? -1 : val;
+          z4Wizard.sources[key] = val >= 0 ? 'manual' : 'none';
+          rebuildWizardFromSheets(true);
+          renderZ4Wizard();
+        };
+      });
+      if ($('#z4WizOnlyIssues')) $('#z4WizOnlyIssues').onchange = (e) => { z4Wizard.onlyIssues = e.target.checked; z4Wizard.page = 1; renderZ4Wizard(); };
+      if ($('#z4WizSkipDup')) $('#z4WizSkipDup').onchange = (e) => { z4Wizard.skipDuplicates = e.target.checked; renderZ4Wizard(); };
+      if ($('#btnZ4WizPrev')) $('#btnZ4WizPrev').onclick = () => { if (z4Wizard.page > 1) { z4Wizard.page--; renderZ4Wizard(); } };
+      if ($('#btnZ4WizNext')) $('#btnZ4WizNext').onclick = () => { if (z4Wizard.page < totalPages) { z4Wizard.page++; renderZ4Wizard(); } };
+
+      $$('[data-wiz-edit]').forEach((el) => {
+        el.onchange = () => {
+          const uid = el.dataset.wizEdit;
+          const field = el.dataset.field;
+          const it = z4Wizard.items.find((x) => x._uid === uid);
+          if (!it || !field) return;
+          it[field] = el.value;
+          if (field === 'idCard') {
+            it.idRecoveryState = String(el.value || '').trim() ? 'manual' : 'missing';
+          }
+          C.revalidateHistoryImportRow(it, {
+            memberNameIndex: z4Wizard.memberNameIndex,
+            existingDupIndex: z4Wizard.existingDupIndex
+          });
+          renderZ4Wizard();
+        };
+      });
+      $$('[data-wiz-del]').forEach((btn) => {
+        btn.onclick = () => {
+          const uid = btn.dataset.wizDel;
+          z4Wizard.items = z4Wizard.items.filter((x) => x._uid !== uid);
+          renderZ4Wizard();
+        };
+      });
+
+      if ($('#btnZ4WizCommit')) {
+        $('#btnZ4WizCommit').onclick = async () => {
+          const curSum = C.summarizeHistoryImportItems(z4Wizard.items);
+          if (curSum.error > 0) return App.toast(`⛔ 尚有 ${curSum.error} 筆紅燈錯誤，請修正後再寫入`, 'error');
+          const rowsToSave = await C.finalizeHistoryImportRows(z4Wizard.items, {
+            skipDuplicates: z4Wizard.skipDuplicates,
+            markWarrior800: z4Wizard.markWarrior800
+          });
+          if (!rowsToSave.length) return App.toast('無可寫入的資料列（可能皆為重複紀錄已跳過）', 'warn');
+          const finCnt = rowsToSave.filter((r) => C.isFinishedStatus(r.status)).length;
+          const evList = [...new Set(rowsToSave.map((r) => r.eventName).filter(Boolean))];
+          const evPreview = evList.slice(0, 3).join('、') + (evList.length > 3 ? ` 等 ${evList.length} 場` : '');
+          const skippedDup = z4Wizard.skipDuplicates ? curSum.dup : 0;
+          if (!confirm(`確認寫入歷年成績資料庫？\n\n檔案：${z4Wizard.fileName}\n活動：${evPreview}\n預計寫入：${rowsToSave.length} 筆（完賽可印證書：${finCnt} 筆${skippedDup ? `；已自動跳過重複：${skippedDup} 筆` : ''}）`)) return;
+
+          App.State.historyResults.push(...rowsToSave);
+          App.State._dataRev = (App.State._dataRev || 0) + 1;
+          await C.TurDB.bulkPut('historyResults', rowsToSave);
+
+          const CHUNK_SIZE = 1200;
+          const totalChunks = Math.ceil(rowsToSave.length / CHUNK_SIZE);
+          for (let i = 0; i < totalChunks; i++) {
+            const chunk = rowsToSave.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+            await App.enqueueSync('batchImportHistory', { rows: chunk }, false);
+          }
+
+          const importedYears = rowsToSave
+            .map((r) => ((C.normalizeExcelDate(r.eventDate) || String(r.eventDate || '')).match(/^(\d{4})/) || [])[1])
+            .filter(Boolean)
+            .sort((a, b) => b.localeCompare(a));
+          if (importedYears.length) {
+            z4EvFilter.year = importedYears[0];
+            z4Filter.year = importedYears[0];
+            z4Filter.page = 1;
+          }
+          const cnt = rowsToSave.length;
+          const wCnt = rowsToSave.filter((r) => r.isWarrior800).length;
+          resetZ4Wizard();
+          renderZone4(App);
+          App.toast(`✅ 已寫入 ${cnt} 筆歷年成績（完賽 ${finCnt}／八百壯士 ${wCnt}），正背景同步雲端…`, 'success');
+          if (App.State.syncMode === 'cloud' && C.isValidGasUrl(App.State.gasUrl) && navigator.onLine) {
+            App.syncPushNow(true).then((r) => {
+              if (r?.ok) App.toast(`☁️ 已完成 ${cnt} 筆歷年成績雲端同步！`, 'success');
+            });
+          }
+        };
+      }
+    };
+
+    if ($('#btnZ4WizReset')) {
+      $('#btnZ4WizReset').onclick = () => {
+        resetZ4Wizard();
+        renderZone4(App);
+      };
+    }
+
     $('#hisFileInput').onchange = async (e) => {
       const f = e.target.files?.[0];
       if (!f) {
-        pendingHisRawMatrix = null;
-        pendingHisFileName = '';
-        if ($('#hisSelectedFileLabel')) $('#hisSelectedFileLabel').textContent = '請選擇 Excel 檔（.xlsx / .xls）';
+        resetZ4Wizard();
+        renderZone4(App);
         return;
       }
-      if (!/\.(xlsx|xls)$/i.test(f.name)) {
-        pendingHisRawMatrix = null;
-        pendingHisFileName = '';
+      if (!/\.(xlsx|xls|csv)$/i.test(f.name)) {
+        resetZ4Wizard();
         e.target.value = '';
-        if ($('#hisSelectedFileLabel')) $('#hisSelectedFileLabel').textContent = '請選擇 Excel 檔（.xlsx / .xls）';
-        return App.toast('僅支援 Excel 檔案（.xlsx / .xls）', 'warn');
+        return App.toast('請上傳 Excel（.xlsx / .xls）或 CSV 成績檔', 'warn');
       }
-      await C.ensureExternalLib('xlsx');
-      if (!global.XLSX) return App.toast('Excel 解析元件載入失敗，請確認網路連線', 'error');
-      const buf = await f.arrayBuffer();
-      const wb = global.XLSX.read(buf, { type: 'array' });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const mat = global.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-      pendingHisRawMatrix = mat;
-      pendingHisFileName = f.name;
-      if ($('#hisSelectedFileLabel')) {
-        $('#hisSelectedFileLabel').textContent = `已載入：${f.name}（${mat.length} 列）`;
+      const meta = C.extractHistoryFileMeta(f.name);
+      resetZ4Wizard();
+      z4Wizard.fileName = f.name;
+      z4Wizard.defaults.eventDate = meta.eventDate || '';
+      z4Wizard.defaults.eventName = meta.eventName || '';
+
+      if (/\.csv$/i.test(f.name)) {
+        const text = await f.text();
+        const mat = C.parseDelimitedTextToMatrix(text);
+        const hIdx = C.detectHistoryHeaderRowIndex(mat);
+        z4Wizard.sheets = [{ name: f.name.replace(/\.csv$/i, ''), matrix: mat, headerRowIdx: hIdx, selected: true }];
+      } else {
+        await C.ensureExternalLib('xlsx');
+        if (!global.XLSX) return App.toast('Excel 解析元件載入失敗，請確認網路連線', 'error');
+        const buf = await f.arrayBuffer();
+        const wb = global.XLSX.read(buf, { type: 'array' });
+        z4Wizard.sheets = (wb.SheetNames || []).map((sname, idx) => {
+          const mat = global.XLSX.utils.sheet_to_json(wb.Sheets[sname], { header: 1, defval: '' });
+          const hIdx = C.detectHistoryHeaderRowIndex(mat);
+          return { name: sname, matrix: mat, headerRowIdx: hIdx, selected: idx === 0 };
+        }).filter((sh) => sh.matrix.some((r) => Array.isArray(r) && r.some((x) => String(x ?? '').trim() !== '')));
+        if (z4Wizard.sheets.length > 0 && !z4Wizard.sheets.some((s) => s.selected)) {
+          z4Wizard.sheets[0].selected = true;
+        }
       }
-      App.toast(`已載入 Excel（${mat.length} 列），請按「📥 匯入 Excel 成績」`, 'info');
+
+      if (!z4Wizard.sheets.length) {
+        resetZ4Wizard();
+        return App.toast('檔案內無有效資料工作表，請確認檔案內容', 'warn');
+      }
+      rebuildWizardFromSheets(false);
+      renderZone4(App);
+      App.toast(`🧙‍♂️ 已智慧解析「${f.name}」（共 ${z4Wizard.items.length} 筆），請檢視欄位對應與紅黃綠燈校對結果！`, 'success');
     };
 
-    if ($('#btnHisImportExcel')) {
-      $('#btnHisImportExcel').onclick = async () => {
-        if (!pendingHisRawMatrix || !pendingHisRawMatrix.length) {
-          return App.toast('請先選擇 13 欄標準 Excel 檔案（.xlsx / .xls）', 'warn');
-        }
-        const { items } = await C.parseHistory13Rows(pendingHisRawMatrix);
-        if (!items.length) return App.toast('未解析到有效資料列，請檢查 13 欄 Excel 格式', 'warn');
-        const finCnt = items.filter((r) => C.isFinishedStatus(r.status)).length;
-        const evList = [...new Set(items.map((r) => r.eventName).filter(Boolean))];
-        const evPreview = evList.slice(0, 3).join('、') + (evList.length > 3 ? ` 等 ${evList.length} 場` : '');
-        if (!confirm(`確認匯入 Excel 歷年成績？\n\n檔案：${pendingHisFileName || 'Excel'}\n活動：${evPreview || '-'}\n共 ${items.length} 筆（FINISH 可印證書：${finCnt} 筆）`)) return;
-
-        const rowsToSave = items.map((r) => {
-          const clean = { ...r };
-          delete clean._warnings;
-          delete clean._rowNum;
-          clean.status = C.isFinishedStatus(clean.status) ? 'FINISH' : String(clean.status || 'FINISH').toUpperCase();
-          clean.isWarrior800 = Boolean(clean.isWarrior800);
-          return clean;
-        });
-        App.State.historyResults.push(...rowsToSave);
-        App.State._dataRev = (App.State._dataRev || 0) + 1;
-        await C.TurDB.bulkPut('historyResults', rowsToSave);
-
-        const CHUNK_SIZE = 1200;
-        const totalChunks = Math.ceil(rowsToSave.length / CHUNK_SIZE);
-        for (let i = 0; i < totalChunks; i++) {
-          const chunk = rowsToSave.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-          await App.enqueueSync('batchImportHistory', { rows: chunk }, false);
-        }
-        // 自動切至剛匯入資料之年度以便立即檢視
-        const importedYears = rowsToSave
-          .map((r) => ((C.normalizeExcelDate(r.eventDate) || String(r.eventDate || '')).match(/^(\d{4})/) || [])[1])
-          .filter(Boolean)
-          .sort((a, b) => b.localeCompare(a));
-        if (importedYears.length) {
-          z4EvFilter.year = importedYears[0];
-          z4Filter.year = importedYears[0];
-          z4Filter.page = 1;
-        }
-        const cnt = rowsToSave.length;
-        const wCnt = rowsToSave.filter((r) => r.isWarrior800).length;
-        pendingHisRawMatrix = null;
-        pendingHisFileName = '';
-        renderZone4(App);
-        App.toast(`✅ 本機已匯入 ${cnt} 筆（完賽 ${finCnt}／壯士 ${wCnt}），正背景快速同步雲端…`, 'success');
-        if (App.State.syncMode === 'cloud' && C.isValidGasUrl(App.State.gasUrl) && navigator.onLine) {
-          App.syncPushNow(true).then((r) => {
-            if (r?.ok) App.toast(`☁️ 已完成 ${cnt} 筆歷年成績雲端同步！`, 'success');
-          });
-        }
-      };
-    }
+    renderZ4Wizard();
 
     if ($('#z4EvFilterYear')) $('#z4EvFilterYear').onchange = (e) => { z4EvFilter.year = e.target.value; z4EvFilter.eventName = 'all'; renderZone4(App); };
     if ($('#z4EvFilterEvent')) $('#z4EvFilterEvent').onchange = (e) => { z4EvFilter.eventName = e.target.value; renderZone4(App); };

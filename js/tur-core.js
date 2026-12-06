@@ -7,8 +7,8 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v7.7';
-  const APP_UPDATED_AT = '2026-12-06 22:00';
+  const APP_VERSION = 'v7.8';
+  const APP_UPDATED_AT = '2026-12-06 22:30';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -394,6 +394,29 @@
         return `${y}-${pad2(mo)}-${pad2(d)}`;
       }
     }
+    // 中文西元日期：2025年11月8日
+    const mZh = s.match(/^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?/);
+    if (mZh) {
+      const y = Number(mZh[1]), mo = Number(mZh[2]), d = Number(mZh[3]);
+      if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+        return `${y}-${pad2(mo)}-${pad2(d)}`;
+      }
+    }
+    // 民國日期：114/11/08、114-11-08、114.11.08、民國114年11月8日、1141108
+    const mRocSep = s.match(/^(?:民國)?\s*(\d{2,3})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})\s*日?/);
+    if (mRocSep) {
+      const y = Number(mRocSep[1]) + 1911, mo = Number(mRocSep[2]), d = Number(mRocSep[3]);
+      if (y >= 1980 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+        return `${y}-${pad2(mo)}-${pad2(d)}`;
+      }
+    }
+    const mRoc7 = s.match(/^(\d{3})(\d{2})(\d{2})$/);
+    if (mRoc7) {
+      const y = Number(mRoc7[1]) + 1911, mo = Number(mRoc7[2]), d = Number(mRoc7[3]);
+      if (y >= 1980 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+        return `${y}-${pad2(mo)}-${pad2(d)}`;
+      }
+    }
     // YYYYMMDD
     const m8 = s.match(/^(\d{4})(\d{2})(\d{2})$/);
     if (m8) {
@@ -412,7 +435,7 @@
 
   function normalizeFinishTime(val) {
     if (val === null || val === undefined || val === '') return '';
-    if (typeof val === 'number' && isFinite(val) && val >= 0 && val < 30) {
+    if (typeof val === 'number' && isFinite(val) && val >= 0 && val < 100) {
       const totalSec = Math.round(val * 86400);
       return formatDuration(totalSec);
     }
@@ -430,9 +453,18 @@
     if (!s) return '';
     if (/^\d*\.\d+$/.test(s)) {
       const num = Number(s);
-      if (isFinite(num) && num >= 0 && num < 30) {
+      if (isFinite(num) && num >= 0 && num < 100) {
         return formatDuration(Math.round(num * 86400));
       }
+    }
+    // 中文時間格式：12小時35分20秒、12時35分20秒、35分20秒、1天6小時15分10秒
+    const zhDay = s.match(/^(?:(\d+)\s*[天日]\s*)?(?:(\d{1,3})\s*(?:小時|時)\s*)?(?:(\d{1,2})\s*(?:分鐘|分)\s*)?(?:(\d{1,2})(?:\.\d+)?\s*秒)?$/);
+    if (zhDay && /[天日時分秒]/.test(s) && (zhDay[1] || zhDay[2] || zhDay[3] || zhDay[4])) {
+      const days = Number(zhDay[1] || 0);
+      const hrs = Number(zhDay[2] || 0) + days * 24;
+      const mins = Number(zhDay[3] || 0);
+      const secs = Number(zhDay[4] || 0);
+      return formatDuration(hrs * 3600 + mins * 60 + secs);
     }
     // 剝除 Google Sheets / Excel 帶入之日期前綴；若為 1899-12-31 起之多日超馬 duration，精準換算累計小時數
     const dtPrefix = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i);
@@ -1775,9 +1807,77 @@
     { key: 'certNo', label: '14. 證書字號', icon: '🔢', toggleKey: 'showCertNo', minSize: 12, maxSize: 44, isLogo: false },
     { key: 'remark', label: '15. 備註', icon: '📝', toggleKey: 'showRemark', minSize: 12, maxSize: 44, isLogo: false },
     { key: 'logo', label: 'TUR 官方 LOGO', icon: '🖼️', toggleKey: 'showOfficialStamp', minSize: 40, maxSize: 180, isLogo: true },
+    { key: 'chipSplits', label: '晶片分段時間', icon: '⏱️', toggleKey: 'showSplitAnalysis', minSize: 14, maxSize: 40, isLogo: false, isChipSplits: true },
+    { key: 'officialSeal', label: '官方認證章', icon: '🏅', toggleKey: 'showOfficialStamp', minSize: 48, maxSize: 180, isLogo: true, isSeal: true },
     { key: 'organizer', label: '主辦單位', icon: '🏛️', toggleKey: null, minSize: 14, maxSize: 56, isLogo: false },
     { key: 'director', label: '賽事總監', icon: '🎖️', toggleKey: 'showRaceDirector', minSize: 14, maxSize: 56, isLogo: false }
   ];
+
+  const CHIP_SPLIT_FORMATS = [
+    { id: 'compact', name: '精簡橫排（CP1 02:15:10 ｜ CP2 05:40:22）' },
+    { id: 'table', name: '多列明細表（站點／累積里程／通過時間）' },
+    { id: 'plain', name: '無框透明純文字（適合對齊自訂底圖格線）' }
+  ];
+
+  function defaultChipSplitsConfig(orientation = 'landscape') {
+    const isP = orientation === 'portrait';
+    return {
+      enabled: true,
+      format: 'compact', // 'compact' | 'table' | 'plain'
+      x: 0.50,
+      y: isP ? 0.69 : 0.68,
+      widthPct: 0.80,
+      fontSize: isP ? 22 : 21,
+      color: '',
+      align: 'center',
+      excludedStations: []
+    };
+  }
+
+  function defaultOfficialSealConfig(orientation = 'landscape') {
+    const isP = orientation === 'portrait';
+    return {
+      enabled: true,
+      styleId: 'seal_royal_navy',
+      x: isP ? 0.81 : 0.85,
+      y: isP ? 0.81 : 0.78,
+      scale: 1.0,
+      opacity: 1.0,
+      organizerOverride: ''
+    };
+  }
+
+  function getMergedChipSplitsConfig(cfg) {
+    const base = defaultChipSplitsConfig(cfg?.orientation || 'landscape');
+    const saved = cfg?.chipSplitsConfig && typeof cfg.chipSplitsConfig === 'object' ? cfg.chipSplitsConfig : {};
+    const merged = { ...base, ...saved };
+    if (typeof saved.enabled !== 'boolean' && typeof cfg?.showSplitAnalysis === 'boolean') {
+      merged.enabled = cfg.showSplitAnalysis;
+    }
+    if (!Array.isArray(merged.excludedStations)) merged.excludedStations = [];
+    if (!['compact', 'table', 'plain'].includes(merged.format)) merged.format = 'compact';
+    merged.x = Math.max(0.05, Math.min(0.95, Number(merged.x ?? base.x)));
+    merged.y = Math.max(0.05, Math.min(0.95, Number(merged.y ?? base.y)));
+    merged.widthPct = Math.max(0.25, Math.min(0.96, Number(merged.widthPct ?? base.widthPct)));
+    merged.fontSize = Math.max(12, Math.min(40, Number(merged.fontSize ?? base.fontSize)));
+    if (!['left', 'center', 'right'].includes(merged.align)) merged.align = 'center';
+    return merged;
+  }
+
+  function getMergedOfficialSealConfig(cfg) {
+    const base = defaultOfficialSealConfig(cfg?.orientation || 'landscape');
+    const saved = cfg?.officialSealConfig && typeof cfg.officialSealConfig === 'object' ? cfg.officialSealConfig : {};
+    const merged = { ...base, ...saved };
+    if (typeof saved.enabled !== 'boolean' && typeof cfg?.showOfficialStamp === 'boolean') {
+      merged.enabled = cfg.showOfficialStamp;
+    }
+    merged.x = Math.max(0.05, Math.min(0.95, Number(merged.x ?? base.x)));
+    merged.y = Math.max(0.05, Math.min(0.95, Number(merged.y ?? base.y)));
+    merged.scale = Math.max(0.4, Math.min(2.2, Number(merged.scale ?? base.scale)));
+    merged.opacity = Math.max(0.15, Math.min(1.0, Number(merged.opacity ?? base.opacity)));
+    merged.organizerOverride = String(merged.organizerOverride || '').trim();
+    return merged;
+  }
 
   function defaultCustomBgElements(orientation = 'landscape') {
     const isP = orientation === 'portrait';
@@ -1798,6 +1898,8 @@
       certNo:          { visible: false, x: 0.16, y: isP ? 0.05 : 0.06, size: isP ? 18 : 20, color: '#94a3b8', align: 'left' },
       remark:          { visible: false, x: 0.50, y: isP ? 0.73 : 0.75, size: isP ? 20 : 22, color: '#fde68a', align: 'center' },
       logo:            { visible: true,  x: 0.50, y: isP ? 0.82 : 0.82, size: isP ? 76 : 82, color: '#f59e0b', align: 'center' },
+      chipSplits:      { visible: true,  x: 0.50, y: isP ? 0.70 : 0.71, size: isP ? 22 : 21, color: '#ffffff', align: 'center' },
+      officialSeal:    { visible: true,  x: isP ? 0.81 : 0.85, y: isP ? 0.81 : 0.78, size: isP ? 82 : 84, color: '#f59e0b', align: 'center' },
       organizer:       { visible: true,  x: 0.50, y: 0.92, size: isP ? 22 : 24, color: '#ffffff', align: 'center' },
       director:        { visible: true,  x: 0.80, y: 0.92, size: isP ? 22 : 24, color: '#fde047', align: 'center' }
     };
@@ -1894,7 +1996,9 @@
       showSplitAnalysis: true,
       showOfficialStamp: true,
       allowPublicPhotoQuote: true,
-      enableWarrior800: true
+      enableWarrior800: true,
+      chipSplitsConfig: defaultChipSplitsConfig('landscape'),
+      officialSealConfig: defaultOfficialSealConfig('landscape')
     };
   }
 
@@ -3691,6 +3795,505 @@
     return { items, hasHeader, colMap, headerRow };
   }
 
+  /* --------------------------------------------------------------------------
+   * 第 5 階段：專區 4 歷年成績智慧化外部 Excel 匯入與超馬清洗校對引擎
+   * -------------------------------------------------------------------------- */
+  function extractHistoryFileMeta(fileName = '') {
+    let base = String(fileName || '').trim().replace(/\.[^.]+$/, '');
+    let eventDate = '';
+
+    // 1. 西元日期：2025-11-08 / 2025_11_08 / 2025.11.08 / 20251108 / 2025年11月8日
+    const mWestSep = base.match(/(?:^|[^0-9])((?:19|20)\d{2})[\/\-_.年](\d{1,2})[\/\-_.月](\d{1,2})\s*日?(?=$|[^0-9])/);
+    if (mWestSep) {
+      const y = Number(mWestSep[1]), mo = Number(mWestSep[2]), d = Number(mWestSep[3]);
+      if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+        eventDate = `${y}-${pad2(mo)}-${pad2(d)}`;
+        base = base.replace(mWestSep[0], ' ');
+      }
+    }
+    if (!eventDate) {
+      const mWest8 = base.match(/(?:^|[^0-9])((?:19|20)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=$|[^0-9])/);
+      if (mWest8) {
+        eventDate = `${mWest8[1]}-${mWest8[2]}-${mWest8[3]}`;
+        base = base.replace(mWest8[0], ' ');
+      }
+    }
+    // 2. 民國日期：1141108 / 114-11-08 / 民國114年11月8日
+    if (!eventDate) {
+      const mRocSep = base.match(/(?:民國)?\s*(1\d{2}|[89]\d)[\/\-_.年](\d{1,2})[\/\-_.月](\d{1,2})\s*日?/);
+      if (mRocSep) {
+        const y = Number(mRocSep[1]) + 1911, mo = Number(mRocSep[2]), d = Number(mRocSep[3]);
+        if (y >= 1990 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+          eventDate = `${y}-${pad2(mo)}-${pad2(d)}`;
+          base = base.replace(mRocSep[0], ' ');
+        }
+      }
+    }
+    if (!eventDate) {
+      const mRoc7 = base.match(/(?:^|[^0-9])(1\d{2}|[89]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=$|[^0-9])/);
+      if (mRoc7) {
+        const y = Number(mRoc7[1]) + 1911;
+        eventDate = `${y}-${mRoc7[2]}-${mRoc7[3]}`;
+        base = base.replace(mRoc7[0], ' ');
+      }
+    }
+
+    // 3. 去除雜訊字眼與多餘符號
+    const cleaned = base
+      .replace(/(成績總表|完賽成績|總成績|正式成績|最終版|正式版|定稿版|修正版|完賽名單|選手名單|參賽名單|成績名單|成績表|成績|總表|名單|完賽|匯入|報表|定稿|final|official|results?|v\d+(?:\.\d+)?)/gi, ' ')
+      .replace(/[_\-—–·()（）\[\]【】]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    return {
+      eventDate,
+      eventName: cleaned || String(fileName || '').replace(/\.[^.]+$/, '').trim()
+    };
+  }
+
+  function inferDistanceKmFromCategory(catName = '', fallbackKm = 0) {
+    const s = String(catName || '').trim();
+    if (s) {
+      const mKm = s.match(/(\d+(?:\.\d+)?)\s*(?:km|k|公里)/i);
+      if (mKm) {
+        const n = Number(mKm[1]);
+        if (isFinite(n) && n > 0 && n <= 2000) return Number(n.toFixed(3));
+      }
+      if (/全馬|全程馬拉松|full\s*marathon/i.test(s)) return 42.195;
+      if (/半馬|半程馬拉松|half\s*marathon/i.test(s)) return 21.0975;
+    }
+    const fb = Number(fallbackKm || 0);
+    return isFinite(fb) && fb > 0 ? Number(fb.toFixed(3)) : 0;
+  }
+
+  function normalizeHistoryStatusSmart(rawStatus, finishTime = '') {
+    const s = String(rawStatus || '').trim();
+    const u = s.toUpperCase();
+    if (!s) {
+      return isValidFinishTimeStr(finishTime) ? 'FINISH' : 'DNF';
+    }
+    if (/^(DQ|DSQ|DISQUALIFIED|失格|取消資格)$/i.test(u) || /失格|取消資格/.test(s)) return 'DQ';
+    if (/^(DNF|DNS|OTL|CUTOFF|QUIT|DROP|棄賽|未完賽|關門|未出發|未起跑|逾時)$/i.test(u) || /棄賽|未完賽|關門|逾時/.test(s)) return 'DNF';
+    if (isFinishedStatus(s) || /^(FIN|完賽|已完成|完成|OK|PASS|成功)$/i.test(u) || /完賽/.test(s)) return 'FINISH';
+    return isValidFinishTimeStr(finishTime) ? 'FINISH' : u;
+  }
+
+  function isValidFinishTimeStr(str) {
+    const s = String(str || '').trim();
+    if (!s || s === '--:--:--' || s === '-') return false;
+    return /^\d{1,3}:\d{2}:\d{2}$/.test(s);
+  }
+
+  const HISTORY_WIZARD_SYNONYMS = {
+    eventDate: { exact: ['活動日期', '比賽日期', '賽事日期', '日期', 'eventdate', 'racedate', 'date'], partial: ['日期', 'date'] },
+    eventName: { exact: ['活動名稱', '賽事名稱', '比賽名稱', '活動', '賽事', 'eventname', 'event', 'race'], partial: ['活動名', '賽事名', '比賽名'] },
+    categoryName: { exact: ['組別', '參賽組別', '報名組別', '競賽組別', '分組', '組別名稱', 'category', 'categoryname', 'group', 'distancegroup'], partial: ['組別', 'category'] },
+    bibNumber: { exact: ['參賽編號', '號碼布', '選手編號', '晶片編號', '號碼', 'bib', 'bibnumber', 'bibno', 'no'], partial: ['號碼布', '參賽編號', '選手編號', 'bib'] },
+    name: { exact: ['姓名', '選手姓名', '跑者姓名', '參賽者姓名', '中文姓名', '名字', 'name', 'runnername', 'fullname'], partial: ['姓名', 'name'] },
+    idCard: { exact: ['身份證字號', '身分證字號', '身份證', '身分證', '證號', '護照號碼', 'id', 'idcard', 'idno', 'nid', 'passport'], partial: ['身分證', '身份證', '證號', 'idcard'] },
+    finishTime: {
+      priority: ['晶片時間', '晶片成績', '淨時間', '淨成績', 'chiptime', 'nettime', 'net', 'chip'],
+      exact: ['完賽時間', '完賽成績', '正式成績', '成績', '大會時間', '槍響時間', '總時間', '用時', 'finishtime', 'guntime', 'clocktime', 'time', 'result'],
+      partial: ['完賽時間', '晶片時間', '淨時間', '大會時間', '時間', '成績', 'time']
+    },
+    distanceKm: { exact: ['完賽里程km', '完賽里程', '累積里程', '總里程', '有效里程', '里程', '距離', '公里數', 'distancekm', 'distance', 'km'], partial: ['里程', '距離', '公里', 'km', 'distance'] },
+    lapCount: { exact: ['圈數', '總圈數', '有效圈數', '繞圈數', '完成圈數', 'lapcount', 'laps', 'lap'], partial: ['圈數', 'lap'] },
+    overallRank: { exact: ['總名次', '總排名', '總排', '全體名次', 'overallrank', 'overall', 'rank'], partial: ['總名', '總排', 'overall'] },
+    catRank: { exact: ['組名次', '分組名次', '分組排名', '組排', '性別名次', 'catrank', 'categoryrank', 'divrank'], partial: ['組名', '分組名', '組排', 'catrank'] },
+    status: { exact: ['完賽狀態', '狀態', '成績狀態', '完賽與否', 'status', 'racestatus', 'finishstatus'], partial: ['狀態', 'status'] },
+    remark: { exact: ['備註', '說明', '註記', '附註', '備註事項', 'remark', 'note', 'notes', 'memo'], partial: ['備註', '註記', 'remark', 'note'] }
+  };
+
+  function detectHistoryHeaderRowIndex(matrix = []) {
+    if (!Array.isArray(matrix) || !matrix.length) return 0;
+    const limit = Math.min(12, matrix.length);
+    let bestIdx = 0;
+    let bestScore = -1;
+    const allKw = Object.values(HISTORY_WIZARD_SYNONYMS).flatMap((v) => [...(v.priority || []), ...(v.exact || []), ...(v.partial || [])]);
+
+    for (let r = 0; r < limit; r++) {
+      const row = Array.isArray(matrix[r]) ? matrix[r] : [];
+      const nonEmpty = row.map((x) => String(x ?? '').trim()).filter(Boolean);
+      if (nonEmpty.length < 2) continue;
+      let hits = 0;
+      nonEmpty.forEach((cell) => {
+        const norm = cell.toLowerCase().replace(/[\s*()（）\-_:：]/g, '');
+        if (allKw.some((kw) => norm === kw.toLowerCase() || (kw.length >= 2 && norm.includes(kw.toLowerCase())))) {
+          hits++;
+        }
+      });
+      const score = hits * 10 + Math.min(5, nonEmpty.length);
+      if (hits >= 2 && score > bestScore) {
+        bestScore = score;
+        bestIdx = r;
+      }
+    }
+    return bestIdx;
+  }
+
+  function autoMapHistoryColumns(headers = [], sampleRows = []) {
+    const colCount = Math.max(
+      headers.length,
+      ...(sampleRows || []).slice(0, 5).map((r) => (Array.isArray(r) ? r.length : 0)),
+      0
+    );
+    const normHeaders = Array.from({ length: colCount }, (_, i) =>
+      String(headers[i] ?? '').trim().toLowerCase().replace(/[\s*()（）\-_:：]/g, '')
+    );
+    const samplesByCol = Array.from({ length: colCount }, (_, c) =>
+      (sampleRows || [])
+        .slice(0, 8)
+        .map((r) => (Array.isArray(r) && r[c] !== undefined && r[c] !== null ? String(r[c]).trim() : ''))
+        .filter(Boolean)
+        .slice(0, 3)
+    );
+
+    const mapping = {};
+    const sources = {};
+    const usedCols = new Set();
+    const fieldKeys = (HISTORY_IMPORT_SPEC || []).map((s) => s.key);
+    fieldKeys.forEach((k) => { mapping[k] = -1; sources[k] = 'none'; });
+
+    // Layer 1A: 完賽時間優先比對「晶片/淨時間」（優於大會/槍響時間）
+    const ftSpec = HISTORY_WIZARD_SYNONYMS.finishTime;
+    for (let c = 0; c < colCount; c++) {
+      const h = normHeaders[c];
+      if (!h) continue;
+      if (ftSpec.priority.some((kw) => h === kw || h.includes(kw))) {
+        mapping.finishTime = c;
+        sources.finishTime = 'header';
+        usedCols.add(c);
+        break;
+      }
+    }
+
+    // Layer 1B: 精準同義詞比對
+    fieldKeys.forEach((k) => {
+      if (mapping[k] >= 0) return;
+      const spec = HISTORY_WIZARD_SYNONYMS[k];
+      if (!spec) return;
+      for (let c = 0; c < colCount; c++) {
+        if (usedCols.has(c)) continue;
+        const h = normHeaders[c];
+        if (!h) continue;
+        if (spec.exact.some((kw) => h === kw.toLowerCase())) {
+          mapping[k] = c;
+          sources[k] = 'header';
+          usedCols.add(c);
+          return;
+        }
+      }
+    });
+
+    // Layer 1C: 部分關鍵字比對
+    fieldKeys.forEach((k) => {
+      if (mapping[k] >= 0) return;
+      const spec = HISTORY_WIZARD_SYNONYMS[k];
+      if (!spec) return;
+      for (let c = 0; c < colCount; c++) {
+        if (usedCols.has(c)) continue;
+        const h = normHeaders[c];
+        if (!h) continue;
+        if (spec.partial.some((kw) => h.includes(kw.toLowerCase()))) {
+          mapping[k] = c;
+          sources[k] = 'header';
+          usedCols.add(c);
+          return;
+        }
+      }
+    });
+
+    // Layer 2: 內容特徵抽樣判別（抽前 5 筆資料）
+    const sample5 = (sampleRows || []).slice(0, 5);
+    const colRawSamples = (c) => sample5.map((r) => (Array.isArray(r) ? r[c] : '')).filter((v) => v !== '' && v !== null && v !== undefined);
+
+    if (mapping.idCard < 0) {
+      for (let c = 0; c < colCount; c++) {
+        if (usedCols.has(c)) continue;
+        const vals = colRawSamples(c).map((v) => String(v).trim().toUpperCase());
+        if (vals.length && vals.filter((v) => /^[A-Z][1289A-D]\d{8}$/.test(v)).length >= Math.ceil(vals.length * 0.6)) {
+          mapping.idCard = c;
+          sources.idCard = 'sample';
+          usedCols.add(c);
+          break;
+        }
+      }
+    }
+
+    if (mapping.finishTime < 0) {
+      for (let c = 0; c < colCount; c++) {
+        if (usedCols.has(c)) continue;
+        const vals = colRawSamples(c);
+        if (!vals.length) continue;
+        const timeHits = vals.filter((v) => {
+          if (typeof v === 'number' && v > 0.01 && v < 8) return true;
+          const str = String(v).trim();
+          return /^\d{1,3}:\d{2}(:\d{2})?(\.\d+)?$/.test(str) || /1899-12-3\d/.test(str) || /\d+\s*(小時|時)\s*\d+\s*分/.test(str);
+        }).length;
+        if (timeHits >= Math.ceil(vals.length * 0.6)) {
+          mapping.finishTime = c;
+          sources.finishTime = 'sample';
+          usedCols.add(c);
+          break;
+        }
+      }
+    }
+
+    if (mapping.eventDate < 0) {
+      for (let c = 0; c < colCount; c++) {
+        if (usedCols.has(c)) continue;
+        const vals = colRawSamples(c);
+        if (!vals.length) continue;
+        const dateHits = vals.filter((v) => {
+          if (typeof v === 'number' && v >= 35000 && v <= 55000) return true;
+          const str = String(v).trim();
+          return /^\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}/.test(str) || /^\d{3}[\/\-]\d{1,2}[\/\-]\d{1,2}$/.test(str);
+        }).length;
+        if (dateHits >= Math.ceil(vals.length * 0.6)) {
+          mapping.eventDate = c;
+          sources.eventDate = 'sample';
+          usedCols.add(c);
+          break;
+        }
+      }
+    }
+
+    return { mapping, sources, samplesByCol, colCount };
+  }
+
+  function buildMemberNameIdIndex(members = []) {
+    const idx = new Map();
+    (members || []).forEach((m) => {
+      const nm = String(m?.name || '').trim();
+      const id = String(m?.idCard || '').trim().toUpperCase();
+      if (!nm || !id) return;
+      if (!idx.has(nm)) idx.set(nm, new Set());
+      idx.get(nm).add(id);
+    });
+    return idx;
+  }
+
+  function buildExistingHistoryDupIndex(existingHistory = []) {
+    const byName = new Set();
+    const byBib = new Set();
+    (existingHistory || []).forEach((h) => {
+      const d = normalizeExcelDate(h?.eventDate) || String(h?.eventDate || '').trim().slice(0, 10);
+      const ev = String(h?.eventName || '').trim().toLowerCase();
+      const nm = String(h?.name || '').trim().toLowerCase();
+      const bib = String(h?.bibNumber || '').trim().toUpperCase();
+      if (d && ev && nm) byName.add(`${d}|${ev}|${nm}`);
+      if (d && ev && bib) byBib.add(`${d}|${ev}|${bib}`);
+    });
+    return { byName, byBib };
+  }
+
+  function revalidateHistoryImportRow(item, { memberNameIndex = null, existingDupIndex = null } = {}) {
+    const errors = [];
+    const warnings = [];
+
+    item.eventDate = normalizeExcelDate(item.eventDate);
+    item.eventName = String(item.eventName || '').trim();
+    item.categoryName = String(item.categoryName || '').trim();
+    item.bibNumber = String(item.bibNumber || '').trim().toUpperCase();
+    item.name = String(item.name || '').trim();
+    item.idCard = String(item.idCard || '').trim().toUpperCase();
+    item.finishTime = normalizeFinishTime(item.finishTime) || String(item.finishTime || '').trim();
+
+    let distNum = Number(String(item.distanceKm ?? '').replace(/[^\d.]/g, ''));
+    if (!isFinite(distNum) || distNum <= 0) {
+      distNum = inferDistanceKmFromCategory(item.categoryName, 0);
+    }
+    item.distanceKm = isFinite(distNum) && distNum > 0 ? Number(distNum.toFixed(3)) : 0;
+    item.lapCount = Math.max(0, Number(String(item.lapCount ?? '').replace(/[^\d]/g, '')) || 0);
+    item.overallRank = Math.max(0, Number(String(item.overallRank ?? '').replace(/[^\d]/g, '')) || 0);
+    item.catRank = Math.max(0, Number(String(item.catRank ?? '').replace(/[^\d]/g, '')) || 0);
+    item.status = normalizeHistoryStatusSmart(item.status, item.finishTime);
+    item.remark = String(item.remark || '').trim();
+
+    if (!item.eventDate || !/^\d{4}-\d{2}-\d{2}$/.test(item.eventDate)) {
+      errors.push('活動日期須為 YYYY-MM-DD');
+    }
+    if (!item.eventName) errors.push('缺少活動名稱');
+    if (!item.name) errors.push('缺少選手姓名');
+    if (item.status === 'FINISH' && !isValidFinishTimeStr(item.finishTime)) {
+      errors.push('完賽時間格式異常（應為 HH:mm:ss）');
+    }
+
+    if (!item.categoryName) warnings.push('未填組別');
+    if (!item.bibNumber) warnings.push('未填號碼布（寫入時自動編號）');
+
+    // 缺失身分證字號之智慧補救與警告（絕不阻擋寫入）
+    if (!item.idCard) {
+      if (item.idRecoveryState === 'ambiguous') {
+        warnings.push('會員庫有多位同名跑者，請手動確認身分證或留空匯入');
+      } else {
+        warnings.push('缺少身分證字號（可手動補填，或留空直接匯入）');
+      }
+    } else {
+      if (item.idRecoveryState === 'auto_matched') {
+        warnings.push('已自動比對會員身分證，請確認');
+      }
+      if (!isValidIdCard10(item.idCard)) {
+        warnings.push('身分證／證號非標準 10 碼，請確認');
+      }
+    }
+
+    // 重複紀錄比對
+    let isDuplicate = false;
+    if (existingDupIndex && item.eventDate && item.eventName) {
+      const evLow = item.eventName.toLowerCase();
+      const nmKey = item.name ? `${item.eventDate}|${evLow}|${item.name.toLowerCase()}` : '';
+      const bibKey = item.bibNumber ? `${item.eventDate}|${evLow}|${item.bibNumber}` : '';
+      if ((nmKey && existingDupIndex.byName.has(nmKey)) || (bibKey && existingDupIndex.byBib.has(bibKey))) {
+        isDuplicate = true;
+        warnings.push('資料庫已有相同場次與選手紀錄（重複）');
+      }
+    }
+    item.isDuplicate = isDuplicate;
+    item.errors = errors;
+    item.warnings = warnings;
+    item.level = errors.length > 0 ? 'error' : (warnings.length > 0 ? 'warn' : 'ok');
+    return item;
+  }
+
+  function validateAndBuildHistoryImportRows({ rawRows = [], mapping = {}, defaults = {}, members = [], existingHistory = [] } = {}) {
+    const memberIdx = buildMemberNameIdIndex(members);
+    const dupIdx = buildExistingHistoryDupIndex(existingHistory);
+    const defDate = normalizeExcelDate(defaults.eventDate || '');
+    const defEvent = String(defaults.eventName || '').trim();
+    const defCat = String(defaults.categoryName || '').trim();
+    const defDist = Number(defaults.distanceKm || 0) || 0;
+
+    const items = [];
+    let lastDate = defDate;
+    let lastEvent = defEvent;
+
+    (rawRows || []).forEach((entry, idx) => {
+      const cols = Array.isArray(entry) ? entry : (Array.isArray(entry?.cells) ? entry.cells : []);
+      const sheetCatFallback = !Array.isArray(entry) ? String(entry?.sheetName || '').trim() : '';
+      if (!cols.some((x) => String(x ?? '').trim() !== '')) return;
+
+      const getRaw = (k) => {
+        const ci = mapping[k];
+        return (typeof ci === 'number' && ci >= 0 && cols[ci] !== undefined) ? cols[ci] : '';
+      };
+      const getStr = (k) => String(getRaw(k) ?? '').trim();
+
+      let eventDate = normalizeExcelDate(getRaw('eventDate')) || defDate;
+      let eventName = getStr('eventName') || defEvent;
+      let categoryName = getStr('categoryName') || sheetCatFallback || defCat;
+      const bibNumber = getStr('bibNumber').toUpperCase();
+      const name = getStr('name');
+
+      // 過濾疑似純頁尾合計列（無姓名、無號碼布、無時間）
+      const rawTime = getRaw('finishTime');
+      if (!name && !bibNumber && String(rawTime ?? '').trim() === '') return;
+
+      if (!eventDate && lastDate) eventDate = lastDate;
+      if (!eventName && lastEvent) eventName = lastEvent;
+      if (eventDate && /^\d{4}-\d{2}-\d{2}$/.test(eventDate)) lastDate = eventDate;
+      if (eventName) lastEvent = eventName;
+
+      let idCard = getStr('idCard').toUpperCase();
+      let idRecoveryState = idCard ? 'provided' : 'missing';
+      if (!idCard && name && memberIdx.has(name)) {
+        const matchedSet = memberIdx.get(name);
+        if (matchedSet.size === 1) {
+          idCard = [...matchedSet][0];
+          idRecoveryState = 'auto_matched';
+        } else if (matchedSet.size > 1) {
+          idRecoveryState = 'ambiguous';
+        }
+      }
+
+      const finishTime = normalizeFinishTime(rawTime) || getStr('finishTime');
+      const rawDist = Number(String(getStr('distanceKm')).replace(/[^\d.]/g, '')) || 0;
+      const distanceKm = rawDist > 0 ? Number(rawDist.toFixed(3)) : inferDistanceKmFromCategory(categoryName, defDist);
+
+      const item = {
+        _uid: `WIZ-${Date.now()}-${idx}`,
+        _srcRow: idx + 1,
+        _sheetName: sheetCatFallback,
+        eventDate,
+        eventName,
+        categoryName,
+        bibNumber,
+        name,
+        idCard,
+        idRecoveryState,
+        finishTime,
+        distanceKm,
+        lapCount: Number(String(getStr('lapCount')).replace(/[^\d]/g, '')) || 0,
+        overallRank: Number(String(getStr('overallRank')).replace(/[^\d]/g, '')) || 0,
+        catRank: Number(String(getStr('catRank')).replace(/[^\d]/g, '')) || 0,
+        status: normalizeHistoryStatusSmart(getStr('status'), finishTime),
+        remark: getStr('remark')
+      };
+
+      revalidateHistoryImportRow(item, { memberNameIndex: memberIdx, existingDupIndex: dupIdx });
+      items.push(item);
+    });
+
+    return {
+      items,
+      summary: summarizeHistoryImportItems(items),
+      memberNameIndex: memberIdx,
+      existingDupIndex: dupIdx
+    };
+  }
+
+  function summarizeHistoryImportItems(items = []) {
+    let ok = 0, warn = 0, error = 0, dup = 0;
+    (items || []).forEach((it) => {
+      if (it.level === 'error') error++;
+      else if (it.level === 'warn') warn++;
+      else ok++;
+      if (it.isDuplicate) dup++;
+    });
+    return { total: (items || []).length, ok, warn, error, dup };
+  }
+
+  async function finalizeHistoryImportRows(items = [], { skipDuplicates = true, markWarrior800 = false } = {}) {
+    const out = [];
+    const now = Date.now();
+    for (let i = 0; i < (items || []).length; i++) {
+      const it = items[i];
+      if (!it || it.level === 'error') continue;
+      if (skipDuplicates && it.isDuplicate) continue;
+      const idRaw = String(it.idCard || '').trim().toUpperCase();
+      const idCardHash = idRaw ? await sha256Hex(idRaw) : '';
+      const statusNorm = isFinishedStatus(it.status) ? 'FINISH' : String(it.status || 'DNF').toUpperCase();
+      const bib = String(it.bibNumber || '').trim().toUpperCase() || `H${String(i + 1).padStart(3, '0')}`;
+      const isWarrior800 = Boolean(
+        markWarrior800 ||
+        isEventNameWarrior800(it.eventName) ||
+        /八百壯士|800壯士/i.test(`${it.categoryName || ''} ${it.remark || ''}`)
+      );
+      out.push({
+        historyId: `HIS-${now}-${i}-${Math.floor(Math.random() * 900 + 100)}`,
+        eventDate: normalizeExcelDate(it.eventDate) || String(it.eventDate || '').slice(0, 10),
+        eventName: String(it.eventName || '').trim(),
+        categoryName: String(it.categoryName || '').trim() || '一般組',
+        bibNumber: bib,
+        name: String(it.name || '').trim(),
+        idCardHash,
+        finishTime: statusNorm === 'FINISH' ? (normalizeFinishTime(it.finishTime) || '--:--:--') : (normalizeFinishTime(it.finishTime) || '--:--:--'),
+        distanceKm: Number(Number(it.distanceKm || 0).toFixed(3)),
+        lapCount: Number(it.lapCount || 0) || 0,
+        overallRank: Number(it.overallRank || 0) || 0,
+        catRank: Number(it.catRank || 0) || 0,
+        status: statusNorm,
+        remark: String(it.remark || '').trim(),
+        gender: inferGenderFromId(idRaw) || '',
+        birthday: '',
+        city: '',
+        nationality: 'TWN',
+        isWarrior800
+      });
+    }
+    return out;
+  }
+
   function parseExternalRosterRows({ rawRows = [], event, categories = [], existingParticipants = [] }) {
     const evCats = categories.filter((c) => c.eventId === event.eventId);
     const availCatNames = evCats.map((c) => c.name).filter(Boolean).join('、');
@@ -3948,6 +4551,215 @@
     const directorName = String(cfg.raceDirectorName ?? ev.raceDirectorName ?? '林政宏').trim();
     const cx = W / 2;
 
+    const isImportedHistory = Boolean(
+      row?.isHistoryImport ||
+      row?.source === 'history' ||
+      String(ev?.eventId || '').startsWith('HIS-EV-')
+    );
+    const chipCfg = getMergedChipSplitsConfig(cfg);
+    const sealCfg = getMergedOfficialSealConfig(cfg);
+
+    // 篩選有效晶片分段明細（歷年匯入或無有效分段紀錄時回傳空陣列 → 嚴格完全隱藏）
+    const getVisibleChipSplits = () => {
+      if (isImportedHistory) return [];
+      const rawSplits = Array.isArray(row?.splitDetails) ? row.splitDetails : [];
+      if (!rawSplits.length) return [];
+      const excl = new Set((chipCfg.excludedStations || []).map((x) => String(x || '').toUpperCase()));
+      return rawSplits.filter((sp) => {
+        if (!sp) return false;
+        const code = String(sp.code || sp.stationCode || '').toUpperCase();
+        if (code && excl.has(code)) return false;
+        return Boolean(sp.time || (sp.cumSec !== null && sp.cumSec !== undefined));
+      });
+    };
+
+    // 繪製彈性「晶片分段時間」元件（支援 compact / table / plain 三種格式；無資料自動完全隱藏）
+    const drawChipSplitsBlock = ({ xPx, yPx, maxW, fontSize, color, align, format, isCustomBg, anchorTop = false }) => {
+      const splits = getVisibleChipSplits();
+      if (!splits.length) return null;
+      const fmt = ['compact', 'table', 'plain'].includes(format) ? format : 'compact';
+      const fs = Math.max(12, Math.min(38, Number(fontSize || 21)));
+      const textClr = color || (isCustomBg ? '#ffffff' : pal.text);
+      const subClr = isCustomBg ? '#fde68a' : pal.accent2;
+      const blockW = Math.max(240, Math.min(W - 80, maxW));
+      const textAlign = ['left', 'center', 'right'].includes(align) ? align : 'center';
+      const boxLeft = textAlign === 'left' ? xPx : (textAlign === 'right' ? xPx - blockW : xPx - blockW / 2);
+      const safeLeft = Math.max(40, Math.min(W - blockW - 40, boxLeft));
+      const textAnchorX = textAlign === 'left' ? safeLeft + 18 : (textAlign === 'right' ? safeLeft + blockW - 18 : safeLeft + blockW / 2);
+
+      const getSplitLabel = (sp) => {
+        const nm = String(sp.name || sp.stationName || '').trim();
+        const cd = String(sp.code || sp.stationCode || '').trim();
+        if (nm && cd && nm !== cd) return `${cd} ${nm}`;
+        return cd || nm || 'CP';
+      };
+      const getSplitTime = (sp) => {
+        if (sp.cumSec !== null && sp.cumSec !== undefined && isFinite(Number(sp.cumSec)) && Number(sp.cumSec) > 0) {
+          return formatDuration(Number(sp.cumSec));
+        }
+        return normalizeFinishTime(sp.time) || String(sp.time || '--:--:--');
+      };
+
+      ctx.save();
+      if (isCustomBg) {
+        ctx.shadowColor = 'rgba(0,0,0,0.55)';
+        ctx.shadowBlur = 8;
+      }
+
+      let boxTop = yPx;
+      let boxH = 60;
+
+      if (fmt === 'compact' || fmt === 'plain') {
+        const itemsTxt = splits.map((sp) => `${getSplitLabel(sp)} ${getSplitTime(sp)}`);
+        ctx.font = `700 ${Math.round(fs)}px ${NF}`;
+        const lines = [];
+        let curLine = '';
+        const availW = blockW - 36;
+        itemsTxt.forEach((seg) => {
+          const next = curLine ? `${curLine}  ｜  ${seg}` : seg;
+          if (curLine && ctx.measureText(next).width > availW) {
+            lines.push(curLine);
+            curLine = seg;
+          } else {
+            curLine = next;
+          }
+        });
+        if (curLine) lines.push(curLine);
+
+        const lineStep = Math.round(fs * 1.48);
+        const headerH = fmt === 'plain' ? 0 : Math.round(fs * 1.55);
+        boxH = headerH + lines.length * lineStep + (fmt === 'plain' ? 16 : 24);
+        boxTop = anchorTop ? yPx : Math.round(yPx - boxH / 2);
+
+        if (fmt === 'compact') {
+          ctx.fillStyle = isCustomBg
+            ? 'rgba(15, 23, 42, 0.48)'
+            : (pal.id === 'royal' ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.08)');
+          roundRectPath(ctx, safeLeft, boxTop, blockW, boxH, 14);
+          ctx.fill();
+          ctx.strokeStyle = isCustomBg ? 'rgba(253,224,71,0.35)' : pal.accent;
+          ctx.globalAlpha = 0.45;
+          ctx.lineWidth = 1.5;
+          roundRectPath(ctx, safeLeft, boxTop, blockW, boxH, 14);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+
+          ctx.textAlign = textAlign;
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = subClr;
+          ctx.font = `800 ${Math.max(13, Math.round(fs * 0.85))}px ${FF}`;
+          ctx.fillText('CHIP SPLITS · 晶片分段時間', textAnchorX, boxTop + Math.round(headerH * 0.62), blockW - 32);
+        }
+
+        ctx.textAlign = textAlign;
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = textClr;
+        ctx.font = `700 ${Math.round(fs)}px ${NF}`;
+        lines.forEach((ln, i) => {
+          const ly = boxTop + headerH + 10 + Math.round(lineStep * (i + 0.45));
+          ctx.fillText(ln, textAnchorX, ly, blockW - 32);
+        });
+      } else {
+        // table: 多列明細表（站點／累積里程／通過時間）
+        const maxRows = Math.min(splits.length, isPortrait ? 8 : 6);
+        const showSplits = splits.slice(0, maxRows);
+        const rowH = Math.round(fs * 1.58);
+        const headH = Math.round(fs * 1.75);
+        boxH = headH + showSplits.length * rowH + 16;
+        boxTop = anchorTop ? yPx : Math.round(yPx - boxH / 2);
+
+        ctx.fillStyle = isCustomBg
+          ? 'rgba(15, 23, 42, 0.54)'
+          : (pal.id === 'royal' ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.08)');
+        roundRectPath(ctx, safeLeft, boxTop, blockW, boxH, 14);
+        ctx.fill();
+
+        const c1X = safeLeft + 22;
+        const c2X = safeLeft + blockW * 0.48;
+        const c3X = safeLeft + blockW - 22;
+        const headY = boxTop + Math.round(headH * 0.56);
+
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = subClr;
+        ctx.font = `800 ${Math.max(13, Math.round(fs * 0.86))}px ${FF}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('計時站點', c1X, headY, blockW * 0.36);
+        ctx.textAlign = 'center';
+        ctx.fillText('累積里程 / 區段均速', c2X, headY, blockW * 0.32);
+        ctx.textAlign = 'right';
+        ctx.fillText('晶片分段時間', c3X, headY, blockW * 0.28);
+
+        showSplits.forEach((sp, i) => {
+          const ry = boxTop + headH + i * rowH;
+          ctx.save();
+          ctx.strokeStyle = isCustomBg ? 'rgba(255,255,255,0.2)' : (pal.id === 'royal' ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.14)');
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(safeLeft + 16, ry);
+          ctx.lineTo(safeLeft + blockW - 16, ry);
+          ctx.stroke();
+          ctx.restore();
+
+          const midY = ry + Math.round(rowH * 0.54);
+          ctx.fillStyle = textClr;
+          ctx.font = `700 ${Math.round(fs)}px ${NF}`;
+          ctx.textAlign = 'left';
+          ctx.fillText(getSplitLabel(sp), c1X, midY, blockW * 0.36);
+          ctx.textAlign = 'center';
+          const kmTxt = (sp.km !== undefined && sp.km !== null && Number(sp.km) > 0)
+            ? `${formatDistanceKm(sp.km)} km${sp.segPace ? ` · ${sp.segPace}` : ''}`
+            : (sp.segPace || sp.time || '-');
+          ctx.fillText(kmTxt, c2X, midY, blockW * 0.34);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = isCustomBg ? '#fde047' : pal.accent;
+          ctx.font = `800 ${Math.round(fs)}px ${NF}`;
+          ctx.fillText(getSplitTime(sp), c3X, midY, blockW * 0.28);
+        });
+      }
+
+      ctx.restore();
+      return {
+        key: 'chipSplits',
+        label: '晶片分段時間',
+        x: safeLeft - 8,
+        y: boxTop - 8,
+        w: blockW + 16,
+        h: boxH + 16,
+        cx: safeLeft + blockW / 2,
+        cy: boxTop + boxH / 2
+      };
+    };
+
+    // 繪製高解析向量「官方認證章」元件（有承辦單位 → 5 種動態樣式；無承辦單位／歷年匯入 → 預設徽章絕不含承辦單位字樣）
+    const drawOfficialSealLayer = ({ cxPx, cyPx, scale = 1, opacity = 1, radiusBase }) => {
+      if (!sealCfg.enabled || cfg.showOfficialStamp === false) return null;
+      if (!global.TurSeal || typeof global.TurSeal.drawOfficialCertSeal !== 'function') return null;
+      const overrideOrg = String(sealCfg.organizerOverride || '').trim();
+      const eventOrg = isImportedHistory ? '' : String(ev.organizerZh || ev.organizerEn || '').trim();
+      const effectiveOrg = overrideOrg || eventOrg;
+      const res = global.TurSeal.drawOfficialCertSeal(ctx, {
+        cx: cxPx,
+        cy: cyPx,
+        radius: radiusBase || (isPortrait ? 78 : 82),
+        scale: Number(scale || sealCfg.scale || 1),
+        opacity: Number(opacity ?? sealCfg.opacity ?? 1),
+        styleId: sealCfg.styleId || 'seal_royal_navy',
+        organizerName: effectiveOrg,
+        forceDefaultEmblem: !effectiveOrg
+      });
+      if (!res || !res.bounds) return null;
+      return {
+        key: 'officialSeal',
+        label: '官方認證章',
+        x: res.bounds.x - 8,
+        y: res.bounds.y - 8,
+        w: res.bounds.w + 16,
+        h: res.bounds.h + 16,
+        cx: cxPx,
+        cy: cyPx
+      };
+    };
+
     // 共用頁尾繪製：TUR 官方 LOGO 移至下方置中 ＋ 最下列（比賽日期 / 主辦單位 / 賽事總監）平均置中對齊
     const drawBottomLogoAndFooter = (isCustomBg) => {
       const logoW = isPortrait ? 340 : 370;
@@ -3956,8 +4768,15 @@
 
       if (cfg.showOfficialStamp) {
         drawTurLogoBadge(ctx, Math.round(cx - logoW / 2), logoY, logoW, logoH, pal.accent);
-        drawOfficialStamp(ctx, Math.round(cx + logoW / 2 + (isPortrait ? 92 : 112)), Math.round(logoY + logoH / 2), pal.accent, isPortrait ? 48 : 52);
       }
+      // 獨立高解析向量官方認證章（依 officialSealConfig 座標、縮放、透明度與 5 種風格繪製）
+      drawOfficialSealLayer({
+        cxPx: Math.round(W * sealCfg.x),
+        cyPx: Math.round(H * sealCfg.y),
+        scale: sealCfg.scale,
+        opacity: sealCfg.opacity,
+        radiusBase: isPortrait ? 78 : 82
+      });
 
       const footerItems = [];
       if (cfg.showDate) {
@@ -4120,6 +4939,39 @@
         const px = W * Number(el.x ?? 0.5);
         const py = H * Number(el.y ?? 0.5);
         const sz = Math.max(meta.minSize, Math.min(meta.maxSize, Number(el.size || 32)));
+
+        if (meta.isSeal) {
+          if (!sealCfg.enabled) return;
+          const sealCx = W * Number(el.x ?? sealCfg.x ?? 0.85);
+          const sealCy = H * Number(el.y ?? sealCfg.y ?? 0.78);
+          const sealRadius = Math.max(36, Math.min(180, Number(el.size || 84)));
+          const hb = drawOfficialSealLayer({
+            cxPx: sealCx,
+            cyPx: sealCy,
+            scale: sealCfg.scale,
+            opacity: sealCfg.opacity,
+            radiusBase: sealRadius
+          });
+          if (hb) hitBoxes.push(hb);
+          return;
+        }
+
+        if (meta.isChipSplits) {
+          if (!chipCfg.enabled) return;
+          const hb = drawChipSplitsBlock({
+            xPx: W * Number(el.x ?? chipCfg.x ?? 0.5),
+            yPx: H * Number(el.y ?? chipCfg.y ?? 0.70),
+            maxW: W * Number(chipCfg.widthPct || 0.80),
+            fontSize: Number(chipCfg.fontSize || el.size || 21),
+            color: chipCfg.color || el.color || '#ffffff',
+            align: chipCfg.align || el.align || 'center',
+            format: chipCfg.format || 'compact',
+            isCustomBg: Boolean(userOpts.customBgImg),
+            anchorTop: false
+          });
+          if (hb) hitBoxes.push(hb);
+          return;
+        }
 
         if (meta.isLogo) {
           const logoH = sz;
@@ -4381,31 +5233,25 @@
 
     curY += Math.ceil(cards.length / cols) * (cardH + 16) + 18;
 
-    // 7. 感應點區段均速與綜合分析表（置中呈現，空間自動收斂不撞頁尾 Logo）
+    // 7. 彈性「晶片分段時間」元件（無有效晶片分段或歷年匯入成績時自動完全隱藏）
     const footerGuardY = H - 270;
-    if (cfg.showSplitAnalysis && row?.splitDetails && row.splitDetails.length > 0 && curY + 95 < footerGuardY) {
-      const quoteReserve = (isCustomRunner && cfg.allowPublicPhotoQuote && String(userOpts.quote || '').trim()) ? 70 : 0;
-      const rowStep = isPortrait ? 40 : 38;
-      const maxFitRows = Math.max(1, Math.floor((footerGuardY - quoteReserve - curY - 56) / rowStep));
-      const splits = row.splitDetails.slice(0, Math.min(isPortrait ? 6 : 5, maxFitRows));
-      const boxH = 54 + splits.length * rowStep;
-
-      ctx.fillStyle = pal.id === 'royal' ? 'rgba(15,23,42,0.05)' : 'rgba(255,255,255,0.07)';
-      roundRectPath(ctx, contentLeft, curY, contentW, boxH, 16);
-      ctx.fill();
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = pal.accent2;
-      ctx.font = `800 22px ${FF}`;
-      ctx.fillText('CHECKPOINT SPLIT ANALYSIS · 感應點區段均速分析', contentCx, curY + 35, contentW - 30);
-
-      splits.forEach((sp, i) => {
-        const sy = curY + 74 + i * rowStep;
-        ctx.fillStyle = pal.text;
-        ctx.font = `700 ${(showPhoto && !isPortrait) ? 21 : 24}px ${NF}`;
-        ctx.fillText(`${sp.code}   通過 ${sp.time}   ｜   累計 ${formatDuration(sp.cumSec)}   ｜   區段均速 ${sp.segPace}`, contentCx, sy, contentW - 36);
+    const defChip = defaultChipSplitsConfig(cfg.orientation);
+    const hasCustomChipPos = Math.abs(chipCfg.x - defChip.x) > 0.02 || Math.abs(chipCfg.y - defChip.y) > 0.02;
+    if (chipCfg.enabled && cfg.showSplitAnalysis !== false && getVisibleChipSplits().length > 0) {
+      const chipHb = drawChipSplitsBlock({
+        xPx: hasCustomChipPos ? Math.round(W * chipCfg.x) : contentCx,
+        yPx: hasCustomChipPos ? Math.round(H * chipCfg.y) : curY,
+        maxW: hasCustomChipPos ? Math.round(W * chipCfg.widthPct) : Math.min(contentW, Math.round(W * chipCfg.widthPct)),
+        fontSize: chipCfg.fontSize,
+        color: chipCfg.color,
+        align: chipCfg.align,
+        format: chipCfg.format,
+        isCustomBg: false,
+        anchorTop: !hasCustomChipPos
       });
-      curY += boxH + 18;
+      if (!hasCustomChipPos && chipHb) {
+        curY += chipHb.h + 4;
+      }
     }
 
     // 8. 備註欄位與選手 40 字完賽感言
@@ -6197,12 +7043,13 @@
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
+    extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,
     buildGroupShareUrl, buildGroupLineInviteText, recalcDraftMemberAmount,
     FONT_SCALE_MODES, applyFontScale, getSavedFontScale, getRaceTypeWorkflow, getStationSopInfo,
     bindFastInput, ensureExternalLib, ensureCertFonts,
-    CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, renderCertificateCanvas,
+    CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, CHIP_SPLIT_FORMATS, defaultChipSplitsConfig, defaultOfficialSealConfig, getMergedChipSplitsConfig, getMergedOfficialSealConfig, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, renderCertificateCanvas,
     buildFull5EventsSeed, buildCleanBaseUsers,
     TEST_SUITE_PREFIX, isTestSuiteId, isTestSuiteRecord, isTestSuiteSyncQueueItem, countTestSuiteStats, buildTestSuite6Stages, buildTestSuite10Scenarios, mergeTestSuiteIntoState, stripTestSuiteFromState
   };
