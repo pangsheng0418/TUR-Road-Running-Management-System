@@ -473,10 +473,13 @@
             </div>
           </div>
 
-          <!-- 報名組別 -->
-          <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-50 border">
-            <label class="text-xs font-black text-slate-700 shrink-0">報名組別 <span class="text-rose-600">*</span></label>
-            <select id="regCatId" class="flex-1 px-2.5 py-1.5 border rounded-lg text-sm bg-white font-semibold"></select>
+          <!-- 報名組別與該組活動路線 -->
+          <div class="px-2.5 py-2 rounded-xl bg-slate-50 border space-y-1.5">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-1.5">
+              <label class="text-xs font-black text-slate-700 shrink-0">報名組別 <span class="text-rose-600">*</span></label>
+              <select id="regCatId" class="flex-1 px-2.5 py-1.5 border rounded-lg text-sm bg-white font-semibold"></select>
+            </div>
+            <div id="regSelectedCatRoute" class="hidden pt-1.5 border-t border-slate-200/80 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2"></div>
           </div>
 
           <div id="regBasicFieldsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-2.5 gap-y-2">
@@ -602,9 +605,9 @@
               </div>
 
               <div id="payCardPayuni" class="hidden p-2.5 rounded-lg border border-emerald-300 bg-emerald-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <input type="radio" name="payMethod" value="ONLINE_PAYUNi" disabled class="hidden" />
-                <span class="font-black text-emerald-950">💳 線上金流</span>
-                <select id="payuniTypeSelect" disabled class="px-2.5 py-1 border rounded-lg text-xs bg-white font-semibold">
+                <input type="radio" name="payMethod" value="ONLINE_PAYUNi" class="hidden" />
+                <span class="font-black text-emerald-950">💳 統一金流（PAYUNi）</span>
+                <select id="payuniTypeSelect" class="px-2.5 py-1 border border-emerald-400 rounded-lg text-xs bg-white font-semibold">
                   <option value="CREDIT">信用卡</option>
                   <option value="ATM">虛擬 ATM</option>
                   <option value="CVS">超商代碼</option>
@@ -654,6 +657,9 @@
       </div>
     </div>
   </section>
+
+  <!-- ==================== 視圖 B1.5：一頁式報名完成唯讀確認頁 ==================== -->
+  <section id="view-reg-confirm" class="app-view hidden space-y-4"></section>
 
   <!-- ==================== 視圖 B2：多場聯合報名 ==================== -->
   <section id="view-public-multi" class="app-view hidden space-y-2.5">
@@ -1413,22 +1419,22 @@
             <div class="font-black text-sm text-amber-950">🏦 銀行轉帳 ✓</div>
             <div class="text-[11px] text-amber-900 mt-0.5">匯款核對末 5 碼</div>
           </button>
-          <button type="button" id="btnNewEvPayPayuni" disabled class="p-3 rounded-xl border-2 border-slate-200 bg-slate-100 text-slate-400 text-left opacity-60 cursor-not-allowed">
-            <div class="font-black text-sm text-slate-500">💳 線上金流</div>
-            <div class="text-[11px] text-slate-400 mt-0.5">🔒 未開放</div>
+          <button type="button" id="btnNewEvPayPayuni" class="p-3 rounded-xl border-2 border-slate-200 bg-white hover:border-emerald-400 text-slate-700 text-left transition">
+            <div class="font-black text-sm text-emerald-950">💳 統一金流（PAYUNi）</div>
+            <div class="text-[11px] text-slate-600 mt-0.5">信用卡 / 虛擬 ATM / 超商自動銷帳</div>
           </button>
         </div>
         <input type="hidden" id="newEvPayMode" value="MANUAL_ATM" />
       </div>
 
-      <!-- 銀行轉帳指定匯款帳號（銀行轉帳必填） -->
+      <!-- 銀行轉帳指定匯款帳號（銀行轉帳四欄皆必填，預設空白防呆） -->
       <div id="newEvBankFields" class="p-3 rounded-xl bg-amber-50/70 border border-amber-300 space-y-2">
-        <div class="font-black text-amber-950">🏦 指定匯款帳號（銀行轉帳必填）*</div>
+        <div class="font-black text-amber-950">🏦 指定匯款帳號（銀行轉帳以下四欄皆必填）*</div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <div><label class="font-bold">銀行代碼</label><input id="newEvBankCode" placeholder="004" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono" /></div>
-          <div><label class="font-bold">銀行名稱</label><input id="newEvBankName" placeholder="台灣銀行" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
-          <div class="col-span-2"><label class="font-bold">匯款帳號 *</label><input id="newEvBankAccount" required placeholder="請輸入指定收款帳號" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono font-bold" /></div>
-          <div class="col-span-2 sm:col-span-4"><label class="font-bold">收款戶名</label><input id="newEvBankAccountName" placeholder="TUR 台灣超級跑者" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
+          <div><label class="font-bold">銀行代碼 <span class="text-rose-600">*</span></label><input id="newEvBankCode" value="" placeholder="例：004" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono" /></div>
+          <div><label class="font-bold">銀行名稱 <span class="text-rose-600">*</span></label><input id="newEvBankName" value="" placeholder="例：台灣銀行" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5" /></div>
+          <div class="col-span-2"><label class="font-bold">匯款帳號 <span class="text-rose-600">*</span></label><input id="newEvBankAccount" value="" placeholder="請輸入指定收款帳號" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono font-bold" /></div>
+          <div class="col-span-2 sm:col-span-4"><label class="font-bold">收款戶名 <span class="text-rose-600">*</span></label><input id="newEvBankAccountName" value="" placeholder="請輸入收款戶名（例：TUR 台灣超級跑者）" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5" /></div>
         </div>
       </div>
 
@@ -1774,6 +1780,33 @@
   </div>
 </div>
 
+<!-- 會員報名把關引導 Modal（瀏覽免會員、報名須先登入／註冊會員） -->
+<div id="memberGateModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden text-xs sm:text-sm">
+    <div class="hud-banner text-white px-5 py-3.5 flex items-center justify-between gap-2 border-b border-sky-400/30">
+      <div>
+        <div class="text-[11px] text-amber-300 font-black">🔐 跑者會員報名把關</div>
+        <h3 class="font-black text-base mt-0.5">報名賽事須先登入跑者會員</h3>
+      </div>
+      <button type="button" id="btnCloseMemberGate" class="text-slate-300 hover:text-white text-lg px-2 py-0.5 rounded-lg hover:bg-white/10">✕</button>
+    </div>
+    <div class="p-5 space-y-3.5 text-slate-700 leading-relaxed">
+      <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold text-xs sm:text-sm">
+        🔐 報名本系統賽事須先建立／登入跑者會員，以便自動帶入個資與查詢紀錄。
+      </div>
+      <ul class="text-xs text-slate-600 space-y-1 list-disc pl-4">
+        <li>瀏覽賽事大廳、簡章、即時成績與完賽證書皆<b>免登入會員</b>。</li>
+        <li>登入或註冊完成後，將自動返回剛剛選擇的賽事並<b>一鍵帶入您的基本資料</b>。</li>
+      </ul>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button type="button" id="btnMemberGateLogin" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">🔐 會員登入</button>
+        <button type="button" id="btnMemberGateRegister" class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black shadow">✨ 註冊新會員</button>
+      </div>
+      <button type="button" id="btnMemberGateCancel" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">先回去瀏覽賽事</button>
+    </div>
+  </div>
+</div>
+
 <!-- 系統功能介紹 Modal -->
 <div id="sysIntroModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-3 sm:p-4">
   <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -1867,12 +1900,12 @@
   </div>
 </div>
 
-<script src="config.js?v=7.4-20261206"></script>
-<script src="js/tur-logo.js?v=7.4-20261206"></script>
-<script src="js/tur-core.js?v=7.4-20261206"></script>
-<script src="js/tur-map.js?v=7.4-20261206"></script>
-<script src="js/tur-scores.js?v=7.4-20261206"></script>
-<script src="js/tur-zones.js?v=7.4-20261206"></script>
-<script src="js/tur-app.js?v=7.4-20261206"></script>
+<script src="config.js?v=7.5-20261206"></script>
+<script src="js/tur-logo.js?v=7.5-20261206"></script>
+<script src="js/tur-core.js?v=7.5-20261206"></script>
+<script src="js/tur-map.js?v=7.5-20261206"></script>
+<script src="js/tur-scores.js?v=7.5-20261206"></script>
+<script src="js/tur-zones.js?v=7.5-20261206"></script>
+<script src="js/tur-app.js?v=7.5-20261206"></script>
 </body>
 </html>

@@ -40,7 +40,8 @@ const SHEET_SCHEMAS = {
   ],
   Categories: [
     'catId', 'eventId', 'name', 'distanceKm', 'timeLimitHours',
-    'fee', 'bibPrefix', 'bibStartNum', 'quota', 'customRaceStart', 'isWarrior800', 'earlyBirdFee'
+    'fee', 'bibPrefix', 'bibStartNum', 'quota', 'customRaceStart', 'isWarrior800', 'earlyBirdFee',
+    'routeDesc', 'routeUrl'
   ],
   Stations: [
     'stationId', 'eventId', 'stationCode', 'name', 'distanceKm', 'stationType', 'orderIndex',
@@ -1385,7 +1386,7 @@ function sendTurMailSafe(toEmail, subject, bodyText, htmlBody) {
  * 自動辨識：個人報名 ／ 團體報名 ／ 聯合報名（多場統報）
  */
 function buildTurRunnerEmail(opts) {
-  const kind = opts.kind === 'paid' ? 'paid' : 'register';
+  const kind = opts.kind === 'paid' ? 'paid' : (opts.kind === 'modify' ? 'modify' : 'register');
   const runners = Array.isArray(opts.runners) ? opts.runners.filter(Boolean) : [];
   if (!runners.length) return null;
   const first = runners[0];
@@ -1405,12 +1406,13 @@ function buildTurRunnerEmail(opts) {
   const regModeLabel = isBundle ? '聯合報名（多場統報）' : (isGroup ? '團體報名' : '個人報名');
 
   const firstEv = evMap[first.eventId] || {};
-  const firstEvName = firstEv.nameZh || first.eventId || 'TUR 超馬賽事';
+  const firstEvName = firstEv.nameZh || first.eventId || 'TUR 路跑賽事';
   const evTitleSummary = isBundle
     ? (firstEvName + ' 等 ' + uniqEvIds.length + ' 場賽事')
     : firstEvName;
 
   const totalAmt = runners.reduce(function (sum, x) { return sum + Number(x.totalAmount || 0); }, 0);
+  const isModify = kind === 'modify';
   const isPaid = kind === 'paid' || String(first.payStatus || '').toUpperCase() === 'PAID';
   const evSchema = parseJsonSafeServer(firstEv.formSchemaJson, {});
   const evBank = evSchema && evSchema.bankInfo ? evSchema.bankInfo : {};
@@ -1419,9 +1421,11 @@ function buildTurRunnerEmail(opts) {
   const bankAccount = evBank.bankAccount || cfg.bankAccount || '';
   const bankAccountName = evBank.bankAccountName || cfg.bankAccountName || '';
 
-  const subject = isPaid
-    ? ('【TUR 跑管家】匯款入帳確認通知（' + regModeLabel + '）- ' + evTitleSummary)
-    : ('【TUR 跑管家】報名成功通知（' + regModeLabel + '）- ' + evTitleSummary);
+  const subject = isModify
+    ? ('【跑管家｜TUR 台灣超級跑者】報名資料修改確認通知（' + regModeLabel + '）- ' + evTitleSummary)
+    : (isPaid
+      ? ('【跑管家｜TUR 台灣超級跑者】報名暨付款確認通知（' + regModeLabel + '）- ' + evTitleSummary)
+      : ('【跑管家｜TUR 台灣超級跑者】報名成功通知（' + regModeLabel + '）- ' + evTitleSummary));
 
   const detailTextLines = [];
   const detailHtmlRows = [];
@@ -1481,11 +1485,15 @@ function buildTurRunnerEmail(opts) {
     (!isPaid && bankAccount) ? ('• 指定匯款帳號：' + bankCode + ' ' + bankName + ' ' + bankAccount + (bankAccountName ? ('（戶名：' + bankAccountName + '）') : '')) : ''
   ].filter(Boolean);
 
-  const introLine = isPaid
-    ? '恭喜您！您的報名款項已確認入帳（PAID），參賽資格正式成立！以下為您的入帳明細、號碼布資訊與當日作業懶人包。'
-    : '感謝您報名 TUR 台灣超級跑者賽事！以下為您的報名明細與賽事當日作業指南，請妥善保存本信件。';
+  const introLine = isModify
+    ? '您的報名資料已更新完成！以下為最新報名明細與賽事當日自助作業指南，請妥善保存本信件（以本封最新確認信為準）。'
+    : (isPaid
+      ? '感謝您報名 TUR 台灣超級跑者賽事並完成線上付款！以下為您的報名明細、號碼布資訊與當日作業懶人包。'
+      : '感謝您報名 TUR 台灣超級跑者賽事！以下為您的報名明細與賽事當日作業指南，請妥善保存本信件。');
 
-  const section1Title = isPaid ? '✅ 一、入帳確認與報名明細' : '📋 一、本次報名情形與訂單明細';
+  const section1Title = isModify
+    ? '✏️ 一、最新報名資料明細（修改後確認）'
+    : (isPaid ? '✅ 一、報名確認與訂單明細' : '📋 一、本次報名情形與訂單明細');
   const modifyText = isPaid
     ? '若需修改聯絡電話、Email、飲食習慣（葷／素）或緊急聯絡人，請至上方網站「活動報名 → 查詢與修改」，輸入身分證字號與報名序號即可線上辦理（活動結案前皆可微調個人聯絡與飲食資料）。'
     : '若需補充匯款末五碼，或修改聯絡電話、Email、飲食習慣（葷／素）、緊急聯絡人等資料：\n' +
@@ -1519,33 +1527,33 @@ function buildTurRunnerEmail(opts) {
     '========================================',
     '📡 四、賽前／當日自助報到、晶片作業與賽道戰情查詢指南',
     '========================================',
-    '為縮短現場排隊時間，本賽事全面支援手機自助服務：',
+    '為縮短現場排隊時間，本賽事全面支援手機自助服務，請於首頁進入「🏃 選手作業區」辦理：',
     '',
     '1. 【✍️ 自助寫卡與報到】（適用具備 NFC 功能之 Android 手機，請用 Chrome 開啟）',
-    '   • 開啟上方網站 → 點選「晶片計時」→ 選擇本場次 →「選手自助作業 → ✍️ 自助寫卡/報到」。',
+    '   • 開啟上方網站 → 於首頁點選「🏃 選手作業區」→ 選擇本場次 →「✍️ 自助寫卡/報到」。',
     '   • 輸入「姓名」與「身分證字號」，開啟手機 NFC 後將空白晶片卡貼近手機背面，即可完成寫卡並自動報到。',
     '   • 若使用 iPhone 或無 NFC 手機，請於報到時間至現場發卡櫃檯由工作人員協助寫卡報到。',
     '',
     '2. 【🔍 自助查詢晶片】',
-    '   • 於同一畫面點選「🔍 自助查詢晶片」貼卡，即可立即核對卡片內寫入的姓名、組別與報到狀態。',
+    '   • 於首頁「🏃 選手作業區」點選「🔍 自助查詢晶片」貼卡，即可立即核對卡片內寫入的姓名、組別與報到狀態。',
     '',
     '3. 【⚡ 賽道戰情室（即時成績、名次與各站通過進度）】',
-    '   • 開啟上方網站 → 點選「晶片計時」選擇場次後，直接點擊醒目的「⚡ 賽道戰情室」按鈕（或由首頁進入「成績查詢 → 即時成績」）。',
+    '   • 於首頁「🏃 選手作業區」選擇場次後點擊「⚡ 賽道戰情室」（或由首頁進入「成績查詢 → 即時成績」）。',
     '   • 跑者與親友皆可即時查看分組動態名次、各檢查站通過時間與完賽成績，完賽並於活動結案後可於網站直接下載官方／客製化完賽證書。',
     '',
     '4. 【🛑 賽道棄賽回報（DNF）】',
-    '   • 比賽途中若因身體不適須提前退賽，請至「晶片計時 → 🛑 棄賽回報」輸入身分證並感應晶片（或請現場志工／跑友代辦回報），以利大會即時掌握您的安全並協助接駁。',
+    '   • 比賽途中若因身體不適須提前退賽，請至首頁「🏃 選手作業區 → 🛑 棄賽回報」輸入身分證並感應晶片（或請現場志工／跑友代辦回報），以利大會即時掌握您的安全並協助接駁。',
     '',
     isPaid ? '期待在起跑線與您相見，預祝挑戰成功、平安完賽！' : '祝您備賽順利、平安完賽！',
     'TUR 台灣超級跑者｜跑管家賽事團隊 敬上'
   ].join('\n');
 
-  const bannerBg = isPaid ? '#065f46' : '#0f172a';
+  const bannerBg = isModify ? '#1d4ed8' : (isPaid ? '#065f46' : '#0f172a');
   const htmlBody =
     '<div style="font-family:\'Noto Sans TC\',\'Microsoft JhengHei\',Arial,sans-serif;max-width:680px;margin:0 auto;color:#0f172a;background:#f8fafc;padding:16px;">' +
     '<div style="background:' + bannerBg + ';color:#ffffff;padding:20px 24px;border-radius:14px 14px 0 0;">' +
       '<div style="font-size:12px;color:#fbbf24;font-weight:bold;letter-spacing:1px;">跑管家｜TUR 台灣超級跑者賽事通知</div>' +
-      '<h2 style="margin:6px 0 0;font-size:20px;line-height:1.35;">' + escapeHtmlServer(isPaid ? '✅ 匯款入帳確認通知' : '📋 報名成功通知') + '（' + escapeHtmlServer(regModeLabel) + '）</h2>' +
+      '<h2 style="margin:6px 0 0;font-size:20px;line-height:1.35;">' + escapeHtmlServer(isModify ? '✏️ 報名資料修改確認通知' : (isPaid ? '✅ 報名暨付款確認通知' : '📋 報名成功通知')) + '（' + escapeHtmlServer(regModeLabel) + '）</h2>' +
     '</div>' +
     '<div style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 14px 14px;padding:22px 24px;line-height:1.7;font-size:14px;">' +
       '<p style="margin:0 0 10px;"><b>' + escapeHtmlServer(first.name || '跑者') + '</b> 您好：</p>' +
@@ -1578,12 +1586,12 @@ function buildTurRunnerEmail(opts) {
       '</div>' +
 
       '<div style="border:1px solid #cbd5e1;border-radius:10px;padding:14px 16px;background:#f8fafc;font-size:13px;">' +
-        '<div style="font-weight:bold;color:#0f172a;font-size:14px;margin-bottom:8px;">📡 賽前／當日自助報到、晶片作業與賽道戰情查詢指南</div>' +
+        '<div style="font-weight:bold;color:#0f172a;font-size:14px;margin-bottom:8px;">📡 賽前／當日自助報到、晶片作業與賽道戰情查詢指南（首頁「🏃 選手作業區」）</div>' +
         '<ol style="margin:0;padding-left:20px;color:#334155;">' +
-          '<li style="margin-bottom:8px;"><b>✍️ 自助寫卡與報到</b>（Android Chrome 支援 NFC）：開啟網站 →「晶片計時」→ 選擇場次 →「選手自助作業 → 自助寫卡/報到」→ 輸入姓名與身分證字號，手機貼近空白晶片卡即可秒速寫卡報到。（iPhone 或無 NFC 手機請至現場發卡櫃檯由工作人員協助。）</li>' +
-          '<li style="margin-bottom:8px;"><b>🔍 自助查詢晶片</b>：同一頁面點選「自助查詢晶片」貼卡，立即核對姓名、組別與報到狀態。</li>' +
-          '<li style="margin-bottom:8px;"><b>⚡ 賽道戰情室（即時成績與站點進度）</b>：點選「晶片計時」選場次後直接按醒目的「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），跑者與親友皆可掌握分組動態名次與各站通過時間，結案後還可直接下載完賽證書。</li>' +
-          '<li style="margin-bottom:0;"><b>🛑 賽道棄賽回報（DNF）</b>：賽途中若因身體不適須提前退賽，請至「晶片計時 → 🛑 棄賽回報」感應晶片或請志工代辦回報，以利大會即時掌握安全並安排接駁。</li>' +
+          '<li style="margin-bottom:8px;"><b>✍️ 自助寫卡與報到</b>（Android Chrome 支援 NFC）：開啟網站 → 首頁點選「<b>🏃 選手作業區</b>」→ 選擇場次 →「自助寫卡/報到」→ 輸入姓名與身分證字號，手機貼近空白晶片卡即可秒速寫卡報到。（iPhone 或無 NFC 手機請至現場發卡櫃檯由工作人員協助。）</li>' +
+          '<li style="margin-bottom:8px;"><b>🔍 自助查詢晶片</b>：於「<b>🏃 選手作業區</b>」點選「自助查詢晶片」貼卡，立即核對姓名、組別與報到狀態。</li>' +
+          '<li style="margin-bottom:8px;"><b>⚡ 賽道戰情室（即時成績與站點進度）</b>：於「<b>🏃 選手作業區</b>」選場次後點擊「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），跑者與親友皆可掌握分組動態名次與各站通過時間，結案後還可直接下載完賽證書。</li>' +
+          '<li style="margin-bottom:0;"><b>🛑 賽道棄賽回報（DNF）</b>：賽途中若因身體不適須提前退賽，請至首頁「<b>🏃 選手作業區 → 🛑 棄賽回報</b>」感應晶片或請志工代辦回報，以利大會即時掌握安全並安排接駁。</li>' +
         '</ol>' +
       '</div>' +
 
@@ -1601,34 +1609,54 @@ function handleRegisterRunner(payload) {
   const runners = Array.isArray(payload.runners) ? payload.runners : (payload.runner ? [payload.runner] : []);
   if (!runners.length) return { ok: false, error: '無報名選手資料' };
 
-  const cfg = readGlobalConfigMap();
-  const events = readSheetAsObjects('Events', 'eventId');
-  const evMap = {};
-  events.forEach(function (e) { evMap[e.eventId] = e; });
+  // 高效能精準讀欄：僅讀取必要欄位做重複報名與主鍵檢核，避免反序列化整張 Participants 表
+  const pSheet = ensureSheet('Participants');
+  const pLastRow = pSheet.getLastRow();
+  const pLastCol = pSheet.getLastColumn();
+  const pHeaders = pSheet.getRange(1, 1, 1, pLastCol).getValues()[0].map(function (h) { return String(h || '').trim(); });
+  const idxPid = pHeaders.indexOf('participantId');
+  const idxEv = pHeaders.indexOf('eventId');
+  const idxIdCard = pHeaders.indexOf('idCard');
+  const idxPayStatus = pHeaders.indexOf('payStatus');
 
-  // 伺服器端防呆：僅針對「非 CANCELLED 且尚存於試算表」的有效名單檢查重複報名（已刪除列不阻擋重報）
-  const existingParts = readSheetAsObjects('Participants', 'participantId');
+  const targetEvSet = {};
+  runners.forEach(function (r) {
+    const eid = String((r && r.eventId) || '').trim();
+    if (eid) targetEvSet[eid] = true;
+  });
+
+  const existingPidSet = {};
+  const activeIdByEv = {};
+  if (pLastRow > 1) {
+    const numRows = pLastRow - 1;
+    const pidVals = idxPid >= 0 ? pSheet.getRange(2, idxPid + 1, numRows, 1).getValues() : [];
+    const evVals = idxEv >= 0 ? pSheet.getRange(2, idxEv + 1, numRows, 1).getValues() : [];
+    const idVals = idxIdCard >= 0 ? pSheet.getRange(2, idxIdCard + 1, numRows, 1).getValues() : [];
+    const payVals = idxPayStatus >= 0 ? pSheet.getRange(2, idxPayStatus + 1, numRows, 1).getValues() : [];
+    for (let r = 0; r < numRows; r++) {
+      const pidVal = idxPid >= 0 ? String(pidVals[r][0] || '').trim() : '';
+      if (pidVal) existingPidSet[pidVal] = true;
+      const evVal = idxEv >= 0 ? String(evVals[r][0] || '').trim() : '';
+      if (!evVal || !targetEvSet[evVal]) continue;
+      const stVal = idxPayStatus >= 0 ? String(payVals[r][0] || '').trim().toUpperCase() : '';
+      if (stVal === 'CANCELLED') continue;
+      const idVal = idxIdCard >= 0 ? String(idVals[r][0] || '').trim().toUpperCase() : '';
+      if (idVal) activeIdByEv[evVal + '::' + idVal] = pidVal;
+    }
+  }
+
   for (let i = 0; i < runners.length; i++) {
     const r = runners[i];
     const targetEv = String(r.eventId || '').trim();
     const targetId = String(r.idCard || '').trim().toUpperCase();
     const targetPid = String(r.participantId || '').trim();
     if (!targetEv || !targetId) continue;
-    const dup = existingParts.some(function (p) {
-      return String(p.eventId || '').trim() === targetEv &&
-        String(p.participantId || '').trim() !== targetPid &&
-        String(p.idCard || '').trim().toUpperCase() === targetId &&
-        String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
-    });
-    if (dup) {
+    const existPid = activeIdByEv[targetEv + '::' + targetId];
+    if (existPid && existPid !== targetPid) {
       return { ok: false, error: '本場已重複報名：身分證 ' + maskIdCardServer(targetId) + ' 已存在有效報名紀錄，不可重複存檔' };
     }
   }
 
-  const existingPidSet = {};
-  existingParts.forEach(function (p) {
-    if (p.participantId) existingPidSet[String(p.participantId).trim()] = true;
-  });
   const savedIds = [];
   const toBatchInsert = [];
   runners.forEach(function (r) {
@@ -1643,31 +1671,73 @@ function handleRegisterRunner(payload) {
     savedIds.push(r.participantId);
   });
   if (toBatchInsert.length) {
-    handleBatchAppendRows('Participants', toBatchInsert);
+    const rows = toBatchInsert.map(function (obj) {
+      return pHeaders.map(function (col) { return formatWriteCell(col, obj[col]); });
+    });
+    pSheet.getRange(pSheet.getLastRow() + 1, 1, rows.length, pHeaders.length).setValues(rows);
   }
 
-  // 寄發報名確認信（個人／團報僅寄給團長／聯合報名合併寄一封完整明細信）
+  // 外部匯入不自動寄信；一般報名（個人／團報僅寄給團長／聯合報名合併寄一封完整明細信）寄發確認信
+  let emailSent = false;
+  let emailTo = '';
+  const skipMail = payload.skipMail === true || String((runners[0] && runners[0].payMethod) || '') === 'EXTERNAL_IMPORT';
+  if (!skipMail) {
+    try {
+      const first = runners[0];
+      emailTo = String(first.email || '').trim();
+      if (emailTo) {
+        const cfg = readGlobalConfigMap();
+        const events = readSheetAsObjects('Events', 'eventId');
+        const evMap = {};
+        events.forEach(function (e) { evMap[e.eventId] = e; });
+        const cats = readSheetAsObjects('Categories', 'catId');
+        const catMap = {};
+        cats.forEach(function (c) { catMap[c.catId] = c; });
+        const siteUrl = resolvePublicSiteUrl(payload, cfg);
+        const isPaid = String(first.payStatus || '').toUpperCase() === 'PAID';
+        const mailObj = buildTurRunnerEmail({
+          kind: isPaid ? 'paid' : 'register',
+          runners: runners,
+          evMap: evMap,
+          catMap: catMap,
+          cfg: cfg,
+          siteUrl: siteUrl
+        });
+        if (mailObj) {
+          const mRes = sendTurMailSafe(emailTo, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
+          emailSent = Boolean(mRes && mRes.sent);
+        }
+      }
+    } catch (_) {}
+  }
+
+  return { ok: true, count: savedIds.length, participantIds: savedIds, emailSent: emailSent, emailTo: emailTo };
+}
+
+function sendModifyConfirmationMailServer(runnersList, recipientEmail, payload) {
+  const emailTo = String(recipientEmail || '').trim();
+  if (!emailTo || !Array.isArray(runnersList) || !runnersList.length) return { sent: false, emailTo: '' };
   try {
-    const first = runners[0];
-    const cats = readSheetAsObjects('Categories', 'catId');
+    const cfg = readGlobalConfigMap();
+    const siteUrl = resolvePublicSiteUrl(payload || {}, cfg);
+    const evMap = {};
+    readSheetAsObjects('Events', 'eventId').forEach(function (e) { evMap[e.eventId] = e; });
     const catMap = {};
-    cats.forEach(function (c) { catMap[c.catId] = c; });
-    const siteUrl = resolvePublicSiteUrl(payload, cfg);
-    const isPaid = String(first.payStatus || '').toUpperCase() === 'PAID';
+    readSheetAsObjects('Categories', 'catId').forEach(function (c) { catMap[c.catId] = c; });
     const mailObj = buildTurRunnerEmail({
-      kind: isPaid ? 'paid' : 'register',
-      runners: runners,
+      kind: 'modify',
+      runners: runnersList,
       evMap: evMap,
       catMap: catMap,
       cfg: cfg,
       siteUrl: siteUrl
     });
-    if (mailObj && first.email) {
-      sendTurMailSafe(first.email, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
+    if (mailObj) {
+      const mRes = sendTurMailSafe(emailTo, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
+      return { sent: Boolean(mRes && mRes.sent), emailTo: emailTo };
     }
   } catch (_) {}
-
-  return { ok: true, count: savedIds.length, participantIds: savedIds };
+  return { sent: false, emailTo: emailTo };
 }
 
 function handleUpdateSelfRegistration(payload) {
@@ -1714,50 +1784,52 @@ function handleUpdateSelfRegistration(payload) {
   });
   handleUpsertRow('Participants', 'participantId', merged);
 
-  // 若團長修改 Email，同步更新全團成員 Email
-  if (target.groupCode && patch.email && String(target.idCard || '').trim().toUpperCase() === idCard) {
+  // 若團長修改 Email，同步更新全團成員 Email（一次批次寫入）
+  const targetGroupCode = String(target.groupCode || '').trim().toUpperCase();
+  if (targetGroupCode && patch.email && String(target.idCard || '').trim().toUpperCase() === idCard) {
+    const emailUpdates = [];
     all.forEach(function (m) {
       if (String(m.participantId) !== pid &&
           String(m.eventId) === String(target.eventId) &&
-          String(m.groupCode || '').trim().toUpperCase() === String(target.groupCode).trim().toUpperCase()) {
-        handleUpsertRow('Participants', 'participantId', { participantId: m.participantId, email: patch.email });
+          String(m.groupCode || '').trim().toUpperCase() === targetGroupCode) {
+        m.email = patch.email;
+        emailUpdates.push({ participantId: m.participantId, email: patch.email });
       }
     });
+    if (emailUpdates.length) {
+      handleBatchUpdateParticipants({ updates: emailUpdates, sendMail: false });
+    }
   }
 
-  return { ok: true, participantId: pid };
+  // 補齊「修改報名資料重寄最新確認信」：個人寄本人；團報重寄整團最新明細給團長
+  let mailInfo = { sent: false, emailTo: '' };
+  if (targetGroupCode) {
+    const groupMembers = all
+      .filter(function (m) {
+        return String(m.eventId) === String(target.eventId) &&
+          String(m.groupCode || '').trim().toUpperCase() === targetGroupCode &&
+          String(m.payStatus || '').toUpperCase() !== 'CANCELLED';
+      })
+      .map(function (m) { return String(m.participantId) === pid ? merged : m; });
+    groupMembers.sort(function (a, b) {
+      const al = String(a.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
+      const bl = String(b.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
+      return al - bl;
+    });
+    const leader = groupMembers[0] || merged;
+    mailInfo = sendModifyConfirmationMailServer(groupMembers, leader.email || merged.email, payload);
+  } else {
+    mailInfo = sendModifyConfirmationMailServer([merged], merged.email, payload);
+  }
+
+  return { ok: true, participantId: pid, emailSent: mailInfo.sent, emailTo: mailInfo.emailTo };
 }
 
 function handleUpdateParticipant(payload) {
   const pid = String(payload.participantId || '').trim();
   if (!pid) return { ok: false, error: '缺少 participantId' };
-  const all = readSheetAsObjects('Participants', 'participantId');
-  const prev = all.find(function (p) { return String(p.participantId) === pid; }) || null;
-  const wasPaid = prev && String(prev.payStatus || '').toUpperCase() === 'PAID';
-  const res = handleUpsertRow('Participants', 'participantId', payload);
-  const nowPaid = String(payload.payStatus || (prev && prev.payStatus) || '').toUpperCase() === 'PAID';
-  if (res.ok && !wasPaid && nowPaid && prev && prev.email) {
-    try {
-      const cfg = readGlobalConfigMap();
-      const siteUrl = resolvePublicSiteUrl(payload, cfg);
-      const evMap = {};
-      readSheetAsObjects('Events', 'eventId').forEach(function (e) { evMap[e.eventId] = e; });
-      const catMap = {};
-      readSheetAsObjects('Categories', 'catId').forEach(function (c) { catMap[c.catId] = c; });
-      const merged = Object.assign({}, prev, payload);
-      const mailObj = buildTurRunnerEmail({
-        kind: 'paid',
-        runners: [merged],
-        evMap: evMap,
-        catMap: catMap,
-        cfg: cfg,
-        siteUrl: siteUrl,
-        paidAt: merged.paidAt || formatNow()
-      });
-      if (mailObj) sendTurMailSafe(prev.email, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
-    } catch (_) {}
-  }
-  return res;
+  // 效能優化＋規則重整：單筆更新／後台入帳僅執行單次 Upsert，不再整表重讀亦不再自動寄發入帳確認信
+  return handleUpsertRow('Participants', 'participantId', payload);
 }
 
 function handleBatchUpdateParticipants(payload) {
@@ -1769,10 +1841,6 @@ function handleBatchUpdateParticipants(payload) {
   const lastCol = sheet.getLastColumn();
   const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h || '').trim(); });
   const pidIdx = headers.indexOf('participantId');
-  const payIdx = headers.indexOf('payStatus');
-  const emailIdx = headers.indexOf('email');
-  const grpIdx = headers.indexOf('groupCode');
-  const tradeIdx = headers.indexOf('merTradeNo');
 
   const values = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
   const rowMap = {};
@@ -1781,8 +1849,7 @@ function handleBatchUpdateParticipants(payload) {
     if (id) rowMap[id] = r;
   }
 
-  let modified = false;
-  const newlyPaidGroups = {};
+  const dirtyRowsMap = {};
   const appends = [];
 
   updates.forEach(function (upd) {
@@ -1790,7 +1857,6 @@ function handleBatchUpdateParticipants(payload) {
     if (!pid) return;
     if (rowMap.hasOwnProperty(pid)) {
       const rIdx = rowMap[pid];
-      const wasPaid = String(values[rIdx][payIdx] || '').toUpperCase() === 'PAID';
       headers.forEach(function (col, cIdx) {
         if (upd.hasOwnProperty(col) && upd[col] !== undefined) {
           values[rIdx][cIdx] = formatWriteCell(col, upd[col]);
@@ -1798,70 +1864,35 @@ function handleBatchUpdateParticipants(payload) {
           values[rIdx][cIdx] = formatWriteCell(col, values[rIdx][cIdx]);
         }
       });
-      modified = true;
-      const isNowPaid = String(values[rIdx][payIdx] || '').toUpperCase() === 'PAID';
-      if (payload.sendMail && !wasPaid && isNowPaid) {
-        const em = String(values[rIdx][emailIdx] || '').trim();
-        if (em) {
-          const rowObj = {};
-          headers.forEach(function (col, cIdx) { rowObj[col] = values[rIdx][cIdx]; });
-          const tradeCode = tradeIdx >= 0 ? String(values[rIdx][tradeIdx] || '').trim().toUpperCase() : '';
-          const grpCode = grpIdx >= 0 ? String(values[rIdx][grpIdx] || '').trim().toUpperCase() : '';
-          const key = (/^BND-/i.test(tradeCode) ? ('BND::' + tradeCode) : '') || (grpCode ? ('GRP::' + grpCode) : '') || ('EM::' + em.toLowerCase());
-          if (!newlyPaidGroups[key]) newlyPaidGroups[key] = { email: em, runners: [] };
-          newlyPaidGroups[key].runners.push(rowObj);
-        }
-      }
+      dirtyRowsMap[rIdx] = true;
     } else if (upd.eventId && upd.name) {
       appends.push(headers.map(function (col) { return formatWriteCell(col, upd[col]); }));
     }
   });
 
-  if (modified && values.length > 0) {
-    for (let r = 0; r < values.length; r++) {
-      for (let c = 0; c < headers.length; c++) {
-        if (TEXT_PROTECTED_COLUMNS[headers[c]]) {
-          values[r][c] = formatWriteCell(headers[c], values[r][c]);
+  // 效能優化：異動列數 <= 25 列時僅逐列寫回異動列，避免每次入帳或微調都重寫整張工作表
+  const dirtyIndices = Object.keys(dirtyRowsMap).map(Number);
+  if (dirtyIndices.length > 0 && values.length > 0) {
+    if (dirtyIndices.length <= 25) {
+      dirtyIndices.forEach(function (rIdx) {
+        sheet.getRange(rIdx + 2, 1, 1, lastCol).setValues([values[rIdx]]);
+      });
+    } else {
+      for (let r = 0; r < values.length; r++) {
+        for (let c = 0; c < headers.length; c++) {
+          if (TEXT_PROTECTED_COLUMNS[headers[c]]) {
+            values[r][c] = formatWriteCell(headers[c], values[r][c]);
+          }
         }
       }
+      sheet.getRange(2, 1, values.length, lastCol).setValues(values);
     }
-    sheet.getRange(2, 1, values.length, lastCol).setValues(values);
   }
   if (appends.length > 0) {
     sheet.getRange(sheet.getLastRow() + 1, 1, appends.length, lastCol).setValues(appends);
   }
 
-  const mailKeys = Object.keys(newlyPaidGroups);
-  if (mailKeys.length > 0) {
-    try {
-      const cfg = readGlobalConfigMap();
-      const siteUrl = resolvePublicSiteUrl(payload, cfg);
-      const evMap = {};
-      readSheetAsObjects('Events', 'eventId').forEach(function (e) { evMap[e.eventId] = e; });
-      const catMap = {};
-      readSheetAsObjects('Categories', 'catId').forEach(function (c) { catMap[c.catId] = c; });
-      mailKeys.forEach(function (k) {
-        const grp = newlyPaidGroups[k];
-        // 團報時確保團長排在第 1 位
-        grp.runners.sort(function (a, b) {
-          const al = String(a.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
-          const bl = String(b.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
-          return al - bl;
-        });
-        const mailObj = buildTurRunnerEmail({
-          kind: 'paid',
-          runners: grp.runners,
-          evMap: evMap,
-          catMap: catMap,
-          cfg: cfg,
-          siteUrl: siteUrl,
-          paidAt: (grp.runners[0] && grp.runners[0].paidAt) || formatNow()
-        });
-        if (mailObj) sendTurMailSafe(grp.email, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
-      });
-    } catch (_) {}
-  }
-
+  // 規則重整：取消後台匯款入帳自動寄信以節省 GAS 每日寄信額度
   return { ok: true, updated: updates.length };
 }
 
@@ -1901,7 +1932,7 @@ function handlePayuniConfirm(payload) {
     updates.push(upd);
   });
 
-  handleBatchUpdateParticipants({ updates: updates, sendMail: nextStatus === 'PAID', siteUrl: payload.siteUrl });
+  handleBatchUpdateParticipants({ updates: updates, sendMail: false, siteUrl: payload.siteUrl });
   return { ok: true, merTradeNo: merTradeNo, updated: updates.length, payStatus: nextStatus };
 }
 
@@ -1936,7 +1967,7 @@ function handleMarkBundlePaid(payload) {
     };
   });
 
-  handleBatchUpdateParticipants({ updates: updates, sendMail: true, siteUrl: payload.siteUrl });
+  handleBatchUpdateParticipants({ updates: updates, sendMail: false, siteUrl: payload.siteUrl });
   return { ok: true, bundleCode: code, updated: updates.length };
 }
 
@@ -1954,10 +1985,14 @@ function handleUpdateBundleLast5(payload) {
       String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
   });
   const updates = targets.map(function (p) {
+    p.remittanceLast5 = last5;
     return { participantId: p.participantId, remittanceLast5: last5 };
   });
   handleBatchUpdateParticipants({ updates: updates, sendMail: false });
-  return { ok: true, updated: updates.length };
+  const mailInfo = targets.length
+    ? sendModifyConfirmationMailServer(targets, targets[0].email, payload)
+    : { sent: false, emailTo: '' };
+  return { ok: true, updated: updates.length, emailSent: mailInfo.sent, emailTo: mailInfo.emailTo };
 }
 
 function handleUpdateGroupLast5(payload) {
@@ -1979,9 +2014,18 @@ function handleUpdateGroupLast5(payload) {
 
   const updates = members
     .filter(function (m) { return String(m.payStatus || '').toUpperCase() !== 'PAID'; })
-    .map(function (m) { return { participantId: m.participantId, remittanceLast5: last5 }; });
+    .map(function (m) {
+      m.remittanceLast5 = last5;
+      return { participantId: m.participantId, remittanceLast5: last5 };
+    });
   handleBatchUpdateParticipants({ updates: updates, sendMail: false });
-  return { ok: true, updated: updates.length };
+  members.sort(function (a, b) {
+    const al = String(a.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
+    const bl = String(b.groupRole || '').toLowerCase() === 'leader' ? 0 : 1;
+    return al - bl;
+  });
+  const mailInfo = sendModifyConfirmationMailServer(members, leader.email, payload);
+  return { ok: true, updated: updates.length, emailSent: mailInfo.sent, emailTo: mailInfo.emailTo };
 }
 
 /* ============================================================================
@@ -2673,6 +2717,7 @@ function handleSubmitGroupDraft(payload) {
   });
 
   // 5. 寄發完整團報確認信給團長（複用現有 buildTurRunnerEmail）
+  let emailSent = false;
   try {
     const cfg = readGlobalConfigMap();
     const siteUrl = resolvePublicSiteUrl(payload, cfg);
@@ -2686,7 +2731,8 @@ function handleSubmitGroupDraft(payload) {
       paidAt: payMethod === 'ONLINE_PAYUNi' ? now : ''
     });
     if (mailObj && leaderEmail) {
-      sendTurMailSafe(leaderEmail, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
+      const mRes = sendTurMailSafe(leaderEmail, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
+      emailSent = Boolean(mRes && mRes.sent);
     }
   } catch (_) {}
 
@@ -2698,7 +2744,9 @@ function handleSubmitGroupDraft(payload) {
     totalAmount: grandTotal,
     payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
     runners: createdRunners,
-    submittedAt: now
+    submittedAt: now,
+    emailSent: emailSent,
+    emailTo: leaderEmail
   };
 }
 
@@ -2975,13 +3023,18 @@ function handleDeleteParticipant(payload) {
   const pid = String(payload.participantId || '').trim();
   if (!pid) return { ok: false, error: '缺少 participantId' };
   const sheet = ensureSheet('Participants');
-  const values = sheet.getDataRange().getValues();
-  if (values.length <= 1) return { ok: true, deleted: 0, participantId: pid };
-  const idxPid = values[0].indexOf('participantId');
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return { ok: true, deleted: 0, participantId: pid };
+  const lastCol = sheet.getLastColumn();
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h || '').trim(); });
+  const idxPid = headers.indexOf('participantId');
+  if (idxPid < 0) return { ok: true, deleted: 0, participantId: pid };
+  // 效能優化：僅讀取 participantId 單一欄快速定位刪除，不再讀取全表所有欄位
+  const pidColVals = sheet.getRange(2, idxPid + 1, lastRow - 1, 1).getValues();
   let deleted = 0;
-  for (let r = values.length - 1; r >= 1; r--) {
-    if (String(values[r][idxPid] || '').trim() === pid) {
-      sheet.deleteRow(r + 1);
+  for (let r = pidColVals.length - 1; r >= 0; r--) {
+    if (String(pidColVals[r][0] || '').trim() === pid) {
+      sheet.deleteRow(r + 2);
       deleted++;
     }
   }

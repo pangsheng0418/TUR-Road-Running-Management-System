@@ -7,8 +7,8 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v7.4';
-  const APP_UPDATED_AT = '2026-12-06 20:50';
+  const APP_VERSION = 'v7.5';
+  const APP_UPDATED_AT = '2026-12-06 21:25';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -113,7 +113,7 @@
 
   // 若要部署至 GitHub Pages / Vercel 讓所有跑者與作業人員免設定自動連線，請將 GAS /exec 網址貼於此處：
   // 目前尚未開通線上金流，預設全面鎖定「實體銀行轉帳（核對末五碼）」防止誤選；未來完成串接後改為 true 即可啟用
-  const PAYUNi_FEATURE_ENABLED = false;
+  const PAYUNi_FEATURE_ENABLED = true;
 
   const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbwPoUdjUz_jGTbATwsqTWbydoFW9ycoXb0jx0EY52GYLMRLJ81zUeqKZgKkb0lWwNOd/exec';
 
@@ -903,6 +903,42 @@
 
   const DEFAULT_BROCHURE_TEMPLATE = '';
 
+  function buildStandardBrochureTemplate(ev = {}, categories = []) {
+    const nameZh = escapeHtml(ev?.nameZh || '【請填寫活動名稱】');
+    const orgZh = escapeHtml(ev?.organizerZh || 'TUR 台灣超級跑者');
+    const loc = escapeHtml(ev?.location || '【請填寫活動集合與起終點地點】');
+    const raceStart = escapeHtml(ev?.raceStart ? String(ev.raceStart).slice(0, 16) : '【請填寫比賽日期與起跑時間】');
+    const regStart = normalizeExcelDate(ev?.regStart) || '【請填寫報名開始日】';
+    const regEnd = normalizeExcelDate(ev?.regEnd) || '【請填寫報名截止日】';
+    const isLap = ev?.raceType === 'lap_timed';
+    const evCats = (Array.isArray(categories) ? categories : []).filter((c) => !ev?.eventId || c.eventId === ev.eventId);
+    const catListHtml = evCats.length
+      ? evCats.map((c) => {
+          const spec = isLap
+            ? `限時 ${c.timeLimitHours || 12} 小時（每圈 ${Number(ev?.lapDistanceKm || 1)} km）`
+            : `${formatDistanceKm(c.distanceKm)} km（限時 ${c.timeLimitHours || 8} 小時）`;
+          const feeTxt = `NT$ ${Number(c.fee || 0).toLocaleString()}${Number(c.earlyBirdFee || 0) > 0 ? `（早鳥 NT$ ${Number(c.earlyBirdFee).toLocaleString()}）` : ''}`;
+          return `<li><b>${escapeHtml(c.name)}</b>：${spec}｜報名費 ${feeTxt}｜名額 ${c.quota || 300} 人</li>`;
+        }).join('')
+      : `<li><b>【請填寫組別名稱，如：50K 超馬組 / 12H 繞圈組】</b>：【請填寫距離或時長】｜報名費 NT$【金額】｜名額【人數】</li>`;
+    return [
+      `<h3>一、活動主旨</h3>`,
+      `<p>為推廣全民長距離路跑與超馬運動風氣，培養跑者挑戰自我與團隊互助精神，特舉辦「<b>${nameZh}</b>」，歡迎各界熱愛跑步之跑友踴躍報名參加。</p>`,
+      `<h3>二、主辦／承辦單位</h3>`,
+      `<ul><li>主辦單位：${orgZh}</li><li>協辦單位：【請填寫協辦或贊助單位，若無可刪除】</li><li>聯絡方式：【請填寫承辦人聯絡電話或官方信箱】</li></ul>`,
+      `<h3>三、活動日期與地點</h3>`,
+      `<ul><li>比賽日期與起跑時間：<b>${raceStart}</b></li><li>活動地點／會場：<b>${loc}</b></li><li>報名期間：${escapeHtml(regStart)} ～ ${escapeHtml(regEnd)}（額滿提前截止）</li></ul>`,
+      `<h3>四、競賽組別與報名費</h3>`,
+      `<ul>${catListHtml}</ul>`,
+      `<h3>五、賽道介紹與活動路線</h3>`,
+      `<p>${isLap ? '本賽事採標準繞圈計時賽制，依限時內完成之有效總里程判定名次。' : '本賽事採固定距離計時賽制，依晶片完賽時間判定名次。'}【請填寫起終點動線、折返點、爬升高度、交通管制與路線注意事項；各組專屬路線與軌跡圖連結請於右側「分組設定」填寫】</p>`,
+      `<h3>六、補給站、晶片計時與完賽獎勵</h3>`,
+      `<ul><li>補給配置：【請填寫每隔幾公里設補給站、提供飲水與熱食內容，響應環保建議自備環保杯】</li><li>計時方式：採 TUR 跑管家 NFC 晶片感應計時，請於賽前至首頁「🏃 選手作業區」辦理自助寫卡報到或現場領卡。</li><li>完賽禮遇：於限時內完賽者可獲得電子完賽證書（支援官方／客製化照片下載）及【請填寫完賽獎牌／毛巾／餐盒等】。</li></ul>`,
+      `<h3>七、報名須知、退費與保險說明</h3>`,
+      `<ul><li>本活動已投保公共意外責任險，請跑者衡量自身體能狀況參賽，切勿勉強。</li><li>退費辦法：【請填寫報名截止前／後退費比例與手續費規定】</li><li>如遇天災或不可抗力因素延期／停辦，大會將於「跑管家」首頁最新公告發布通知。</li></ul>`
+    ].join('');
+  }
+
   function sanitizeBrochureText(raw) {
     const s = String(raw || '').trim();
     if (!s) return '';
@@ -1268,12 +1304,19 @@
     const bi = sc?.bankInfo || {};
     const cfgMap = {};
     (globalConfig || []).forEach((c) => { if (c?.configKey) cfgMap[c.configKey] = c.configValue; });
+    const rawBankInfo = {
+      bankCode: String(bi.bankCode || '').trim(),
+      bankName: String(bi.bankName || '').trim(),
+      bankAccount: String(bi.bankAccount || '').trim(),
+      bankAccountName: String(bi.bankAccountName || '').trim()
+    };
     return {
-      bankCode: String(bi.bankCode || cfgMap.bankCode || '').trim(),
-      bankName: String(bi.bankName || cfgMap.bankName || '').trim(),
-      bankAccount: String(bi.bankAccount || cfgMap.bankAccount || '').trim(),
-      bankAccountName: String(bi.bankAccountName || cfgMap.bankAccountName || '').trim(),
-      hasCustom: Boolean(String(bi.bankAccount || '').trim())
+      bankCode: rawBankInfo.bankCode || String(cfgMap.bankCode || '').trim(),
+      bankName: rawBankInfo.bankName || String(cfgMap.bankName || '').trim(),
+      bankAccount: rawBankInfo.bankAccount || String(cfgMap.bankAccount || '').trim(),
+      bankAccountName: rawBankInfo.bankAccountName || String(cfgMap.bankAccountName || '').trim(),
+      hasCustom: Boolean(rawBankInfo.bankAccount),
+      raw: rawBankInfo
     };
   }
 
@@ -1300,7 +1343,7 @@
     if (!ev) return { open: false, code: 'missing', label: '查無活動' };
     const st = String(ev.status || '').toLowerCase();
     if (st === 'finished') return { open: false, code: 'finished', label: '已結案' };
-    if (st === 'closed' || isEventBibConfirmed(ev)) return { open: false, code: 'closed', label: '報名已截止/配號鎖定' };
+    if (st === 'closed' || isEventBibConfirmed(ev)) return { open: false, code: 'closed', label: '報名已截止' };
     const rs = normalizeExcelDate(ev.regStart);
     const re = normalizeExcelDate(ev.regEnd);
     const todayStr = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
@@ -3310,12 +3353,12 @@
 
   function parseExternalRosterRows({ rawRows = [], event, categories = [], existingParticipants = [] }) {
     const evCats = categories.filter((c) => c.eventId === event.eventId);
-    const defaultCat = evCats[0] || { catId: '', name: '未分類', fee: 0, bibPrefix: 'E', bibStartNum: '001' };
+    const availCatNames = evCats.map((c) => c.name).filter(Boolean).join('、');
     const existById = new Map();
-    const existBibs = new Set();
+    const existBibs = new Map();
     existingParticipants.filter((p) => p.eventId === event.eventId && String(p.payStatus || '').toUpperCase() !== 'CANCELLED').forEach((p) => {
       if (p.idCard) existById.set(String(p.idCard).toUpperCase(), p);
-      if (p.bibNumber) existBibs.add(String(p.bibNumber).toUpperCase());
+      if (p.bibNumber) existBibs.set(String(p.bibNumber).toUpperCase(), p);
     });
 
     const cleanRows = rawRows
@@ -3331,8 +3374,10 @@
       EXTERNAL_IMPORT_SPEC.forEach((spec, idx) => { colMap[spec.key] = idx; });
     }
 
-    const seenInBatch = new Set();
+    const seenInBatch = new Map(); // idCard -> firstRowNum
+    const seenBibInBatch = new Map(); // bib -> firstRowNum
     const items = dataRows.map((cols, idx) => {
+      const rowNum = idx + (hasHeader ? 2 : 1);
       const getRaw = (k) => (colMap[k] !== undefined && cols[colMap[k]] !== undefined) ? cols[colMap[k]] : '';
       const get = (k) => String(getRaw(k) ?? '').trim();
       const name = get('name');
@@ -3342,13 +3387,18 @@
       if (gender === '男' || gender === 'MALE') gender = 'M';
       else if (gender === '女' || gender === 'FEMALE') gender = 'F';
       const catRaw = get('category');
-      const exactCat = evCats.find((c) => c.name === catRaw || c.catId === catRaw || (catRaw && c.name.toUpperCase().includes(catRaw.toUpperCase())));
-      const matchedCat = exactCat || defaultCat;
+      const exactCat = catRaw
+        ? evCats.find((c) =>
+            String(c.name || '').trim().toUpperCase() === catRaw.toUpperCase() ||
+            String(c.catId || '').trim().toUpperCase() === catRaw.toUpperCase()
+          )
+        : null;
       const bibNumber = get('bibNumber').toUpperCase();
       const nationality = (get('nationality') || 'TWN').toUpperCase().slice(0, 3);
       const rawBirthday = getRaw('birthday');
       const normBirthday = normalizeExcelDate(rawBirthday);
-      const birthday = /^\d{4}-\d{2}-\d{2}$/.test(normBirthday) ? normBirthday : (normBirthday || '1990-01-01');
+      const hasBirthdayInput = String(rawBirthday ?? '').trim() !== '';
+      const birthday = /^\d{4}-\d{2}-\d{2}$/.test(normBirthday) ? normBirthday : (hasBirthdayInput ? String(rawBirthday) : '1990-01-01');
       const phone = get('phone');
       const email = get('email');
       const chipUid = get('chipUid').toUpperCase();
@@ -3356,45 +3406,72 @@
 
       const errors = [];
       const warnings = [];
-      if (!name || name.length < 2) errors.push('缺少姓名');
-      if (!idCard) errors.push('缺少身分證/護照');
-      else if (nationality === 'TWN' && !isValidIdCard10(idCard)) warnings.push('身分證字號非10碼英數字格式');
-      if (gender !== 'M' && gender !== 'F') {
-        const inferred = idCard ? inferGenderFromId(idCard) : '';
-        if (inferred) {
-          gender = inferred;
-          warnings.push(`性別「${rawGender || '空'}」非 M/F，已依身分證推斷為 ${inferred}`);
+      // 1. 必填：姓名
+      if (!name) errors.push('缺少必填「姓名」');
+      else if (!isValidRunnerName(name)) errors.push(`姓名「${name}」格式不符（須 2~40 字且不可含數字）`);
+
+      // 2. 必填：身分證字號＋格式檢查
+      if (!idCard) errors.push('缺少必填「身分證/護照」');
+      else if (nationality === 'TWN' && !isValidIdCard10(idCard)) errors.push(`身分證「${idCard}」格式錯誤（須為 10 碼英數字）`);
+
+      // 3. 必填：性別
+      if (!rawGender) errors.push('缺少必填「性別」（請填 M 或 F）');
+      else if (gender !== 'M' && gender !== 'F') errors.push(`性別「${rawGender}」不符（請改為 M 或 F）`);
+
+      // 4. 必填：組別名稱須精準對應本活動組別
+      if (!catRaw) errors.push(`缺少必填「組別」（可用組別：${availCatNames || '尚未建立分組'}）`);
+      else if (!exactCat) errors.push(`組別「${catRaw}」與本活動組別不符（請改為：${availCatNames || '尚未建立分組'}）`);
+
+      // 5. 選填欄位格式防呆：生日、Email
+      if (hasBirthdayInput && !/^\d{4}-\d{2}-\d{2}$/.test(normBirthday)) {
+        errors.push(`生日「${String(rawBirthday)}」格式錯誤（請改為 YYYY-MM-DD）`);
+      }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        errors.push(`Email「${email}」格式錯誤`);
+      }
+
+      // 6. 批內重複報名防呆
+      if (idCard) {
+        if (seenInBatch.has(idCard)) {
+          errors.push(`批內重複報名（與第 #${seenInBatch.get(idCard)} 列身分證相同，請移除重複列）`);
         } else {
-          errors.push('性別須為 M/F');
+          seenInBatch.set(idCard, rowNum);
         }
       }
-      if (!catRaw) warnings.push(`未填組別，自動套用「${matchedCat.name}」`);
-      else if (!exactCat) warnings.push(`組別「${catRaw}」不存在，改對應「${matchedCat.name}」`);
-      if (rawBirthday && !/^\d{4}-\d{2}-\d{2}$/.test(normBirthday)) {
-        warnings.push(`生日格式「${String(rawBirthday)}」異常`);
-      }
 
+      // 7. 與現有名單重複報名防呆（全批無誤模式：存在重複一律攔截，避免誤覆蓋或部分匯入）
       const existing = idCard ? existById.get(idCard) : null;
-      const dupInBatch = idCard && seenInBatch.has(idCard);
-      if (idCard) seenInBatch.add(idCard);
-      if (dupInBatch) errors.push('本批名單內身分證重複');
-      if (bibNumber && existBibs.has(bibNumber) && (!existing || existing.bibNumber !== bibNumber)) {
-        warnings.push(`號碼布 ${bibNumber} 已被使用，匯入時將自動重配`);
+      if (existing) {
+        errors.push(`與現有名單重複報名（系統已有 ${existing.name || idCard}／序號 ${existing.participantId}，請自匯入檔移除）`);
       }
 
-      const status = errors.length ? 'invalid' : (existing ? 'duplicate' : 'ready');
+      // 8. 號碼布衝突防呆
+      if (bibNumber) {
+        if (existBibs.has(bibNumber)) {
+          errors.push(`號碼布「${bibNumber}」已被現有選手使用，請清空自動配號或改用他號`);
+        } else if (seenBibInBatch.has(bibNumber)) {
+          errors.push(`號碼布「${bibNumber}」與本批第 #${seenBibInBatch.get(bibNumber)} 列重複`);
+        } else {
+          seenBibInBatch.set(bibNumber, rowNum);
+        }
+      }
+
+      const status = errors.length ? 'invalid' : 'ready';
       return {
-        rowNum: idx + (hasHeader ? 2 : 1),
+        rowNum,
         status,
         errors,
         warnings,
         existingParticipantId: existing ? existing.participantId : '',
         data: {
-          name, idCard, gender, catId: matchedCat.catId, categoryName: matchedCat.name, fee: Number(matchedCat.fee || 0),
-          bibNumber: (bibNumber && existBibs.has(bibNumber) && (!existing || existing.bibNumber !== bibNumber)) ? '' : bibNumber,
+          name, idCard, gender,
+          catId: exactCat ? exactCat.catId : '',
+          categoryName: exactCat ? exactCat.name : (catRaw || '-'),
+          fee: Number(exactCat?.fee || 0),
+          bibNumber,
           nationality, birthday, phone, email, chipUid, groupName,
           checkinStatus: 'pending',
-          remark: warnings.length ? `[匯入警示] ${warnings.join('；')}` : ''
+          remark: '外部名單匯入'
         }
       };
     });
@@ -3405,7 +3482,7 @@
       summary: {
         total: items.length,
         ready: items.filter((x) => x.status === 'ready').length,
-        dupUpdate: items.filter((x) => x.status === 'duplicate').length,
+        dupUpdate: 0,
         invalid: items.filter((x) => x.status === 'invalid').length
       }
     };
@@ -5764,7 +5841,7 @@
     formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername,
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
-    CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
+    CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, buildStandardBrochureTemplate, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
     getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,

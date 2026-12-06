@@ -1285,16 +1285,29 @@
                 }).join('')}
               </div>
             </div>
-            <div class="col-span-2 p-2.5 rounded-xl bg-amber-50/70 border border-amber-300 space-y-2">
-              <div class="font-black text-amber-950">🏦 指定匯款帳號（銀行轉帳必填）*</div>
+            <div id="z1BankFieldsBox" class="col-span-2 p-2.5 rounded-xl bg-amber-50/70 border border-amber-300 space-y-2 ${payMode === 'ONLINE_PAYUNi' ? 'hidden' : ''}">
+              <div class="font-black text-amber-950">🏦 指定匯款帳號（銀行轉帳以下四欄皆必填）*</div>
               ${(() => {
                 const bi = C.getEventBankInfo(ev, App.State.globalConfig);
+                const rawBi = bi.raw || { bankCode: '', bankName: '', bankAccount: '', bankAccountName: '' };
                 return `
                 <div class="grid grid-cols-2 gap-1.5">
-                  <input id="z1BankCode" value="${C.escapeHtml(bi.bankCode)}" placeholder="銀行代碼 (004)" class="px-2 py-1.5 border rounded-lg bg-white mono" />
-                  <input id="z1BankName" value="${C.escapeHtml(bi.bankName)}" placeholder="銀行名稱" class="px-2 py-1.5 border rounded-lg bg-white" />
-                  <input id="z1BankAccount" value="${C.escapeHtml(bi.bankAccount)}" placeholder="必填：指定匯款帳號" class="col-span-2 px-2 py-1.5 border border-amber-400 rounded-lg bg-white mono font-bold" />
-                  <input id="z1BankAccountName" value="${C.escapeHtml(bi.bankAccountName)}" placeholder="收款戶名" class="col-span-2 px-2 py-1.5 border rounded-lg bg-white" />
+                  <div>
+                    <label class="text-[11px] font-bold text-amber-950">銀行代碼 <span class="text-rose-600">*</span></label>
+                    <input id="z1BankCode" value="${C.escapeHtml(rawBi.bankCode)}" placeholder="例：004" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono" />
+                  </div>
+                  <div>
+                    <label class="text-[11px] font-bold text-amber-950">銀行名稱 <span class="text-rose-600">*</span></label>
+                    <input id="z1BankName" value="${C.escapeHtml(rawBi.bankName)}" placeholder="例：台灣銀行" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5" />
+                  </div>
+                  <div class="col-span-2">
+                    <label class="text-[11px] font-bold text-amber-950">匯款帳號 <span class="text-rose-600">*</span></label>
+                    <input id="z1BankAccount" value="${C.escapeHtml(rawBi.bankAccount)}" placeholder="必填：指定匯款帳號" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono font-bold" />
+                  </div>
+                  <div class="col-span-2">
+                    <label class="text-[11px] font-bold text-amber-950">收款戶名 <span class="text-rose-600">*</span></label>
+                    <input id="z1BankAccountName" value="${C.escapeHtml(rawBi.bankAccountName)}" placeholder="必填：收款戶名（例：TUR 台灣超級跑者）" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5" />
+                  </div>
                 </div>`;
               })()}
             </div>
@@ -1362,7 +1375,10 @@
           </div>
 
           <div class="space-y-1.5 pt-2 border-t">
-            <label class="font-bold block">📜 簡章內容編輯（支援富文本樣式，選填）</label>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="font-bold">📜 簡章內容編輯（支援富文本樣式，選填）</label>
+              <button type="button" id="btnZ1ApplyBrochureTemplate" class="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-900 font-black text-[11px] transition">📄 套用通用簡章範例</button>
+            </div>
             <div class="rounded-xl border border-slate-300 overflow-hidden bg-white">
               <div id="z1BrochureToolbar" class="flex flex-wrap items-center gap-1 p-1.5 bg-slate-100 border-b border-slate-200 text-[11px]">
                 <select id="z1RtSize" title="字級大小" class="px-1.5 py-1 border rounded bg-white font-bold text-slate-700">
@@ -1475,6 +1491,16 @@
                     <span>🏅 八百壯士組</span>
                   </label>
                 </div>
+                <div class="col-span-2 sm:col-span-4 pt-1 border-t border-sky-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label class="font-bold text-[11px] text-sky-950">🗺️ 活動路線說明（選填）</label>
+                    <input id="z1CatRouteDesc" type="text" value="" placeholder="例：會場起跑 → 河濱自行車道 → 折返點 → 返回終點" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5" />
+                  </div>
+                  <div>
+                    <label class="font-bold text-[11px] text-sky-950">🔗 軌跡圖連結 URL（選填）</label>
+                    <input id="z1CatRouteUrl" type="url" value="" placeholder="https://ridewithgps.com/... 或 Google Map 連結" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
+                  </div>
+                </div>
               </div>
               <div class="flex justify-end gap-2 pt-1">
                 <button type="button" id="btnZ1SaveCat" class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow">💾 儲存</button>
@@ -1490,13 +1516,21 @@
                     ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-black text-[10px]">🐤 早鳥中 NT$${c.earlyBirdFee}</span>`
                     : `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600 font-bold text-[10px]">🐤 早鳥價 NT$${c.earlyBirdFee}</span>`)
                   : '';
+                const safeRouteUrl = C.sanitizeSafeUrl(c.routeUrl);
                 return `
                 <div class="p-2 rounded-lg ${isW800 ? 'bg-amber-50/80 border-amber-300' : 'bg-slate-50 border-slate-200'} border flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <b>${C.escapeHtml(c.name)}</b>
-                    ${isW800 ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black text-[10px]">🏅 八百壯士</span>' : ''}
-                    ${ebTag}
-                    <span class="text-slate-600"> · ${c.distanceKm}km / ${c.timeLimitHours}H · 一般 NT$${c.fee} · 前綴 <code>${c.bibPrefix}${c.bibStartNum}</code> · 限額 ${c.quota}</span>
+                  <div class="min-w-0">
+                    <div>
+                      <b>${C.escapeHtml(c.name)}</b>
+                      ${isW800 ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black text-[10px]">🏅 八百壯士</span>' : ''}
+                      ${ebTag}
+                      <span class="text-slate-600"> · ${c.distanceKm}km / ${c.timeLimitHours}H · 一般 NT$${c.fee} · 前綴 <code>${c.bibPrefix}${c.bibStartNum}</code> · 限額 ${c.quota}</span>
+                    </div>
+                    ${(c.routeDesc || safeRouteUrl) ? `
+                      <div class="text-[11px] text-sky-800 mt-0.5 flex flex-wrap items-center gap-1.5">
+                        ${c.routeDesc ? `<span>🗺️ ${C.escapeHtml(c.routeDesc)}</span>` : ''}
+                        ${safeRouteUrl ? `<a href="${C.escapeHtml(safeRouteUrl)}" target="_blank" rel="noopener noreferrer" class="underline font-bold text-sky-700 hover:text-sky-900">🔗 軌跡圖</a>` : ''}
+                      </div>` : ''}
                   </div>
                   <div class="flex items-center gap-2 shrink-0">
                     <label class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border bg-white border-amber-300 text-[11px] font-bold text-amber-950 cursor-pointer hover:bg-amber-50" title="勾選歸類為八百壯士組">
@@ -1758,19 +1792,25 @@
       if (!chain.ok) return App.toast(`🔒 時間鏈防呆：${chain.reason}`, 'error');
 
       const curPayMode = $('#z1PayMode')?.value || C.getEventPaymentMode(ev);
+      const bankCode = ($('#z1BankCode')?.value || '').trim();
+      const bankName = ($('#z1BankName')?.value || '').trim();
       const bankAccount = ($('#z1BankAccount')?.value || '').trim();
-      if (curPayMode === 'MANUAL_ATM' && !bankAccount) {
-        return App.toast('🏦 銀行轉帳模式必填「指定匯款帳號」', 'error');
+      const bankAccountName = ($('#z1BankAccountName')?.value || '').trim();
+      if (curPayMode === 'MANUAL_ATM') {
+        if (!bankCode) { $('#z1BankCode')?.focus(); return App.toast('🏦 銀行轉帳模式必填「銀行代碼」', 'error'); }
+        if (!bankName) { $('#z1BankName')?.focus(); return App.toast('🏦 銀行轉帳模式必填「銀行名稱」', 'error'); }
+        if (!bankAccount) { $('#z1BankAccount')?.focus(); return App.toast('🏦 銀行轉帳模式必填「匯款帳號」', 'error'); }
+        if (!bankAccountName) { $('#z1BankAccountName')?.focus(); return App.toast('🏦 銀行轉帳模式必填「收款戶名」', 'error'); }
       }
 
       const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd(ebEndRaw) : '';
       schema.earlyBirdEnabled = ebOn;
       schema.earlyBirdEnd = ebEndNorm;
       schema.bankInfo = {
-        bankCode: ($('#z1BankCode')?.value || '').trim(),
-        bankName: ($('#z1BankName')?.value || '').trim(),
+        bankCode,
+        bankName,
         bankAccount,
-        bankAccountName: ($('#z1BankAccountName')?.value || '').trim()
+        bankAccountName
       };
       ev.formSchemaJson = JSON.stringify(schema);
       ev.nameZh = $('#z1NameZh').value.trim() || ev.nameZh;
@@ -1798,8 +1838,27 @@
       App.renderAll();
       App.toast('✅ 活動時間鏈、匯款帳號、早鳥時段與設定已儲存', 'success');
     };
-    // 綁定富文本簡章編輯器工具列
+    // 綁定「套用通用簡章範例」按鈕與富文本簡章編輯器工具列
     const rtEd = $('#z1BrochureEditor');
+    if ($('#btnZ1ApplyBrochureTemplate') && rtEd) {
+      $('#btnZ1ApplyBrochureTemplate').onclick = () => {
+        const hasExisting = Boolean((rtEd.textContent || '').trim());
+        if (hasExisting && !confirm('目前簡章編輯器已有內容，確定要套用通用簡章範例並覆蓋嗎？')) return;
+        const previewEv = {
+          ...ev,
+          nameZh: ($('#z1NameZh')?.value || '').trim() || ev.nameZh,
+          organizerZh: ($('#z1OrgZh')?.value || '').trim() || ev.organizerZh || 'TUR 台灣超級跑者',
+          raceStart: ($('#z1RaceStart')?.value || '').trim() || ev.raceStart,
+          regStart: ($('#z1RegStart')?.value || '').trim() || ev.regStart,
+          regEnd: ($('#z1RegEnd')?.value || '').trim() || ev.regEnd,
+          raceType: $('#z1RaceType')?.value || ev.raceType,
+          lapDistanceKm: Number($('#z1LapDist')?.value || ev.lapDistanceKm || 0)
+        };
+        rtEd.innerHTML = C.buildStandardBrochureTemplate(previewEv, App.State.categories);
+        rtEd.focus();
+        App.toast('📄 已套用通用簡章範例！請修改【請填寫...】處後按下方「💾 儲存設定」', 'success');
+      };
+    }
     if (rtEd) {
       $$('#z1BrochureToolbar [data-rt-cmd]').forEach((btn) => {
         btn.onmousedown = (e) => e.preventDefault();
@@ -1845,6 +1904,8 @@
       $('#z1CatStartNum').value = '';
       $('#z1CatQuota').value = '';
       $('#z1CatW800').checked = false;
+      if ($('#z1CatRouteDesc')) $('#z1CatRouteDesc').value = '';
+      if ($('#z1CatRouteUrl')) $('#z1CatRouteUrl').value = '';
       $('#z1CatEditorTitle').textContent = '➕ 新增分組';
       $('#btnZ1SaveCat').textContent = '💾 新增並儲存分組';
     };
@@ -1883,6 +1944,8 @@
         $('#z1CatStartNum').value = cat.bibStartNum || '';
         $('#z1CatQuota').value = cat.quota !== undefined ? String(cat.quota) : '';
         $('#z1CatW800').checked = C.isCategoryWarrior800(cat);
+        if ($('#z1CatRouteDesc')) $('#z1CatRouteDesc').value = cat.routeDesc || '';
+        if ($('#z1CatRouteUrl')) $('#z1CatRouteUrl').value = cat.routeUrl || '';
         $('#z1CatEditorTitle').textContent = `✏️ 修改分組：${cat.name}`;
         $('#btnZ1SaveCat').textContent = '💾 儲存分組修改';
         $('#z1CatEditorBox').classList.remove('hidden');
@@ -1900,6 +1963,10 @@
       const startNum = $('#z1CatStartNum').value.trim() || '001';
       const quotaRaw = $('#z1CatQuota').value.trim();
       const isWarrior800 = Boolean($('#z1CatW800').checked);
+      const routeDesc = String($('#z1CatRouteDesc')?.value || '').trim();
+      const rawRouteUrl = String($('#z1CatRouteUrl')?.value || '').trim();
+      const routeUrl = rawRouteUrl ? C.sanitizeSafeUrl(rawRouteUrl) : '';
+      if (rawRouteUrl && !routeUrl) return App.toast('⚠️ 軌跡圖連結須為 https:// 或 http:// 開頭之有效網址', 'error');
       const ebEnabledNow = Boolean($('#z1EarlyBirdEnabled')?.checked);
 
       if (!name) return App.toast('請填寫分組名稱', 'error');
@@ -1932,6 +1999,8 @@
         cat.bibStartNum = startNum;
         cat.quota = quota;
         cat.isWarrior800 = isWarrior800;
+        cat.routeDesc = routeDesc;
+        cat.routeUrl = routeUrl;
         await C.TurDB.put('categories', cat);
         await App.enqueueSync('saveCategory', { category: cat });
         resetCatEditor();
@@ -1950,7 +2019,9 @@
           bibStartNum: startNum,
           quota,
           customRaceStart: '',
-          isWarrior800
+          isWarrior800,
+          routeDesc,
+          routeUrl
         };
         App.State.categories.push(cat);
         await C.TurDB.put('categories', cat);
@@ -2253,12 +2324,12 @@
             </div>
             <div class="space-y-1 pt-2 border-t border-slate-100">
               <div class="text-[11px] font-bold text-indigo-800">📌 匯入報到狀態一律預設「未報到」</div>
+              <div class="text-[11px] font-bold text-rose-700">🛡️ 全批防呆：任一列異常即鎖定禁止存檔，須全批 0 錯誤才可一次寫入</div>
               <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="z1ExtAutoBib" type="checkbox" checked /> 自動補配號碼布</label>
-              <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input id="z1ExtMergeDup" type="checkbox" checked /> 重複身分證合併更新</label>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
               <button type="button" id="btnZ1PreviewExtImport" class="flex-1 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black">🔍 預檢名單</button>
-              <button type="button" id="btnZ1RunExtImport" class="flex-1 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow">✅ 確認匯入</button>
+              <button type="button" id="btnZ1RunExtImport" disabled class="flex-1 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-slate-950 font-black shadow">✅ 全批無誤匯入</button>
             </div>
           </div>
 
@@ -2402,23 +2473,70 @@
             <button id="btnZ1BatchPaid" ${bibInfo.confirmed || isFinishedEv ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-lg font-black shadow-sm transition ${bibInfo.confirmed || isFinishedEv ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}">✅ 批次確認入帳</button>
           </div>
         </div>
-        <div class="overflow-x-auto">
-        <table class="w-full text-xs text-left">
+        <!-- 手機版：防擠壓卡片明細（姓名橫向完整顯示，絕不直排斷行） -->
+        ${(() => {
+          const reconFiltered = sorted.filter((p) => {
+            const q = String(App.State.z1ReconSearch || '').trim().toUpperCase();
+            if (!q) return true;
+            return `${p.name} ${p.idCard} ${p.bibNumber} ${p.phone} ${p.groupCode} ${p.groupName} ${p.remittanceLast5}`.toUpperCase().includes(q);
+          });
+          return `
+        <div class="sm:hidden divide-y">
+          ${reconFiltered.map((p) => {
+            const st = String(p.payStatus).toUpperCase();
+            const isUn = st === 'UNPAID' || st === 'PENDING_PAY';
+            const isPaidRow = st === 'PAID';
+            const isPayuniRow = String(p.payMethod || '') === 'ONLINE_PAYUNi';
+            const rowLocked = bibInfo.confirmed || isFinishedEv;
+            const grpRole = p.groupCode ? C.getParticipantGroupRole(p, parts) : '';
+            return `
+              <div class="p-3 space-y-2 text-xs ${isUn ? 'bg-rose-50/90' : 'bg-white'}">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+                    <input type="checkbox" class="z1-cb" value="${p.participantId}" ${isUn && !rowLocked ? '' : 'disabled'} />
+                    <span class="font-black text-sm text-slate-900 whitespace-nowrap">${C.escapeHtml(p.name)}</span>
+                    ${grpRole === 'leader' ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black">👑 團長</span>' : (grpRole === 'member' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">👥 組員</span>' : '')}
+                    <span class="px-1.5 py-0.5 rounded-full font-bold text-[10px] ${isUn ? 'bg-rose-600 text-white' : (isPaidRow ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600')}">${st}</span>
+                  </div>
+                  <span class="mono font-black text-slate-900 shrink-0">${p.bibNumber || '<span class="text-slate-400 font-normal">未配</span>'}</span>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                  <span>組別：<b class="text-slate-800">${C.escapeHtml(catMap.get(p.catId) || p.catId)}</b></span>
+                  <span class="mono font-bold text-slate-900">NT$${Number(p.totalAmount).toLocaleString()}</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px] mono text-slate-600">
+                  <span>末五碼/單號：<b>${C.escapeHtml(p.remittanceLast5 || p.merTradeNo || '-')}</b></span>
+                  ${p.groupName ? `<span class="text-slate-500 font-sans">· ${C.escapeHtml(p.groupName)}</span>` : ''}
+                  ${String(p.remark || '').includes('[早鳥價]') ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] font-sans">🐤 早鳥價</span>' : ''}
+                </div>
+                <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/70">
+                  ${!rowLocked && isUn
+                    ? (p.groupCode
+                      ? `<button data-group-paid="${C.escapeHtml(p.groupCode)}" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">👥 整團入帳</button>`
+                      : `<button data-mark-paid="${p.participantId}" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">✅ 入帳</button>`)
+                    : ''}
+                  ${!rowLocked && isPaidRow && !isPayuniRow
+                    ? `<button data-revert-unpaid="${p.participantId}" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold">↩️ 退回未入帳</button>`
+                    : ''}
+                  <button data-edit-part="${p.participantId}" ${rowLocked ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg font-bold ${rowLocked ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-sky-600 hover:bg-sky-500 text-white'}">✏️ 修改</button>
+                  <button data-del-part="${p.participantId}" ${rowLocked ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg font-bold ${rowLocked ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-rose-100 hover:bg-rose-200 text-rose-700'}">🗑️ 刪除</button>
+                </div>
+              </div>`;
+          }).join('') || '<div class="p-6 text-center text-slate-400 text-xs">尚無符合條件之已報名選手</div>'}
+        </div>
+
+        <!-- 桌機／平板版：寬表＋水平捲動保護（姓名欄固定最小寬度且不直排壓縮） -->
+        <div class="hidden sm:block overflow-x-auto">
+        <table class="min-w-[760px] w-full text-xs text-left">
           <thead class="bg-slate-100 border-b">
             <tr>
-              <th class="p-2"><input type="checkbox" id="z1CheckAll" /></th>
-              <th class="p-2">區分</th><th class="p-2">號碼布</th><th class="p-2">姓名</th>
-              <th class="p-2">組別</th><th class="p-2">金額</th><th class="p-2">末五碼 / 金流單號</th><th class="p-2">操作</th>
+              <th class="p-2 w-8"><input type="checkbox" id="z1CheckAll" /></th>
+              <th class="p-2 whitespace-nowrap">區分</th><th class="p-2 whitespace-nowrap">號碼布</th><th class="p-2 min-w-[130px] whitespace-nowrap">姓名</th>
+              <th class="p-2 whitespace-nowrap">組別</th><th class="p-2 whitespace-nowrap">金額</th><th class="p-2 whitespace-nowrap">末五碼 / 金流單號</th><th class="p-2 whitespace-nowrap">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y">
-            ${sorted
-              .filter((p) => {
-                const q = String(App.State.z1ReconSearch || '').trim().toUpperCase();
-                if (!q) return true;
-                return `${p.name} ${p.idCard} ${p.bibNumber} ${p.phone} ${p.groupCode} ${p.groupName} ${p.remittanceLast5}`.toUpperCase().includes(q);
-              })
-              .map((p) => {
+            ${reconFiltered.map((p) => {
               const st = String(p.payStatus).toUpperCase();
               const isUn = st === 'UNPAID' || st === 'PENDING_PAY';
               const isPaidRow = st === 'PAID';
@@ -2432,20 +2550,20 @@
                     <span class="px-2 py-0.5 rounded-full font-bold ${isUn ? 'bg-rose-600 text-white' : (isPaidRow ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600')}">${st}</span>
                     <div class="text-[10px] text-slate-500 mt-0.5">${p.payMethod || 'MANUAL_ATM'}</div>
                   </td>
-                  <td class="p-2 mono font-black">${p.bibNumber || '<span class="text-slate-400 font-normal">未配</span>'}</td>
-                  <td class="p-2">
-                    <div class="font-bold flex flex-wrap items-center gap-1">
+                  <td class="p-2 mono font-black whitespace-nowrap">${p.bibNumber || '<span class="text-slate-400 font-normal">未配</span>'}</td>
+                  <td class="p-2 min-w-[130px]">
+                    <div class="font-bold flex items-center gap-1 whitespace-nowrap">
                       <span>${C.escapeHtml(p.name)}</span>
                       ${grpRole === 'leader' ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black">👑 團長</span>' : (grpRole === 'member' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">👥 組員</span>' : '')}
                     </div>
-                    ${p.groupName ? `<div class="text-[10px] text-slate-500">${C.escapeHtml(p.groupName)}</div>` : ''}
+                    ${p.groupName ? `<div class="text-[10px] text-slate-500 whitespace-nowrap">${C.escapeHtml(p.groupName)}</div>` : ''}
                   </td>
-                  <td class="p-2">${C.escapeHtml(catMap.get(p.catId) || p.catId)}</td>
-                  <td class="p-2 mono font-bold">
+                  <td class="p-2 whitespace-nowrap">${C.escapeHtml(catMap.get(p.catId) || p.catId)}</td>
+                  <td class="p-2 mono font-bold whitespace-nowrap">
                     <div>NT$${Number(p.totalAmount).toLocaleString()}</div>
                     ${String(p.remark || '').includes('[早鳥價]') ? '<div class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] inline-block">🐤 早鳥價</div>' : ''}
                   </td>
-                  <td class="p-2 mono text-[11px]">
+                  <td class="p-2 mono text-[11px] whitespace-nowrap">
                     <div>${C.escapeHtml(p.remittanceLast5 || p.merTradeNo || '-')}</div>
                     ${p.groupCode ? `<div class="mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-bold text-[10px] inline-block">👥 團報統一匯款</div>` : ''}
                     ${C.isBundleOrderCode(p.merTradeNo) ? `<div class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold text-[10px] inline-block">📦 合併單 ${C.escapeHtml(p.merTradeNo)}</div>` : ''}
@@ -2468,7 +2586,8 @@
             }).join('') || '<tr><td colspan="8" class="p-6 text-center text-slate-400">尚無符合條件之已報名選手</td></tr>'}
           </tbody>
         </table>
-        </div>
+        </div>`;
+        })()}
       </div>`;
 
     $('#z1ReconSearch').oninput = (e) => {
@@ -2478,7 +2597,9 @@
       const inp = $('#z1ReconSearch');
       if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
     };
-    $('#z1CheckAll').onchange = (e) => $$('.z1-cb:not(:disabled)').forEach((c) => { c.checked = e.target.checked; });
+    if ($('#z1CheckAll')) {
+      $('#z1CheckAll').onchange = (e) => $$('.z1-cb:not(:disabled)').forEach((c) => { c.checked = e.target.checked; });
+    }
     $$('[data-bundle-paid]').forEach((b) => {
       b.onclick = () => markBundlePaid(App, b.dataset.bundlePaid);
     });
@@ -2538,7 +2659,10 @@
         } else {
           if (!confirm(`⚠️ 確定要永久刪除待繳費選手「${target.name} (${target.participantId})」嗎？此動作將同步刪除雲端該筆紀錄並釋出唯一鍵，允許重新報名。`)) return;
         }
-        // 清除該筆選手於記憶體、IndexedDB 及任何未上傳的舊同步佇列，徹底釋出有效唯一鍵池
+        // 效能優化：按鈕上鎖＋立即移除本機資料與畫面重繪，採精準單筆 deleteParticipant API 直寫，不阻塞畫面亦不觸發全表同步
+        const origTxt = b.textContent;
+        b.disabled = true;
+        b.textContent = '⏳ 刪除中…';
         App.State.participants = App.State.participants.filter((x) => x.participantId !== pid);
         await C.TurDB.remove('participants', pid);
         const staleQids = [];
@@ -2555,24 +2679,38 @@
             }
           }
         }
-        for (const qid of staleQids) {
-          await C.TurDB.remove('syncQueue', qid);
-          App.State.syncQueue = App.State.syncQueue.filter((x) => x.qid !== qid);
-        }
-        await App.enqueueSync('deleteParticipant', { participantId: pid }, true);
-        let cloudNote = '';
-        if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine && App.syncPushNow) {
-          const syncRes = await App.syncPushNow(true);
-          cloudNote = syncRes && syncRes.ok ? '（☁️ 雲端試算表已同步刪除）' : '（⚠️ 雲端待同步刪除）';
+        if (staleQids.length) {
+          await C.TurDB.bulkRemove('syncQueue', staleQids);
+          const staleSet = new Set(staleQids);
+          App.State.syncQueue = App.State.syncQueue.filter((x) => !staleSet.has(x.qid));
         }
         z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
         App.rebuildIndices(ev.eventId);
-        App.renderAll();
-        App.toast(`🗑️ 已刪除選手 ${target.name}，已自有效唯一鍵池移除並可重新報名${cloudNote}`, 'warn');
+        renderZ1Recon(App, ev, targetSelector);
+
+        let cloudNote = '';
+        if (App.State.syncMode === 'cloud' && C.isValidGasUrl(App.State.gasUrl) && navigator.onLine) {
+          try {
+            const delRes = await C.gasPost(App.State.gasUrl, { action: 'deleteParticipant', participantId: pid }, { timeoutMs: 18000 });
+            if (delRes && delRes.ok) {
+              cloudNote = '（☁️ 雲端已即時刪除）';
+            } else {
+              await App.enqueueSync('deleteParticipant', { participantId: pid }, false);
+              cloudNote = '（⚠️ 已排入雲端待刪佇列）';
+            }
+          } catch (_) {
+            await App.enqueueSync('deleteParticipant', { participantId: pid }, false);
+            cloudNote = '（⚠️ 已排入雲端待刪佇列）';
+          }
+        } else {
+          await App.enqueueSync('deleteParticipant', { participantId: pid }, false);
+          cloudNote = '（📴 離線暫存待同步刪除）';
+        }
+        App.toast(`🗑️ 已刪除選手 ${target.name}，已釋出有效唯一鍵並可重新報名${cloudNote}`, 'warn');
       };
     });
     $('#btnZ1BatchPaid').onclick = () => {
-      const ids = $$('.z1-cb:checked').map((c) => c.value);
+      const ids = [...new Set($$('.z1-cb:checked').map((c) => c.value))];
       if (!ids.length) return App.toast('請先勾選未繳費選手', 'warn');
       markParticipantsPaid(App, ids);
     };
@@ -2653,42 +2791,52 @@
         rawRows: matrix, event: ev, categories: App.State.categories, existingParticipants: App.State.participants
       });
       const sm = extParsedResult.summary;
+      const allClean = sm.total > 0 && sm.invalid === 0;
+      const runBtn = $('#btnZ1RunExtImport');
+      if (runBtn) {
+        runBtn.disabled = !allClean;
+        runBtn.textContent = allClean ? `✅ 全批無誤匯入 (${sm.ready} 筆)` : `🔒 有 ${sm.invalid} 筆異常（禁止匯入）`;
+      }
       const box = $('#z1ExtPreviewBox');
       box.classList.remove('hidden');
       box.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="font-black text-indigo-950">🔍 預檢結果（共 ${sm.total} 列｜${extParsedResult.hasHeader ? '已自動對應表頭欄位' : '採標準欄位順序解析'}）</div>
+          <div class="font-black text-indigo-950">🔍 全批檢核結果（共 ${sm.total} 列｜${extParsedResult.hasHeader ? '已自動對應表頭欄位' : '採標準欄位順序解析'}）</div>
           <div class="flex flex-wrap gap-1.5 mono font-bold text-[11px]">
-            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">✅ 可新增 ${sm.ready}</span>
-            <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900">🔄 重複身分證 ${sm.dupUpdate}</span>
-            <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800">❌ 缺必要欄 ${sm.invalid}</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">✅ 驗證通過 ${sm.ready}</span>
+            <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800">❌ 異常須修正 ${sm.invalid}</span>
           </div>
         </div>
+        ${sm.invalid > 0
+          ? `<div class="p-2.5 rounded-xl bg-rose-50 border-2 border-rose-400 text-rose-900 font-black text-xs">🚫 本批名單共有 ${sm.invalid} 筆異常，已鎖定禁止存檔（不可部分匯入）！請依下方「備註／檢核結果」修正原檔後重新上傳，待全批 0 錯誤始可一次性寫入。</div>`
+          : `<div class="p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-emerald-900 font-black text-xs">✅ 全批 ${sm.ready} 筆資料驗證 100% 無誤！請點選上方「✅ 全批無誤匯入」一次性原子寫入系統。</div>`}
         <div class="max-h-[420px] overflow-auto border rounded-xl">
-          <table class="w-full text-xs text-left">
+          <table class="min-w-[680px] w-full text-xs text-left">
             <thead class="bg-slate-100 sticky top-0 z-10 border-b">
               <tr>
                 <th class="p-2.5 whitespace-nowrap">列</th>
                 <th class="p-2.5 whitespace-nowrap">檢核狀態</th>
-                <th class="p-2.5 whitespace-nowrap">姓名</th>
+                <th class="p-2.5 min-w-[110px] whitespace-nowrap">姓名</th>
+                <th class="p-2.5 whitespace-nowrap">身分證</th>
                 <th class="p-2.5 whitespace-nowrap">性別</th>
                 <th class="p-2.5 whitespace-nowrap">生日</th>
                 <th class="p-2.5 whitespace-nowrap">對應組別</th>
                 <th class="p-2.5 whitespace-nowrap">號碼布</th>
-                <th class="p-2.5 min-w-[240px]">備註 / 警示明細</th>
+                <th class="p-2.5 min-w-[260px]">備註 / 檢核結果（具體需修改項目）</th>
               </tr>
             </thead>
             <tbody class="divide-y">
               ${extParsedResult.items.map((it) => `
-                <tr class="${it.status === 'invalid' ? 'bg-rose-50' : (it.status === 'duplicate' ? 'bg-amber-50' : '')}">
+                <tr class="${it.status === 'invalid' ? 'bg-rose-50' : ''}">
                   <td class="p-2 mono text-slate-400 whitespace-nowrap">#${it.rowNum}</td>
-                  <td class="p-2 font-bold whitespace-nowrap">${it.status === 'ready' ? '<span class="text-emerald-700">✅ 可新增</span>' : (it.status === 'duplicate' ? '<span class="text-amber-800">🔄 重複</span>' : '<span class="text-rose-700">❌ 異常</span>')}</td>
-                  <td class="p-2 font-bold whitespace-nowrap">${C.escapeHtml(it.data.name || '-')}</td>
+                  <td class="p-2 font-bold whitespace-nowrap">${it.status === 'ready' ? '<span class="text-emerald-700">✅ 通過</span>' : '<span class="text-rose-700">❌ 異常</span>'}</td>
+                  <td class="p-2 font-bold min-w-[110px] whitespace-nowrap">${C.escapeHtml(it.data.name || '-')}</td>
+                  <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(it.data.idCard || '-')}</td>
                   <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(it.data.gender || '-')}</td>
                   <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(it.data.birthday || '-')}</td>
                   <td class="p-2 whitespace-nowrap">${C.escapeHtml(it.data.categoryName)}</td>
                   <td class="p-2 mono whitespace-nowrap">${it.data.bibNumber || '<span class="text-indigo-600">(自動配號)</span>'}</td>
-                  <td class="p-2 text-[11px] leading-relaxed ${it.errors.length ? 'text-rose-700 font-bold' : (it.warnings.length ? 'text-amber-800 font-bold' : 'text-slate-500')}">${C.escapeHtml([...it.errors, ...it.warnings].join('；') || 'OK')}</td>
+                  <td class="p-2 text-[11px] leading-relaxed ${it.errors.length ? 'text-rose-700 font-bold' : 'text-emerald-700 font-semibold'}">${C.escapeHtml(it.errors.join('；') || '驗證無誤')}</td>
                 </tr>`).join('')}
             </tbody>
           </table>
@@ -2696,7 +2844,10 @@
       return extParsedResult;
     };
 
-    $('#z1ExtCsvText').oninput = () => { extRawMatrix = null; };
+    $('#z1ExtCsvText').oninput = () => {
+      extRawMatrix = null;
+      if ($('#btnZ1RunExtImport')) $('#btnZ1RunExtImport').disabled = true;
+    };
     $('#z1ExtCsvFile').onchange = async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
@@ -2719,42 +2870,23 @@
     $('#btnZ1RunExtImport').onclick = async () => {
       const parsed = runExtPreview();
       if (!parsed || !parsed.items.length) return;
+      if (parsed.summary.invalid > 0) {
+        return App.toast(`🚫 禁止存檔：尚有 ${parsed.summary.invalid} 筆資料異常，須全批 0 錯誤才可一次性寫入！`, 'error');
+      }
+      const runBtn = $('#btnZ1RunExtImport');
+      if (runBtn) { runBtn.disabled = true; runBtn.textContent = '⏳ 全批原子寫入中…'; }
       const autoBib = $('#z1ExtAutoBib').checked;
-      const mergeDup = $('#z1ExtMergeDup').checked;
       // 狀態一致性：匯入名單一律預設為「未報到」
       const checkinStatus = 'pending';
       const raceStatus = 'dns';
 
       const added = [];
-      const updated = [];
       const needBibIds = [];
       const now = C.formatDateTime();
 
       for (let i = 0; i < parsed.items.length; i++) {
         const it = parsed.items[i];
-        if (it.status === 'invalid') continue;
         const d = it.data;
-        if (it.status === 'duplicate') {
-          if (!mergeDup) continue;
-          const exist = App.State.participants.find((p) => p.participantId === it.existingParticipantId);
-          if (exist) {
-            exist.name = d.name;
-            exist.catId = d.catId || exist.catId;
-            if (d.bibNumber && !exist.bibNumber) exist.bibNumber = d.bibNumber;
-            if (d.phone) exist.phone = d.phone;
-            if (d.email) exist.email = d.email;
-            if (d.chipUid) exist.chipUid = d.chipUid;
-            if (d.birthday) exist.birthday = d.birthday;
-            exist.payStatus = 'PAID';
-            if (!exist.paidAt) exist.paidAt = now;
-            await C.TurDB.put('participants', exist);
-            await App.enqueueSync('updateParticipant', exist);
-            updated.push(exist);
-            if (autoBib && !exist.bibNumber) needBibIds.push(exist.participantId);
-          }
-          continue;
-        }
-
         const split = C.splitFullName(d.name);
         const rec = {
           participantId: `EXT-${Date.now().toString().slice(-6)}-${i}`,
@@ -2771,17 +2903,19 @@
           chipUid: d.chipUid, checkinStatus, raceStatus, penaltySeconds: 0, createdAt: now
         };
         App.State.participants.push(rec);
-        await C.TurDB.put('participants', rec);
         added.push(rec);
         if (autoBib && !rec.bibNumber) needBibIds.push(rec.participantId);
       }
 
-      if (added.length) await App.enqueueSync('registerRunner', { runners: added });
+      if (added.length) {
+        await C.TurDB.bulkPut('participants', added);
+        await App.enqueueSync('registerRunner', { runners: added, skipMail: true });
+      }
       if (needBibIds.length) await App.autoAssignBibsForEvent(ev.eventId, needBibIds);
       z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
       App.rebuildIndices(ev.eventId);
       App.renderAll();
-      App.toast(`📥 外部名單匯入完成！新增 ${added.length} 位、合併更新 ${updated.length} 位（報到狀態一律預設未報到）`, 'success');
+      App.toast(`📥 全批防呆匯入完成！已一次性寫入 ${added.length} 位選手（報到狀態一律預設未報到）`, 'success');
     };
   }
 
@@ -3170,28 +3304,32 @@
     await App.enqueueSync('markBundlePaid', { bundleCode: code, paidAt: now, bibMap });
     App.rebuildIndices();
     App.renderAll();
-    App.toast(`✅ 合併單 ${code} 已整單跨場入帳（共 ${targets.length} 場同步 PAID＋各自自動配號）並寄發確認信！`, 'success');
+    App.toast(`✅ 合併單 ${code} 已整單跨場入帳（共 ${targets.length} 場同步 PAID＋各自自動配號）！`, 'success');
   }
 
   async function markParticipantsPaid(App, ids, label = '') {
     const now = C.formatDateTime();
     let targetEventId = '';
+    const updatedParts = [];
     for (const pid of ids) {
       const p = App.State.participants.find((x) => x.participantId === pid);
       if (p) {
         targetEventId = p.eventId;
         p.payStatus = 'PAID';
         p.paidAt = now;
-        await C.TurDB.put('participants', p);
-        await App.enqueueSync('updateParticipant', { participantId: pid, payStatus: 'PAID', paidAt: now });
+        updatedParts.push(p);
+        await App.enqueueSync('updateParticipant', { participantId: pid, payStatus: 'PAID', paidAt: now }, false);
       }
+    }
+    if (updatedParts.length) {
+      await C.TurDB.bulkPut('participants', updatedParts);
     }
     if (targetEventId) {
       await App.autoAssignBibsForEvent(targetEventId, ids);
     }
     App.rebuildIndices(targetEventId);
     App.renderAll();
-    App.toast(`✅ 已確認入帳（${label || ids.length + ' 筆'}）、自動補配號碼布並✉️自動寄發繳費入帳確認信！`, 'success');
+    App.toast(`✅ 已確認入帳（${label || ids.length + ' 筆'}）並自動補配號碼布！`, 'success');
   }
 
   /* --------------------------------------------------------------------------
@@ -8152,7 +8290,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         if (!boxEl || !preEl) return;
         const url = String($('#z5SiteUrl')?.value || '').trim() || 'https://running-beta-ten.vercel.app/';
         preEl.textContent = [
-          '主旨：【跑管家｜TUR 台灣超級跑者】報名成功通知 / 匯款入帳確認通知（個人報名／團體報名／聯合報名）- <活動名稱>',
+          '主旨：【跑管家｜TUR 台灣超級跑者】報名成功通知 / 資料修改確認通知（個人報名／團體報名／聯合報名）- <活動名稱>',
           '------------------------------------------------------------',
           '跑者 您好：',
           '',
@@ -8162,13 +8300,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           `👉 官方網頁網址：${url}`,
           '',
           '三、報名資料查詢與修改方式',
-          '開啟上方網站 → 點選「活動報名」→「查詢與修改」→ 輸入身分證字號與報名序號即可線上修改聯絡資料、飲食（葷/素）或補填匯款末五碼。',
+          '開啟上方網站 → 點選「活動報名」→「查詢與修改」→ 輸入身分證字號與報名序號即可線上修改聯絡資料、飲食（葷/素）或補填匯款末五碼（修改完成將自動重寄最新確認信）。',
           '',
-          '四、賽前／當日自助報到、晶片作業與賽道戰情查詢指南',
-          '1. ✍️ 自助寫卡與報到：晶片計時 → 選擇場次 → 選手自助作業 → 自助寫卡/報到（Android Chrome 開啟 NFC 貼空卡秒速完成；iPhone 請至現場櫃檯協助）。',
-          '2. 🔍 自助查詢晶片：同一頁面貼卡即刻核對姓名、組別與報到狀態。',
-          '3. ⚡ 賽道戰情室：選擇場次後直接點「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），掌握即時名次、各站通過時間，結案後直接下載完賽證書。',
-          '4. 🛑 賽道棄賽回報（DNF）：賽途中不適退賽請至「晶片計時 → 🛑 棄賽回報」感應晶片或請志工代辦，確保安全與接駁。'
+          '四、賽前／當日自助報到、晶片作業與賽道戰情查詢指南（首頁「🏃 選手作業區」）',
+          '1. ✍️ 自助寫卡與報到：首頁「🏃 選手作業區」→ 選擇場次 → 自助寫卡/報到（Android Chrome 開啟 NFC 貼空卡秒速完成；iPhone 請至現場櫃檯協助）。',
+          '2. 🔍 自助查詢晶片：於「🏃 選手作業區」貼卡即刻核對姓名、組別與報到狀態。',
+          '3. ⚡ 賽道戰情室：於「🏃 選手作業區」選擇場次後點「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），掌握即時名次、各站通過時間，結案後直接下載完賽證書。',
+          '4. 🛑 賽道棄賽回報（DNF）：賽途中不適退賽請至首頁「🏃 選手作業區 → 🛑 棄賽回報」感應晶片或請志工代辦，確保安全與接駁。'
         ].join('\n');
         boxEl.classList.toggle('hidden');
       };
