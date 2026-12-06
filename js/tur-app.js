@@ -6339,6 +6339,118 @@
     });
   }
 
+  function markMemProfileFieldTouched(key) {
+    if (!State._memFormTouched) State._memFormTouched = new Set();
+    if (key) State._memFormTouched.add(key);
+  }
+
+  function validateMemberProfileForm({ showAllErrors = false } = {}) {
+    const isEdit = Boolean(State.currentMember);
+    const natSel = $('#memNationality')?.value || 'TWN';
+    const nat = natSel === 'OTHER'
+      ? ($('#memNationalityCustom')?.value || '').trim().toUpperCase()
+      : natSel;
+    const name = ($('#memName')?.value || '').trim();
+    const idCard = ($('#memIdCard')?.value || '').trim().toUpperCase();
+    const gender = ($('#memGender')?.value || '').trim();
+    const birthday = ($('#memBirthday')?.value || '').trim();
+    const phone = ($('#memPhone')?.value || '').trim();
+    const email = ($('#memEmail')?.value || '').trim();
+    const diet = ($('#memDiet')?.value || '').trim();
+    const emergName = ($('#memEmergName')?.value || '').trim();
+    const emergPhone = ($('#memEmergPhone')?.value || '').trim();
+    const rawPw = ($('#memPass')?.value || '').trim();
+
+    const baseRes = C.validateRunnerBaseFields({
+      nationality: nat, name, idCard, gender, birthday, phone, email, diet,
+      emergName, emergPhone, password: rawPw
+    }, {
+      checkPassword: true,
+      requirePassword: !isEdit
+    });
+
+    const checks = { ...baseRes.checks };
+    if (!checks.idCard && !isEdit && State.members.some((m) => String(m.idCard || '').trim().toUpperCase() === idCard)) {
+      checks.idCard = '此身分證字號已註冊過會員，請直接切換至「會員登入」';
+    }
+
+    const ageEl = $('#memAgeDisplay');
+    if (ageEl) {
+      ageEl.textContent = baseRes.age !== null ? `${baseRes.age} 歲` : '-- 歲';
+      const ageBad = baseRes.age !== null && (baseRes.age < 10 || baseRes.age > 80);
+      ageEl.className = ageBad
+        ? 'px-2 py-2 rounded-lg bg-rose-100 text-rose-700 text-xs font-black min-w-[52px] text-center shrink-0'
+        : 'px-2 py-2 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold min-w-[52px] text-center shrink-0';
+    }
+
+    const touched = State._memFormTouched || new Set();
+    const fieldMap = [
+      { key: 'nat', sels: natSel === 'OTHER' ? ['#memNationality', '#memNationalityCustom'] : ['#memNationality'], focusSel: natSel === 'OTHER' ? '#memNationalityCustom' : '#memNationality', hasVal: Boolean(nat) },
+      { key: 'name', sels: ['#memName'], focusSel: '#memName', hasVal: Boolean(name) },
+      { key: 'idCard', sels: ['#memIdCard'], focusSel: '#memIdCard', hasVal: Boolean(idCard) },
+      { key: 'gender', sels: ['#memGender'], focusSel: '#memGender', hasVal: Boolean(gender) },
+      { key: 'birthday', sels: ['#memBirthYear', '#memBirthMonth', '#memBirthDay'], focusSel: '#memBirthYear', hasVal: Boolean($('#memBirthYear')?.value || $('#memBirthMonth')?.value || $('#memBirthDay')?.value) },
+      { key: 'phone', sels: ['#memPhone'], focusSel: '#memPhone', hasVal: Boolean(phone) },
+      { key: 'email', sels: ['#memEmail'], focusSel: '#memEmail', hasVal: Boolean(email) },
+      { key: 'diet', sels: ['#memDiet'], focusSel: '#memDiet', hasVal: Boolean(diet) },
+      { key: 'emergName', sels: ['#memEmergName'], focusSel: '#memEmergName', hasVal: Boolean(emergName) },
+      { key: 'emergPhone', sels: ['#memEmergPhone'], focusSel: '#memEmergPhone', hasVal: Boolean(emergPhone) },
+      { key: 'password', sels: ['#memPass'], focusSel: '#memPass', hasVal: Boolean(rawPw) }
+    ];
+
+    if ($('#memNationalityCustom') && natSel !== 'OTHER') {
+      $('#memNationalityCustom').classList.remove('input-valid', 'input-invalid');
+    }
+
+    fieldMap.forEach(({ key, sels, hasVal }) => {
+      const err = checks[key] || '';
+      const isOptionalBlankPw = (key === 'password' && isEdit && !rawPw);
+      const shouldShow = !isOptionalBlankPw && (showAllErrors || hasVal || touched.has(key));
+      sels.forEach((sel) => {
+        const el = $(sel);
+        if (!el) return;
+        el.classList.remove('input-valid', 'input-invalid');
+        if (shouldShow) el.classList.add(err ? 'input-invalid' : 'input-valid');
+      });
+      const errEl = document.querySelector(`#memberProfileForm [data-mem-err="${key}"]`);
+      if (errEl) {
+        if (shouldShow && err) {
+          errEl.textContent = err;
+          errEl.classList.remove('hidden');
+        } else {
+          errEl.textContent = '';
+          errEl.classList.add('hidden');
+        }
+      }
+    });
+
+    const firstHit = fieldMap.find((f) => Boolean(checks[f.key]));
+    const errList = fieldMap.map((f) => checks[f.key]).filter(Boolean);
+    const isValid = errList.length === 0;
+    const summaryEl = $('#memProfileErrSummary');
+    if (summaryEl) {
+      if (showAllErrors && !isValid) {
+        summaryEl.textContent = `⚠️ 尚有 ${errList.length} 個欄位未通過檢核：${firstHit ? checks[firstHit.key] : errList[0]}`;
+        summaryEl.classList.remove('hidden');
+      } else {
+        summaryEl.textContent = '';
+        summaryEl.classList.add('hidden');
+      }
+    }
+
+    return {
+      isValid,
+      checks,
+      age: baseRes.age,
+      normalized: baseRes.normalized,
+      rawPw,
+      isEdit,
+      firstKey: firstHit ? firstHit.key : '',
+      firstErr: firstHit ? checks[firstHit.key] : '',
+      firstInvalidSel: firstHit ? firstHit.focusSel : ''
+    };
+  }
+
   function openMemberModal(mode = 'login') {
     const modal = $('#memberModal');
     if (!modal) return;
@@ -6356,7 +6468,24 @@
       $('#btnMemberTabRegister').className = `py-2 rounded-xl font-black ${isReg ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}`;
     }
 
+    State._memFormTouched = new Set();
+    const setMemNat = (rawNat) => {
+      const nat = String(rawNat || 'TWN').trim().toUpperCase() || 'TWN';
+      const natSel = $('#memNationality');
+      const natCustom = $('#memNationalityCustom');
+      if (!natSel) return;
+      const hasOpt = Array.from(natSel.options).some((o) => o.value === nat);
+      if (hasOpt) {
+        natSel.value = nat;
+        if (natCustom) { natCustom.classList.add('hidden'); natCustom.value = ''; }
+      } else {
+        natSel.value = 'OTHER';
+        if (natCustom) { natCustom.classList.remove('hidden'); natCustom.value = nat; }
+      }
+    };
+
     if (isProfile && mem) {
+      setMemNat(mem.nationality || 'TWN');
       $('#memName').value = mem.name || '';
       $('#memIdCard').value = String(mem.idCard || '').toUpperCase();
       $('#memIdCard').readOnly = true;
@@ -6364,19 +6493,22 @@
       setDobDropdowns('mem', mem.birthday || '');
       $('#memPhone').value = mem.phone || '';
       $('#memEmail').value = mem.email || '';
-      if ($('#memDiet')) $('#memDiet').value = C.normalizeDietValue(mem.diet) || '葷';
+      if ($('#memDiet')) $('#memDiet').value = C.normalizeDietValue(mem.diet) || '';
       $('#memEmergName').value = mem.emergencyName || '';
       $('#memEmergPhone').value = mem.emergencyPhone || '';
       $('#memPass').value = '';
       $('#memPassLabel').textContent = '修改密碼（留空維持原密碼）';
       $('#btnMemberSave').textContent = '💾 儲存會員資料（不影響已報賽事）';
+      validateMemberProfileForm({ showAllErrors: true });
     } else if (isReg) {
       $('#memberProfileForm').reset();
-      if ($('#memDiet')) $('#memDiet').value = '葷';
+      setMemNat('TWN');
+      if ($('#memDiet')) $('#memDiet').value = '';
       $('#memIdCard').readOnly = false;
       setDobDropdowns('mem', '');
       $('#memPassLabel').textContent = '設定會員密碼 *';
       $('#btnMemberSave').textContent = '💾 完成註冊並登入';
+      validateMemberProfileForm({ showAllErrors: false });
     } else {
       $('#memLoginId').value = '';
       $('#memLoginPass').value = '';
@@ -8037,7 +8169,59 @@
     // 會員登入 / 註冊 / 會員中心 Modal 綁定
     initDobDropdowns('#regBirthYear', '#regBirthMonth', '#regBirthDay', '#regBirthday', validateRegForm);
     initDobDropdowns('#mBirthYear', '#mBirthMonth', '#mBirthDay', '#mBirthday', renderMultiSummaryAndValidate);
-    initDobDropdowns('#memBirthYear', '#memBirthMonth', '#memBirthDay', '#memBirthday');
+    initDobDropdowns('#memBirthYear', '#memBirthMonth', '#memBirthDay', '#memBirthday', () => {
+      markMemProfileFieldTouched('birthday');
+      validateMemberProfileForm();
+    });
+
+    if ($('#memNationality')) {
+      $('#memNationality').onchange = () => {
+        if ($('#memNationalityCustom')) {
+          $('#memNationalityCustom').classList.toggle('hidden', $('#memNationality').value !== 'OTHER');
+        }
+        markMemProfileFieldTouched('nat');
+        validateMemberProfileForm();
+      };
+    }
+    if ($('#memIdCard')) {
+      $('#memIdCard').addEventListener('input', () => {
+        const id = ($('#memIdCard').value || '').trim().toUpperCase();
+        if (($('#memNationality')?.value || 'TWN') === 'TWN' && !$('#memGender')?.value) {
+          const g = C.inferGenderFromId(id);
+          if (g && $('#memGender')) {
+            $('#memGender').value = g;
+            markMemProfileFieldTouched('gender');
+          }
+        }
+        markMemProfileFieldTouched('idCard');
+        validateMemberProfileForm();
+      });
+    }
+    if ($('#memberProfileForm')) {
+      const memFieldKeyById = {
+        memNationality: 'nat',
+        memNationalityCustom: 'nat',
+        memName: 'name',
+        memIdCard: 'idCard',
+        memGender: 'gender',
+        memBirthYear: 'birthday',
+        memBirthMonth: 'birthday',
+        memBirthDay: 'birthday',
+        memPhone: 'phone',
+        memEmail: 'email',
+        memDiet: 'diet',
+        memEmergName: 'emergName',
+        memEmergPhone: 'emergPhone',
+        memPass: 'password'
+      };
+      const onMemInput = (ev) => {
+        const key = memFieldKeyById[ev.target?.id || ''];
+        if (key) markMemProfileFieldTouched(key);
+        validateMemberProfileForm();
+      };
+      $('#memberProfileForm').addEventListener('input', onMemInput);
+      $('#memberProfileForm').addEventListener('change', onMemInput);
+    }
 
     if ($('#btnOpenMemberModal')) $('#btnOpenMemberModal').onclick = () => openMemberModal(State.currentMember ? 'profile' : 'login');
     if ($('#btnCloseMemberModal')) $('#btnCloseMemberModal').onclick = () => $('#memberModal').classList.add('hidden');
@@ -8147,44 +8331,31 @@
     if ($('#memberProfileForm')) {
       $('#memberProfileForm').onsubmit = async (e) => {
         e.preventDefault();
-        const name = ($('#memName')?.value || '').trim();
-        const idCard = ($('#memIdCard')?.value || '').trim().toUpperCase();
-        const gender = ($('#memGender')?.value || '').trim();
-        const birthday = ($('#memBirthday')?.value || '').trim();
-        const phone = ($('#memPhone')?.value || '').trim();
-        const email = ($('#memEmail')?.value || '').trim();
-        const diet = C.normalizeDietValue($('#memDiet')?.value || '葷') || '葷';
-        const emergName = ($('#memEmergName')?.value || '').trim();
-        const emergPhone = ($('#memEmergPhone')?.value || '').trim();
-        const rawPw = ($('#memPass')?.value || '').trim();
-        if (name.length < 2) return toast('請輸入真實姓名', 'error');
-        if (!C.isValidIdCard10(idCard)) return toast('身分證字號強制限制 10 碼大寫英數字', 'error');
-        if (!gender) return toast('請選擇性別', 'error');
-        if (!birthday) return toast('請以年/月/日下拉選取出生年月日', 'error');
-        if (!/^09\d{8}$/.test(phone)) return toast('手機號碼須為 09 開頭 10 碼', 'error');
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return toast('請輸入有效的 Email 信箱（系統將寄發會員建立通知信）', 'error');
-        if (!emergName || emergName === name) return toast('請填寫緊急聯絡人（不可同本人）', 'error');
-        if (!/^0\d{8,9}$/.test(emergPhone) || emergPhone === phone) return toast('請填寫有效緊急聯絡電話（不可同本人）', 'error');
-
-        const isEdit = Boolean(State.currentMember);
-        if (!isEdit && rawPw.length < 4) return toast('請設定至少 4 碼會員密碼', 'error');
-        if (rawPw && C.isWeakSequentialPassword && C.isWeakSequentialPassword(rawPw)) {
-          return toast('密碼強度不足：請至少 4 碼且不可使用連續或相同數字（如 1234、0000）', 'error');
+        const v = validateMemberProfileForm({ showAllErrors: true });
+        if (!v.isValid) {
+          if (v.firstInvalidSel) {
+            const el = document.querySelector(v.firstInvalidSel);
+            if (el) { el.focus(); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+          }
+          return toast(v.firstErr || '請先修正標紅欄位後再送出', 'error');
         }
-        if (!isEdit && State.members.some((m) => String(m.idCard || '').toUpperCase() === idCard)) {
-          return toast('此身分證字號已註冊過會員，請直接切換至「會員登入」', 'warn');
-        }
+        const {
+          nationality, name, idCard, gender, birthday, phone, email, diet,
+          emergencyName: emergName, emergencyPhone: emergPhone
+        } = v.normalized;
+        const rawPw = v.rawPw;
+        const isEdit = v.isEdit;
         const nowStr = C.formatDateTime();
         const pwHash = rawPw ? rawPw : State.currentMember.passwordHash;
         const memberRec = isEdit
           ? {
             ...State.currentMember,
-            name, gender, birthday, phone, email, diet, emergencyName: emergName, emergencyPhone: emergPhone,
+            nationality, name, gender, birthday, phone, email, diet, emergencyName: emergName, emergencyPhone: emergPhone,
             passwordHash: pwHash, updatedAt: nowStr
           }
           : {
             memberId: `MEM-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-            name, idCard, gender, birthday, phone, email, nationality: 'TWN', diet,
+            name, idCard, gender, birthday, phone, email, nationality, diet,
             emergencyName: emergName, emergencyPhone: emergPhone,
             passwordHash: pwHash, createdAt: nowStr, updatedAt: nowStr
           };
@@ -8499,11 +8670,18 @@
     $('#btnAddToGroup').onclick = () => {
       const res = validateRegForm();
       if (!res.isValid) {
+        let lockedHint = '';
         if (res.firstInvalidSel) {
           const el = document.querySelector(res.firstInvalidSel);
-          if (el) { el.focus(); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+          if (el) {
+            if (el.dataset?.memberLocked === '1') {
+              lockedHint = '（此欄位由會員資料帶入，請點上方「會員中心」修正）';
+            }
+            el.focus();
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
         }
-        return toast(res.firstErr || '尚有必填欄位未完成', 'error');
+        return toast((res.firstErr || '尚有必填欄位未完成') + lockedHint, 'error');
       }
       if (State.groupCart.length >= 50) return toast('團體報名上限 50 人', 'error');
       const isLeader = State.groupCart.length === 0;
@@ -8544,11 +8722,18 @@
       }
       const res = validateRegForm();
       if (!res.isValid) {
+        let lockedHint = '';
         if (res.firstInvalidSel) {
           const el = document.querySelector(res.firstInvalidSel);
-          if (el) { el.focus(); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+          if (el) {
+            if (el.dataset?.memberLocked === '1') {
+              lockedHint = '（此欄位由會員資料帶入，請點上方「會員中心」修正）';
+            }
+            el.focus();
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
         }
-        return toast(res.firstErr || '尚有必填欄位未完成', 'error');
+        return toast((res.firstErr || '尚有必填欄位未完成') + lockedHint, 'error');
       }
       const ok = await commitRunners([res.runner]);
       if (ok && !State.currentMember) {

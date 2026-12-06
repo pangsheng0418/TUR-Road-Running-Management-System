@@ -7653,7 +7653,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         </div>
 
         <!-- 查看／修改跑者會員面板（點擊列表編輯時展開） -->
-        <form id="z3MemberEditForm" autocomplete="off" class="hidden p-4 rounded-xl bg-emerald-50/70 border-2 border-emerald-400 space-y-3">
+        <form id="z3MemberEditForm" autocomplete="off" novalidate class="hidden p-4 rounded-xl bg-emerald-50/70 border-2 border-emerald-400 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-2">
             <div>
               <div id="z3MemEditTitle" class="font-black text-sm text-emerald-950">✏️ 查看／修改跑者會員資料</div>
@@ -7955,10 +7955,10 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
       const name = ($('#z3MemName')?.value || '').trim();
       const idCard = ($('#z3MemIdCard')?.value || '').trim().toUpperCase();
-      const nationality = ($('#z3MemNat')?.value || 'TWN').trim().toUpperCase() || 'TWN';
+      const nationality = ($('#z3MemNat')?.value || '').trim().toUpperCase();
       const gender = ($('#z3MemGender')?.value || '').trim();
       const birthday = ($('#z3MemBirthday')?.value || '').trim();
-      const diet = C.normalizeDietValue($('#z3MemDiet')?.value || '葷') || '葷';
+      const diet = C.normalizeDietValue($('#z3MemDiet')?.value || '') || '';
       const phone = ($('#z3MemPhone')?.value || '').trim();
       const email = ($('#z3MemEmail')?.value || '').trim();
       const emergName = ($('#z3MemEmergName')?.value || '').trim();
@@ -7966,29 +7966,38 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       const newPass = ($('#z3MemNewPass')?.value || '').trim();
       const notifyPass = Boolean($('#z3MemNotifyPass')?.checked && newPass);
 
-      if (name.length < 2) return App.toast('請輸入真實姓名（至少 2 字）', 'error');
-      if (!C.isValidIdCard10(idCard)) return App.toast('身分證字號須為 10 碼大寫英數字', 'error');
-      if (App.State.members.some((m) => m.memberId !== mid && String(m.idCard || '').toUpperCase() === idCard)) {
-        return App.toast('此身分證字號已被其他會員使用', 'error');
+      const v = C.validateRunnerBaseFields({
+        nationality, name, idCard, gender, birthday, phone, email, diet,
+        emergName, emergPhone, password: newPass
+      }, { checkPassword: true, requirePassword: false });
+      if (!v.isValid) {
+        const focusMap = {
+          nat: '#z3MemNat', name: '#z3MemName', idCard: '#z3MemIdCard',
+          gender: '#z3MemGender', birthday: '#z3MemBirthday', phone: '#z3MemPhone',
+          email: '#z3MemEmail', diet: '#z3MemDiet', emergName: '#z3MemEmergName',
+          emergPhone: '#z3MemEmergPhone', password: '#z3MemNewPass'
+        };
+        const badEl = $(focusMap[v.firstKey] || '');
+        if (badEl) { badEl.focus(); badEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        return App.toast(v.firstErr || '請確認所有欄位符合活動報名表檢核規則', 'error');
       }
-      if (!gender) return App.toast('請選擇性別', 'error');
-      if (!birthday) return App.toast('請填寫出生年月日', 'error');
-      if (!/^09\d{8}$/.test(phone)) return App.toast('手機號碼須為 09 開頭 10 碼', 'error');
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return App.toast('請輸入有效 Email 格式', 'error');
-      if (!emergName || emergName === name) return App.toast('請填寫緊急聯絡人（不可同本人）', 'error');
-      if (!/^0\d{8,9}$/.test(emergPhone) || emergPhone === phone) return App.toast('請填寫有效緊急聯絡電話（不可同本人）', 'error');
-      if (newPass) {
-        if (newPass.length < 4) return App.toast('新密碼至少須 4 碼', 'error');
-        if (C.isWeakSequentialPassword && C.isWeakSequentialPassword(newPass)) {
-          return App.toast('密碼強度不足：不可使用連續或相同數字（如 1234、0000）', 'error');
-        }
+      if (App.State.members.some((m) => m.memberId !== mid && String(m.idCard || '').toUpperCase() === v.normalized.idCard)) {
+        return App.toast('此身分證字號已被其他會員使用', 'error');
       }
 
       const pwHash = newPass ? newPass : target.passwordHash;
       const updated = {
         ...target,
-        name, idCard, nationality, gender, birthday, diet, phone, email,
-        emergencyName: emergName, emergencyPhone: emergPhone,
+        name: v.normalized.name,
+        idCard: v.normalized.idCard,
+        nationality: v.normalized.nationality,
+        gender: v.normalized.gender,
+        birthday: v.normalized.birthday,
+        diet: v.normalized.diet,
+        phone: v.normalized.phone,
+        email: v.normalized.email,
+        emergencyName: v.normalized.emergencyName,
+        emergencyPhone: v.normalized.emergencyPhone,
         passwordHash: pwHash,
         updatedAt: C.formatDateTime()
       };

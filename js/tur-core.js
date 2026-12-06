@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.4';
-  const APP_UPDATED_AT = '2026-12-07 05:25';
-  const APP_ASSET_TAG = '8.0.4-20261207';
+  const APP_VERSION = 'v8.0.5';
+  const APP_UPDATED_AT = '2026-12-07 06:15';
+  const APP_ASSET_TAG = '8.0.5-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -996,6 +996,96 @@
     const m = today.getMonth() - dob.getMonth();
     if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
     return age;
+  }
+
+  /**
+   * 活動報名表與會員註冊／修改共用之基本欄位檢核（確保會員資料帶入報名表 100% 通過檢核）
+   */
+  function validateRunnerBaseFields(data = {}, opts = {}) {
+    const nat = String(data.nationality || '').trim().toUpperCase();
+    const name = String(data.name || '').trim();
+    const idCard = String(data.idCard || '').trim().toUpperCase();
+    const gender = String(data.gender || '').trim().toUpperCase();
+    const birthday = String(data.birthday || '').trim();
+    const age = calcAge(birthday);
+    const phone = String(data.phone || '').trim();
+    const email = String(data.email || '').trim();
+    const diet = normalizeDietValue(data.diet || '');
+    const emergName = String(data.emergName != null ? data.emergName : (data.emergencyName || '')).trim();
+    const emergPhone = String(data.emergPhone != null ? data.emergPhone : (data.emergencyPhone || '')).trim();
+    const pw = String(data.password || '').trim();
+
+    const checks = {};
+    checks.nat = /^[A-Z]{3}$/.test(nat) ? '' : '須為三碼國際國籍（如 TWN）';
+    checks.name = isValidRunnerName(name) ? '' : '姓名須 2~40 字且不可含數字或特殊符號';
+
+    let idErr = '';
+    if (!idCard) idErr = '請輸入身分證字號（10 碼）';
+    else if (!isValidIdCard10(idCard)) idErr = '強制限制 10 碼大寫英數字';
+    else if (nat === 'TWN' && /^[A-Z][1289]\d{8}$/.test(idCard) && !verifyTaiwanIdChecksum(idCard)) {
+      idErr = '台灣身分證檢核碼錯誤';
+    }
+    checks.idCard = idErr;
+
+    let gErr = (gender === 'M' || gender === 'F') ? '' : '請選擇性別';
+    if (!gErr && nat === 'TWN' && /^[A-Z][1289]/.test(idCard)) {
+      const exp = inferGenderFromId(idCard);
+      if (exp && gender !== exp) {
+        gErr = `與身分證第2碼不符，應為 ${exp}（${exp === 'M' ? '男' : '女'}）`;
+      }
+    }
+    checks.gender = gErr;
+
+    checks.birthday = age === null
+      ? '請以年/月/日下拉選取出生年月日'
+      : (age < 10 || age > 80 ? `年齡 ${age} 歲，須 10~80 歲` : '');
+    checks.phone = /^09\d{8}$/.test(phone) ? '' : '手機須為 09 開頭 10 碼';
+    checks.email = opts.skipEmail
+      ? ''
+      : (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? '' : 'Email 格式錯誤');
+    checks.diet = (diet === '葷' || diet === '素') ? '' : '請選擇飲食習慣（必填）';
+    checks.emergName = !emergName
+      ? '請填寫緊急聯絡人'
+      : (emergName === name ? '緊急聯絡人不可與本人同名' : '');
+    checks.emergPhone = !/^0\d{8,9}$/.test(emergPhone)
+      ? '緊急聯絡電話格式錯誤（須為 0 開頭 9~10 碼數字）'
+      : (emergPhone === phone ? '緊急聯絡電話不可同本人手機' : '');
+
+    if (opts.checkPassword) {
+      let pwErr = '';
+      if (opts.requirePassword && pw.length < 4) pwErr = '請設定至少 4 碼會員密碼';
+      else if (pw && pw.length < 4) pwErr = '密碼至少須 4 碼';
+      else if (pw && isWeakSequentialPassword(pw)) {
+        pwErr = '密碼強度不足：不可使用連續或相同數字（如 1234、0000）';
+      }
+      checks.password = pwErr;
+    }
+
+    const order = ['nat', 'name', 'idCard', 'gender', 'birthday', 'phone', 'email', 'diet', 'emergName', 'emergPhone'];
+    if (opts.checkPassword) order.push('password');
+    const firstKey = order.find((k) => Boolean(checks[k])) || '';
+    const firstErr = firstKey ? checks[firstKey] : '';
+    const isValid = !firstKey;
+
+    return {
+      isValid,
+      checks,
+      age,
+      firstKey,
+      firstErr,
+      normalized: {
+        nationality: nat,
+        name,
+        idCard,
+        gender,
+        birthday,
+        phone,
+        email,
+        diet,
+        emergencyName: emergName,
+        emergencyPhone: emergPhone
+      }
+    };
   }
 
   async function sha256Hex(str) {
@@ -7154,7 +7244,7 @@
     pad2, formatDateTime, parseDateTime, formatDuration, parseDurationToSec, formatPace, escapeHtml, maskIdCard, maskPhone, maskNdefPayload,
     formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername,
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
-    verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
+    verifyTaiwanIdChecksum, inferGenderFromId, calcAge, validateRunnerBaseFields, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, buildStandardBrochureTemplate, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
     getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost,

@@ -4250,6 +4250,56 @@ function buildTurMemberWelcomeEmail(opts) {
   return { subject: subject, textBody: textBody, htmlBody: htmlBody };
 }
 
+function verifyTaiwanIdChecksumServer(id) {
+  const s = String(id || '').trim().toUpperCase();
+  if (!/^[A-Z][1289]\d{8}$/.test(s)) return false;
+  const letters = 'ABCDEFGHJKLMNPQRSTUVXYWZIO';
+  const n = letters.indexOf(s.charAt(0)) + 10;
+  const weights = [1, 9, 8, 7, 6, 5, 4, 3, 2, 1, 1];
+  const digits = [Math.floor(n / 10), n % 10].concat(s.slice(1).split('').map(Number));
+  let sum = 0;
+  for (let i = 0; i < weights.length; i++) sum += digits[i] * weights[i];
+  return sum % 10 === 0;
+}
+
+function validateNewMemberProfileServer(member) {
+  const nat = String(member.nationality || 'TWN').trim().toUpperCase();
+  const name = String(member.name || '').trim();
+  const idCard = String(member.idCard || '').trim().toUpperCase();
+  const gender = String(member.gender || '').trim().toUpperCase();
+  const birthday = String(member.birthday || '').trim();
+  const phone = String(member.phone || '').trim();
+  const email = String(member.email || '').trim();
+  const diet = String(member.diet || '').trim();
+  const emergName = String(member.emergencyName || '').trim();
+  const emergPhone = String(member.emergencyPhone || '').trim();
+
+  if (!/^[A-Z]{3}$/.test(nat)) return '須為三碼國際國籍（如 TWN）';
+  if (name.length < 2 || name.length > 40 || /[<>|\d]/.test(name)) return '姓名須 2~40 字且不可含數字或特殊符號';
+  if (!/^[A-Z0-9]{10}$/.test(idCard)) return '身分證字號強制限制 10 碼大寫英數字';
+  if (nat === 'TWN' && /^[A-Z][1289]\d{8}$/.test(idCard) && !verifyTaiwanIdChecksumServer(idCard)) {
+    return '台灣身分證檢核碼錯誤';
+  }
+  if (gender !== 'M' && gender !== 'F') return '請選擇性別';
+  if (nat === 'TWN' && /^[A-Z][1289]/.test(idCard)) {
+    const exp = /^[A-Z][18]/.test(idCard) ? 'M' : 'F';
+    if (gender !== exp) return '性別與台灣身分證第2碼不符，應為 ' + exp;
+  }
+  const dob = birthday ? new Date(birthday) : null;
+  if (!dob || isNaN(dob.getTime())) return '請選取有效的出生年月日';
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const mDiff = today.getMonth() - dob.getMonth();
+  if (mDiff < 0 || (mDiff === 0 && today.getDate() < dob.getDate())) age--;
+  if (age < 10 || age > 80) return '年齡 ' + age + ' 歲，須為 10~80 歲';
+  if (!/^09\d{8}$/.test(phone)) return '手機號碼須為 09 開頭 10 碼';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return 'Email 格式錯誤';
+  if (diet !== '葷' && diet !== '素') return '請選擇飲食習慣（葷或素）';
+  if (!emergName || emergName === name) return '請填寫緊急聯絡人（不可與本人同名）';
+  if (!/^0\d{8,9}$/.test(emergPhone) || emergPhone === phone) return '緊急聯絡電話格式錯誤或不可同本人手機';
+  return '';
+}
+
 function handleSaveMember(payload) {
   const member = payload && payload.member ? payload.member : null;
   if (!member || !member.memberId) return { ok: false, error: '缺少會員資料或 memberId' };
@@ -4260,6 +4310,11 @@ function handleSaveMember(payload) {
   const existingList = readSheetAsObjects('Members', 'memberId');
   const existingById = existingList.find(function (m) { return String(m.memberId || '').trim() === mid; });
   const isNewRecord = !existingById;
+
+  if (isNewRecord) {
+    const profileErr = validateNewMemberProfileServer(member);
+    if (profileErr) return { ok: false, error: profileErr };
+  }
 
   // 防止身分證重複註冊或與其他會員衝突
   const dupId = existingList.find(function (m) {

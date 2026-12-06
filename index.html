@@ -1741,62 +1741,92 @@
     </form>
 
     <!-- 註冊 / 編輯會員表單 -->
-    <form id="memberProfileForm" autocomplete="off" class="hidden space-y-3">
+    <form id="memberProfileForm" autocomplete="off" novalidate class="hidden space-y-3">
       <div id="memberSnapshotNotice" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold">
         📌 參賽資料快照原則：修改會員中心個資僅套用於未來新報名，不會變動您先前已報名賽事之紀錄。
       </div>
+      <div class="p-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-950 text-[11px] font-semibold">
+        ✅ 比照活動報名表即時檢核（台灣身分證檢核碼、性別第2碼比對、年齡 10~80 歲、手機／緊急聯絡防呆），確保載入報名表零錯誤。
+      </div>
+      <div id="memProfileErrSummary" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-[11px] font-bold"></div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div>
-          <label class="block font-bold mb-1">真實姓名 *</label>
-          <input id="memName" type="text" required placeholder="請輸入真實姓名" class="w-full px-3 py-2 border rounded-lg text-sm" />
+          <label class="block font-bold mb-1">國籍 <span class="text-rose-600">*</span></label>
+          <div class="flex gap-1.5">
+            <select id="memNationality" class="flex-1 px-2.5 py-2 border rounded-lg text-sm bg-white">
+              <option value="TWN" selected>TWN - 台灣</option><option value="JPN">JPN - 日本</option>
+              <option value="USA">USA - 美國</option><option value="HKG">HKG - 香港</option>
+              <option value="KOR">KOR - 韓國</option><option value="SGP">SGP - 新加坡</option>
+              <option value="MAS">MAS - 馬來西亞</option><option value="GBR">GBR - 英國</option>
+              <option value="OTHER">其他（3碼）</option>
+            </select>
+            <input id="memNationalityCustom" type="text" maxlength="3" placeholder="3碼(如ITA)" class="hidden w-24 px-2 py-2 border rounded-lg text-sm uppercase mono bg-white" />
+          </div>
+          <div data-mem-err="nat" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
         </div>
         <div>
-          <label class="block font-bold mb-1">身分證字號（強制 10 碼）*</label>
-          <input id="memIdCard" type="text" maxlength="10" required placeholder="A123456789" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono font-bold" />
+          <label class="block font-bold mb-1">真實姓名 <span class="text-rose-600">*</span></label>
+          <input id="memName" type="text" placeholder="真實姓名（2~40字，不可含數字）" class="w-full px-3 py-2 border rounded-lg text-sm" />
+          <div data-mem-err="name" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
         </div>
         <div>
-          <label class="block font-bold mb-1">性別 *</label>
-          <select id="memGender" required class="w-full px-3 py-2 border rounded-lg text-sm">
+          <label class="block font-bold mb-1">身分證字號（10 碼）<span class="text-rose-600">*</span></label>
+          <input id="memIdCard" type="text" maxlength="10" placeholder="A123456789（10碼英數）" class="w-full px-3 py-2 border rounded-lg text-sm uppercase mono font-bold" />
+          <div data-mem-err="idCard" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
+        </div>
+        <div>
+          <label class="block font-bold mb-1">性別 <span class="text-rose-600">*</span></label>
+          <select id="memGender" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
             <option value="">請選擇</option>
             <option value="M">男</option>
             <option value="F">女</option>
           </select>
-        </div>
-        <div>
-          <label class="block font-bold mb-1">出生年月日（下拉選取）*</label>
-          <div class="flex gap-1">
-            <select id="memBirthYear" class="flex-1 px-1.5 py-2 border rounded-lg text-xs mono bg-white"></select>
-            <select id="memBirthMonth" class="w-16 px-1.5 py-2 border rounded-lg text-xs mono bg-white"></select>
-            <select id="memBirthDay" class="w-16 px-1.5 py-2 border rounded-lg text-xs mono bg-white"></select>
-            <input id="memBirthday" type="hidden" value="" />
-          </div>
-        </div>
-        <div>
-          <label class="block font-bold mb-1">手機電話 *</label>
-          <input id="memPhone" type="tel" maxlength="10" required placeholder="0912345678" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
-        </div>
-        <div>
-          <label class="block font-bold mb-1">Email *</label>
-          <input id="memEmail" type="email" required placeholder="runner@example.com" class="w-full px-3 py-2 border rounded-lg text-sm" />
-        </div>
-        <div>
-          <label class="block font-bold mb-1">緊急聯絡人 *</label>
-          <input id="memEmergName" type="text" required placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm" />
-        </div>
-        <div>
-          <label class="block font-bold mb-1">緊急聯絡電話 *</label>
-          <input id="memEmergPhone" type="tel" maxlength="10" required placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
+          <div data-mem-err="gender" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
         </div>
         <div class="sm:col-span-2">
-          <label class="block font-bold mb-1">飲食習慣 *</label>
-          <select id="memDiet" required class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+          <label class="block font-bold mb-1">出生年月日（須滿 10~80 歲）<span class="text-rose-600">*</span></label>
+          <div class="flex gap-1.5 items-center">
+            <select id="memBirthYear" class="flex-1 px-2 py-2 border rounded-lg text-xs sm:text-sm mono bg-white"></select>
+            <select id="memBirthMonth" class="w-20 px-2 py-2 border rounded-lg text-xs sm:text-sm mono bg-white"></select>
+            <select id="memBirthDay" class="w-20 px-2 py-2 border rounded-lg text-xs sm:text-sm mono bg-white"></select>
+            <input id="memBirthday" type="hidden" value="" />
+            <span id="memAgeDisplay" class="px-2 py-2 rounded-lg bg-slate-100 text-xs font-bold min-w-[52px] text-center shrink-0">-- 歲</span>
+          </div>
+          <div data-mem-err="birthday" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
+        </div>
+        <div>
+          <label class="block font-bold mb-1">手機電話 <span class="text-rose-600">*</span></label>
+          <input id="memPhone" type="tel" maxlength="10" placeholder="0912345678（10碼）" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
+          <div data-mem-err="phone" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
+        </div>
+        <div>
+          <label class="block font-bold mb-1">Email <span class="text-rose-600">*</span></label>
+          <input id="memEmail" type="email" placeholder="runner@example.com" class="w-full px-3 py-2 border rounded-lg text-sm" />
+          <div data-mem-err="email" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
+        </div>
+        <div>
+          <label class="block font-bold mb-1">緊急聯絡人 <span class="text-rose-600">*</span></label>
+          <input id="memEmergName" type="text" placeholder="不可同本人" class="w-full px-3 py-2 border rounded-lg text-sm" />
+          <div data-mem-err="emergName" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
+        </div>
+        <div>
+          <label class="block font-bold mb-1">緊急聯絡電話 <span class="text-rose-600">*</span></label>
+          <input id="memEmergPhone" type="tel" maxlength="10" placeholder="09xxxxxxxx（不可同本人）" class="w-full px-3 py-2 border rounded-lg text-sm mono" />
+          <div data-mem-err="emergPhone" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block font-bold mb-1">飲食習慣 <span class="text-rose-600">*</span></label>
+          <select id="memDiet" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
+            <option value="">請選擇</option>
             <option value="葷">葷</option>
             <option value="素">素</option>
           </select>
+          <div data-mem-err="diet" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
         </div>
         <div class="sm:col-span-2">
           <label class="block font-bold mb-1" id="memPassLabel">設定會員密碼 *</label>
           <input id="memPass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="至少 4 碼，勿用連續數字如 1234（編輯時留空維持原密碼）" class="w-full px-3 py-2 border rounded-lg text-sm masked-pin-input" />
+          <div data-mem-err="password" class="hidden text-[11px] text-rose-600 font-bold mt-0.5"></div>
         </div>
       </div>
       <div class="flex flex-wrap justify-between items-center gap-2 pt-2 border-t">
@@ -2087,10 +2117,10 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.4-20261207"></script>
-<script src="js/tur-logo.js?v=8.0.4-20261207"></script>
-<script src="js/tur-core.js?v=8.0.4-20261207"></script>
-<script src="js/tur-scores.js?v=8.0.4-20261207"></script>
-<script src="js/tur-app.js?v=8.0.4-20261207"></script>
+<script src="config.js?v=8.0.5-20261207"></script>
+<script src="js/tur-logo.js?v=8.0.5-20261207"></script>
+<script src="js/tur-core.js?v=8.0.5-20261207"></script>
+<script src="js/tur-scores.js?v=8.0.5-20261207"></script>
+<script src="js/tur-app.js?v=8.0.5-20261207"></script>
 </body>
 </html>
