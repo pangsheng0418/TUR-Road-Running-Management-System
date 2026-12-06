@@ -2630,6 +2630,54 @@
     });
   }
 
+  function compareEventByRaceDate(a, b, desc = false) {
+    const norm = (ev) => {
+      const s = String(ev?.raceStart || '').trim();
+      return /^\d{4}-\d{2}-\d{2}/.test(s) ? s : '';
+    };
+    const da = norm(a);
+    const db = norm(b);
+    if (da !== db) {
+      if (!da) return 1;
+      if (!db) return -1;
+      return desc ? db.localeCompare(da) : da.localeCompare(db);
+    }
+    const ra = String(a?.regStart || '').trim();
+    const rb = String(b?.regStart || '').trim();
+    return desc ? rb.localeCompare(ra) : ra.localeCompare(rb);
+  }
+
+  function formatRaceDateDisplay(rawStr) {
+    const s = String(rawStr || '').trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/);
+    if (!m) {
+      return {
+        hasDate: false,
+        datePart: '',
+        weekday: '',
+        timePart: '',
+        monthKey: '活動日期待定',
+        shortBadge: '活動日期待定',
+        fullLabel: '待公告'
+      };
+    }
+    const [, y, mo, d, hm] = m;
+    const dt = new Date(Number(y), Number(mo) - 1, Number(d));
+    const wd = ['日', '一', '二', '三', '四', '五', '六'][dt.getDay()] || '';
+    const datePart = `${y}-${mo}-${d}`;
+    const shortBadge = wd ? `${datePart} (${wd})` : datePart;
+    const fullLabel = hm ? `${shortBadge} ${hm}` : shortBadge;
+    return {
+      hasDate: true,
+      datePart,
+      weekday: wd,
+      timePart: hm || '',
+      monthKey: `${y}年 ${mo}月`,
+      shortBadge,
+      fullLabel
+    };
+  }
+
   function renderPublicHome() {
     const tab = State.publicHomeTab === 'finished' ? 'finished' : 'open';
     State.publicHomeTab = tab;
@@ -2637,10 +2685,10 @@
 
     const openEvents = State.events
       .filter((e) => e.status !== 'finished' && e.status !== 'draft')
-      .sort((a, b) => String(a.regStart || '').localeCompare(String(b.regStart || '')));
+      .sort((a, b) => compareEventByRaceDate(a, b, false));
     const finishedEvents = State.events
       .filter((e) => e.status === 'finished')
-      .sort((a, b) => String(b.raceStart || b.regStart || '').localeCompare(String(a.raceStart || a.regStart || '')));
+      .sort((a, b) => compareEventByRaceDate(a, b, true));
 
     if ($('#publicHomeTitle')) {
       $('#publicHomeTitle').textContent = isFinishedTab ? '📦 已結案活動回顧' : '🏁 開放報名賽事';
@@ -2665,10 +2713,7 @@
 
     const grouped = new Map();
     targetEvents.forEach((ev) => {
-      const refDate = isFinishedTab ? String(ev.raceStart || ev.regStart || '2026-01-01') : String(ev.regStart || '2026-11-01');
-      const dtStr = refDate.slice(0, 7);
-      const [y, m] = dtStr.split('-');
-      const label = `${y || '2026'}年 ${m || '01'}月`;
+      const label = formatRaceDateDisplay(ev.raceStart).monthKey;
       if (!grouped.has(label)) grouped.set(label, []);
       grouped.get(label).push(ev);
     });
@@ -2676,7 +2721,7 @@
     container.innerHTML = [...grouped.entries()].map(([monthLabel, evs]) => `
       <div class="space-y-3">
         <h2 class="font-black text-base text-slate-800 flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full ${isFinishedTab ? 'bg-indigo-500' : 'bg-amber-500'}"></span>${monthLabel}
+          <span class="w-2.5 h-2.5 rounded-full ${isFinishedTab ? 'bg-indigo-500' : 'bg-amber-500'}"></span>${C.escapeHtml(monthLabel)}
         </h2>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           ${evs.map((ev) => {
@@ -2694,6 +2739,7 @@
               : (winSt.open
                 ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black">報名中</span>'
                 : `<span class="px-2 py-0.5 rounded-full bg-rose-500 text-white font-black">${C.escapeHtml(winSt.code === 'not_started' ? '尚未開放' : '🔒 報名已截止')}</span>`);
+            const raceDateInfo = formatRaceDateDisplay(ev.raceStart);
             const regPeriodTxt = (winSt.regStart || winSt.regEnd) ? `${winSt.regStart || '-'} ~ ${winSt.regEnd || '-'}` : '依公告';
             const album = C.getEventPhotoAlbum(ev);
             const cmtCnt = getVisibleCommentsForEvent(ev.eventId).length;
@@ -2709,7 +2755,10 @@
                     </div>
                     ${winBadge}
                   </div>
-                  <div>
+                  <div class="space-y-1">
+                    <div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/75 border border-amber-300/60 text-amber-300 font-black text-[11px] mono shadow-sm">
+                      <span>🏁</span><span>${C.escapeHtml(raceDateInfo.shortBadge)}</span>
+                    </div>
                     <div class="font-black text-base leading-snug drop-shadow">${C.escapeHtml(ev.nameZh)}</div>
                     <div class="text-[11px] opacity-90">${C.escapeHtml(ev.location || '')}</div>
                   </div>
@@ -2717,14 +2766,20 @@
                 <div class="p-4 flex-1 flex flex-col justify-between space-y-3 text-xs">
                   <div class="space-y-1.5">
                     ${isFinishedTab ? `
-                      <div class="flex justify-between text-slate-600"><span>🏁 比賽日期</span><b class="mono text-indigo-800">${ev.raceStart ? ev.raceStart.slice(0, 16) : '已結案'}</b></div>
+                      <div class="flex justify-between items-center px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
+                        <span class="font-bold">🏁 活動日期</span>
+                        <b class="mono font-black text-indigo-900">${C.escapeHtml(raceDateInfo.hasDate ? raceDateInfo.fullLabel : '已結案')}</b>
+                      </div>
                       <div class="flex justify-between text-slate-600"><span>🏢 主辦單位</span><b class="text-slate-800">${C.escapeHtml(ev.organizerZh || 'TUR 台灣超級跑者')}</b></div>
                       <div class="flex justify-between text-slate-600"><span>👥 參賽人數</span><b class="mono text-slate-900">${paidCnt} 人</b></div>
                       ${album.url && album.label ? `<div class="p-1.5 rounded-lg bg-pink-50 border border-pink-200 text-pink-900 font-bold text-[11px]">📸 ${C.escapeHtml(album.label)}</div>` : ''}
                     ` : `
+                      <div class="flex justify-between items-center px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
+                        <span class="font-bold">🏁 活動日期</span>
+                        <b class="mono font-black text-indigo-900">${C.escapeHtml(raceDateInfo.fullLabel)}</b>
+                      </div>
+                      <div class="flex justify-between text-slate-500 text-[11px]"><span>📅 報名期間</span><span class="mono font-semibold text-slate-600">${C.escapeHtml(regPeriodTxt)}</span></div>
                       <div class="flex justify-between items-center text-slate-600"><span>繳費方式</span>${payBadge}</div>
-                      <div class="flex justify-between text-slate-600"><span>📅 報名期間</span><b class="mono text-slate-800">${C.escapeHtml(regPeriodTxt)}</b></div>
-                      <div class="flex justify-between text-slate-600"><span>🏁 比賽日期</span><b class="mono text-indigo-800">${ev.raceStart ? ev.raceStart.slice(0, 16) : '待公告'}</b></div>
                       <div class="flex justify-between text-slate-600"><span>名額</span><b class="mono text-slate-900">${quotaTxt}</b></div>
                     `}
                     <div class="flex flex-wrap gap-1 pt-1">
@@ -5032,7 +5087,7 @@
   function getOpenMultiOrganizers() {
     const openEvs = State.events
       .filter((e) => C.getEventRegistrationWindowStatus(e).open)
-      .sort((a, b) => String(a.regStart || '').localeCompare(String(b.regStart || '')));
+      .sort((a, b) => compareEventByRaceDate(a, b, false));
     const map = new Map();
     openEvs.forEach((ev) => {
       const key = getEventOwnerKey(ev);
@@ -5053,7 +5108,7 @@
   function getOpenEventsByOwnerAndPayMode(ownerKey) {
     const openEvs = State.events
       .filter((e) => C.getEventRegistrationWindowStatus(e).open && getEventOwnerKey(e) === String(ownerKey || ''))
-      .sort((a, b) => String(a.regStart || '').localeCompare(String(b.regStart || '')));
+      .sort((a, b) => compareEventByRaceDate(a, b, false));
     return {
       MANUAL_ATM: openEvs.filter((e) => C.getEventPaymentMode(e) === 'MANUAL_ATM'),
       ONLINE_PAYUNi: openEvs.filter((e) => C.getEventPaymentMode(e) === 'ONLINE_PAYUNi')

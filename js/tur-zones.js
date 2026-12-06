@@ -44,11 +44,26 @@
   function getManagedEvents(App, includeFinished = false) {
     const u = App.State.currentUser;
     if (!u || u.role === 'public' || u.role === 'operator') return [];
-    return App.State.events.filter((ev) => {
-      const ownerOk = u.role === 'super_admin' || ev.ownerUsername === u.username;
-      const statusOk = includeFinished ? ev.status === 'finished' : ev.status !== 'finished';
-      return ownerOk && statusOk;
-    });
+    const normDate = (ev) => {
+      const s = String(ev?.raceStart || '').trim();
+      return /^\d{4}-\d{2}-\d{2}/.test(s) ? s : '';
+    };
+    return App.State.events
+      .filter((ev) => {
+        const ownerOk = u.role === 'super_admin' || ev.ownerUsername === u.username;
+        const statusOk = includeFinished ? ev.status === 'finished' : ev.status !== 'finished';
+        return ownerOk && statusOk;
+      })
+      .sort((a, b) => {
+        const da = normDate(a);
+        const db = normDate(b);
+        if (da !== db) {
+          if (!da) return 1;
+          if (!db) return -1;
+          return includeFinished ? db.localeCompare(da) : da.localeCompare(db);
+        }
+        return String(a?.regStart || '').localeCompare(String(b?.regStart || ''));
+      });
   }
 
   async function exportPaidRoster(App, ev, format = 'xlsx') {
