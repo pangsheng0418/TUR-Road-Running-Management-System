@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>跑管家｜TUR 台灣超級跑者 — 選手與跑團團長使用指南</title>
+<style>
+:root{
+  --bg:#061326;--bg2:#0a1d37;--panel:#0e2444;--panel-soft:#122b50;
+  --border:#1e4273;--border-hi:#38bdf8;--text:#f1f5f9;--muted:#94a3b8;
+  --accent:#38bdf8;--amber:#fbbf24;--emerald:#34d399;--rose:#fb7185;--violet:#c084fc;
+  --base-fs:15px;--mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
+  --sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei","Segoe UI",system-ui,sans-serif;
+}
+html.fs-normal{--base-fs:15px;}
+html.fs-large{--base-fs:17.5px;}
+html.fs-xlarge{--base-fs:20px;}
+body.hc-mode{
+  --bg:#000;--bg2:#050505;--panel:#0b0b0b;--panel-soft:#111;
+  --border:#fbbf24;--border-hi:#fef08a;--text:#fff;--muted:#fde68a;
+}
+*{box-sizing:border-box;}
+html{scroll-behavior:smooth;font-size:var(--base-fs);}
+body{
+  margin:0;background:radial-gradient(circle at 12% 0%,#0f2d56 0%,var(--bg) 52%);
+  color:var(--text);font-family:var(--sans);line-height:1.68;
+}
+a{color:var(--accent);text-decoration:none;}
+a:hover{text-decoration:underline;color:#7dd3fc;}
+code,.mono{font-family:var(--mono);font-size:.9em;}
+code{background:rgba(56,189,248,.14);color:#bae6fd;padding:.1em .38em;border-radius:5px;border:1px solid rgba(56,189,248,.28);}
+.topbar{
+  position:sticky;top:0;z-index:50;background:rgba(6,19,38,.94);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);padding:10px 16px;
+}
+.topbar-inner{
+  max-width:1260px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;}
+.brand-badge{
+  background:linear-gradient(135deg,#059669,#0284c7);color:#fff;font-weight:900;
+  padding:5px 10px;border-radius:10px;border:1px solid rgba(110,231,183,.55);font-size:.88rem;white-space:nowrap;
+}
+.brand-title{font-weight:900;font-size:1rem;color:#fff;line-height:1.25;}
+.brand-sub{font-size:.76rem;color:var(--amber);font-weight:700;}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.btn-group{display:inline-flex;background:#0a1930;border:1px solid var(--border);border-radius:9px;padding:2px;}
+.btn-fs{
+  background:transparent;border:0;color:var(--muted);font-weight:800;font-size:.8rem;
+  padding:5px 9px;border-radius:7px;cursor:pointer;font-family:var(--sans);
+}
+.btn-fs.active{background:var(--amber);color:#0f172a;}
+.btn{
+  display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:9px;
+  font-weight:800;font-size:.8rem;cursor:pointer;border:1px solid var(--border);
+  background:#0f2647;color:#e2e8f0;font-family:var(--sans);white-space:nowrap;
+}
+.btn:hover{border-color:var(--accent);color:#fff;text-decoration:none;}
+.btn-print{background:var(--amber);color:#0f172a;border-color:#f59e0b;}
+.btn-print:hover{background:#fcd34d;color:#0f172a;}
+.btn-home{background:#0284c7;color:#fff;border-color:#38bdf8;}
+.btn-home:hover{background:#0369a1;color:#fff;}
+.layout{
+  max-width:1260px;margin:0 auto;padding:18px 16px 48px;
+  display:grid;grid-template-columns:270px minmax(0,1fr);gap:20px;align-items:start;
+}
+.toc{
+  position:sticky;top:76px;background:var(--panel);border:1px solid var(--border);
+  border-radius:16px;padding:14px;max-height:calc(100vh - 96px);overflow-y:auto;
+}
+.toc h2{margin:0 0 10px;font-size:.9rem;color:var(--amber);border-bottom:1px solid var(--border);padding-bottom:8px;}
+.toc ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;}
+.toc a{display:block;padding:6px 9px;border-radius:8px;color:#cbd5e1;font-size:.84rem;font-weight:700;}
+.toc a:hover{background:rgba(56,189,248,.16);color:#fff;text-decoration:none;}
+.toc-mobile{display:none;margin-bottom:14px;}
+.toc-mobile summary{
+  background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px 14px;
+  font-weight:900;color:var(--amber);cursor:pointer;
+}
+.toc-mobile ul{list-style:none;margin:8px 0 0;padding:10px;background:var(--panel);border:1px solid var(--border);border-radius:12px;}
+.toc-mobile a{display:block;padding:6px 8px;color:#e2e8f0;font-weight:700;font-size:.88rem;}
+main{display:flex;flex-direction:column;gap:18px;min-width:0;}
+.hero{
+  background:linear-gradient(135deg,#0d274d 0%,#081931 60%,#0a2e2e 100%);
+  border:1px solid rgba(52,211,153,.45);border-radius:18px;padding:22px;
+}
+.hero h1{margin:0 0 8px;font-size:1.55rem;color:#fff;line-height:1.3;}
+.hero p{margin:4px 0;color:#cbd5e1;}
+.meta-pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
+.pill{
+  display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;
+  font-size:.78rem;font-weight:800;border:1px solid var(--border);background:rgba(15,38,71,.9);color:#e0f2fe;
+}
+.pill-amber{background:rgba(180,83,9,.35);border-color:#fbbf24;color:#fef3c7;}
+.pill-emerald{background:rgba(6,95,70,.45);border-color:#34d399;color:#d1fae5;}
+section.card{
+  background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:18px 20px;
+  scroll-margin-top:78px;
+}
+section.card h2{
+  margin:0 0 12px;font-size:1.2rem;color:#fff;display:flex;align-items:center;gap:8px;
+  border-bottom:1px solid var(--border);padding-bottom:8px;
+}
+section.card h3{margin:15px 0 8px;font-size:1.02rem;color:var(--amber);}
+ul,ol{margin:6px 0 10px;padding-left:20px;}
+li{margin:4px 0;}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+.subbox{background:var(--panel-soft);border:1px solid var(--border);border-radius:12px;padding:12px 14px;}
+.subbox b{color:#fff;}
+.table-wrap{overflow-x:auto;margin:10px 0;border-radius:12px;border:1px solid var(--border);}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:500px;}
+th,td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;}
+th{background:#091a33;color:#fde68a;font-weight:900;white-space:nowrap;}
+tr:last-child td{border-bottom:0;}
+tr:nth-child(even) td{background:rgba(255,255,255,.02);}
+.callout{
+  border-radius:12px;padding:11px 14px;margin:10px 0;border-left:4px solid var(--accent);
+  background:rgba(56,189,248,.1);font-size:.92rem;
+}
+.callout.warn{border-left-color:var(--amber);background:rgba(251,191,36,.12);color:#fef3c7;}
+.callout.ok{border-left-color:var(--emerald);background:rgba(16,185,129,.12);color:#d1fae5;}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;}
+.flow-step{
+  background:#0a1d38;border:1px solid var(--emerald);border-radius:10px;padding:7px 11px;
+  font-weight:800;font-size:.84rem;color:#d1fae5;
+}
+.flow-arrow{color:var(--amber);font-weight:900;}
+.faq-item{
+  background:var(--panel-soft);border:1px solid var(--border);border-radius:12px;padding:11px 14px;margin:8px 0;
+}
+.faq-q{font-weight:900;color:#fde68a;margin-bottom:4px;}
+footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-top:1px solid var(--border);}
+@media(max-width:960px){
+  .layout{grid-template-columns:1fr;}
+  .toc{display:none;}
+  .toc-mobile{display:block;}
+  .grid-2,.grid-3{grid-template-columns:1fr;}
+}
+@media print{
+  @page{size:A4;margin:12mm;}
+  body{background:#fff !important;color:#111827 !important;font-size:10.5pt !important;}
+  .topbar,.toc,.toc-mobile,.no-print{display:none !important;}
+  .layout{display:block !important;padding:0 !important;max-width:none !important;}
+  .hero,section.card,.subbox,.callout,.flow-step,.faq-item{
+    background:#fff !important;color:#111827 !important;border:1px solid #cbd5e1 !important;
+    box-shadow:none !important;break-inside:avoid;
+  }
+  .hero h1,section.card h2,section.card h3,.subbox b,.faq-q{color:#0f172a !important;}
+  .pill{background:#f8fafc !important;color:#0f172a !important;border:1px solid #94a3b8 !important;}
+  code{background:#f1f5f9 !important;color:#0f172a !important;border:1px solid #cbd5e1 !important;}
+  .table-wrap{overflow:visible !important;border:1px solid #94a3b8 !important;}
+  table{min-width:0 !important;font-size:9.2pt !important;}
+  th{background:#f1f5f9 !important;color:#0f172a !important;border-bottom:2px solid #64748b !important;}
+  td{color:#111827 !important;border-bottom:1px solid #cbd5e1 !important;}
+  a{color:#0f172a !important;text-decoration:none !important;}
+  footer{color:#475569 !important;border-top:1px solid #cbd5e1 !important;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-badge">🏃 選手與團長指南</span>
+      <div>
+        <div class="brand-title">跑管家｜TUR 台灣超級跑者 路跑賽事管理系統</div>
+        <div class="brand-sub">對應系統版本：v7.8 · 更新於 2026-12-06 22:30</div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="btn-group" aria-label="字體大小">
+        <button type="button" class="btn-fs" data-fs="normal">A</button>
+        <button type="button" class="btn-fs" data-fs="large">A+</button>
+        <button type="button" class="btn-fs" data-fs="xlarge">A++</button>
+      </div>
+      <button type="button" class="btn" id="btnHcToggle">☀️ 高對比</button>
+      <button type="button" class="btn btn-print" onclick="window.print()">🖨️ 列印 / 存成 PDF</button>
+      <a class="btn btn-home" href="./index.html">🏠 返回主系統</a>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="章節目錄">
+    <h2>📑 章節快速導覽</h2>
+    <ul>
+      <li><a href="#r1">1. 快速上手與手機安裝 App</a></li>
+      <li><a href="#r2">2. 會員登入與線上報名方式</a></li>
+      <li><a href="#r3">3. 協作式線上團報 3 步驟（團長／團員）</a></li>
+      <li><a href="#r4">4. 查詢與修改報名資料（45 分鐘）</a></li>
+      <li><a href="#r5">5. 🏃 選手作業區：報到、棄賽與降組</a></li>
+      <li><a href="#r6">6. 即時成績戰情室與動態賽道地圖</a></li>
+      <li><a href="#r7">7. 歷年成績、八百壯士與完賽證書</a></li>
+      <li><a href="#r8">8. 已結案活動回顧（剪影與留言板）</a></li>
+      <li><a href="#r9">9. 跑者常見問題（FAQ）</a></li>
+    </ul>
+  </nav>
+
+  <main>
+    <details class="toc-mobile">
+      <summary>📑 展開章節快速導覽目錄</summary>
+      <ul>
+        <li><a href="#r1">1. 快速上手與手機安裝 App</a></li>
+        <li><a href="#r2">2. 會員登入與線上報名方式</a></li>
+        <li><a href="#r3">3. 協作式線上團報 3 步驟（團長／團員）</a></li>
+        <li><a href="#r4">4. 查詢與修改報名資料（45 分鐘）</a></li>
+        <li><a href="#r5">5. 🏃 選手作業區：報到、棄賽與降組</a></li>
+        <li><a href="#r6">6. 即時成績戰情室與動態賽道地圖</a></li>
+        <li><a href="#r7">7. 歷年成績、八百壯士與完賽證書</a></li>
+        <li><a href="#r8">8. 已結案活動回顧（剪影與留言板）</a></li>
+        <li><a href="#r9">9. 跑者常見問題（FAQ）</a></li>
+      </ul>
+    </details>
+
+    <div class="hero">
+      <h1>🏃 跑管家｜選手與跑團團長使用指南</h1>
+      <p>營運單位：<strong>TUR 台灣超級跑者</strong>｜適用對象：參賽跑者、跑團團長、親友觀賽民眾</p>
+      <p>免下載 App 商店即可使用！瀏覽賽事、查詢即時與歷年成績、下載完賽證書一律<b>免登入會員</b>；報名賽事只要建立一次會員，即可自動帶入個資輕鬆完報。</p>
+      <div class="meta-pills">
+        <span class="pill pill-emerald">瀏覽免會員・報名一鍵帶入</span>
+        <span class="pill pill-amber">協作團報免收紙本個資</span>
+        <span class="pill">支援即時地圖・自助報到・證書下載</span>
+      </div>
+    </div>
+
+    <!-- Section 1 -->
+    <section class="card" id="r1">
+      <h2>1. 快速上手：手機安裝到桌面與首頁小工具</h2>
+      <div class="grid-2">
+        <div class="subbox">
+          <b>🤖 Android 手機（推薦使用 Chrome）</b>
+          <ol>
+            <li>以 Chrome 開啟「跑管家」首頁。</li>
+            <li>點選頁首「<b>📲 安裝 App</b>」按鈕，或點瀏覽器右上角選單 <code>⋮</code> →「<b>加到主畫面 / 安裝應用程式</b>」。</li>
+            <li>桌面出現「<b>跑管家</b>」圖示，點開即可全螢幕使用（支援 Android NFC 自助寫卡報到）。</li>
+          </ol>
+        </div>
+        <div class="subbox">
+          <b>🍎 iPhone（使用 Safari）</b>
+          <ol>
+            <li>以 Safari 開啟「跑管家」首頁。</li>
+            <li>點擊底部中間的「<b>分享</b>」圖示（方框向上箭頭）。</li>
+            <li>往下滑選擇「<b>加入主畫面</b>」→ 點「<b>新增</b>」，桌面立即建立「跑管家」捷徑。</li>
+          </ol>
+        </div>
+      </div>
+      <h3>頁首與首頁實用功能</h3>
+      <ul>
+        <li><b>字體縮放（<code>A / A+ / A++</code>）</b>：隨時放大畫面字體，長輩或跑前檢視更護眼。</li>
+        <li><b>☀️ 高對比</b>：戶外陽光強烈時一鍵切換高對比顯示模式，字體清晰不反光。</li>
+        <li><b>🔗 分享</b>：一鍵將跑管家網址透過 LINE 或複製連結分享給跑友與親友。</li>
+        <li><b>最新公告與系統介紹</b>：首頁可直接檢視「📌 置頂公告」與分頁公告，點擊「<b>📖 系統功能介紹</b>」即可快速認識本系統特色。</li>
+      </ul>
+    </section>
+
+    <!-- Section 2 -->
+    <section class="card" id="r2">
+      <h2>2. 會員制度與線上報名方式</h2>
+      <div class="callout ok">
+        <strong>瀏覽免會員・報名須會員：</strong>查看賽事簡章、公告、即時成績、歷年成績、八百壯士與證書皆<b>免登入會員</b>；當您點擊「個人報名」、「團體報名」或「聯合報名」時，若尚未登入，系統會引導您建立或登入「<b>👤 會員</b>」，登入後自動帶入您的基本資料並直接接續報名！
+      </div>
+      <div class="grid-3">
+        <div class="subbox">
+          <b>🏃 個人報名</b>
+          <ul>
+            <li>挑選賽事與組別（選組時下方自動顯示該組路線說明與軌跡連結）。</li>
+            <li>系統依該場次收款方式自動顯示「🏦 銀行轉帳（填匯款末 5 碼）」或「💳 統一金流（信用卡／虛擬 ATM／超商代碼）」。</li>
+            <li>送出後進入「<b>一頁式唯讀報名確認頁</b>」，清楚呈現報名序號、應繳金額與匯款資訊，並寄送確認信至您的 Email。</li>
+          </ul>
+        </div>
+        <div class="subbox">
+          <b>👥 團體報名（單機 / 線上協作）</b>
+          <ul>
+            <li><b>⚡ 單機一次填寫</b>：由團長在同一台手機／電腦逐位加入最多 50 位團員，填入整團匯款末 5 碼一次送出。</li>
+            <li><b>🌐 線上協作開團</b>：團長開團產出代碼與邀請連結，讓各地團員各自上網填寫個資（詳見第 3 節）。</li>
+          </ul>
+        </div>
+        <div class="subbox">
+          <b>🛒 多場聯合報名</b>
+          <ul>
+            <li>若同一承辦單位同時開放多場賽事，可於「<b>🛒 聯合報名</b>」一次勾選多場活動與組別。</li>
+            <li>只需填寫一次個人資料，即可合併計算總金額、一次繳費完成多場報名。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3 -->
+    <section class="card" id="r3">
+      <h2>3. 協作式線上團報 3 步驟（跑團團長必讀）</h2>
+      <div class="flow">
+        <span class="flow-step">步驟 ① 團長線上開團</span><span class="flow-arrow">→</span>
+        <span class="flow-step">步驟 ② 各地團員自助填報</span><span class="flow-arrow">→</span>
+        <span class="flow-step">步驟 ③ 團長彙整統一匯款送出</span>
+      </div>
+      <ol>
+        <li><b>步驟 ① 團長開團</b>：點進目標賽事的「團體報名」→ 切換「<b>🌐 線上協作開團</b>」→ 輸入團體名稱並填寫團長資料 → 點「<b>🚀 建立線上團報表</b>」，立即取得專屬「<b>團報代碼（如 <code>GRP26-XXXX</code>）</b>」與 LINE 邀請分享連結。</li>
+        <li><b>步驟 ② 各地團員自助加入</b>：團員點開連結（或至「<b>📋 協作團報中心</b>」輸入團報代碼點「<b>👥 團員加入 / 查詢</b>」），填寫自己的組別、加購項目與聯絡資料（團員免填匯款末五碼，開團期間亦可自行回來修改草稿）。</li>
+        <li><b>步驟 ③ 團長彙整送出</b>：所有人填畢後，團長至「<b>📋 協作團報中心</b>」輸入團報代碼＋團長身分證字號點「<b>👑 團長管理</b>」，核對名單與應繳總額，完成匯款並填寫整團匯款末五碼送出正式團報！</li>
+      </ol>
+      <div class="callout">
+        <strong>通知信貼心提醒：</strong>團報送出（或日後修改團報資料）時，系統會統一寄送 <b>1 封完整名單彙整確認信給團長</b>，方便團長轉傳跑團群組核對。
+      </div>
+    </section>
+
+    <!-- Section 4 -->
+    <section class="card" id="r4">
+      <h2>4. 🔍 查詢與修改報名資料（45 分鐘安全視窗）</h2>
+      <ol>
+        <li>進入「<b>活動報名</b>」→ 點右上角「<b>🔍 查詢與修改</b>」。</li>
+        <li>輸入雙因子驗證資料：「<b>身分證 / 護照</b>」＋「<b>報名序號 / 團報碼 / Email</b>」→ 點「<b>查詢</b>」。</li>
+        <li>驗證通過後開啟 <b>45 分鐘安全操作時段</b>（右上角即時倒數）：
+          <ul>
+            <li><b>尚未入帳前</b>：可補填／更新匯款末五碼、調整聯絡資訊與資料。</li>
+            <li><b>已繳費入帳後</b>：金額與費用項目自動鎖定，但手機、Email、緊急聯絡人等聯絡資料仍可修改。</li>
+            <li><b>修改後自動重寄確認信</b>：每次修改儲存後，系統皆會重寄最新確認信（團報則重寄彙整信給團長）。</li>
+          </ul>
+        </li>
+      </ol>
+    </section>
+
+    <!-- Section 5 -->
+    <section class="card" id="r5">
+      <h2>5. 🏃 選手作業區：自助報到、棄賽回報與申請降組</h2>
+      <p>從首頁點擊「<b>🏃 選手作業區</b>」，即可使用四大跑者專屬自助功能（賽道期間還可一鍵開啟「<b>⚡ 賽道戰情室 LIVE</b>」）：</p>
+
+      <div class="grid-2">
+        <div class="subbox">
+          <b>✍️ 自助寫卡／報到 ＆ 🔍 自助查詢晶片</b>
+          <ul>
+            <li><b>Android NFC 手機</b>：選擇已配號場次 → 輸入姓名與身分證字號 → 點「<b>👆 請先按此鈕啟動感應（寫卡並報到）</b>」將手環／晶片卡輕靠手機背面，寫入完成即同步報到。</li>
+            <li><b>自助查詢晶片</b>：切換至「🔍 自助查詢晶片」靠卡即可核對晶片內寫入的號碼布與姓名是否正確。</li>
+            <li><b>🍎 iPhone 或無 NFC 手機跑者</b>：因系統硬體限制無法使用網頁寫卡，請於賽前至會場<b>報到櫃檯</b>由志工協助感應寫卡與報到即可。</li>
+          </ul>
+        </div>
+        <div class="subbox">
+          <b>🛑 棄賽回報（DNF）— 賽道安全第一</b>
+          <ul>
+            <li>若賽道中途因傷或體能狀況決定退賽，請切至「<b>🛑 棄賽回報（DNF）</b>」。</li>
+            <li>輸入「<b>棄賽跑者身分證字號</b>」與「<b>目前位置／簡要原因</b>（如：CP2 抽筋退賽／已搭回收車）」。</li>
+            <li>可點「👆 啟動感應確認棄賽」或點「<b>🤝 無 NFC 代辦棄賽</b>」送出，系統將<b>立即通報本場承辦人與各站志工</b>確認您已安全下賽道。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>⬇️ 申請降組規則（依主辦開放設定）</h3>
+      <p>若承辦單位有開放該場次已繳費跑者自助降組，於「<b>⬇️ 申請降組</b>」選擇活動並輸入姓名與身分證驗證後，即可選擇較短距離／較短時數的組別：</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>降組申請時機</th><th>名次計算規則</th><th>完賽證明與號碼布</th></tr></thead>
+          <tbody>
+            <tr><td>🟢 <b>賽前降組（期限內）</b><br>於承辦人設定之截止天數前申請</td><td><b>納入新組別計算名次</b>（總名次與組名次）</td><td rowspan="2">
+              • 皆<b>保留原號碼布</b>（不重新配號）。<br>
+              • 皆<b>不退還報名費差額</b>。<br>
+              • 完賽皆正常核發完賽證明。<br>
+              • 送出後不可自行改回原組（如有特殊需求請聯繫承辦單位）。
+            </td></tr>
+            <tr><td>🟡 <b>逾期限降組</b><br>超過截止日後才申請降組</td><td><b>不計名次</b>（成績與證書標示降組不計）</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 6 -->
+    <section class="card" id="r6">
+      <h2>6. 🏆 即時成績戰情室與動態賽道地圖（免登入）</h2>
+      <ul>
+        <li><b>自動預設最高組別</b>：進入「<b>成績查詢 → 即時賽事</b>」選定場次後，系統會自動預選該場距離最長／時數最高的組別，快速查看領先集團與完賽比例。</li>
+        <li><b>四大檢視分頁</b>：分組進度、站點通過、<b>🗺️ 賽道地圖</b>、成績排名（點選手列尾「<b>🏆 證書</b>」可於結案後直接開啟該選手證書）。</li>
+        <li><b>動態賽道地圖（上圖下表互動）</b>：
+          <ul>
+            <li>地圖清楚標示 GPX 賽道軌跡、各計時站點，以及折返點／補給站等輔助標示點。</li>
+            <li><b>點選手即時定位</b>：點擊下方名單任一位跑者，地圖會自動平滑移動並彈出該跑者即時進度、配速與預估位置。</li>
+            <li><b>親友釘選追蹤</b>：可將自己或親友加入釘選清單，隨時關注最新通過站點。</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+
+    <!-- Section 7 -->
+    <section class="card" id="r7">
+      <h2>7. 歷年成績、八百壯士英雄榜與完賽證書</h2>
+      <div class="grid-2">
+        <div class="subbox">
+          <b>📚 歷年成績查詢</b>
+          <ul>
+            <li>進入「<b>成績查詢 → 歷年成績</b>」時畫面預設清爽空白。</li>
+            <li>請依序選擇「<b>📅 年度</b>」與「<b>🏁 當年度單場活動</b>」，系統即刻載入該場完整名次成績。</li>
+            <li>比賽日期、活動名稱與「<b>📸 活動剪影</b>」按鈕統一顯示於頂部標題列，下方名單清楚簡潔。</li>
+            <li>點擊任一選手列尾的「<b>🏆 證書</b>」，畫面會自動切換至完賽證書頁並<b>平滑捲動至證書畫布</b>！</li>
+          </ul>
+        </div>
+        <div class="subbox">
+          <b>🏅 八百壯士 ＆ 🏆 完賽證書下載</b>
+          <ul>
+            <li><b>八百壯士</b>：可查閱當年度綜合成績與歷屆英雄榜（100K+ 完賽認證累計）。</li>
+            <li><b>完賽證書</b>：切換「🏛️ 官方證書」或「📸 客製化照片證書」（可上傳個人完賽照、拖曳縮放並寫下 40 字感言）。</li>
+            <li>系統完賽賽事自動呈現<b>晶片分段時間</b>與高解析<b>官方認證章</b>，點「<b>⬇️ PNG</b>」或「<b>📄 PDF</b>」即可永久珍藏！</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 8 -->
+    <section class="card" id="r8">
+      <h2>8. 📦 已結案活動回顧（活動剪影相簿與活動留言板）</h2>
+      <ol>
+        <li>從首頁點進「<b>活動報名</b>」→ 點選上方頁籤切換至「<b>📦 已結案活動回顧</b>」。</li>
+        <li>每場已結案活動卡片皆會整理比賽日期、地點與賽後資源：
+          <ul>
+            <li><b>📸 活動剪影</b>：若承辦單位已提供相簿連結，點擊即可開啟外部相簿瀏覽精彩照片。</li>
+            <li><b>🏆 查成績／載證書</b>：一鍵跳轉成績查詢與完賽證書下載。</li>
+            <li><b>💬 活動留言板</b>：會員登入後可於各場次留言區分享參賽心得或提問（防洗版冷卻 30 秒），承辦單位公開回覆後會同步顯示於留言下方並寄信通知您。</li>
+          </ul>
+        </li>
+      </ol>
+    </section>
+
+    <!-- Section 9 -->
+    <section class="card" id="r9">
+      <h2>9. 跑者常見問題（FAQ）</h2>
+      <div class="faq-item">
+        <div class="faq-q">Q1：我只是想查成績、看地圖或下載完賽證書，需要註冊會員嗎？</div>
+        <div>不需要！瀏覽首頁公告、活動簡章、即時成績、動態地圖、歷年成績、八百壯士與下載完賽證書一律<b>免登入會員</b>。僅線上報名與留言板互動需要會員登入。</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Q2：我已經匯款了，為什麼沒有收到「入帳通知信」？</div>
+        <div>為避免大量信件延遲，系統於對帳標記已入帳及現場報到時不會另外寄信。您可隨時於「<b>活動報名 → 🔍 查詢與修改</b>」查看即時繳費狀態與配發號碼布。</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Q3：我用 iPhone，比賽當天要怎麼完成晶片寫卡與報到？</div>
+        <div>請攜帶身分證件或號碼布資訊前往會場報到櫃檯，現場工作人員會直接協助您完成晶片寫卡與報到作業，完全不影響起跑與計時。</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Q4：團報送出後發現有團員資料打錯怎麼辦？</div>
+        <div>請團長或該團員於「<b>🔍 查詢與修改</b>」輸入身分證與團報碼進行驗證，即可於 45 分鐘內修改聯絡資訊；儲存後系統會重寄最新彙整確認信給團長。</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Q5：為什麼歷年成績點進去一開始是空白的？</div>
+        <div>為讓手機載入更快速且畫面更清爽，請先於上方下拉選單選擇「<b>年度</b>」與該年度的「<b>單場活動</b>」，系統就會立即顯示該場次的完整選手名單與證書按鈕。</div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  跑管家｜TUR 台灣超級跑者 路跑賽事管理系統（v7.8）｜選手與跑團團長使用指南｜歡迎列印或另存 PDF 分享給跑友
+</footer>
+
+<script>
+(function(){
+  const KEY_FS='tur_manual_fs', KEY_HC='tur_manual_hc';
+  const html=document.documentElement;
+  function applyFs(m){
+    const mode=['normal','large','xlarge'].includes(m)?m:'normal';
+    html.classList.remove('fs-normal','fs-large','fs-xlarge');
+    html.classList.add('fs-'+mode);
+    document.querySelectorAll('.btn-fs').forEach(b=>b.classList.toggle('active',b.dataset.fs===mode));
+    try{localStorage.setItem(KEY_FS,mode);}catch(_){}
+  }
+  function applyHc(on){
+    document.body.classList.toggle('hc-mode',Boolean(on));
+    const b=document.getElementById('btnHcToggle');
+    if(b) b.textContent=on?'🌙 標準模式':'☀️ 高對比';
+    try{localStorage.setItem(KEY_HC,on?'1':'0');}catch(_){}
+  }
+  document.querySelectorAll('.btn-fs').forEach(b=>b.addEventListener('click',()=>applyFs(b.dataset.fs)));
+  const hcBtn=document.getElementById('btnHcToggle');
+  if(hcBtn) hcBtn.addEventListener('click',()=>applyHc(!document.body.classList.contains('hc-mode')));
+  try{
+    applyFs(localStorage.getItem(KEY_FS)||'normal');
+    applyHc(localStorage.getItem(KEY_HC)==='1');
+  }catch(_){applyFs('normal');}
+})();
+</script>
+</body>
+</html>

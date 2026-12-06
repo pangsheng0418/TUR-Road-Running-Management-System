@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>跑管家｜TUR 台灣超級跑者 — 承辦人與現場作業員操作手冊</title>
+<style>
+:root{
+  --bg:#061326;--bg2:#0a1d37;--panel:#0e2444;--panel-soft:#122b50;
+  --border:#1e4273;--border-hi:#38bdf8;--text:#f1f5f9;--muted:#94a3b8;
+  --accent:#38bdf8;--amber:#fbbf24;--emerald:#34d399;--rose:#fb7185;--violet:#c084fc;
+  --base-fs:15px;--mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
+  --sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei","Segoe UI",system-ui,sans-serif;
+}
+html.fs-normal{--base-fs:15px;}
+html.fs-large{--base-fs:17.5px;}
+html.fs-xlarge{--base-fs:20px;}
+body.hc-mode{
+  --bg:#000;--bg2:#050505;--panel:#0b0b0b;--panel-soft:#111;
+  --border:#fbbf24;--border-hi:#fef08a;--text:#fff;--muted:#fde68a;
+}
+*{box-sizing:border-box;}
+html{scroll-behavior:smooth;font-size:var(--base-fs);}
+body{
+  margin:0;background:radial-gradient(circle at 12% 0%,#0f2d56 0%,var(--bg) 52%);
+  color:var(--text);font-family:var(--sans);line-height:1.68;
+}
+a{color:var(--accent);text-decoration:none;}
+a:hover{text-decoration:underline;color:#7dd3fc;}
+code,.mono{font-family:var(--mono);font-size:.9em;}
+code{background:rgba(56,189,248,.14);color:#bae6fd;padding:.1em .38em;border-radius:5px;border:1px solid rgba(56,189,248,.28);}
+.topbar{
+  position:sticky;top:0;z-index:50;background:rgba(6,19,38,.94);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);padding:10px 16px;
+}
+.topbar-inner{
+  max-width:1260px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;}
+.brand-badge{
+  background:linear-gradient(135deg,#0284c7,#0f766e);color:#fff;font-weight:900;
+  padding:5px 10px;border-radius:10px;border:1px solid rgba(125,211,252,.55);font-size:.88rem;white-space:nowrap;
+}
+.brand-title{font-weight:900;font-size:1rem;color:#fff;line-height:1.25;}
+.brand-sub{font-size:.76rem;color:var(--amber);font-weight:700;}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.btn-group{display:inline-flex;background:#0a1930;border:1px solid var(--border);border-radius:9px;padding:2px;}
+.btn-fs{
+  background:transparent;border:0;color:var(--muted);font-weight:800;font-size:.8rem;
+  padding:5px 9px;border-radius:7px;cursor:pointer;font-family:var(--sans);
+}
+.btn-fs.active{background:var(--amber);color:#0f172a;}
+.btn{
+  display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:9px;
+  font-weight:800;font-size:.8rem;cursor:pointer;border:1px solid var(--border);
+  background:#0f2647;color:#e2e8f0;font-family:var(--sans);white-space:nowrap;
+}
+.btn:hover{border-color:var(--accent);color:#fff;text-decoration:none;}
+.btn-print{background:var(--amber);color:#0f172a;border-color:#f59e0b;}
+.btn-print:hover{background:#fcd34d;color:#0f172a;}
+.btn-home{background:#0284c7;color:#fff;border-color:#38bdf8;}
+.btn-home:hover{background:#0369a1;color:#fff;}
+.layout{
+  max-width:1260px;margin:0 auto;padding:18px 16px 48px;
+  display:grid;grid-template-columns:270px minmax(0,1fr);gap:20px;align-items:start;
+}
+.toc{
+  position:sticky;top:76px;background:var(--panel);border:1px solid var(--border);
+  border-radius:16px;padding:14px;max-height:calc(100vh - 96px);overflow-y:auto;
+}
+.toc h2{margin:0 0 10px;font-size:.9rem;color:var(--amber);border-bottom:1px solid var(--border);padding-bottom:8px;}
+.toc ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;}
+.toc a{display:block;padding:6px 9px;border-radius:8px;color:#cbd5e1;font-size:.84rem;font-weight:700;}
+.toc a:hover{background:rgba(56,189,248,.16);color:#fff;text-decoration:none;}
+.toc-div{margin:8px 0 4px;padding:4px 8px;font-size:.74rem;font-weight:900;color:var(--emerald);letter-spacing:.04em;text-transform:uppercase;}
+.toc-mobile{display:none;margin-bottom:14px;}
+.toc-mobile summary{
+  background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px 14px;
+  font-weight:900;color:var(--amber);cursor:pointer;
+}
+.toc-mobile ul{list-style:none;margin:8px 0 0;padding:10px;background:var(--panel);border:1px solid var(--border);border-radius:12px;}
+.toc-mobile a{display:block;padding:6px 8px;color:#e2e8f0;font-weight:700;font-size:.88rem;}
+main{display:flex;flex-direction:column;gap:18px;min-width:0;}
+.hero{
+  background:linear-gradient(135deg,#0d274d 0%,#081931 65%,#0c2e38 100%);
+  border:1px solid rgba(56,189,248,.45);border-radius:18px;padding:22px;
+}
+.hero h1{margin:0 0 8px;font-size:1.55rem;color:#fff;line-height:1.3;}
+.hero p{margin:4px 0;color:#cbd5e1;}
+.meta-pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
+.pill{
+  display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;
+  font-size:.78rem;font-weight:800;border:1px solid var(--border);background:rgba(15,38,71,.9);color:#e0f2fe;
+}
+.pill-amber{background:rgba(180,83,9,.35);border-color:#fbbf24;color:#fef3c7;}
+.pill-emerald{background:rgba(6,95,70,.45);border-color:#34d399;color:#d1fae5;}
+.part-badge{
+  display:inline-block;padding:4px 12px;border-radius:999px;font-size:.8rem;font-weight:900;
+  background:linear-gradient(90deg,#0284c7,#0d9488);color:#fff;margin-bottom:4px;
+}
+.part-badge.op{background:linear-gradient(90deg,#d97706,#ea580c);}
+section.card{
+  background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:18px 20px;
+  scroll-margin-top:78px;
+}
+section.card h2{
+  margin:0 0 12px;font-size:1.2rem;color:#fff;display:flex;align-items:center;gap:8px;
+  border-bottom:1px solid var(--border);padding-bottom:8px;
+}
+section.card h3{margin:15px 0 8px;font-size:1.02rem;color:var(--amber);}
+ul,ol{margin:6px 0 10px;padding-left:20px;}
+li{margin:4px 0;}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+.subbox{background:var(--panel-soft);border:1px solid var(--border);border-radius:12px;padding:12px 14px;}
+.subbox b{color:#fff;}
+.table-wrap{overflow-x:auto;margin:10px 0;border-radius:12px;border:1px solid var(--border);}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:520px;}
+th,td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;}
+th{background:#091a33;color:#fde68a;font-weight:900;white-space:nowrap;}
+tr:last-child td{border-bottom:0;}
+tr:nth-child(even) td{background:rgba(255,255,255,.02);}
+.callout{
+  border-radius:12px;padding:11px 14px;margin:10px 0;border-left:4px solid var(--accent);
+  background:rgba(56,189,248,.1);font-size:.92rem;
+}
+.callout.warn{border-left-color:var(--amber);background:rgba(251,191,36,.12);color:#fef3c7;}
+.callout.danger{border-left-color:var(--rose);background:rgba(244,63,94,.14);color:#ffe4e6;}
+.callout.ok{border-left-color:var(--emerald);background:rgba(16,185,129,.12);color:#d1fae5;}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;}
+.flow-step{
+  background:#0a1d38;border:1px solid var(--accent);border-radius:10px;padding:7px 11px;
+  font-weight:800;font-size:.84rem;color:#e0f2fe;
+}
+.flow-arrow{color:var(--amber);font-weight:900;}
+footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-top:1px solid var(--border);}
+@media(max-width:960px){
+  .layout{grid-template-columns:1fr;}
+  .toc{display:none;}
+  .toc-mobile{display:block;}
+  .grid-2,.grid-3{grid-template-columns:1fr;}
+}
+@media print{
+  @page{size:A4;margin:12mm;}
+  body{background:#fff !important;color:#111827 !important;font-size:10.5pt !important;}
+  .topbar,.toc,.toc-mobile,.no-print{display:none !important;}
+  .layout{display:block !important;padding:0 !important;max-width:none !important;}
+  .hero,section.card,.subbox,.callout,.flow-step{
+    background:#fff !important;color:#111827 !important;border:1px solid #cbd5e1 !important;
+    box-shadow:none !important;break-inside:avoid;
+  }
+  .hero h1,section.card h2,section.card h3,.subbox b{color:#0f172a !important;}
+  .pill,.part-badge{background:#f8fafc !important;color:#0f172a !important;border:1px solid #94a3b8 !important;}
+  code{background:#f1f5f9 !important;color:#0f172a !important;border:1px solid #cbd5e1 !important;}
+  .table-wrap{overflow:visible !important;border:1px solid #94a3b8 !important;}
+  table{min-width:0 !important;font-size:9.2pt !important;}
+  th{background:#f1f5f9 !important;color:#0f172a !important;border-bottom:2px solid #64748b !important;}
+  td{color:#111827 !important;border-bottom:1px solid #cbd5e1 !important;}
+  a{color:#0f172a !important;text-decoration:none !important;}
+  footer{color:#475569 !important;border-top:1px solid #cbd5e1 !important;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-badge">🏟️ 承辦人與作業員手冊</span>
+      <div>
+        <div class="brand-title">跑管家｜TUR 台灣超級跑者 路跑賽事管理系統</div>
+        <div class="brand-sub">對應系統版本：v7.8 · 更新於 2026-12-06 22:30</div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="btn-group" aria-label="字體大小">
+        <button type="button" class="btn-fs" data-fs="normal">A</button>
+        <button type="button" class="btn-fs" data-fs="large">A+</button>
+        <button type="button" class="btn-fs" data-fs="xlarge">A++</button>
+      </div>
+      <button type="button" class="btn" id="btnHcToggle">☀️ 高對比</button>
+      <button type="button" class="btn btn-print" onclick="window.print()">🖨️ 列印 / 存成 PDF</button>
+      <a class="btn btn-home" href="./index.html">🏠 返回主系統</a>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="章節目錄">
+    <h2>📑 章節快速導覽</h2>
+    <ul>
+      <li class="toc-div">第一篇｜承辦人作業</li>
+      <li><a href="#p1-overview">1. 登入與五階段把關總覽</a></li>
+      <li><a href="#p1-s1">2. 階段 1：活動設定與 GPX 路線</a></li>
+      <li><a href="#p1-s2">3. 階段 2：對帳配號與外部匯入</a></li>
+      <li><a href="#p1-s3">4. 階段 3：晶片整備與鳴槍起跑</a></li>
+      <li><a href="#p1-s4">5. 階段 4：賽道管制與計圈規則</a></li>
+      <li><a href="#p1-s5">6. 階段 5：雙軌降組與結案鎖定</a></li>
+      <li><a href="#p1-z2">7. 專區 2：報表、證書與剪影</a></li>
+      <li><a href="#p1-daily">8. 公告、留言板、同步與寄信規則</a></li>
+      <li class="toc-div">第二篇｜現場作業員執勤</li>
+      <li><a href="#p2-login">9. 三步驟登入與站點鎖定</a></li>
+      <li><a href="#p2-nfc">10. 緊湊版 NFC 感應與手動補登</a></li>
+      <li><a href="#p2-alert">11. 12 秒智慧警示與離線補傳</a></li>
+    </ul>
+  </nav>
+
+  <main>
+    <details class="toc-mobile">
+      <summary>📑 展開章節快速導覽目錄</summary>
+      <ul>
+        <li><a href="#p1-overview">1. 登入與五階段把關總覽</a></li>
+        <li><a href="#p1-s1">2. 階段 1：活動設定與 GPX 路線</a></li>
+        <li><a href="#p1-s2">3. 階段 2：對帳配號與外部匯入</a></li>
+        <li><a href="#p1-s3">4. 階段 3：晶片整備與鳴槍起跑</a></li>
+        <li><a href="#p1-s4">5. 階段 4：賽道管制與計圈規則</a></li>
+        <li><a href="#p1-s5">6. 階段 5：雙軌降組與結案鎖定</a></li>
+        <li><a href="#p1-z2">7. 專區 2：報表、證書與剪影</a></li>
+        <li><a href="#p1-daily">8. 公告、留言板、同步與寄信規則</a></li>
+        <li><a href="#p2-login">9. 三步驟登入與站點鎖定</a></li>
+        <li><a href="#p2-nfc">10. 緊湊版 NFC 感應與手動補登</a></li>
+        <li><a href="#p2-alert">11. 12 秒智慧警示與離線補傳</a></li>
+      </ul>
+    </details>
+
+    <div class="hero">
+      <h1>🏟️ 跑管家｜承辦人與現場作業員操作手冊</h1>
+      <p>營運單位：<strong>TUR 台灣超級跑者</strong>｜適用對象：賽事承辦人、現場發卡組與各計時管制站志工</p>
+      <p>本手冊依最新系統介面（<code>v7.8</code>）編製，帶您一步步完成賽事建置、對帳配號、現場 NFC 計時與賽後證書核發。</p>
+      <div class="meta-pills">
+        <span class="pill pill-emerald">五階段防呆把關作業流</span>
+        <span class="pill pill-amber">支援手機高對比強光模式</span>
+        <span class="pill">斷網離線暫存・12 秒自動同步</span>
+      </div>
+    </div>
+
+    <!-- ==================== 第一篇：承辦人作業篇 ==================== -->
+    <section class="card" id="p1-overview">
+      <span class="part-badge">第一篇｜承辦人作業篇（專區 1 與 專區 2）</span>
+      <h2>1. 登入方式與專區 1「五階段把關作業流」總覽</h2>
+      <ol>
+        <li>點選頁首右上角「<b>🔐 登入</b>」→ 切換至「<b>👤 承辦人</b>」→ 輸入由主辦單位配發之承辦人帳號與密碼。</li>
+        <li>登入後僅能檢視與操作<b>本人所承辦之活動</b>，保護各場次資料互不干擾。</li>
+        <li>後台頂部提供 4 個常用頁籤：「<b>🏟️ 賽事作業區</b>（專區 1）」、「<b>📦 已結案區</b>（專區 2）」、「<b>📢 最新消息管理</b>」、「<b>🗄️ 資料庫同步</b>」。</li>
+      </ol>
+      <div class="flow">
+        <span class="flow-step">階段 1｜活動設定</span><span class="flow-arrow">→</span>
+        <span class="flow-step">階段 2｜對帳配號</span><span class="flow-arrow">→</span>
+        <span class="flow-step">階段 3｜晶片整備起跑</span><span class="flow-arrow">→</span>
+        <span class="flow-step">階段 4｜賽道管制</span><span class="flow-arrow">→</span>
+        <span class="flow-step">階段 5｜結案 LOCK</span>
+      </div>
+      <div class="callout">
+        點進「<b>🏟️ 賽事作業區</b>」的單一活動後，上方會顯示「<b>五階段作業管制節點看板</b>」，與五大分頁（活動明細、名單、起跑與站點、作業員帳號設定、成績結案）即時連動。
+      </div>
+    </section>
+
+    <section class="card" id="p1-s1">
+      <h2>2. 階段 1：活動設定（活動明細）</h2>
+      <div class="grid-2">
+        <div class="subbox">
+          <b>📜 簡章範本與各組活動路線</b>
+          <ul>
+            <li>建立新活動時可一鍵套用「<b>標準路跑簡章內建範本</b>」，再依本場賽事微調內容。</li>
+            <li>每個組別可個別填寫「<b>活動路線說明</b>」與「<b>路線圖／軌跡連結</b>」，前台報名頁選組時會即時顯示該組路線。</li>
+            <li>支援設定各組別「<b>早鳥價</b>」與早鳥截止日，並自動檢核報名起訖日與起跑日之先後邏輯。</li>
+          </ul>
+        </div>
+        <div class="subbox">
+          <b>🏦 金流模式切換 ＋ 銀行轉帳必填防呆</b>
+          <ul>
+            <li>於活動設定勾選收款方式：「<b>🏦 銀行轉帳</b>」或「<b>💳 統一金流（PAYUNi）</b>」。</li>
+            <li>選「銀行轉帳」時，<b>銀行代碼、銀行名稱、戶名、帳號 4 欄皆為必填</b>（預設空白，不可留空送出），前台會要求填寫匯款末五碼。</li>
+            <li>選「統一金流」時，前台自動隱藏匯款末五碼欄位並改由線上付款。</li>
+          </ul>
+        </div>
+        <div class="subbox">
+          <b>⬇️ 選手自助降組開關與期限</b>
+          <ul>
+            <li>可勾選是否開放「<b>已繳費選手申請降組</b>」，並設定「<b>賽前降組計名次截止天數（開賽前 N 天）</b>」。</li>
+            <li>期限內降組納入新組別計名次；逾期降組標示為不計名次但仍核發完賽證明。</li>
+          </ul>
+        </div>
+        <div class="subbox">
+          <b>🗺️ GPX / KML 軌跡匯入與自動標點</b>
+          <ul>
+            <li>匯入 GPX / KML 路線檔後，系統以球面距離自動計算累積里程。</li>
+            <li>可依里程（km）<b>一鍵自動標定各計時站點經緯度</b>並直接修改公里數／站名。</li>
+            <li>另可新增「<b>輔助標示點</b>」（折返點、補給站、醫療站等），僅顯示於動態地圖，完全不影響 NFC 計時站邏輯。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="p1-s2">
+      <h2>3. 階段 2：對帳配號與外部名單匯入（名單分頁）</h2>
+      <ul>
+        <li><b>全模式入帳對帳</b>：支援個人報名、單機團報、線上協作團報及多場聯合報名（團報與聯報提供一鍵整批入帳 <code>PAID</code>）。</li>
+        <li><b>外部 11 欄名單嚴格防呆匯入</b>：上傳外部 Excel / CSV 名單時，系統先逐列檢核必填與格式；採「<b>全批零錯誤才寫入</b>」原則，若有異常列會明確標示行號與原因並攔截，避免不完整名單寫入污染資料庫。</li>
+        <li><b>最終配號確認交棒（關鍵節點）</b>：
+          <ol>
+            <li>完成所有入帳與補配號碼布後，點擊「<b>✅ 確認最終配號交棒晶片組</b>」。</li>
+            <li>確認後即解鎖前台「🏃 選手作業區（自助寫卡報到）」與「🏆 即時成績」顯示該場名單。</li>
+            <li>若確認後仍須臨時補人或改號，可點擊「<b>🔓 臨時解鎖配號</b>」調整，系統會同步暫時鎖回前台名單，調整完畢再重新確認交棒。</li>
+          </ol>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card" id="p1-s3">
+      <h2>4. 階段 3：晶片整備與鳴槍起跑（起跑與站點分頁）</h2>
+      <ol>
+        <li><b>發卡與報到整備</b>：於「寫卡讀取」或由發卡組（<code>WRITER</code>）執行 NTAG 晶片寫卡與報到；若跑者使用 iPhone 或手機無 NFC，可由現場櫃檯直接協助寫卡並點選「<b>✅ 報到</b>」。</li>
+        <li><b>建立站點作業員帳號</b>：切換至「<b>作業員帳號設定</b>」分頁，為發卡組（<code>WRITER</code>）、檢錄站（<code>CHECKIN</code>）、中途點（<code>CP</code>）、計圈點（<code>LAP</code>）與終點（<code>FINISH</code>）建立獨立帳密。</li>
+        <li><b>鳴槍起跑</b>：設定大會統一鳴槍時間（格式 <code>YYYY-MM-DD HH:mm:ss</code>），或為不同組別設定專屬分批起跑時間（如 100K 與 50K 錯開起跑）。</li>
+      </ol>
+    </section>
+
+    <section class="card" id="p1-s4">
+      <h2>5. 階段 4：賽道管制與計圈賽完賽判定規則</h2>
+      <div class="callout warn">
+        <strong>⏱️ 計圈賽（繞圈賽）專屬防呆規則：</strong>
+        <ul>
+          <li>比賽限時尚未到達前，選手每次通過拱門（<code>LAP</code>）計圈時，一律維持「<b>進行中（on_track）</b>」狀態，絕不會提前誤判為已完賽。</li>
+          <li>僅有兩種情況轉為「<b>已完賽（finished）</b>」：(1) <b>比賽限時已到</b>；(2) 選手提前結束不跑，由現場作業員或承辦人於後台按下「<b>🏁 標記 FINISH 完賽</b>」。</li>
+          <li><b>完賽後鎖定計圈</b>：一旦時間截止或選手已標記 <code>FINISH</code>，晶片感應與手動補登皆自動鎖定，禁止再為該選手新增圈數。</li>
+        </ul>
+      </div>
+      <ul>
+        <li><b>手動補登防呆</b>：補登時間不可早於該組鳴槍起跑時間，且須對應本場已繳費之號碼布。</li>
+        <li><b>棄賽（DNF）即時掌握</b>：選手於前台回報棄賽時，承辦人會收到 Email 通報，並可於賽道名單中確認位置與原因。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="p1-s5">
+      <h2>6. 階段 5：雙軌降組管理與結案鎖定（成績結案分頁）</h2>
+      <h3>6.1 雙軌降組統一管理</h3>
+      <ul>
+        <li>承辦人可於此分頁點選選手進行「<b>⬇️ 手動降組</b>」（切換為較短距離／較短時數組別，保留原號碼布）。</li>
+        <li>若選手已透過前台自助降組，承辦人可檢視降組紀錄、依現場裁量調整「計名次／不計名次」類型，或執行「<b>↩️ 恢復原組別</b>」。</li>
+      </ul>
+      <h3>6.2 結案前 3 大防呆阻塞檢核與 <code>LOCK</code> 鎖定</h3>
+      <p>系統會在「成績結案」上方自動列出所有阻塞與提醒項目（點擊可直接跳轉對應分頁，並展開選手名單明細）：</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>檢核類型</th><th>項目說明</th><th>處理方式</th></tr></thead>
+          <tbody>
+            <tr><td>🔴 <b>結案阻塞 1</b></td><td>尚未設定完整鳴槍起跑時間</td><td>跳轉至「活動明細／起跑設定」補填 <code>YYYY-MM-DD HH:mm:ss</code>。</td></tr>
+            <tr><td>🔴 <b>結案阻塞 2</b></td><td>本機尚有離線待上傳同步佇列</td><td>連線網路並點擊頁首「<b>☁️ 同步</b>」將所有紀錄上傳歸零。</td></tr>
+            <tr><td>🔴 <b>結案阻塞 3</b></td><td>本場無任何已繳費（<code>PAID</code>）選手</td><td>至「名單」分頁確認入帳對帳狀態。</td></tr>
+            <tr><td>🟡 <b>結案提醒</b></td><td>在途未歸隊選手、未對帳名單、已繳未配號、異常誤刷感應紀錄</td><td>展開明細核對補登 <code>FINISH</code>／轉列 <code>DNF</code> 或作廢誤刷紀錄。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>阻塞項目歸零後，點擊結案按鈕並輸入大寫 <code>LOCK</code>，活動即正式移入「<b>📦 已結案區（專區 2）</b>」開放核發正式完賽證書。（若日後須更正成績，可於專區 2 點「<b>🔓 解鎖退回</b>」暫時退回專區 1。）</p>
+    </section>
+
+    <section class="card" id="p1-z2">
+      <h2>7. 專區 2：已結案區（報表、證書設計器與剪影相簿）</h2>
+      <div class="grid-2">
+        <div class="subbox">
+          <b>📊 報表、八百壯士與 DUV 匯出</b>
+          <ul>
+            <li>一鍵匯出完整 3 表 Excel、去識別化公告版 Excel、八百壯士 100K+ 統計報表。</li>
+            <li>支援 <b>DUV 英文活動名稱雲端翻譯</b>與一鍵匯出 DUV 標準 Excel / TXT / CSV 報表。</li>
+          </ul>
+        </div>
+        <div class="subbox">
+          <b>📸 活動剪影相簿連結（不受 LOCK 限制）</b>
+          <ul>
+            <li>活動結案鎖定後，承辦人仍可隨時於專區 2 補貼、更換或清除「<b>📸 活動剪影相簿網址</b>」與備註（如 Google 相簿、Flickr）。</li>
+            <li>儲存後前台「📦 已結案活動回顧」、歷年成績頂部列與完賽證書頁將即時顯示剪影入口。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>7.1 客製化完賽證書設計器（支援批次 <code>.zip</code> 與合併 <code>.pdf</code>）</h3>
+      <ul>
+        <li><b>基礎版型與自訂底圖</b>：內建 6 種版型 × 6 種底圖 × 6 種字型，並可上傳自訂底圖啟用畫布自由拖曳排版與 15 項欄位個別開關。</li>
+        <li><b>⏱️ 晶片分段時間元件</b>：
+          <ul>
+            <li>提供 3 種排版格式：<b>精簡橫排</b>（<code>CP1 02:15:10 ｜ CP2 05:40:22</code>）、<b>多列明細表</b>（站點／累積里程與區段均速／通過時間）、<b>無框透明純文字</b>（適合對齊自訂底圖格線）。</li>
+            <li>可勾選要顯示哪些計時站點（已自動排除作廢紀錄），並微調 X/Y 座標、寬度、字級、顏色與對齊；無晶片分段資料時會自動完全隱藏，不留空白框。</li>
+          </ul>
+        </li>
+        <li><b>🏅 官方認證章元件（5 款承辦單位向量印章）</b>：
+          <ul>
+            <li>提供 5 款高解析向量印章：<b>格式 1 深藍金邊國際鋼印（預設）</b>、<b>格式 2 榮耀金箔桂冠圓章</b>、<b>格式 3 經典朱紅雙環官印</b>、<b>格式 4 半透明浮雕鋼印</b>、<b>格式 5 榮譽盾牌星芒徽章</b>。</li>
+            <li>自動帶入承辦單位名稱並支援超長名稱弧形自適應縮放；亦可自訂 X/Y 座標、縮放倍率、透明度與顯示單位名稱覆寫。</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card" id="p1-daily">
+      <h2>8. 公告管理、活動留言板、精簡同步與 Email 寄信規則</h2>
+      <ul>
+        <li><b>📢 最新消息管理</b>：新增或編輯公告時可勾選「<b>📌 置頂公告</b>」，置頂公告會固定顯示於首頁最上方（首頁自動每頁 5 筆分頁呈現），並可設定自動上下架日期與外部連結。</li>
+        <li><b>💬 活動留言板管理（不受 LOCK 限制）</b>：於專區 1 活動卡片或專區 2 皆可點擊「<b>💬 留言管理</b>」，公開回覆跑者提問（會自動 Email 通知提問會員），或將不當留言切換為「隱藏」。</li>
+        <li><b>🗄️ 資料庫同步（承辦人精簡版）</b>：可隨時切換 <code>📴 單機離線</code> / <code>🌐 雲端連線</code>、執行「<b>🧪 測試連線</b>」、「<b>🔄 雙向同步</b>」、「<b>⬇️ 僅拉取雲端</b>」，並可下載本人承辦活動的單案備份檔（<code>.json</code>）留存。</li>
+      </ul>
+      <h3>8.1 系統 Email 自動寄信觸發規則</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>事件類型</th><th>自動寄信？</th><th>說明</th></tr></thead>
+          <tbody>
+            <tr><td>跑者送出報名（個人／團報／聯報）</td><td>✅ 寄送</td><td>個人寄跑者本人；團報僅寄給團長 1 封彙整確認信。</td></tr>
+            <tr><td>跑者自行修改報名資料</td><td>✅ 寄送</td><td>重寄最新明細確認信（團報僅寄團長）。</td></tr>
+            <tr><td>跑者送出棄賽回報（DNF）</td><td>✅ 寄送</td><td>即時通報本場承辦人聯絡信箱，掌握選手位置與原因。</td></tr>
+            <tr><td>跑者申請降組</td><td>✅ 寄送</td><td>即時通知承辦人與跑者降組組別與計名次規則。</td></tr>
+            <tr><td>承辦人回覆活動留言板</td><td>✅ 寄送</td><td>通知原提問會員承辦單位已回覆。</td></tr>
+            <tr><td>承辦人對帳標記「已入帳」／現場或自助報到</td><td>❌ 不寄信</td><td>避免大量消耗寄信額度；跑者可於前台即時查詢入帳與報到狀態。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== 第二篇：現場作業員執勤篇 ==================== -->
+    <section class="card" id="p2-login">
+      <span class="part-badge op">第二篇｜現場作業員執勤篇（📡 站點執勤）</span>
+      <h2>9. 現場志工三步驟登入與單一站點鎖定規則</h2>
+      <div class="flow">
+        <span class="flow-step">① 選擇執勤場次</span><span class="flow-arrow">→</span>
+        <span class="flow-step">② 點選執勤站點</span><span class="flow-arrow">→</span>
+        <span class="flow-step">③ 輸入密碼進站</span>
+      </div>
+      <ol>
+        <li>手機開啟跑管家首頁 → 點選「<b>📡 站點執勤（作業員）</b>」進入純粹作業員通道。</li>
+        <li>步驟 ① 下拉選擇今日執勤的賽事場次 → 步驟 ② 點選您負責的站點卡片（系統會自動帶入該站帳號）→ 步驟 ③ 輸入承辦人提供的密碼，點「<b>📡 進入站點執勤</b>」。</li>
+        <li><b>單一活動／單一站點安全鎖定</b>：作業員登入後畫面會鎖定於該專屬站點，無法誤入其他場次或後台管理，確保現場零誤操作；若需換站請先點右上角「<b>🚪 登出</b>」。</li>
+      </ol>
+      <div class="callout">
+        <strong>發卡組（<code>WRITER</code>）專屬介面：</strong>左側搜尋篩選選手（未寫卡／未報到），點選選手後按下「<b>✍️ 寫入 NTAG</b>」（可勾選「寫卡同步報到」），再以「<b>✅ 回讀驗證</b>」確認晶片寫入正確。
+      </div>
+    </section>
+
+    <section class="card" id="p2-nfc">
+      <h2>10. 緊湊版 NFC 感應執勤、防連刷與手動補登</h2>
+      <ul>
+        <li><b>第一螢幕免捲動設計</b>：進站後，最核心的「<b>感應結果與選手姓名大方塊</b>」即位於手機首屏中央，方便快速目視核對。</li>
+        <li><b>啟動 NFC 感應</b>：使用 Android Chrome 執勤時，點擊「<b>👆 請先按此鈕啟動感應</b>」，選手靠卡即發出提示音並大字顯示號碼布、姓名、組別與圈數／時間。</li>
+        <li><b>防連刷冷卻（預設 15 秒）</b>：同選手於冷卻秒數內重複靠卡會自動攔截，避免重複計算圈數或通過時間。</li>
+        <li><b>本站紀錄核對（編號＋姓名）</b>：右側／下方「<b>📋 本站紀錄（編號＋姓名）</b>」逐筆列出最新感應之號碼布與選手姓名，一眼確認無漏刷。</li>
+        <li><b>快速輸入與 🛠️ 手動補登</b>：
+          <ul>
+            <li>若選手忘帶晶片或晶片受損，可直接於「輸入號碼布 / UID / 身分證」欄輸入號碼布點「<b>寫入</b>」，或展開「<b>🛠️ 手動補登</b>」挑選選手、原因與補登時間。</li>
+            <li><b>計圈賽提前結束</b>：若計圈賽選手於限時內決定不跑了，於「<b>🏁 計圈提前結束</b>」輸入號碼布點「<b>🏁 標記 FINISH 完賽</b>」；標記後系統將鎖定禁止該選手再新增圈數。</li>
+          </ul>
+        </li>
+        <li><b>☀️ 戶外高對比強光模式</b>：烈日下執勤請點抬頭列「<b>☀️ 高對比</b>」，立刻切換高反差白底黑字／亮黃框配色，戶外反光依然清晰。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="p2-alert">
+      <h2>11. 12 秒智慧即時警示與斷網離線補傳</h2>
+      <div class="grid-2">
+        <div class="subbox">
+          <b>🔔 12 秒背景同步智慧警示</b>
+          <ul>
+            <li>執勤抬頭下方常駐「<b>✅ 已報到 N 人</b>」與「<b>🛑 棄賽通報 N 人 ▾</b>」即時狀態膠囊列，每 12 秒背景自動更新。</li>
+            <li>點選「<b>🛑 棄賽通報 N 人</b>」可立即展開完整棄賽名單（含號碼布、姓名、組別、時間與位置原因）。</li>
+            <li>偵測到有新選手回報棄賽時，畫面頂部自動滑出「<b>🛑 新棄賽通報</b>」紅底警示橫幅（停留約 6 秒，可手動關閉）。</li>
+            <li><b>已棄賽選手感應防呆</b>：若已被標記 DNF 的選手不小心再次靠卡或補登，系統將立即顯示醒目警示，避免誤判仍在賽道上。</li>
+          </ul>
+        </div>
+        <div class="subbox">
+          <b>📴 山區斷網離線作業與自動補傳</b>
+          <ul>
+            <li>山區或海濱無訊號時，所有 NFC 感應與手動補登皆<b>毫秒級寫入本機暫存</b>，完全不中斷計時。</li>
+            <li>頁首「<b>☁️ 同步 (N)</b>」會顯示待上傳筆數；手機一旦恢復網路，系統即自動將離線紀錄背景補傳並自動去重。</li>
+            <li>收站前請確認頁首「<b>☁️ 同步 (0)</b>」已歸零，代表本站所有計時資料皆已安全彙整。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  跑管家｜TUR 台灣超級跑者 路跑賽事管理系統（v7.8）｜承辦人與現場作業員操作手冊｜支援直接列印或另存 PDF
+</footer>
+
+<script>
+(function(){
+  const KEY_FS='tur_manual_fs', KEY_HC='tur_manual_hc';
+  const html=document.documentElement;
+  function applyFs(m){
+    const mode=['normal','large','xlarge'].includes(m)?m:'normal';
+    html.classList.remove('fs-normal','fs-large','fs-xlarge');
+    html.classList.add('fs-'+mode);
+    document.querySelectorAll('.btn-fs').forEach(b=>b.classList.toggle('active',b.dataset.fs===mode));
+    try{localStorage.setItem(KEY_FS,mode);}catch(_){}
+  }
+  function applyHc(on){
+    document.body.classList.toggle('hc-mode',Boolean(on));
+    const b=document.getElementById('btnHcToggle');
+    if(b) b.textContent=on?'🌙 標準模式':'☀️ 高對比';
+    try{localStorage.setItem(KEY_HC,on?'1':'0');}catch(_){}
+  }
+  document.querySelectorAll('.btn-fs').forEach(b=>b.addEventListener('click',()=>applyFs(b.dataset.fs)));
+  const hcBtn=document.getElementById('btnHcToggle');
+  if(hcBtn) hcBtn.addEventListener('click',()=>applyHc(!document.body.classList.contains('hc-mode')));
+  try{
+    applyFs(localStorage.getItem(KEY_FS)||'normal');
+    applyHc(localStorage.getItem(KEY_HC)==='1');
+  }catch(_){applyFs('normal');}
+})();
+</script>
+</body>
+</html>
