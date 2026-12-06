@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.5';
-  const APP_UPDATED_AT = '2026-12-07 06:15';
-  const APP_ASSET_TAG = '8.0.5-20261207';
+  const APP_VERSION = 'v8.0.6';
+  const APP_UPDATED_AT = '2026-12-07 06:42';
+  const APP_ASSET_TAG = '8.0.6-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -2066,8 +2066,8 @@
         align: 'center',
         fontScale: 1.12
       },
-      // 活動賽事總監姓名（顯示於證書最下列置中）
-      raceDirectorName: '林政宏',
+      // 活動賽事總監姓名（預設空白，由承辦人選填；留空時證書頁尾自動省略賽事總監欄）
+      raceDirectorName: '',
       // 15 項標準證書欄位開關
       showEventName: true,       // 1. 活動名稱
       showDate: true,            // 2. 活動日期
@@ -4642,7 +4642,7 @@
     const ev = row?.event || { nameZh: 'TUR 台灣超級馬拉松挑戰賽', nameEn: 'TUR Taiwan Ultra Marathon', raceStart: '2026-11-26', organizerZh: 'TUR 台灣超級跑者' };
     const p = row?.participant || { name: '示範選手', bibNumber: 'A001', nationality: 'TWN', gender: 'M' };
     const cat = row?.category || { name: '50K 超馬組', distanceKm: 50 };
-    const directorName = String(cfg.raceDirectorName ?? ev.raceDirectorName ?? '林政宏').trim();
+    const directorName = String(cfg.raceDirectorName ?? ev.raceDirectorName ?? '').trim();
     const cx = W / 2;
 
     const isImportedHistory = Boolean(

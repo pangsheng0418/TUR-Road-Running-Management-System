@@ -1992,6 +1992,10 @@
                   <td class="p-2"><input id="hcLocation" placeholder="例：新北市淡水河濱公園" class="w-full px-2.5 py-1.5 border rounded-lg" /></td>
                 </tr>
                 <tr>
+                  <th class="p-2.5 bg-slate-50 font-bold">🎖️ 賽事總監</th>
+                  <td class="p-2" colspan="3"><input id="hcDirector" value="" placeholder="選填（預設空白；留空則完賽證書不顯示賽事總監）" class="w-full px-2.5 py-1.5 border rounded-lg" /></td>
+                </tr>
+                <tr>
                   <th class="p-2.5 bg-slate-50 font-bold">報名開始時間 *</th>
                   <td class="p-2"><input id="hcRegStart" type="date" required value="${defaultRegStart}" class="w-full px-2.5 py-1.5 border rounded-lg mono font-bold" /></td>
                   <th class="p-2.5 bg-slate-50 font-bold">報名截止時間 *</th>
@@ -2252,7 +2256,7 @@
         bannerUrl: isLap ? 'photo-stadium' : 'photo-road',
         brochureText: '',
         formSchemaJson: JSON.stringify(newSchema),
-        certConfigJson: JSON.stringify(C.defaultCertConfig())
+        certConfigJson: JSON.stringify({ ...C.defaultCertConfig(), raceDirectorName: ($('#hcDirector')?.value || '').trim() })
       };
 
       const cats = hostCreateCats.map((c, idx) => {
@@ -9646,7 +9650,7 @@
         regStart: `${chain.regStart} 00:00:00`, regEnd: `${chain.regEnd} 23:59:59`, raceStart: raceStartNorm, maxQuota: 500,
         bannerUrl: isLap ? 'photo-stadium' : 'photo-road',
         brochureText: '',
-        formSchemaJson: JSON.stringify(newSchema), certConfigJson: JSON.stringify(C.defaultCertConfig())
+        formSchemaJson: JSON.stringify(newSchema), certConfigJson: JSON.stringify({ ...C.defaultCertConfig(), raceDirectorName: ($('#newEvDirector')?.value || '').trim() })
       };
       const cats = validatedCats.map((c, idx) => ({
         catId: `CAT-${evId}-${idx + 1}`,

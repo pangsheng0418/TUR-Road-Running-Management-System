@@ -1400,7 +1400,7 @@
             </div>
             <div>
               <label class="font-bold">🎖️ 賽事總監</label>
-              <input id="z1Director" value="${C.escapeHtml(C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig()).raceDirectorName || '')}" placeholder="例：林政宏" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" />
+              <input id="z1Director" value="${C.escapeHtml(C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig()).raceDirectorName || '')}" placeholder="選填（留空則證書不顯示賽事總監）" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5" />
             </div>
             <div>
               <label class="font-bold">👤 負責承辦人</label>
@@ -6414,7 +6414,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
             <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1">
               <label class="font-black text-amber-950 block">🎖️ 賽事總監姓名（置於證書最下列）</label>
-              <input id="certDirectorInput" value="${C.escapeHtml(cfg.raceDirectorName || '')}" placeholder="例如：林政宏" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white font-bold" />
+              <input id="certDirectorInput" value="${C.escapeHtml(cfg.raceDirectorName || '')}" placeholder="選填（留空則證書不顯示賽事總監）" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white font-bold" />
             </div>
 
             <details open class="rounded-xl bg-slate-50 border">
