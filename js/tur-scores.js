@@ -937,19 +937,57 @@
         bucket.seen.add(evDedupKey);
         bucket.recs.push(w);
       });
-      const heroes = [...rMap.values()].map(({ name, recs }) => ({
-        name,
-        stars: recs.length,
-        totalKm: Number(recs.reduce((s, r) => s + Number(r.distanceKm || 0), 0).toFixed(1)),
-        years: [...new Set(recs.map((r) => r.year))].sort().join(' / '),
-        recs: recs.sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)))
-      })).sort((a, b) => b.totalKm - a.totalKm || b.stars - a.stars);
+      const extractRecSec = (rec) => {
+        if (!rec) return null;
+        const parsed = C.parseDurationToSec ? C.parseDurationToSec(rec.finishTime) : null;
+        if (parsed !== null && Number.isFinite(parsed) && parsed >= 0) return parsed;
+        const fallback = rec.certRow?.elapsedSec;
+        if (fallback !== null && fallback !== undefined && fallback !== '' && Number.isFinite(Number(fallback)) && Number(fallback) >= 0) {
+          return Math.round(Number(fallback));
+        }
+        return null;
+      };
+
+      const heroes = [...rMap.values()].map(({ name, recs }) => {
+        const sortedRecs = recs.sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)));
+        const totalKm = Number(sortedRecs.reduce((s, r) => s + Number(r.distanceKm || 0), 0).toFixed(3));
+        let sumSec = 0;
+        let validTimeCount = 0;
+        sortedRecs.forEach((r) => {
+          const sec = extractRecSec(r);
+          if (sec !== null) {
+            sumSec += sec;
+            validTimeCount++;
+          }
+        });
+        const totalSec = validTimeCount > 0 ? sumSec : null;
+        const hasFullTime = sortedRecs.length > 0 && validTimeCount === sortedRecs.length;
+        return {
+          name,
+          stars: sortedRecs.length,
+          totalKm,
+          totalSec,
+          validTimeCount,
+          hasFullTime,
+          totalTimeText: totalSec !== null ? C.formatDuration(totalSec) : '--:--:--',
+          years: [...new Set(sortedRecs.map((r) => r.year))].sort().join(' / '),
+          recs: sortedRecs
+        };
+      }).sort((a, b) => {
+        if (b.totalKm !== a.totalKm) return b.totalKm - a.totalKm;
+        if (a.hasFullTime !== b.hasFullTime) return a.hasFullTime ? -1 : 1;
+        if (a.totalSec !== null && b.totalSec !== null && a.totalSec !== b.totalSec) {
+          return a.totalSec - b.totalSec;
+        }
+        if ((a.totalSec !== null) !== (b.totalSec !== null)) return a.totalSec !== null ? -1 : 1;
+        return b.stars - a.stars;
+      });
 
       const totalEntries = heroes.reduce((s, h) => s + h.stars, 0);
-      const sumKm = Number(heroes.reduce((s, h) => s + Number(h.totalKm || 0), 0).toFixed(1));
+      const sumKm = Number(heroes.reduce((s, h) => s + Number(h.totalKm || 0), 0).toFixed(3));
       const sumEl = $('#scWarSummary');
       if (sumEl) {
-        sumEl.textContent = `${S.warHallYear === 'all' ? '全部年度' : `${S.warHallYear} 年度`} · ${heroes.length} 位壯士（${totalEntries} 人次）｜累計 ${C.formatDistanceKm(sumKm)} km`;
+        sumEl.textContent = `${S.warHallYear === 'all' ? '全部年度' : `${S.warHallYear} 年度`} · ${heroes.length} 位壯士（${totalEntries} 人次）｜累計 ${C.formatDistanceKm(sumKm)} km｜排序：總距離高→低、同距離總時間短→長`;
       }
 
       const listEl = $('#scWarList');
@@ -962,8 +1000,9 @@
               <span class="font-black text-sm sm:text-base text-white truncate">${C.escapeHtml(sr.name)}</span>
               <span class="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 font-black text-[11px] whitespace-nowrap">${'★'.repeat(Math.min(5, sr.stars))} ${sr.stars} 場</span>
             </div>
-            <div class="flex items-center gap-2.5 mono shrink-0">
+            <div class="flex items-center gap-3 mono shrink-0">
               <span class="text-amber-300 font-black text-sm">${C.formatDistanceKm(sr.totalKm)} km</span>
+              <span class="text-emerald-400 font-black text-sm" title="${sr.hasFullTime ? '累計總完賽時間' : '部分場次缺少時間紀錄'}">${C.escapeHtml(sr.totalTimeText)}</span>
               <span class="px-2.5 py-1 rounded-lg bg-slate-800 group-open:bg-amber-400 group-open:text-slate-950 text-amber-300 border border-amber-400/40 font-black text-[11px] flex items-center gap-1 transition">
                 <span>明細</span>
                 <span class="acc-arrow inline-block text-[10px]">▶</span>

@@ -7788,12 +7788,16 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       Categories: { arr: App.State.categories, store: 'categories', cols: ['catId', 'eventId', 'name', 'distanceKm', 'timeLimitHours', 'fee', 'earlyBirdFee', 'bibPrefix', 'quota', 'isWarrior800'] },
       Stations: { arr: App.State.stations, store: 'stations', cols: ['stationId', 'eventId', 'stationCode', 'name', 'distanceKm', 'stationType'] },
       Participants: { arr: App.State.participants, store: 'participants', cols: ['participantId', 'eventId', 'bibNumber', 'name', 'nationality', 'payMethod', 'payStatus', 'totalAmount', 'chipUid'] },
-      Announcements: { arr: App.State.announcements || [], store: 'announcements', cols: ['newsId', 'publishDate', 'expireDate', 'title', 'publisherName', 'publisherUsername', 'linkUrl'] },
+      Announcements: { arr: App.State.announcements || [], store: 'announcements', cols: ['newsId', 'publishDate', 'expireDate', 'title', 'isPinned', 'publisherName', 'publisherUsername', 'linkUrl'] },
       Users: { arr: App.State.users, store: 'users', cols: ['username', 'displayName', 'role', 'parentOrganizer', 'allowedStation', 'enabled'] }
     };
     const activeTbl = storeMap[directSheetName] || storeMap.GlobalConfig;
 
     const isOfflineMode = App.State.syncMode === 'offline';
+    const hasCloudUrl = C.isValidGasUrl(App.State.gasUrl);
+    const friendlyCloudStatusText = isOfflineMode
+      ? '⚪ 單機離線模式'
+      : (hasCloudUrl ? '🟢 已連線至協會雲端' : '🟡 雲端模式（尚未綁定雲端來源）');
     const testStats = C.countTestSuiteStats(App.State);
     const realEventCount = (App.State.events || []).filter((e) => !C.isTestSuiteRecord('events', e)).length;
     const singleBackupEvents = isSuper
@@ -7833,8 +7837,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
           <div>
-            <h2 class="font-black text-base">🗄️ 資料庫專區 — 雲端同步與分層備份</h2>
-            <p class="text-[11px] text-slate-500 mt-0.5">目前模式：<b>${isOfflineMode ? '📴 單機離線（只存本機，不自動上傳）' : '🌐 雲端連線（多機即時共用 Google 試算表）'}</b></p>
+            <h2 class="font-black text-base">${isSuper ? '🗄️ 資料庫專區 — 雲端同步與分層備份' : '🗄️ 資料庫同步'}</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">目前連線狀態：<b class="${isOfflineMode ? 'text-slate-700' : (hasCloudUrl ? 'text-emerald-700' : 'text-amber-700')}">${friendlyCloudStatusText}</b>${isSuper ? (isOfflineMode ? '（只存本機，不自動上傳）' : '（多機即時共用 Google 試算表）') : ''}</p>
           </div>
           <div class="flex items-center gap-1.5">
             <button type="button" id="btnZ5ModeOffline" class="px-3 py-1.5 rounded-lg font-black border ${isOfflineMode ? 'bg-amber-400 border-amber-500 text-slate-950' : 'bg-slate-50 border-slate-300 text-slate-700'}">📴 單機離線</button>
@@ -7850,6 +7854,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">待同步：<b>${App.State.syncQueue.length}</b> 筆</div>
         </div>
 
+        ${isSuper ? `
         <div class="flex flex-wrap gap-2 items-end pt-1">
           <div class="flex-1 min-w-[260px]">
             <label class="font-bold block mb-1">雲端資料來源網址（Google Apps Script 尾端為 /exec）</label>
@@ -7882,10 +7887,21 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           <div class="font-black text-slate-800">進階單向同步工作</div>
           <div class="flex flex-wrap gap-2 items-center">
             <button type="button" id="btnZ5PullOnly" class="px-3.5 py-2 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-950 font-black">⬇️ 僅拉取雲端（新手機全量抓取）</button>
-            ${isSuper ? '<button type="button" id="btnZ5ForcePushAll" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black">📤 強制推送本機設定至雲端</button>' : ''}
+            <button type="button" id="btnZ5ForcePushAll" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black">📤 強制推送本機設定至雲端</button>
             <button type="button" id="btnZ5CopyConfigJs" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">📋 複製 config.js</button>
           </div>
         </div>
+        ` : `
+        <!-- 承辦人精簡同步介面（隱藏 GAS 網址、config.js、強制覆寫與 JSON 還原） -->
+        <div class="p-3 rounded-xl border ${isOfflineMode ? 'bg-slate-50 border-slate-200' : 'bg-emerald-50/70 border-emerald-200'} flex flex-wrap items-center justify-between gap-2">
+          <div class="font-black text-sm ${isOfflineMode ? 'text-slate-700' : 'text-emerald-900'}">${friendlyCloudStatusText}</div>
+          <div class="flex flex-wrap gap-2 items-center">
+            <button type="button" id="btnZ5TestGas" class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black">🧪 測試連線</button>
+            <button type="button" id="btnZ5Pull" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🔄 雙向同步</button>
+            <button type="button" id="btnZ5PullOnly" class="px-3.5 py-2 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-950 font-black">⬇️ 僅拉取雲端</button>
+          </div>
+        </div>
+        `}
       </div>
 
       ${isSuper ? (() => {
@@ -7932,12 +7948,12 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       })() : ''}
 
       ${(isSuper || isOrg) ? `
-        <!-- （二）單一活動分層隔離備份與還原（承辦人與最高管理員皆可用；嚴格不影響會員庫／他場活動／歷年成績） -->
+        <!-- （二）單一活動分層隔離備份（承辦人可下載單案備份；JSON 還原僅限最高管理員） -->
         <div class="bg-white p-4 rounded-2xl border-2 border-sky-300 shadow-sm space-y-3 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2">
             <div>
-              <h3 class="font-black text-sm text-sky-950">📦 單一活動隔離備份與還原（${isSuper ? '全平台活動' : '本人承辦活動'}）</h3>
-              <p class="text-[11px] text-slate-600 mt-0.5">🛡️ 嚴格隔離保護：還原單一活動檔案時，僅覆寫該場活動之設定、組別、站點、選手與計時紀錄，<b>絕不覆寫會員資料庫、其他場次活動或歷年成績</b>。</p>
+              <h3 class="font-black text-sm text-sky-950">📦 單一活動隔離備份${isSuper ? '與還原' : ''}（${isSuper ? '全平台活動' : '本人承辦活動'}）</h3>
+              <p class="text-[11px] text-slate-600 mt-0.5">${isSuper ? '🛡️ 嚴格隔離保護：還原單一活動檔案時，僅覆寫該場活動之設定、組別、站點、選手與計時紀錄，<b>絕不覆寫會員資料庫、其他場次活動或歷年成績</b>。' : '💾 可隨時下載個人承辦活動的單案備份檔 (.json) 留存；如需執行資料庫還原請聯繫系統管理員。'}</p>
             </div>
           </div>
           <div class="flex flex-wrap gap-2 items-center">
@@ -7947,9 +7963,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                 : '<option value="">（尚無可備份之活動）</option>'}
             </select>
             <button type="button" id="btnZ5BackupSingleEvent" ${singleBackupEvents.length ? '' : 'disabled'} class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-black shadow">💾 備份單一活動 (.json)</button>
-            <label class="px-4 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-950 font-black cursor-pointer">
+            ${isSuper ? `<label class="px-4 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-950 font-black cursor-pointer">
               📥 還原單一活動 (.json)<input id="z5RestoreSingleEvent" type="file" accept=".json" class="hidden" />
-            </label>
+            </label>` : ''}
           </div>
         </div>
       ` : ''}
@@ -8071,28 +8087,34 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
     if ($('#btnZ5ModeOffline')) $('#btnZ5ModeOffline').onclick = () => App.setSyncMode('offline');
     if ($('#btnZ5ModeCloud')) $('#btnZ5ModeCloud').onclick = () => App.setSyncMode('cloud');
-    $('#z5GasUrl').onchange = (e) => {
-      const url = e.target.value.trim();
-      App.State.gasUrl = url;
-      localStorage.setItem('TUR_GAS_URL', url);
-      App.updateNetworkBadge();
-    };
-    $('#btnZ5TestGas').onclick = async () => {
-      const url = $('#z5GasUrl').value.trim();
-      if (!url) return App.toast('請先貼上 GAS 網址（尾端為 /exec）', 'warn');
-      try {
-        const res = await C.gasGet(url, { action: 'health' });
-        if (!res.ok) throw new Error(res.error);
+    if ($('#z5GasUrl')) {
+      $('#z5GasUrl').onchange = (e) => {
+        const url = e.target.value.trim();
         App.State.gasUrl = url;
         localStorage.setItem('TUR_GAS_URL', url);
         App.updateNetworkBadge();
-        App.toast(`✅ GAS 連線測試成功並已儲存！(${res.serverTime})`, 'success');
-      } catch (err) {
-        App.toast(`連線失敗：${err.message}`, 'error');
-      }
-    };
-    $('#btnZ5Pull').onclick = () => App.syncBidirectional(false);
-    $('#btnZ5Push').onclick = () => App.syncPushNow(false);
+      };
+    }
+    if ($('#btnZ5TestGas')) {
+      $('#btnZ5TestGas').onclick = async () => {
+        const url = (isSuper && $('#z5GasUrl')) ? $('#z5GasUrl').value.trim() : String(App.State.gasUrl || '').trim();
+        if (!url) return App.toast(isSuper ? '請先貼上 GAS 網址（尾端為 /exec）' : '尚未設定雲端連線位址，請洽系統管理員', 'warn');
+        try {
+          const res = await C.gasGet(url, { action: 'health' });
+          if (!res.ok) throw new Error(res.error);
+          if (isSuper) {
+            App.State.gasUrl = url;
+            localStorage.setItem('TUR_GAS_URL', url);
+          }
+          App.updateNetworkBadge();
+          App.toast(isSuper ? `✅ GAS 連線測試成功並已儲存！(${res.serverTime})` : `✅ 協會雲端連線正常！(${res.serverTime})`, 'success');
+        } catch (err) {
+          App.toast(`連線失敗：${err.message}`, 'error');
+        }
+      };
+    }
+    if ($('#btnZ5Pull')) $('#btnZ5Pull').onclick = () => App.syncBidirectional(false);
+    if ($('#btnZ5Push')) $('#btnZ5Push').onclick = () => App.syncPushNow(false);
     if ($('#btnZ5ClearQueue')) {
       $('#btnZ5ClearQueue').onclick = async () => {
         const cnt = App.State.syncQueue.length;
@@ -8130,13 +8152,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         if (!boxEl || !preEl) return;
         const url = String($('#z5SiteUrl')?.value || '').trim() || 'https://running-beta-ten.vercel.app/';
         preEl.textContent = [
-          '主旨：【TUR 跑管家】報名成功通知 / 匯款入帳確認通知（個人報名／團體報名／聯合報名）- <活動名稱>',
+          '主旨：【跑管家｜TUR 台灣超級跑者】報名成功通知 / 匯款入帳確認通知（個人報名／團體報名／聯合報名）- <活動名稱>',
           '------------------------------------------------------------',
           '跑者 您好：',
           '',
           '一、本次報名情形與訂單明細（自動判定個人報名 / 團體報名 / 聯合報名，完整列出各場次、組別、團員、序號、號碼布與總額）',
           '',
-          '二、TUR 跑管家官方網站',
+          '二、跑管家｜TUR 台灣超級跑者官方網站',
           `👉 官方網頁網址：${url}`,
           '',
           '三、報名資料查詢與修改方式',
@@ -8573,6 +8595,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
   let znEditId = '';
   let znFilterStatus = 'all'; // 'all' | 'active' | 'scheduled' | 'expired'
   let znSortOrder = 'desc'; // 'desc' | 'asc'
+  let znPage = 1;
 
   function renderZoneNews(App) {
     const box = $('#view-zone-news');
@@ -8608,6 +8631,35 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       znFilterStatus === 'all' ? true : C.getAnnouncementStatus(item, todayStr) === znFilterStatus
     ));
     const sortedRows = C.sortAnnouncements(filtered, znSortOrder);
+    const ZN_PAGE_SIZE = 20;
+    const znTotalPages = Math.max(1, Math.ceil(sortedRows.length / ZN_PAGE_SIZE));
+    if (znPage > znTotalPages) znPage = znTotalPages;
+    if (znPage < 1) znPage = 1;
+    const znStartIdx = (znPage - 1) * ZN_PAGE_SIZE;
+    const pagedRows = sortedRows.slice(znStartIdx, znStartIdx + ZN_PAGE_SIZE);
+    const editingPinned = Boolean(editingItem && C.isAnnouncementPinned(editingItem));
+
+    const buildZnPagerHtml = () => {
+      if (sortedRows.length <= ZN_PAGE_SIZE) return '';
+      const pages = [];
+      for (let p = 1; p <= znTotalPages; p++) {
+        if (p === 1 || p === znTotalPages || Math.abs(p - znPage) <= 2) pages.push(p);
+        else if (pages[pages.length - 1] !== '...') pages.push('...');
+      }
+      const rangeEnd = Math.min(znStartIdx + pagedRows.length, sortedRows.length);
+      return `
+        <div class="pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span class="mono text-slate-500">顯示第 ${znStartIdx + 1}–${rangeEnd} 筆（共 ${sortedRows.length} 筆 · 每頁 ${ZN_PAGE_SIZE} 筆）</span>
+          <div class="flex flex-wrap items-center gap-1">
+            <button type="button" data-zn-page="${znPage - 1}" ${znPage <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">◀ 上一頁</button>
+            ${pages.map((p) => (p === '...'
+              ? '<span class="px-1.5 text-slate-400">…</span>'
+              : `<button type="button" data-zn-page="${p}" class="px-2.5 py-1 rounded-lg mono font-bold border ${p === znPage ? 'bg-slate-900 text-amber-300 border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">${p}</button>`
+            )).join('')}
+            <button type="button" data-zn-page="${znPage + 1}" ${znPage >= znTotalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">下一頁 ▶</button>
+          </div>
+        </div>`;
+    };
 
     const statusBadgeHtml = (st) => {
       if (st === 'active') return '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[10px] whitespace-nowrap">🟢 首頁顯示中</span>';
@@ -8670,6 +8722,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             </div>
           </div>
 
+          <div class="flex items-center">
+            <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-black cursor-pointer select-none">
+              <input id="znIsPinned" type="checkbox" ${editingPinned ? 'checked' : ''} class="w-4 h-4 accent-amber-500" />
+              <span>📌 置頂顯示於最新公告最上方</span>
+            </label>
+          </div>
+
           <!-- 與活動簡章同款富文本編輯器 ＋ 插入超連結按鈕 -->
           <div class="space-y-1">
             <label class="font-bold block text-slate-700">訊息內容（支援文字排版、超連結按鈕，或直接貼上 https:// 網址自動變連結）</label>
@@ -8730,14 +8789,17 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
           <!-- 手機版明細卡片（避免 7 欄表格壓縮主旨過窄變超長） -->
           <div class="sm:hidden border rounded-xl divide-y bg-white">
-            ${sortedRows.length ? sortedRows.map((item, idx) => {
+            ${pagedRows.length ? pagedRows.map((item, idx) => {
               const st = C.getAnnouncementStatus(item, todayStr);
+              const isPinned = C.isAnnouncementPinned(item);
               const hasLink = Boolean(C.sanitizeSafeUrl(item.linkUrl) || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
               return `
-                <div class="p-3 space-y-2 ${st === 'expired' ? 'opacity-75 bg-slate-50/70' : ''}">
+                <div class="p-3 space-y-2 ${st === 'expired' ? 'opacity-75 bg-slate-50/70' : (isPinned ? 'bg-amber-50/45' : '')}">
                   <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-black mono text-[11px]">#${idx + 1}</span>
+                    <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+                      ${isPinned
+                        ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px]">📌 置頂</span>'
+                        : `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-black mono text-[11px]">#${znStartIdx + idx + 1}</span>`}
                       ${statusBadgeHtml(st)}
                       ${hasLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold">🔗</span>' : ''}
                     </div>
@@ -8764,7 +8826,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <table class="w-full text-left border-collapse">
               <thead class="bg-slate-900 text-white text-[11px]">
                 <tr>
-                  <th class="p-2 w-12 text-center">項目</th>
+                  <th class="p-2 w-16 text-center">項目</th>
                   <th class="p-2 w-24 whitespace-nowrap">發布日期</th>
                   <th class="p-2 w-24 whitespace-nowrap">顯示期限</th>
                   <th class="p-2 w-24 whitespace-nowrap">狀態</th>
@@ -8774,12 +8836,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                 </tr>
               </thead>
               <tbody class="divide-y bg-white text-xs">
-                ${sortedRows.length ? sortedRows.map((item, idx) => {
+                ${pagedRows.length ? pagedRows.map((item, idx) => {
                   const st = C.getAnnouncementStatus(item, todayStr);
+                  const isPinned = C.isAnnouncementPinned(item);
                   const hasLink = Boolean(C.sanitizeSafeUrl(item.linkUrl) || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
                   return `
-                    <tr class="hover:bg-slate-50 ${st === 'expired' ? 'opacity-70 bg-slate-50/60' : ''}">
-                      <td class="p-2 text-center font-black mono text-slate-500">${idx + 1}</td>
+                    <tr class="hover:bg-slate-50 ${st === 'expired' ? 'opacity-70 bg-slate-50/60' : (isPinned ? 'bg-amber-50/45' : '')}">
+                      <td class="p-2 text-center font-black mono text-slate-500 whitespace-nowrap">${isPinned ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px]">📌 置頂</span>' : `${znStartIdx + idx + 1}`}</td>
                       <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(String(item.publishDate || '').slice(0, 10))}</td>
                       <td class="p-2 mono whitespace-nowrap ${st === 'expired' ? 'text-rose-600 font-bold' : 'text-slate-700'}">${C.escapeHtml(String(item.expireDate || '').slice(0, 10))}</td>
                       <td class="p-2">${statusBadgeHtml(st)}</td>
@@ -8800,6 +8863,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               </tbody>
             </table>
           </div>
+          ${buildZnPagerHtml()}
         </div>
       </div>`;
 
@@ -8856,6 +8920,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     $$('[data-zn-filter]').forEach((btn) => {
       btn.onclick = () => {
         znFilterStatus = btn.dataset.znFilter || 'all';
+        znPage = 1;
         renderZoneNews(App);
       };
     });
@@ -8863,9 +8928,19 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     if ($('#btnZnSortToggle')) {
       $('#btnZnSortToggle').onclick = () => {
         znSortOrder = (znSortOrder === 'asc') ? 'desc' : 'asc';
+        znPage = 1;
         renderZoneNews(App);
       };
     }
+
+    $$('[data-zn-page]').forEach((btn) => {
+      btn.onclick = () => {
+        const nextP = Number(btn.dataset.znPage || 1);
+        if (!nextP || nextP === znPage || nextP < 1 || nextP > znTotalPages) return;
+        znPage = nextP;
+        renderZoneNews(App);
+      };
+    });
 
     // 發布／儲存最新消息
     const form = $('#znForm');
@@ -8889,6 +8964,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         const hasText = ed ? Boolean((ed.textContent || '').trim()) : false;
         const contentHtml = hasText ? C.sanitizeBrochureHtml(rawHtml) : '';
 
+        const isPinned = Boolean($('#znIsPinned')?.checked);
         const nowStr = C.formatDateTime();
         const existing = editingItem || null;
         const rec = {
@@ -8899,6 +8975,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           contentHtml,
           linkUrl,
           linkLabel,
+          isPinned,
           publisherUsername: existing ? (existing.publisherUsername || curUser.username) : curUser.username,
           publisherName,
           createdAt: existing ? (existing.createdAt || nowStr) : nowStr,

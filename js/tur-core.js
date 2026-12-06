@@ -7,7 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v6.3-clean';
+  const APP_VERSION = 'v7.4';
+  const APP_UPDATED_AT = '2026-12-06 20:50';
+  const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
   function normalizeDietValue(val) {
@@ -389,7 +391,8 @@
   }
 
   const EVENT_EN_DICT_RAW = [
-    // 協會／品牌與系列專名
+    // 品牌與系列專名
+    ['TUR 台灣超級跑者', 'TUR Taiwan Ultra Runners'], ['台灣超級跑者', 'TUR'], ['臺灣超級跑者', 'TUR'],
     ['台灣超級馬拉松運動協會', 'TUR'], ['臺灣超級馬拉松運動協會', 'TUR'],
     ['台灣超馬協會', 'TUR'], ['臺灣超馬協會', 'TUR'], ['跑管家', 'TUR'],
     ['八百壯士', '800 Warriors'], ['英雄榜', 'Hall of Fame'],
@@ -1087,9 +1090,20 @@
     return 'active';
   }
 
+  function isAnnouncementPinned(item) {
+    if (!item || typeof item !== 'object') return false;
+    const v = item.isPinned;
+    if (v === true || v === 1) return true;
+    const s = String(v ?? '').trim().toLowerCase();
+    return s === 'true' || s === '1';
+  }
+
   function sortAnnouncements(list, order = 'desc') {
     const dir = order === 'asc' ? 1 : -1;
     return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
+      const pa = isAnnouncementPinned(a) ? 1 : 0;
+      const pb = isAnnouncementPinned(b) ? 1 : 0;
+      if (pa !== pb) return pb - pa; // 置頂公告一律固定排在最上方
       const da = String(a?.publishDate || '').slice(0, 10);
       const db = String(b?.publishDate || '').slice(0, 10);
       if (da !== db) return da.localeCompare(db) * dir;
@@ -2747,7 +2761,7 @@
       status: 'finished',
       nameZh: targetName || '歷屆活動',
       nameEn: savedEvNameEn || zhToEnEventName(targetName || ''),
-      organizerZh: 'TUR 台灣超馬協會',
+      organizerZh: 'TUR 台灣超級跑者',
       organizerEn: 'Taiwan Ultra Runner',
       raceType: isLap ? 'lap_timed' : 'distance',
       raceStart: targetDate && targetDate !== '-' ? `${targetDate} 05:00:00` : '',
@@ -2923,7 +2937,7 @@
           status: 'finished',
           nameZh: h.eventName || 'TUR 歷屆經典賽事',
           nameEn: savedHisNameEn || zhToEnEventName(h.eventName || ''),
-          organizerZh: 'TUR 台灣超馬協會',
+          organizerZh: 'TUR 台灣超級跑者',
           organizerEn: 'Taiwan Ultra Runner',
           raceType: Number(h.lapCount || 0) > 0 ? 'lap_timed' : 'distance',
           raceStart: dateStr ? `${dateStr} 05:00:00` : '',
@@ -3511,7 +3525,7 @@
     const FF = fontDef.family;
     const NF = fontDef.numFamily;
 
-    const ev = row?.event || { nameZh: 'TUR 台灣超級馬拉松挑戰賽', nameEn: 'TUR Taiwan Ultra Marathon', raceStart: '2026-11-26', organizerZh: 'TUR 台灣超馬協會' };
+    const ev = row?.event || { nameZh: 'TUR 台灣超級馬拉松挑戰賽', nameEn: 'TUR Taiwan Ultra Marathon', raceStart: '2026-11-26', organizerZh: 'TUR 台灣超級跑者' };
     const p = row?.participant || { name: '示範選手', bibNumber: 'A001', nationality: 'TWN', gender: 'M' };
     const cat = row?.category || { name: '50K 超馬組', distanceKm: 50 };
     const directorName = String(cfg.raceDirectorName ?? ev.raceDirectorName ?? '林政宏').trim();
@@ -3535,7 +3549,7 @@
       }
       footerItems.push({
         label: '主辦單位  ORGANIZER',
-        value: ev.organizerZh || ev.organizerEn || 'TUR 台灣超馬協會',
+        value: ev.organizerZh || ev.organizerEn || 'TUR 台灣超級跑者',
         highlight: false
       });
       if (cfg.showRaceDirector !== false && directorName) {
@@ -3665,7 +3679,7 @@
         gunTime: { text: `大會時間 ${gunVal}`, font: NF, weight: '700' },
         certNo: { text: `證書字號：${certNoVal}`, font: NF, weight: '700' },
         remark: { text: remarkVal ? `備註：${remarkVal}` : '備註：完賽榮譽證明', font: FF, weight: '700' },
-        organizer: { text: `主辦單位：${ev.organizerZh || 'TUR 台灣超馬協會'}`, font: FF, weight: '800' },
+        organizer: { text: `主辦單位：${ev.organizerZh || 'TUR 台灣超級跑者'}`, font: FF, weight: '800' },
         director: { text: directorName ? `賽事總監：${directorName}` : '', font: FF, weight: '800' }
       };
 
@@ -4283,7 +4297,7 @@
       { configKey: 'bankCode', configValue: '004', description: '大會收款銀行代碼', updatedAt: now },
       { configKey: 'bankName', configValue: '台灣銀行 台北分行', description: '大會收款銀行名稱', updatedAt: now },
       { configKey: 'bankAccount', configValue: '004-001-234567-8', description: '大會轉帳匯款帳號', updatedAt: now },
-      { configKey: 'bankAccountName', configValue: '社團法人台灣超級馬拉松運動協會', description: '收款戶名', updatedAt: now },
+      { configKey: 'bankAccountName', configValue: 'TUR 台灣超級跑者', description: '收款戶名', updatedAt: now },
       { configKey: 'payuniMerId', configValue: 'U00000001', description: 'PAYUNi 統一金流商店代號 MerID', updatedAt: now },
       { configKey: 'payuniHashKey', configValue: '12345678901234567890123456789012', description: 'PAYUNi HashKey (32碼)', updatedAt: now },
       { configKey: 'payuniHashIV', configValue: '1234567890123456', description: 'PAYUNi HashIV (16碼)', updatedAt: now },
@@ -4306,7 +4320,7 @@
       {
         eventId: 'TUR-2026-50K', ownerUsername: 'org_north',
         nameZh: '2026 TUR 台灣超級馬拉松挑戰賽', nameEn: '2026 TUR Taiwan Ultra Marathon Challenge',
-        organizerZh: 'TUR 台灣超馬協會', organizerEn: 'TUR Taiwan Ultra Runners', location: '新北市烏來區',
+        organizerZh: 'TUR 台灣超級跑者', organizerEn: 'TUR Taiwan Ultra Runners', location: '新北市烏來區',
         raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'open',
         regStart: '2026-10-01 00:00:00', regEnd: '2026-12-31 23:59:59', raceStart: '2026-11-26 05:00:00',
         maxQuota: 800, bannerUrl: 'dyn-trail', brochureText: '', formSchemaJson: formJsonWithCustom, certConfigJson: certJson
@@ -4314,7 +4328,7 @@
       {
         eventId: 'TUR-2026-12H', ownerUsername: 'org_north',
         nameZh: '2026 TUR 台北 12H 繞圈超馬賽', nameEn: '2026 TUR Taipei 12H Lap Ultra',
-        organizerZh: 'TUR 台灣超馬協會', organizerEn: 'TUR Taiwan Ultra Runners', location: '台北田徑暖身場',
+        organizerZh: 'TUR 台灣超級跑者', organizerEn: 'TUR Taiwan Ultra Runners', location: '台北田徑暖身場',
         raceType: 'lap_timed', lapDistanceKm: 1.0, debounceSeconds: 15, status: 'open',
         regStart: '2026-11-01 00:00:00', regEnd: '2026-12-31 23:59:59', raceStart: '2026-11-26 06:00:00',
         maxQuota: 400, bannerUrl: 'dyn-track', brochureText: '', formSchemaJson: formJsonPayuni, certConfigJson: mkCertJson('郭志明')
@@ -4338,7 +4352,7 @@
       {
         eventId: 'TUR-2026-FIN100', ownerUsername: 'org_north',
         nameZh: '2026 TUR 春季陽明山 100K 八百壯士賽', nameEn: '2026 TUR Spring Yangmingshan 100K 800 Warriors',
-        organizerZh: 'TUR 台灣超馬協會', organizerEn: 'TUR Taiwan Ultra Runners', location: '台北陽明山國家公園',
+        organizerZh: 'TUR 台灣超級跑者', organizerEn: 'TUR Taiwan Ultra Runners', location: '台北陽明山國家公園',
         raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'finished',
         regStart: '2026-01-01 00:00:00', regEnd: '2026-03-31 23:59:59', raceStart: '2026-04-18 05:00:00',
         maxQuota: 500, bannerUrl: 'dyn-coast', brochureText: '', formSchemaJson: formJson, certConfigJson: mkCertJson('林政宏')
@@ -4768,7 +4782,7 @@
       {
         eventId: 'TEST-DIST-REG', ownerUsername: 'test_org_demo',
         nameZh: '【測試範本】距離賽① 報名中・東海岸超馬賽', nameEn: 'TEST Template Distance Stage 1 Registration East Coast Ultra',
-        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '台東縣成功鎮海濱公園',
+        organizerZh: 'TUR 台灣超級跑者（測試示範）', organizerEn: 'TUR Taiwan Ultra Runners Demo', location: '台東縣成功鎮海濱公園',
         raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'open',
         regStart: formatDateTime(distRegStart), regEnd: formatDateTime(distRegEnd), raceStart: formatDateTime(distRegRace),
         maxQuota: 300, bannerUrl: 'photo-road',
@@ -4785,7 +4799,7 @@
       {
         eventId: 'TEST-DIST-LIVE', ownerUsername: 'test_org_demo',
         nameZh: '【測試範本】距離賽② 晶片進行中・陽明山百K超馬', nameEn: 'TEST Template Distance Stage 2 Live Timing Yangmingshan 100K',
-        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '台北市陽明山冷水坑',
+        organizerZh: 'TUR 台灣超級跑者（測試示範）', organizerEn: 'TUR Taiwan Ultra Runners Demo', location: '台北市陽明山冷水坑',
         raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'closed',
         regStart: formatDateTime(distLiveRegStart), regEnd: formatDateTime(distLiveRegEnd), raceStart: formatDateTime(distLiveStart),
         maxQuota: 200, bannerUrl: 'photo-trail',
@@ -4796,7 +4810,7 @@
       {
         eventId: 'TEST-DIST-DONE', ownerUsername: 'test_org_demo',
         nameZh: '【測試範本】距離賽③ 已結案・太魯閣峽谷百K賽', nameEn: 'TEST Template Distance Stage 3 Finished Taroko Gorge 100K',
-        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '花蓮縣秀林鄉太魯閣',
+        organizerZh: 'TUR 台灣超級跑者（測試示範）', organizerEn: 'TUR Taiwan Ultra Runners Demo', location: '花蓮縣秀林鄉太魯閣',
         raceType: 'distance', lapDistanceKm: 0, debounceSeconds: 15, status: 'finished',
         regStart: formatDateTime(distDoneRegStart), regEnd: formatDateTime(distDoneRegEnd), raceStart: formatDateTime(distDoneStart),
         maxQuota: 200, bannerUrl: 'photo-coast',
@@ -4807,7 +4821,7 @@
       {
         eventId: 'TEST-LAP-REG', ownerUsername: 'test_org_demo',
         nameZh: '【測試範本】計圈賽① 報名中・河濱 12H 耐力繞圈賽', nameEn: 'TEST Template Lap Stage 1 Registration Riverside 12H Ultra',
-        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '台北市大佳河濱公園',
+        organizerZh: 'TUR 台灣超級跑者（測試示範）', organizerEn: 'TUR Taiwan Ultra Runners Demo', location: '台北市大佳河濱公園',
         raceType: 'lap_timed', lapDistanceKm: 2.0, debounceSeconds: 15, status: 'open',
         regStart: formatDateTime(lapRegStart), regEnd: formatDateTime(lapRegEnd), raceStart: formatDateTime(lapRegRace),
         maxQuota: 200, bannerUrl: 'photo-training',
@@ -4821,7 +4835,7 @@
       {
         eventId: 'TEST-LAP-LIVE', ownerUsername: 'test_org_demo',
         nameZh: '【測試範本】計圈賽② 晶片進行中・田徑場 12H 繞圈賽', nameEn: 'TEST Template Lap Stage 2 Live Timing Stadium 12H Ultra',
-        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '台北田徑場暖身區',
+        organizerZh: 'TUR 台灣超級跑者（測試示範）', organizerEn: 'TUR Taiwan Ultra Runners Demo', location: '台北田徑場暖身區',
         raceType: 'lap_timed', lapDistanceKm: 2.0, debounceSeconds: 15, status: 'closed',
         regStart: formatDateTime(lapLiveRegStart), regEnd: formatDateTime(lapLiveRegEnd), raceStart: formatDateTime(lapLiveStart),
         maxQuota: 150, bannerUrl: 'photo-stadium',
@@ -4832,7 +4846,7 @@
       {
         eventId: 'TEST-LAP-DONE', ownerUsername: 'test_org_demo',
         nameZh: '【測試範本】計圈賽③ 已結案・跨夜 12H 繞圈錦標賽', nameEn: 'TEST Template Lap Stage 3 Finished Overnight 12H Championship',
-        organizerZh: 'TUR 測試示範協會', organizerEn: 'TUR Test Demo Association', location: '新北市板橋第一運動場',
+        organizerZh: 'TUR 台灣超級跑者（測試示範）', organizerEn: 'TUR Taiwan Ultra Runners Demo', location: '新北市板橋第一運動場',
         raceType: 'lap_timed', lapDistanceKm: 5.0, debounceSeconds: 15, status: 'finished',
         regStart: formatDateTime(lapDoneRegStart), regEnd: formatDateTime(lapDoneRegEnd), raceStart: formatDateTime(lapDoneStart),
         maxQuota: 150, bannerUrl: 'photo-night',
@@ -5729,6 +5743,8 @@
 
   global.TurCore = {
     APP_VERSION,
+    APP_UPDATED_AT,
+    APP_VERSION_LABEL,
     DIET_OPTIONS,
     normalizeDietValue,
     isWeakSequentialPassword,
@@ -5744,12 +5760,12 @@
     findChipUidOwner,
     NFC: TurNFC,
     onLogoReady,
-    pad2, formatDateTime, parseDateTime, formatDuration, formatPace, escapeHtml, maskIdCard, maskPhone, maskNdefPayload,
+    pad2, formatDateTime, parseDateTime, formatDuration, parseDurationToSec, formatPace, escapeHtml, maskIdCard, maskPhone, maskNdefPayload,
     formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername,
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
-    getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
+    getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,

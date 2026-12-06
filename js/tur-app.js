@@ -69,6 +69,7 @@
     historyResults: [], members: [], users: [], globalConfig: [], announcements: [], syncQueue: [],
     portalNewsSort: 'desc', // 'desc' (最新優先) | 'asc' (由舊到新)
     portalNewsExpandedId: '',
+    portalNewsPage: 1,
     gasUrl: initGasUrl,
     syncMode: initSyncMode, // 'offline' (📴 單機離線) | 'cloud' (🌐 雲端連線)
     historyVersion: (localStorage.getItem('TUR_HISTORY_VER') || '').trim(),
@@ -826,7 +827,7 @@
     const safeGKey = String(m.googleMapsApiKey || '').trim().replace(/'/g, "\\'");
     return [
       '/**',
-      ' * 跑管家｜TUR 賽事管理系統 雲端連線設定檔 (config.js)',
+      ' * 跑管家｜TUR 台灣超級跑者 路跑賽事管理系統 雲端連線設定檔 (config.js)',
       ` * 產生時間：${C.formatDateTime()}`,
       ' */',
       'window.TUR_CONFIG = {',
@@ -837,7 +838,7 @@
       `  googleMapsApiKey: '${safeGKey}',`,
       `  allowPublicMapSwitch: ${m.allowPublicMapSwitch ? 'true' : 'false'},`,
       `  mapPollSeconds: ${m.mapPollSeconds},`,
-      `  version: '6.4'`,
+      `  version: '7.4'`,
       '};',
       ''
     ].join('\n');
@@ -1057,16 +1058,48 @@
     const todayStr = C.getTodayDateStr();
     const activeNews = C.getActiveAnnouncements(State.announcements || [], todayStr, State.portalNewsSort || 'desc');
     const isDescSort = (State.portalNewsSort || 'desc') !== 'asc';
+    const NEWS_PAGE_SIZE = 20;
+    const newsTotalPages = Math.max(1, Math.ceil(activeNews.length / NEWS_PAGE_SIZE));
+    if (!State.portalNewsPage || State.portalNewsPage < 1) State.portalNewsPage = 1;
+    if (State.portalNewsPage > newsTotalPages) State.portalNewsPage = newsTotalPages;
+    const newsStartIdx = (State.portalNewsPage - 1) * NEWS_PAGE_SIZE;
+    const pageNews = activeNews.slice(newsStartIdx, newsStartIdx + NEWS_PAGE_SIZE);
+
+    const buildNewsPagerHtml = () => {
+      if (activeNews.length <= NEWS_PAGE_SIZE) return '';
+      const cur = State.portalNewsPage;
+      const pages = [];
+      for (let p = 1; p <= newsTotalPages; p++) {
+        if (p === 1 || p === newsTotalPages || Math.abs(p - cur) <= 2) {
+          pages.push(p);
+        } else if (pages[pages.length - 1] !== '...') {
+          pages.push('...');
+        }
+      }
+      const rangeEnd = Math.min(newsStartIdx + pageNews.length, activeNews.length);
+      return `
+        <div class="px-3 sm:px-4 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span class="mono text-slate-500">顯示第 ${newsStartIdx + 1}–${rangeEnd} 則（共 ${activeNews.length} 則 · 每頁 ${NEWS_PAGE_SIZE} 則）</span>
+          <div class="flex flex-wrap items-center gap-1">
+            <button type="button" data-news-page="${cur - 1}" ${cur <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">◀ 上一頁</button>
+            ${pages.map((p) => (p === '...'
+              ? '<span class="px-1.5 text-slate-400">…</span>'
+              : `<button type="button" data-news-page="${p}" class="px-2.5 py-1 rounded-lg mono font-bold border ${p === cur ? 'bg-slate-900 text-amber-300 border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">${p}</button>`
+            )).join('')}
+            <button type="button" data-news-page="${cur + 1}" ${cur >= newsTotalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">下一頁 ▶</button>
+          </div>
+        </div>`;
+    };
 
     box.innerHTML = `
-      <div class="max-w-4xl mx-auto space-y-3 sm:space-y-4 py-1 sm:py-2">
-        <!-- 方案 B：深藍科技 HUD 橫幅 ＋ 6 張實景主題照片輪播（40% 透亮遮罩＋center 25% 防切頭構圖） -->
-        <div id="portalHeroCarousel" class="hud-banner rounded-2xl px-4 py-3.5 sm:px-6 sm:py-4 min-h-[156px] sm:min-h-[188px] flex flex-col justify-center text-white shadow-xl border border-sky-400/35 select-none">
+      <div class="max-w-4xl mx-auto space-y-2 sm:space-y-3.5 py-0.5 sm:py-1.5">
+        <!-- 深藍科技 HUD 橫幅 ＋ 6 張實景主題照片輪播（手機一屏精簡化） -->
+        <div id="portalHeroCarousel" class="hud-banner rounded-2xl px-3 py-2 sm:px-6 sm:py-4 min-h-[96px] sm:min-h-[172px] flex flex-col justify-center text-white shadow-xl border border-sky-400/35 select-none">
           <!-- 底層 6 張實景主題照片輪播 -->
           ${slides.map((sl, i) => `
             <div class="hero-slide ${i === heroBannerIdx ? 'active' : ''}" data-hero-slide="${i}">
               <img src="${C.escapeHtml(sl.img)}" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover" style="object-position:${C.escapeHtml(sl.pos || 'center 25%')};" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
-              <div class="absolute inset-0" style="background:linear-gradient(90deg,rgba(6,23,44,0.44) 0%,rgba(11,43,78,0.36) 52%,rgba(6,28,52,0.42) 100%);"></div>
+              <div class="absolute inset-0" style="background:linear-gradient(90deg,rgba(6,23,44,0.48) 0%,rgba(11,43,78,0.38) 52%,rgba(6,28,52,0.46) 100%);"></div>
             </div>`).join('')}
 
           <!-- 科技格線與 HUD 外框線 -->
@@ -1082,19 +1115,22 @@
             </g>
           </svg>
 
-          ${isAdminOrOrg ? `<span class="absolute top-2 right-3 sm:top-2.5 sm:right-4 z-20 px-2.5 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-[11px] font-black">${C.escapeHtml(adminTag)}</span>` : ''}
+          ${isAdminOrOrg ? `<span class="absolute top-1.5 right-2.5 sm:top-2.5 sm:right-4 z-20 px-2 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-[10px] sm:text-[11px] font-black">${C.escapeHtml(adminTag)}</span>` : ''}
 
           <!-- 橫幅主內容：左品牌主標 / 中立體碎片爆發奔跑人像 / 右計時數據矩陣 -->
-          <div class="relative z-10 grid grid-cols-12 items-center gap-2 sm:gap-3">
+          <div class="relative z-10 grid grid-cols-12 items-center gap-1.5 sm:gap-3">
             <!-- 左側品牌主標與副標 -->
-            <div class="col-span-6 sm:col-span-4 space-y-0.5">
-              <h1 class="text-2xl sm:text-3xl font-black italic tracking-wider text-white drop-shadow leading-none">跑管家</h1>
-              <div class="text-xs text-sky-100/90 font-semibold tracking-wide">路跑賽事管理系統</div>
+            <div class="col-span-7 sm:col-span-4 space-y-0.5">
+              <div class="flex items-baseline gap-1.5 flex-wrap">
+                <h1 class="text-xl sm:text-3xl font-black italic tracking-wider text-white drop-shadow leading-none">跑管家</h1>
+                <span class="text-[10px] sm:text-xs font-black text-amber-300 tracking-wide">TUR 台灣超級跑者</span>
+              </div>
+              <div class="text-[10px] sm:text-xs text-sky-100/90 font-semibold tracking-wide">路跑賽事管理系統</div>
             </div>
 
             <!-- 中央立體碎片爆發奔跑人像（方案 2 去背透明版） -->
-            <div class="col-span-6 sm:col-span-4 flex items-center justify-center relative">
-              <img src="assets/hero-runner.png" alt="立體碎片爆發奔跑者" class="runner-blend max-h-[68px] sm:max-h-[82px] w-auto object-contain pointer-events-none" />
+            <div class="col-span-5 sm:col-span-4 flex items-center justify-center relative">
+              <img src="assets/hero-runner.png" alt="立體碎片爆發奔跑者" class="runner-blend max-h-[44px] sm:max-h-[78px] w-auto object-contain pointer-events-none" />
             </div>
 
             <!-- 右側發光計時數據矩陣 -->
@@ -1108,34 +1144,35 @@
             </div>
           </div>
 
-          <!-- 底部輪播情境標籤與指示點 -->
-          <div class="relative z-10 mt-1.5 pt-1 border-t border-sky-400/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div class="flex items-center gap-2 min-w-0">
-              <span id="heroSlideTag" class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shrink-0">${C.escapeHtml(activeSlide.tag || '')}</span>
-              <span id="heroSlideTitle" class="text-sky-100/85 font-semibold truncate">${C.escapeHtml(activeSlide.title || '')}</span>
+          <!-- 底部輪播情境標籤、系統功能介紹入口與指示點 -->
+          <div class="relative z-10 mt-1 sm:mt-1.5 pt-1 border-t border-sky-400/20 flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px]">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="heroSlideTag" class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shrink-0">${C.escapeHtml(activeSlide.tag || '')}</span>
+              <span id="heroSlideTitle" class="hidden sm:inline text-sky-100/85 font-semibold truncate">${C.escapeHtml(activeSlide.title || '')}</span>
+              <button type="button" id="btnOpenSysIntro" class="px-2 py-0.5 rounded-full bg-slate-950/70 hover:bg-sky-900/90 border border-sky-300/60 text-sky-100 hover:text-amber-300 font-bold whitespace-nowrap transition cursor-pointer">📖 系統功能介紹</button>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" id="btnHeroPrev" aria-label="上一張" class="w-5 h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
-              <div class="flex items-center gap-1.5">
-                ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="h-1.5 rounded-full transition-all ${i === heroBannerIdx ? 'w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}"></button>`).join('')}
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" id="btnHeroPrev" aria-label="上一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
+              <div class="flex items-center gap-1">
+                ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="h-1.5 rounded-full transition-all ${i === heroBannerIdx ? 'w-4 sm:w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}"></button>`).join('')}
               </div>
-              <button type="button" id="btnHeroNext" aria-label="下一張" class="w-5 h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">›</button>
+              <button type="button" id="btnHeroNext" aria-label="下一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">›</button>
             </div>
           </div>
         </div>
 
-        <!-- 四大區塊 2×2 深藍 HUD 動感卡片（風格一，與橫幅同系視覺） -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5">
+        <!-- 四大區塊 2×2 深藍 HUD 動感卡片（手機與桌機皆採 2×2 緊湊排布，保留首屏空間給最新公告） -->
+        <div class="grid grid-cols-2 gap-2 sm:gap-3.5">
           <!-- 活動報名 -->
-          <button type="button" data-enter-pillar="register" class="portal-card group rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer">
+          <button type="button" data-enter-pillar="register" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#f97316;box-shadow:0 0 12px #f97316;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#f97316" stroke-opacity="0.78" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-3.5 min-w-0">
-              <svg viewBox="0 0 76 64" class="icon-motion w-14 h-12 shrink-0">
+            <div class="relative z-10 flex items-center gap-2 sm:gap-3.5 min-w-0">
+              <svg viewBox="0 0 76 64" class="icon-motion w-9 h-8 sm:w-14 sm:h-12 shrink-0">
                 <defs>
                   <linearGradient id="portalTkGrad" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stop-color="#fde047"/>
@@ -1159,23 +1196,23 @@
                 <polygon points="64,8 66,13 71,15 66,17 64,22 62,17 57,15 62,13" fill="#fbbf24"/>
               </svg>
               <div class="min-w-0">
-                <div class="text-base sm:text-lg font-black text-white group-hover:text-amber-200 leading-tight tracking-wide transition">活動報名</div>
-                <div class="text-xs text-sky-200/80 mt-0.5 font-medium">快速報名與組別管理</div>
+                <div class="text-sm sm:text-lg font-black text-white group-hover:text-amber-200 leading-tight tracking-wide transition truncate">活動報名</div>
+                <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">快速報名與團報</div>
               </div>
             </div>
-            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-lg shrink-0 transition">›</span>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
           <!-- 成績查詢 -->
-          <button type="button" data-enter-pillar="scores" class="portal-card group rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer">
+          <button type="button" data-enter-pillar="scores" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#10b981;box-shadow:0 0 12px #10b981;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#10b981" stroke-opacity="0.78" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-3.5 min-w-0">
-              <svg viewBox="0 0 76 64" class="icon-motion w-14 h-12 shrink-0">
+            <div class="relative z-10 flex items-center gap-2 sm:gap-3.5 min-w-0">
+              <svg viewBox="0 0 76 64" class="icon-motion w-9 h-8 sm:w-14 sm:h-12 shrink-0">
                 <defs>
                   <linearGradient id="portalCupGrad" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stop-color="#4ade80"/>
@@ -1199,23 +1236,23 @@
                 <line x1="62.5" y1="48.5" x2="70" y2="56" stroke="#38bdf8" stroke-width="3.8" stroke-linecap="round"/>
               </svg>
               <div class="min-w-0">
-                <div class="text-base sm:text-lg font-black text-white group-hover:text-emerald-200 leading-tight tracking-wide transition">成績查詢</div>
-                <div class="text-xs text-sky-200/80 mt-0.5 font-medium">即時成績與分段紀錄查詢</div>
+                <div class="text-sm sm:text-lg font-black text-white group-hover:text-emerald-200 leading-tight tracking-wide transition truncate">成績查詢</div>
+                <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">即時成績與證書</div>
               </div>
             </div>
-            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-lg shrink-0 transition">›</span>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
           <!-- 晶片計時 -->
-          <button type="button" data-enter-pillar="timing" class="portal-card group rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer">
+          <button type="button" data-enter-pillar="timing" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#38bdf8;box-shadow:0 0 12px #38bdf8;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#38bdf8" stroke-opacity="0.78" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-3.5 min-w-0">
-              <svg viewBox="0 0 76 64" class="icon-motion w-14 h-12 shrink-0">
+            <div class="relative z-10 flex items-center gap-2 sm:gap-3.5 min-w-0">
+              <svg viewBox="0 0 76 64" class="icon-motion w-9 h-8 sm:w-14 sm:h-12 shrink-0">
                 <defs>
                   <linearGradient id="portalWatchGrad" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stop-color="#38bdf8"/>
@@ -1239,23 +1276,23 @@
                 <path d="M68 8 a22 22 0 0 1 0 34" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
               </svg>
               <div class="min-w-0">
-                <div class="text-base sm:text-lg font-black text-white group-hover:text-sky-200 leading-tight tracking-wide transition">晶片計時</div>
-                <div class="text-xs text-sky-200/80 mt-0.5 font-medium">精準感應與計時系統狀態</div>
+                <div class="text-sm sm:text-lg font-black text-white group-hover:text-sky-200 leading-tight tracking-wide transition truncate">晶片計時</div>
+                <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">自助報到與站點感應</div>
               </div>
             </div>
-            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-lg shrink-0 transition">›</span>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
           <!-- 賽事管理 -->
-          <button type="button" data-enter-pillar="admin" class="portal-card group rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer">
+          <button type="button" data-enter-pillar="admin" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#a855f7;box-shadow:0 0 12px #a855f7;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#a855f7" stroke-opacity="0.8" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-3.5 min-w-0">
-              <svg viewBox="0 0 76 64" class="icon-motion w-14 h-12 shrink-0">
+            <div class="relative z-10 flex items-center gap-2 sm:gap-3.5 min-w-0">
+              <svg viewBox="0 0 76 64" class="icon-motion w-9 h-8 sm:w-14 sm:h-12 shrink-0">
                 <defs>
                   <linearGradient id="portalGearGrad" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stop-color="#fbbf24"/>
@@ -1287,60 +1324,63 @@
                 <polygon points="67,10 70,13 67,16 64,13" fill="#fbbf24"/>
               </svg>
               <div class="min-w-0">
-                <div class="text-base sm:text-lg font-black text-white group-hover:text-violet-200 leading-tight tracking-wide transition">賽事管理</div>
-                <div class="text-xs text-sky-200/80 mt-0.5 font-medium">後台設定與權限控管</div>
+                <div class="text-sm sm:text-lg font-black text-white group-hover:text-violet-200 leading-tight tracking-wide transition truncate">賽事管理</div>
+                <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">後台設定與權限</div>
               </div>
             </div>
-            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-lg shrink-0 transition">›</span>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
         </div>
 
-        <!-- 首頁最新消息（僅顯示有效期限內公告，過期自動隱藏；條列呈現並支援展開內文與超連結） -->
+        <!-- 首頁最新公告（置頂固定於最上方、每頁最多 20 條自動分頁、手機一屏可見前 5 條） -->
         <div id="portalNewsBoard" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div class="px-4 py-2.5 bg-gradient-to-r from-slate-900 via-slate-800 to-sky-950 text-white flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="font-black text-sm sm:text-base tracking-wide">📢 最新消息</span>
-              <span class="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[11px] font-black">${activeNews.length} 則公告</span>
+          <div class="px-3 py-1.5 sm:px-4 sm:py-2.5 bg-gradient-to-r from-slate-900 via-slate-800 to-sky-950 text-white flex flex-wrap items-center justify-between gap-1.5">
+            <div class="flex items-center gap-1.5 sm:gap-2">
+              <span class="font-black text-xs sm:text-base tracking-wide">📢 最新公告</span>
+              <span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] sm:text-[11px] font-black">${activeNews.length} 則</span>
             </div>
-            <div class="flex items-center gap-1.5 text-[11px]">
-              <button type="button" id="btnPortalNewsSort" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-sky-100 font-bold transition">
-                📅 日期：${isDescSort ? '新→舊 ↓' : '舊→新 ↑'}
+            <div class="flex items-center gap-1.5 text-[10px] sm:text-[11px]">
+              <button type="button" id="btnPortalNewsSort" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-sky-100 font-bold transition">
+                📅 ${isDescSort ? '新→舊 ↓' : '舊→新 ↑'}
               </button>
-              ${isAdminOrOrg ? `<button type="button" id="btnPortalNewsManage" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition">✏️ 發布 / 管理</button>` : ''}
+              ${isAdminOrOrg ? `<button type="button" id="btnPortalNewsManage" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition">✏️ 發布 / 管理</button>` : ''}
             </div>
           </div>
 
-          ${activeNews.length ? `
-            <!-- 手機版：寬敞條列卡片（項目＋日期＋承辦人置頂同列，主旨獨佔整行限 2 行，點擊展開完整內文與連結） -->
+          ${pageNews.length ? `
+            <!-- 手機版：緊湊高密度條列（確保一屏至少顯示前 5 條，點擊展開完整內文與連結） -->
             <div class="sm:hidden divide-y divide-slate-100">
-              ${activeNews.map((item, idx) => {
+              ${pageNews.map((item, idx) => {
                 const isExpanded = State.portalNewsExpandedId === item.newsId;
+                const isPinned = C.isAnnouncementPinned(item);
                 const safeLink = C.sanitizeSafeUrl(item.linkUrl);
                 const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
                 const hasInlineLink = Boolean(safeLink || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
                 const pubName = item.publisherName || item.publisherUsername || '-';
                 const pubDate = String(item.publishDate || '').slice(0, 10);
                 return `
-                  <div class="${isExpanded ? 'bg-sky-50/70' : 'bg-white'}">
-                    <div data-news-toggle="${C.escapeHtml(item.newsId)}" class="px-3.5 py-2.5 cursor-pointer active:bg-sky-50 transition space-y-1.5">
-                      <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                        <div class="flex items-center gap-1.5 min-w-0">
-                          <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-black mono shrink-0">#${idx + 1}</span>
+                  <div class="${isExpanded ? 'bg-sky-50/70' : (isPinned ? 'bg-amber-50/45' : 'bg-white')}">
+                    <div data-news-toggle="${C.escapeHtml(item.newsId)}" class="px-3 py-1.5 cursor-pointer active:bg-sky-50 transition space-y-0.5">
+                      <div class="flex items-center justify-between gap-1.5 text-[10px] text-slate-500">
+                        <div class="flex items-center gap-1 min-w-0">
+                          ${isPinned
+                            ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px] shrink-0">📌 置頂</span>'
+                            : `<span class="px-1 py-0.5 rounded bg-slate-100 text-slate-700 font-black mono shrink-0">#${newsStartIdx + idx + 1}</span>`}
                           <span class="mono font-semibold text-slate-600 shrink-0">${C.escapeHtml(pubDate)}</span>
                           <span class="text-slate-300 shrink-0">·</span>
                           <span class="font-semibold text-slate-600 truncate">${C.escapeHtml(pubName)}</span>
                         </div>
                         <div class="flex items-center gap-1 shrink-0">
-                          ${hasInlineLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold">🔗</span>' : ''}
+                          ${hasInlineLink ? '<span class="px-1 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-bold">🔗</span>' : ''}
                           <span class="text-sky-600 font-black text-xs">${isExpanded ? '▾' : '▸'}</span>
                         </div>
                       </div>
-                      <div class="text-[13px] font-bold text-slate-900 leading-snug ${isExpanded ? 'break-words' : 'line-clamp-2'}">
+                      <div class="text-xs font-bold text-slate-900 leading-snug ${isExpanded ? 'break-words' : 'truncate'}">
                         ${C.escapeHtml(item.title || '')}
                       </div>
                     </div>
                     ${isExpanded ? `
-                      <div class="px-3.5 pb-3 pt-2 border-t border-sky-100 bg-slate-50/90 space-y-2.5">
+                      <div class="px-3 pb-2.5 pt-2 border-t border-sky-100 bg-slate-50/90 space-y-2">
                         ${String(item.contentHtml || '').trim()
                           ? `<div class="brochure-rich text-xs text-slate-800 leading-relaxed break-words">${C.renderBrochureHtml(item.contentHtml)}</div>`
                           : (!hasBody ? '<div class="text-xs text-slate-500">（無附加詳細說明）</div>' : '')}
@@ -1359,26 +1399,31 @@
               }).join('')}
             </div>
 
-            <!-- 桌機／平板版：標準四欄條列（項目｜日期｜主旨｜發布承辦人），主旨收合時限 2 行保持版面精煉 -->
+            <!-- 桌機／平板版：標準四欄條列（項目｜日期｜主旨｜發布承辦人），置頂固定於最上方 -->
             <div class="hidden sm:block overflow-x-auto">
               <table class="w-full text-left text-sm border-collapse">
                 <thead class="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
                   <tr>
-                    <th class="py-2 px-3 w-14 text-center font-black whitespace-nowrap">項目</th>
+                    <th class="py-2 px-3 w-16 text-center font-black whitespace-nowrap">項目</th>
                     <th class="py-2 px-3 w-28 font-black whitespace-nowrap">日期</th>
                     <th class="py-2 px-3 font-black">主旨（點擊展開內容）</th>
                     <th class="py-2 px-3 w-36 font-black whitespace-nowrap">發布承辦人</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
-                  ${activeNews.map((item, idx) => {
+                  ${pageNews.map((item, idx) => {
                     const isExpanded = State.portalNewsExpandedId === item.newsId;
+                    const isPinned = C.isAnnouncementPinned(item);
                     const safeLink = C.sanitizeSafeUrl(item.linkUrl);
                     const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
                     const hasInlineLink = Boolean(safeLink || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
                     return `
-                      <tr data-news-toggle="${C.escapeHtml(item.newsId)}" class="hover:bg-sky-50/70 cursor-pointer transition ${isExpanded ? 'bg-sky-50/80' : ''}">
-                        <td class="py-2.5 px-3 text-center font-black mono text-slate-500">${idx + 1}</td>
+                      <tr data-news-toggle="${C.escapeHtml(item.newsId)}" class="hover:bg-sky-50/70 cursor-pointer transition ${isExpanded ? 'bg-sky-50/80' : (isPinned ? 'bg-amber-50/45' : '')}">
+                        <td class="py-2.5 px-3 text-center font-black mono text-slate-500 whitespace-nowrap">
+                          ${isPinned
+                            ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px]">📌 置頂</span>'
+                            : `${newsStartIdx + idx + 1}`}
+                        </td>
                         <td class="py-2.5 px-3 mono text-slate-600 whitespace-nowrap">${C.escapeHtml(String(item.publishDate || '').slice(0, 10))}</td>
                         <td class="py-2.5 px-3 max-w-md">
                           <div class="flex items-start gap-1.5 font-bold text-slate-900">
@@ -1414,16 +1459,18 @@
                 </tbody>
               </table>
             </div>
+            ${buildNewsPagerHtml()}
           ` : `
-            <div class="px-4 py-4 text-center text-xs text-slate-400">目前暫無有效期限內之最新消息</div>
+            <div class="px-4 py-4 text-center text-xs text-slate-400">目前暫無有效期限內之最新公告</div>
           `}
         </div>
 
-        <!-- 常態系統版本代號 -->
-        <div class="pt-0.5 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-          <span>TUR 跑管家</span>
+        <!-- 常態系統版本與更新時間（含功能介紹捷徑） -->
+        <div class="pt-0.5 text-center text-[11px] sm:text-xs text-slate-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <span class="font-bold">跑管家｜TUR 台灣超級跑者</span>
           <span>·</span>
-          <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600 font-bold mono">${C.escapeHtml(C.APP_VERSION || 'v6.3-clean')}</span>
+          <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-bold mono">${C.escapeHtml(C.APP_VERSION_LABEL || C.APP_VERSION || 'v7.4')}</span>
+          <button type="button" id="btnOpenSysIntroFooter" class="px-2 py-0.5 rounded-full bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold transition cursor-pointer">📖 系統功能介紹</button>
         </div>
       </div>`;
 
@@ -1458,12 +1505,31 @@
     if ($('#btnPortalNewsSort')) {
       $('#btnPortalNewsSort').onclick = () => {
         State.portalNewsSort = (State.portalNewsSort === 'asc') ? 'desc' : 'asc';
+        State.portalNewsPage = 1;
         renderPortalHome();
       };
     }
     if ($('#btnPortalNewsManage')) {
       $('#btnPortalNewsManage').onclick = () => switchView('zone-news');
     }
+    const openSysIntro = () => {
+      if ($('#sysIntroVersionText')) {
+        $('#sysIntroVersionText').textContent = C.APP_VERSION_LABEL || C.APP_VERSION || 'v7.4';
+      }
+      $('#sysIntroModal')?.classList.remove('hidden');
+    };
+    if ($('#btnOpenSysIntro')) $('#btnOpenSysIntro').onclick = openSysIntro;
+    if ($('#btnOpenSysIntroFooter')) $('#btnOpenSysIntroFooter').onclick = openSysIntro;
+    $$('[data-news-page]').forEach((btn) => {
+      btn.onclick = () => {
+        const nextP = Number(btn.dataset.newsPage || 1);
+        if (!nextP || nextP === State.portalNewsPage || nextP < 1 || nextP > newsTotalPages) return;
+        State.portalNewsPage = nextP;
+        State.portalNewsExpandedId = '';
+        renderPortalHome();
+        try { $('#portalNewsBoard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
+      };
+    });
     $$('[data-news-toggle]').forEach((row) => {
       row.onclick = () => {
         const nid = row.dataset.newsToggle || '';
@@ -1631,7 +1697,6 @@
     $$('.app-view').forEach((v) => v.classList.add('hidden'));
     const target = $(`#view-${viewId}`);
     if (target) target.classList.remove('hidden');
-    if (viewId !== 'operator-station') document.body.classList.remove('outdoor-mode');
     renderNavAndHeader();
     renderCurrentView();
   }
@@ -1760,7 +1825,7 @@
                 </tr>
                 <tr>
                   <th class="p-2.5 bg-slate-50 font-bold">主辦單位</th>
-                  <td class="p-2"><input id="hcOrganizer" value="${C.escapeHtml(u.displayName || 'TUR 台灣超馬協會')}" class="w-full px-2.5 py-1.5 border rounded-lg" /></td>
+                  <td class="p-2"><input id="hcOrganizer" value="${C.escapeHtml(u.displayName || 'TUR 台灣超級跑者')}" class="w-full px-2.5 py-1.5 border rounded-lg" /></td>
                   <th class="p-2.5 bg-slate-50 w-32 font-bold">活動地點</th>
                   <td class="p-2"><input id="hcLocation" placeholder="例：新北市淡水河濱公園" class="w-full px-2.5 py-1.5 border rounded-lg" /></td>
                 </tr>
@@ -2011,7 +2076,7 @@
         ownerUsername: u.username,
         nameZh,
         nameEn: ($('#hcNameEn')?.value || '').trim() || C.zhToEnEventName(nameZh),
-        organizerZh: $('#hcOrganizer').value.trim() || u.displayName || 'TUR 台灣超馬協會',
+        organizerZh: $('#hcOrganizer').value.trim() || u.displayName || 'TUR 台灣超級跑者',
         organizerEn: 'TUR',
         location: $('#hcLocation').value.trim(),
         raceType,
@@ -2648,7 +2713,7 @@
     if ($('#regGearNote')) $('#regGearNote').value = '';
 
     const bank = C.getEventBankInfo(ev, State.globalConfig);
-    $('#bankAccountPreview').innerHTML = `🏦 (${C.escapeHtml(bank.bankCode || '004')}) ${C.escapeHtml(bank.bankName || '台灣銀行')} · 帳號 <b>${C.escapeHtml(bank.bankAccount || '請洽主辦')}</b> · 戶名 ${C.escapeHtml(bank.bankAccountName || '台灣超馬協會')}`;
+    $('#bankAccountPreview').innerHTML = `🏦 (${C.escapeHtml(bank.bankCode || '004')}) ${C.escapeHtml(bank.bankName || '台灣銀行')} · 帳號 <b>${C.escapeHtml(bank.bankAccount || '請洽主辦')}</b> · 戶名 ${C.escapeHtml(bank.bankAccountName || 'TUR 台灣超級跑者')}`;
 
     State._regMemberUnlockedManual = false;
     setRegMode(State.regMode);
@@ -3986,7 +4051,7 @@
                     <div class="font-black text-slate-900 mb-1">🏦 指定匯款帳號（請一次匯入整團總額 NT$ ${grandTotal.toLocaleString()}）</div>
                     <div>銀行：(${C.escapeHtml(bank.bankCode || '004')}) ${C.escapeHtml(bank.bankName || '台灣銀行')}</div>
                     <div>帳號：<b>${C.escapeHtml(bank.bankAccount || '請洽主辦單位')}</b></div>
-                    <div>戶名：${C.escapeHtml(bank.bankAccountName || '台灣超馬協會')}</div>
+                    <div>戶名：${C.escapeHtml(bank.bankAccountName || 'TUR 台灣超級跑者')}</div>
                   </div>
                   <div class="space-y-1.5">
                     <label class="block font-black text-emerald-950">🏦 整團匯款帳號末 5 碼 <span class="text-rose-600">*</span></label>
@@ -4450,7 +4515,7 @@
     const bankCode = bankInfo.bankCode || '004';
     const bankName = bankInfo.bankName || '台灣銀行';
     const bankAcc = bankInfo.bankAccount || '123-456-789012';
-    const bankHolder = bankInfo.bankAccountName || '台灣超馬協會 TUR';
+    const bankHolder = bankInfo.bankAccountName || 'TUR 台灣超級跑者';
     $('#multiBankInfoBox').innerHTML = isPayuni
       ? `<div class="font-bold text-emerald-800">💳 ${C.escapeHtml(activeOrg.displayName)} · 線上一次結帳</div>`
       : `<div class="font-bold text-slate-900">🏦 (${C.escapeHtml(bankCode)}) ${C.escapeHtml(bankName)} · <b class="mono">${C.escapeHtml(bankAcc)}</b></div><div class="text-slate-600">戶名：${C.escapeHtml(bankHolder)}（請合併匯入總額）</div>`;
@@ -6565,6 +6630,111 @@
     if ($('#btnLogoHome')) $('#btnLogoHome').onclick = goPortalHome;
     if ($('#btnBackToPortalHome')) $('#btnBackToPortalHome').onclick = goPortalHome;
 
+    // 全站高對比（戶外強光模式）同步切換與持久化
+    const syncOutdoorModeUI = (enabled) => {
+      document.body.classList.toggle('outdoor-mode', Boolean(enabled));
+      try { localStorage.setItem('TUR_OUTDOOR_MODE', enabled ? '1' : '0'); } catch (_) {}
+      const topBtn = $('#btnOutdoorToggleTop');
+      if (topBtn) {
+        topBtn.className = enabled
+          ? 'px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 border border-white font-black whitespace-nowrap flex items-center gap-1 shadow transition'
+          : 'px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-amber-400/20 text-amber-300 border border-amber-400/50 font-bold whitespace-nowrap flex items-center gap-1 transition';
+        topBtn.innerHTML = enabled
+          ? '<span>☀️</span><span class="hidden lg:inline">高對比：開</span>'
+          : '<span>☀️</span><span class="hidden lg:inline">高對比</span>';
+      }
+      const opBtn = $('#btnOutdoorToggle');
+      if (opBtn) {
+        opBtn.textContent = enabled ? '☀️ 高對比：開' : '☀️ 高對比';
+      }
+    };
+    const savedOutdoor = (() => {
+      try { return localStorage.getItem('TUR_OUTDOOR_MODE') === '1'; } catch (_) { return false; }
+    })();
+    syncOutdoorModeUI(savedOutdoor);
+    const toggleOutdoorMode = () => {
+      const next = !document.body.classList.contains('outdoor-mode');
+      syncOutdoorModeUI(next);
+      toast(next ? '☀️ 已開啟全站高對比（戶外強光模式）' : '🌙 已切回標準深海藍介面', 'info');
+    };
+    if ($('#btnOutdoorToggleTop')) $('#btnOutdoorToggleTop').onclick = toggleOutdoorMode;
+
+    // 系統快速分享（優先呼叫原生 navigator.share，失敗或電腦版自動複製剪貼簿，環境不支援則開啟手動複製視窗）
+    const copyShareTextToClipboard = async (text) => {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (_) {}
+      }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) return true;
+      } catch (_) {}
+      return false;
+    };
+    const openShareFallbackModal = (fullText) => {
+      if ($('#shareFallbackTextarea')) $('#shareFallbackTextarea').value = fullText;
+      $('#shareFallbackModal')?.classList.remove('hidden');
+      try { $('#shareFallbackTextarea')?.focus(); $('#shareFallbackTextarea')?.select(); } catch (_) {}
+    };
+    const triggerSystemShare = async () => {
+      const shareUrl = window.location.origin + window.location.pathname;
+      const shareTitle = '跑管家｜TUR 台灣超級跑者 路跑賽事管理系統';
+      const shareText = '推薦「跑管家」路跑賽事系統！支援個人／協作團報、即時成績地圖與完賽證書下載：';
+      const fullCopy = `${shareText}${shareUrl}`;
+      if (navigator.share && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+          return;
+        } catch (_) {
+          // 使用者取消或瀏覽器拒絕原生分享時，依規格自動改複製至剪貼簿
+        }
+      }
+      const copied = await copyShareTextToClipboard(fullCopy);
+      if (copied) {
+        toast('✅ 已複製系統分享連結，可直接貼到 LINE 傳給朋友！', 'success');
+      } else {
+        openShareFallbackModal(fullCopy);
+      }
+    };
+    if ($('#btnShareSystem')) $('#btnShareSystem').onclick = triggerSystemShare;
+    if ($('#btnSysIntroShare')) $('#btnSysIntroShare').onclick = triggerSystemShare;
+
+    // 系統功能介紹 Modal & 手動分享視窗關閉綁定
+    const closeSysIntro = () => $('#sysIntroModal')?.classList.add('hidden');
+    if ($('#btnCloseSysIntro')) $('#btnCloseSysIntro').onclick = closeSysIntro;
+    if ($('#btnCloseSysIntroFooter')) $('#btnCloseSysIntroFooter').onclick = closeSysIntro;
+    if ($('#sysIntroModal')) $('#sysIntroModal').onclick = (e) => { if (e.target === $('#sysIntroModal')) closeSysIntro(); };
+
+    const closeShareFallback = () => $('#shareFallbackModal')?.classList.add('hidden');
+    if ($('#btnCloseShareFallback')) $('#btnCloseShareFallback').onclick = closeShareFallback;
+    if ($('#btnCloseShareFallbackFooter')) $('#btnCloseShareFallbackFooter').onclick = closeShareFallback;
+    if ($('#shareFallbackModal')) $('#shareFallbackModal').onclick = (e) => { if (e.target === $('#shareFallbackModal')) closeShareFallback(); };
+    if ($('#btnShareFallbackSelect')) {
+      $('#btnShareFallbackSelect').onclick = async () => {
+        const ta = $('#shareFallbackTextarea');
+        if (!ta) return;
+        ta.focus();
+        ta.select();
+        const ok = await copyShareTextToClipboard(ta.value);
+        if (ok) {
+          toast('✅ 已複製系統分享連結，可直接貼到 LINE 傳給朋友！', 'success');
+          closeShareFallback();
+        } else {
+          toast('已全選文字，請按 Ctrl+C（或長按複製）', 'info');
+        }
+      };
+    }
+
     if ($('#btnCloseBrochureModal')) $('#btnCloseBrochureModal').onclick = () => $('#brochureViewModal').classList.add('hidden');
     if ($('#btnCloseBrochureModalFooter')) $('#btnCloseBrochureModalFooter').onclick = () => $('#brochureViewModal').classList.add('hidden');
     if ($('#brochureViewModal')) $('#brochureViewModal').onclick = (e) => {
@@ -7800,7 +7970,7 @@
       const lapDist = isLap ? 1.0 : 0;
       const ev = {
         eventId: evId, ownerUsername: State.currentUser.username, nameZh, nameEn: ($('#newEvNameEn')?.value || '').trim() || C.zhToEnEventName(nameZh),
-        organizerZh: $('#newEvOrganizer').value.trim() || 'TUR 台灣超馬協會', organizerEn: 'TUR',
+        organizerZh: $('#newEvOrganizer').value.trim() || 'TUR 台灣超級跑者', organizerEn: 'TUR',
         location: '', raceType,
         lapDistanceKm: lapDist, debounceSeconds: 15, status: 'open',
         regStart: `${chain.regStart} 00:00:00`, regEnd: `${chain.regEnd} 23:59:59`, raceStart: raceStartNorm, maxQuota: 500,
@@ -7846,7 +8016,7 @@
     };
 
     // Operator Workspace Controls
-    $('#btnOutdoorToggle').onclick = () => document.body.classList.toggle('outdoor-mode');
+    if ($('#btnOutdoorToggle')) $('#btnOutdoorToggle').onclick = toggleOutdoorMode;
     if ($('#writerEventSelect')) {
       $('#writerEventSelect').onchange = (e) => {
         State.opEventId = e.target.value;

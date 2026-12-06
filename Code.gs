@@ -71,7 +71,7 @@ const SHEET_SCHEMAS = {
   Announcements: [
     'newsId', 'publishDate', 'expireDate', 'title', 'contentHtml',
     'linkUrl', 'linkLabel', 'publisherUsername', 'publisherName',
-    'createdAt', 'updatedAt'
+    'createdAt', 'updatedAt', 'isPinned'
   ],
   GroupDrafts: [
     'groupCode', 'eventId', 'groupName', 'leaderName', 'leaderIdCard',
@@ -112,7 +112,8 @@ const NUMERIC_COLUMNS = {
 
 const BOOLEAN_COLUMNS = {
   isWarrior800: true,
-  isValid: true
+  isValid: true,
+  isPinned: true
 };
 
 const TEXT_PROTECTED_COLUMNS = {
@@ -527,7 +528,7 @@ function setupSheets() {
       ['bankCode', '004', '大會收款銀行代碼', now],
       ['bankName', '台灣銀行 台北分行', '大會收款銀行名稱', now],
       ['bankAccount', '004-001-234567-8', '大會轉帳匯款帳號', now],
-      ['bankAccountName', '社團法人台灣超級馬拉松運動協會', '收款戶名', now],
+      ['bankAccountName', 'TUR 台灣超級跑者', '收款戶名', now],
       ['payuniMerId', '', 'PAYUNi 統一金流商店代號 MerID', now],
       ['payuniHashKey', '', 'PAYUNi AES-256-GCM HashKey (32碼)', now],
       ['payuniHashIV', '', 'PAYUNi AES-256-GCM HashIV (16碼)', now],
@@ -1103,7 +1104,7 @@ function handleGetLiveMapFeed(eventId, noCache) {
 }
 
 /* ============================================================================
- * 5B. 免費 Google LanguageApp 活動名稱中翻英接口（含台灣超馬專名保護＋6小時快取）
+ * 5B. 免費 Google LanguageApp 活動名稱中翻英接口（含 TUR 台灣超級跑者專名保護＋6小時快取）
  * ============================================================================ */
 
 function formatOrdinalEnServer(n) {
@@ -1137,6 +1138,9 @@ function handleTranslateText(rawText, fromLang, toLang) {
 
   // 超馬專有名詞與易誤譯台灣地標預保護表（避免機翻成 Grandpa's Shop / Eight Hundred Heroes 等）
   const protectedTerms = [
+    ['TUR 台灣超級跑者', 'TUR Taiwan Ultra Runners'],
+    ['台灣超級跑者', 'TUR'],
+    ['臺灣超級跑者', 'TUR'],
     ['台灣超級馬拉松運動協會', 'TUR'],
     ['台灣超馬協會', 'TUR'],
     ['臺灣超馬協會', 'TUR'],
@@ -1479,7 +1483,7 @@ function buildTurRunnerEmail(opts) {
 
   const introLine = isPaid
     ? '恭喜您！您的報名款項已確認入帳（PAID），參賽資格正式成立！以下為您的入帳明細、號碼布資訊與當日作業懶人包。'
-    : '感謝您報名 TUR 台灣超馬協會賽事！以下為您的報名明細與賽事當日作業指南，請妥善保存本信件。';
+    : '感謝您報名 TUR 台灣超級跑者賽事！以下為您的報名明細與賽事當日作業指南，請妥善保存本信件。';
 
   const section1Title = isPaid ? '✅ 一、入帳確認與報名明細' : '📋 一、本次報名情形與訂單明細';
   const modifyText = isPaid
@@ -1533,14 +1537,14 @@ function buildTurRunnerEmail(opts) {
     '   • 比賽途中若因身體不適須提前退賽，請至「晶片計時 → 🛑 棄賽回報」輸入身分證並感應晶片（或請現場志工／跑友代辦回報），以利大會即時掌握您的安全並協助接駁。',
     '',
     isPaid ? '期待在起跑線與您相見，預祝挑戰成功、平安完賽！' : '祝您備賽順利、平安完賽！',
-    'TUR 台灣超馬協會｜跑管家賽事團隊 敬上'
+    'TUR 台灣超級跑者｜跑管家賽事團隊 敬上'
   ].join('\n');
 
   const bannerBg = isPaid ? '#065f46' : '#0f172a';
   const htmlBody =
     '<div style="font-family:\'Noto Sans TC\',\'Microsoft JhengHei\',Arial,sans-serif;max-width:680px;margin:0 auto;color:#0f172a;background:#f8fafc;padding:16px;">' +
     '<div style="background:' + bannerBg + ';color:#ffffff;padding:20px 24px;border-radius:14px 14px 0 0;">' +
-      '<div style="font-size:12px;color:#fbbf24;font-weight:bold;letter-spacing:1px;">TUR 跑管家｜台灣超馬協會賽事通知</div>' +
+      '<div style="font-size:12px;color:#fbbf24;font-weight:bold;letter-spacing:1px;">跑管家｜TUR 台灣超級跑者賽事通知</div>' +
       '<h2 style="margin:6px 0 0;font-size:20px;line-height:1.35;">' + escapeHtmlServer(isPaid ? '✅ 匯款入帳確認通知' : '📋 報名成功通知') + '（' + escapeHtmlServer(regModeLabel) + '）</h2>' +
     '</div>' +
     '<div style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 14px 14px;padding:22px 24px;line-height:1.7;font-size:14px;">' +
@@ -1583,7 +1587,7 @@ function buildTurRunnerEmail(opts) {
         '</ol>' +
       '</div>' +
 
-      '<p style="margin:18px 0 0;font-size:13px;color:#475569;">' + escapeHtmlServer(isPaid ? '期待在起跑線與您相見，預祝挑戰成功、平安完賽！' : '祝您備賽順利、平安完賽！') + '<br><b>TUR 台灣超馬協會｜跑管家賽事團隊 敬上</b></p>' +
+      '<p style="margin:18px 0 0;font-size:13px;color:#475569;">' + escapeHtmlServer(isPaid ? '期待在起跑線與您相見，預祝挑戰成功、平安完賽！' : '祝您備賽順利、平安完賽！') + '<br><b>TUR 台灣超級跑者｜跑管家賽事團隊 敬上</b></p>' +
     '</div></div>';
 
   return { subject: subject, textBody: textBody, htmlBody: htmlBody, regModeLabel: regModeLabel, siteUrl: siteUrl };
@@ -3050,14 +3054,14 @@ function buildTurMemberWelcomeEmail(opts) {
     '4. 參賽資料快照原則：日後於會員中心修改個資僅套用於新報名，不影響已報名的歷史賽事紀錄。',
     '',
     '祝您練跑愉快、場場破 PB！',
-    'TUR 台灣超馬協會｜跑管家賽事團隊 敬上'
+    'TUR 台灣超級跑者｜跑管家賽事團隊 敬上'
   ].join('\n');
 
   const bannerBg = isReset ? '#b45309' : '#065f46';
   const htmlBody =
     '<div style="font-family:\'Noto Sans TC\',\'Microsoft JhengHei\',Arial,sans-serif;max-width:640px;margin:0 auto;color:#0f172a;background:#f8fafc;padding:16px;">' +
     '<div style="background:' + bannerBg + ';color:#ffffff;padding:20px 24px;border-radius:14px 14px 0 0;">' +
-      '<div style="font-size:12px;color:#fde68a;font-weight:bold;letter-spacing:1px;">TUR 跑管家｜跑者會員服務通知</div>' +
+      '<div style="font-size:12px;color:#fde68a;font-weight:bold;letter-spacing:1px;">跑管家｜TUR 台灣超級跑者會員服務通知</div>' +
       '<h2 style="margin:6px 0 0;font-size:20px;line-height:1.35;">' + escapeHtmlServer(isReset ? '🔑 會員密碼重設通知' : '🎉 跑者會員建立成功通知') + '</h2>' +
     '</div>' +
     '<div style="background:#ffffff;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 14px 14px;padding:22px 24px;line-height:1.7;font-size:14px;">' +
@@ -3089,7 +3093,7 @@ function buildTurMemberWelcomeEmail(opts) {
       '<div style="font-size:12px;color:#64748b;line-height:1.6;">' +
         '📌 <b>使用提示</b>：日後報名任何活動時，只要點擊右上角「👤 會員」登入，即可自動帶入個資並鎖定免重填；修改會員個資僅套用於未來新報名，不影響您先前已報名賽事紀錄。' +
       '</div>' +
-      '<p style="margin:18px 0 0;font-size:13px;color:#334155;">祝您練跑愉快、場場破 PB！<br/><b>TUR 台灣超馬協會｜跑管家賽事團隊 敬上</b></p>' +
+      '<p style="margin:18px 0 0;font-size:13px;color:#334155;">祝您練跑愉快、場場破 PB！<br/><b>TUR 台灣超級跑者｜跑管家賽事團隊 敬上</b></p>' +
     '</div></div>';
 
   return { subject: subject, textBody: textBody, htmlBody: htmlBody };
@@ -3193,7 +3197,8 @@ function handleSaveAnnouncement(payload) {
     publisherUsername: String(rec.publisherUsername || '').trim(),
     publisherName: String(rec.publisherName || '').trim() || String(rec.publisherUsername || '').trim() || '承辦人',
     createdAt: String(rec.createdAt || '').trim() || nowStr,
-    updatedAt: nowStr
+    updatedAt: nowStr,
+    isPinned: rec.isPinned === true || rec.isPinned === 1 || String(rec.isPinned || '').trim().toLowerCase() === 'true' || String(rec.isPinned || '').trim() === '1'
   };
   const res = handleUpsertRow('Announcements', 'newsId', item);
   return { ok: Boolean(res && res.ok), announcement: item, updated: res?.updated };

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>跑管家｜TUR 賽事管理</title>
+  <title>跑管家｜TUR 台灣超級跑者 路跑賽事管理系統</title>
   <!-- PWA / 手機主畫面 App 圖示與全螢幕模式 -->
   <link rel="manifest" href="manifest.webmanifest?v=6.8-pwa" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=6.3-icon2" />
@@ -18,7 +18,7 @@
   <!-- LINE / Facebook 分享卡片預覽 -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="跑管家" />
-  <meta property="og:title" content="跑管家｜台灣超馬賽事報名與即時計時系統" />
+  <meta property="og:title" content="跑管家｜TUR 台灣超級跑者 路跑賽事管理系統" />
   <meta property="og:description" content="線上個人／團體／聯報、現場感應計時、八百壯士即時成績與完賽證書一站搞定。" />
   <meta property="og:image" content="assets/og-cover.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,7 +26,17 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    :root { color-scheme: light; }
+    :root {
+      color-scheme: light;
+      --tur-hc-bg: #000000;
+      --tur-hc-surface: #111111;
+      --tur-hc-elevated: #18181b;
+      --tur-hc-border: #facc15;
+      --tur-hc-text: #ffffff;
+      --tur-hc-heading: #fef08a;
+      --tur-hc-muted: #fde047;
+      --tur-hc-link: #38bdf8;
+    }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; line-height: 1.6; }
     .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     .masked-pin-input { -webkit-text-security: disc; }
@@ -94,9 +104,197 @@
     .flash-green { background: rgba(34, 197, 94, 0.58); opacity: 1; }
     .flash-yellow { background: rgba(234, 179, 8, 0.62); opacity: 1; }
     .flash-red { background: rgba(239, 68, 68, 0.68); opacity: 1; }
-    .outdoor-mode { background-color: #000000 !important; color: #fef08a !important; }
-    .outdoor-mode .outdoor-card { background-color: #111111 !important; border-color: #facc15 !important; color: #fef08a !important; }
-    .outdoor-mode input, .outdoor-mode select { background-color: #000000 !important; color: #ffffff !important; border-color: #facc15 !important; }
+    /* ==================== 全站高對比（戶外強光模式）全面覆寫 ==================== */
+    body.outdoor-mode { background-color: var(--tur-hc-bg) !important; color: var(--tur-hc-text) !important; }
+    body.outdoor-mode header,
+    body.outdoor-mode #sectionFocusBar,
+    body.outdoor-mode #mainNavBar { background-color: #050505 !important; border-color: var(--tur-hc-border) !important; color: var(--tur-hc-text) !important; }
+    body.outdoor-mode .nav-pill { color: var(--tur-hc-heading) !important; border: 1px solid rgba(250, 204, 21, 0.45) !important; background-color: #111111 !important; }
+    body.outdoor-mode .nav-pill.active,
+    body.outdoor-mode .nav-pill.active:hover,
+    body.outdoor-mode .nav-pill.active:focus { background-color: #facc15 !important; color: #000000 !important; border-color: #ffffff !important; }
+    body.outdoor-mode .outdoor-card,
+    body.outdoor-mode .bg-white,
+    body.outdoor-mode [class*="bg-slate-50"],
+    body.outdoor-mode [class*="bg-slate-100"],
+    body.outdoor-mode [class*="bg-slate-200"],
+    body.outdoor-mode [class*="bg-gray-50"],
+    body.outdoor-mode [class*="bg-gray-100"] {
+      background-color: var(--tur-hc-surface) !important;
+      border-color: var(--tur-hc-border) !important;
+      color: var(--tur-hc-text) !important;
+    }
+    body.outdoor-mode [class*="bg-emerald-50"],
+    body.outdoor-mode [class*="bg-emerald-100"] {
+      background-color: #052e16 !important;
+      border-color: #4ade80 !important;
+      color: #ecfdf5 !important;
+    }
+    body.outdoor-mode [class*="bg-amber-50"],
+    body.outdoor-mode [class*="bg-amber-100"],
+    body.outdoor-mode [class*="bg-amber-200"],
+    body.outdoor-mode [class*="bg-yellow-50"],
+    body.outdoor-mode [class*="bg-yellow-100"] {
+      background-color: #291c00 !important;
+      border-color: #facc15 !important;
+      color: #fef08a !important;
+    }
+    body.outdoor-mode [class*="bg-rose-50"],
+    body.outdoor-mode [class*="bg-rose-100"],
+    body.outdoor-mode [class*="bg-red-50"],
+    body.outdoor-mode [class*="bg-red-100"] {
+      background-color: #3b0712 !important;
+      border-color: #fb7185 !important;
+      color: #ffe4e6 !important;
+    }
+    body.outdoor-mode [class*="bg-sky-50"],
+    body.outdoor-mode [class*="bg-sky-100"],
+    body.outdoor-mode [class*="bg-blue-50"],
+    body.outdoor-mode [class*="bg-blue-100"],
+    body.outdoor-mode [class*="bg-teal-50"],
+    body.outdoor-mode [class*="bg-teal-100"] {
+      background-color: #082032 !important;
+      border-color: #38bdf8 !important;
+      color: #e0f2fe !important;
+    }
+    body.outdoor-mode [class*="bg-indigo-50"],
+    body.outdoor-mode [class*="bg-indigo-100"],
+    body.outdoor-mode [class*="bg-purple-50"],
+    body.outdoor-mode [class*="bg-purple-100"],
+    body.outdoor-mode [class*="bg-violet-50"],
+    body.outdoor-mode [class*="bg-violet-100"] {
+      background-color: #1c1038 !important;
+      border-color: #c084fc !important;
+      color: #f3e8ff !important;
+    }
+    /* 深色系文字一律轉為高對比白／亮黃（選手姓名、標題、數據絕不隱形） */
+    body.outdoor-mode [class*="text-slate-9"],
+    body.outdoor-mode [class*="text-slate-8"],
+    body.outdoor-mode [class*="text-slate-7"],
+    body.outdoor-mode [class*="text-gray-9"],
+    body.outdoor-mode [class*="text-gray-8"],
+    body.outdoor-mode [class*="text-gray-7"],
+    body.outdoor-mode .text-black {
+      color: #ffffff !important;
+    }
+    body.outdoor-mode [class*="text-slate-6"],
+    body.outdoor-mode [class*="text-slate-5"],
+    body.outdoor-mode [class*="text-slate-4"],
+    body.outdoor-mode [class*="text-gray-6"],
+    body.outdoor-mode [class*="text-gray-5"],
+    body.outdoor-mode [class*="text-gray-4"] {
+      color: #fef08a !important;
+    }
+    body.outdoor-mode [class*="text-emerald-9"],
+    body.outdoor-mode [class*="text-emerald-8"],
+    body.outdoor-mode [class*="text-emerald-7"],
+    body.outdoor-mode [class*="text-green-9"],
+    body.outdoor-mode [class*="text-green-8"],
+    body.outdoor-mode [class*="text-green-7"] { color: #4ade80 !important; }
+    body.outdoor-mode [class*="text-sky-9"],
+    body.outdoor-mode [class*="text-sky-8"],
+    body.outdoor-mode [class*="text-sky-7"],
+    body.outdoor-mode [class*="text-blue-9"],
+    body.outdoor-mode [class*="text-blue-8"],
+    body.outdoor-mode [class*="text-blue-7"],
+    body.outdoor-mode [class*="text-indigo-9"],
+    body.outdoor-mode [class*="text-indigo-8"],
+    body.outdoor-mode [class*="text-indigo-7"] { color: #7dd3fc !important; }
+    body.outdoor-mode [class*="text-amber-9"],
+    body.outdoor-mode [class*="text-amber-8"],
+    body.outdoor-mode [class*="text-amber-7"],
+    body.outdoor-mode [class*="text-yellow-9"],
+    body.outdoor-mode [class*="text-yellow-8"] { color: #fde047 !important; }
+    body.outdoor-mode [class*="text-rose-9"],
+    body.outdoor-mode [class*="text-rose-8"],
+    body.outdoor-mode [class*="text-rose-7"],
+    body.outdoor-mode [class*="text-red-9"],
+    body.outdoor-mode [class*="text-red-8"],
+    body.outdoor-mode [class*="text-red-7"] { color: #fda4af !important; }
+    body.outdoor-mode [class*="text-purple-9"],
+    body.outdoor-mode [class*="text-purple-8"],
+    body.outdoor-mode [class*="text-purple-7"],
+    body.outdoor-mode [class*="text-violet-9"],
+    body.outdoor-mode [class*="text-violet-8"],
+    body.outdoor-mode [class*="text-violet-7"] { color: #e9d5ff !important; }
+    body.outdoor-mode [class*="text-teal-9"],
+    body.outdoor-mode [class*="text-teal-8"],
+    body.outdoor-mode [class*="text-teal-7"] { color: #5eead4 !important; }
+    /* 表格、分隔線、表單與富文本內容高對比 */
+    body.outdoor-mode table { background-color: #0a0a0a !important; color: #ffffff !important; border-color: var(--tur-hc-border) !important; }
+    body.outdoor-mode thead,
+    body.outdoor-mode thead tr,
+    body.outdoor-mode th { background-color: #1c1917 !important; color: #fef08a !important; border-color: var(--tur-hc-border) !important; }
+    body.outdoor-mode tbody,
+    body.outdoor-mode tbody tr,
+    body.outdoor-mode td { background-color: #0d0d0d !important; color: #ffffff !important; border-color: rgba(250, 204, 21, 0.38) !important; }
+    body.outdoor-mode tbody tr:hover,
+    body.outdoor-mode tbody tr:hover td { background-color: #242424 !important; }
+    body.outdoor-mode .divide-y > :not([hidden]) ~ :not([hidden]) { border-color: rgba(250, 204, 21, 0.38) !important; }
+    body.outdoor-mode input,
+    body.outdoor-mode select,
+    body.outdoor-mode textarea {
+      background-color: #000000 !important;
+      color: #ffffff !important;
+      border-color: #facc15 !important;
+    }
+    body.outdoor-mode input::placeholder,
+    body.outdoor-mode textarea::placeholder { color: #fde047 !important; opacity: 0.78 !important; }
+    body.outdoor-mode option { background-color: #000000 !important; color: #ffffff !important; }
+    body.outdoor-mode .brochure-rich,
+    body.outdoor-mode .brochure-rich * { color: #ffffff !important; background-color: transparent !important; }
+    body.outdoor-mode .brochure-rich a { color: #38bdf8 !important; text-decoration: underline !important; }
+    body.outdoor-mode .portal-card { background: #0d0d0d !important; border: 2px solid #facc15 !important; box-shadow: none !important; }
+    body.outdoor-mode .hud-banner { border: 2px solid #facc15 !important; }
+    /* NFC 感應按鈕於高對比模式之待機與啟動態 */
+    body.outdoor-mode .nfc-tone-emerald { background-color: #052e16 !important; border-color: #4ade80 !important; color: #4ade80 !important; }
+    body.outdoor-mode .nfc-tone-sky { background-color: #082032 !important; border-color: #38bdf8 !important; color: #7dd3fc !important; }
+    body.outdoor-mode .nfc-tone-teal { background-color: #042f2e !important; border-color: #2dd4bf !important; color: #5eead4 !important; }
+    body.outdoor-mode .nfc-tone-rose { background-color: #3b0712 !important; border-color: #fb7185 !important; color: #fda4af !important; }
+    body.outdoor-mode .nfc-tone-emerald div,
+    body.outdoor-mode .nfc-tone-sky div,
+    body.outdoor-mode .nfc-tone-teal div,
+    body.outdoor-mode .nfc-tone-rose div { color: #ffffff !important; }
+    /* 保護亮底（黃／亮綠）按鈕、作用中頁籤、NFC 啟動中橫幅與最新站點高亮：維持純黑字確保最高對比 */
+    body.outdoor-mode .bg-amber-400,
+    body.outdoor-mode .bg-amber-500,
+    body.outdoor-mode .bg-amber-300,
+    body.outdoor-mode .bg-yellow-400,
+    body.outdoor-mode .bg-emerald-400,
+    body.outdoor-mode .bg-emerald-500,
+    body.outdoor-mode .bg-emerald-200,
+    body.outdoor-mode .sub-pill.active,
+    body.outdoor-mode .nfc-sense-btn.nfc-btn-active,
+    body.outdoor-mode .nfc-btn-active,
+    body.outdoor-mode .station-latest-highlight {
+      color: #000000 !important;
+    }
+    body.outdoor-mode .bg-amber-400 *,
+    body.outdoor-mode .bg-amber-500 *,
+    body.outdoor-mode .bg-amber-300 *,
+    body.outdoor-mode .bg-yellow-400 *,
+    body.outdoor-mode .bg-emerald-400 *,
+    body.outdoor-mode .bg-emerald-500 *,
+    body.outdoor-mode .bg-emerald-200 *,
+    body.outdoor-mode .sub-pill.active *,
+    body.outdoor-mode .nfc-sense-btn.nfc-btn-active *,
+    body.outdoor-mode .nfc-btn-active *,
+    body.outdoor-mode .station-latest-highlight * {
+      color: #000000 !important;
+    }
+    body.outdoor-mode .bg-emerald-200 { background-color: #4ade80 !important; border-color: #ffffff !important; }
+    body.outdoor-mode .station-latest-highlight { background-color: #facc15 !important; border-color: #ffffff !important; }
+    body.outdoor-mode .bg-slate-900,
+    body.outdoor-mode .bg-slate-950,
+    body.outdoor-mode .bg-slate-800 { border-color: rgba(250, 204, 21, 0.65) !important; }
+    body.outdoor-mode .bg-slate-900.text-white,
+    body.outdoor-mode .bg-slate-950.text-white,
+    body.outdoor-mode .bg-indigo-600,
+    body.outdoor-mode .bg-sky-600,
+    body.outdoor-mode .bg-emerald-600,
+    body.outdoor-mode .bg-rose-600,
+    body.outdoor-mode .bg-purple-700,
+    body.outdoor-mode .bg-violet-600 { color: #ffffff !important; }
     .line-clamp-2 { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; word-break: break-word; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
@@ -110,10 +308,10 @@
 
 <!-- 頂部治理導覽列 -->
 <header class="sticky top-0 z-40 bg-slate-950 text-white shadow-lg">
-  <div class="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-    <button type="button" id="btnLogoHome" class="flex items-center gap-3 text-left hover:opacity-90 transition cursor-pointer" title="返回首頁大廳">
+  <div class="max-w-7xl mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+    <button type="button" id="btnLogoHome" class="flex items-center gap-2 sm:gap-3 text-left hover:opacity-90 transition cursor-pointer" title="返回首頁大廳">
       <div id="headerLogoWrap" class="flex items-center justify-center shrink-0 pr-0.5">
-        <svg viewBox="0 0 156 48" class="h-8 sm:h-9 w-auto drop-shadow-[0_0_10px_rgba(56,189,248,0.35)]" role="img" aria-label="TUR">
+        <svg viewBox="0 0 156 48" class="h-7 sm:h-9 w-auto drop-shadow-[0_0_10px_rgba(56,189,248,0.35)]" role="img" aria-label="TUR">
           <defs>
             <linearGradient id="turHdrTxt" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stop-color="#ffffff"/>
@@ -136,11 +334,12 @@
         </svg>
       </div>
       <div>
-        <div class="font-bold text-base leading-tight flex items-center gap-2">
+        <div class="font-bold text-sm sm:text-base leading-tight flex items-center gap-1.5 sm:gap-2">
           <span>跑管家</span>
+          <span class="hidden md:inline text-[11px] font-semibold text-sky-300/90">TUR 台灣超級跑者</span>
           <span id="netBadge" class="hidden whitespace-nowrap text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">🌐 雲端連線</span>
         </div>
-        <div class="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
+        <div class="text-[11px] sm:text-xs text-slate-400 flex items-center gap-1.5 sm:gap-2 mt-0.5">
           <span id="roleStatusBadge" class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 font-semibold">🏃 民眾 / 跑者</span>
           <span id="topGunClock" class="mono text-amber-400 font-bold hidden"></span>
         </div>
@@ -161,14 +360,18 @@
       <button type="button" id="btnSyncPull" class="hidden"></button>
       <!-- 全站字體大小即時調整器 -->
       <div id="fontSizeSwitcher" class="flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5" title="調整畫面字體大小">
-        <button type="button" data-font-scale="normal" class="px-2 py-1 rounded text-xs font-bold">A</button>
-        <button type="button" data-font-scale="large" class="px-2 py-1 rounded text-xs font-bold">A+</button>
-        <button type="button" data-font-scale="xlarge" class="px-2 py-1 rounded text-xs font-bold">A++</button>
+        <button type="button" data-font-scale="normal" class="px-1.5 sm:px-2 py-1 rounded text-xs font-bold">A</button>
+        <button type="button" data-font-scale="large" class="px-1.5 sm:px-2 py-1 rounded text-xs font-bold">A+</button>
+        <button type="button" data-font-scale="xlarge" class="px-1.5 sm:px-2 py-1 rounded text-xs font-bold">A++</button>
       </div>
+      <!-- 全站高對比（戶外強光模式）快捷切換 -->
+      <button type="button" id="btnOutdoorToggleTop" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-amber-400/20 text-amber-300 border border-amber-400/50 font-bold whitespace-nowrap flex items-center gap-1 transition" title="切換高對比（戶外強光模式）"><span>☀️</span><span class="hidden lg:inline">高對比</span></button>
+      <!-- 系統快速分享按鈕（深藍 HUD 風格） -->
+      <button type="button" id="btnShareSystem" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-sky-950/90 hover:bg-sky-900 text-sky-200 hover:text-amber-300 border border-sky-400/60 font-bold whitespace-nowrap flex items-center gap-1 shadow-sm transition" title="分享跑管家系統連結"><span>🔗</span><span class="hidden sm:inline">分享</span></button>
       <button type="button" id="btnPwaInstallTop" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black whitespace-nowrap shadow-sm" title="建立手機或電腦桌面「跑管家」圖示捷徑">📲 安裝 App</button>
-      <button type="button" id="btnOpenMemberModal" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold whitespace-nowrap">👤 會員</button>
-      <button type="button" id="btnOpenLogin" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold whitespace-nowrap">🔐 登入</button>
-      <button type="button" id="btnLogout" class="hidden px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold whitespace-nowrap">🚪 登出</button>
+      <button type="button" id="btnOpenMemberModal" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold whitespace-nowrap">👤 會員</button>
+      <button type="button" id="btnOpenLogin" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold whitespace-nowrap">🔐 登入</button>
+      <button type="button" id="btnLogout" class="hidden px-2.5 sm:px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold whitespace-nowrap">🚪 登出</button>
     </div>
   </div>
 
@@ -189,10 +392,10 @@
 </header>
 
 <!-- 主內容容器 -->
-<main id="appMain" class="max-w-7xl w-full mx-auto px-3 sm:px-4 py-4 flex-1 space-y-4">
+<main id="appMain" class="max-w-7xl w-full mx-auto px-2.5 sm:px-4 py-2 sm:py-4 flex-1 space-y-3 sm:space-y-4">
 
   <!-- ==================== 首頁大廳：四大區塊簡化入口 ==================== -->
-  <section id="view-portal-home" class="app-view space-y-5"></section>
+  <section id="view-portal-home" class="app-view space-y-2 sm:space-y-4"></section>
 
   <!-- ==================== 視圖 A：前台公開報名首頁 (/) ==================== -->
   <section id="view-public-home" class="app-view hidden space-y-4">
@@ -1036,9 +1239,9 @@
     <details class="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border">
       <summary class="cursor-pointer font-bold text-slate-700">📖 測試帳號參考</summary>
       <div class="mt-1.5 space-y-0.5 mono">
-        <div>• 管理員：<b>superadmin</b> / <b>1234</b></div>
-        <div>• 北區承辦人：<b>org_north</b> / <b>1234</b></div>
-        <div>• 南區承辦人：<b>org_south</b> / <b>1234</b></div>
+        <div>• 北區承辦人：<b>org_north</b> / <b>1357</b></div>
+        <div>• 中區承辦人：<b>org_central</b> / <b>1357</b></div>
+        <div>• 南區承辦人：<b>org_south</b> / <b>1357</b></div>
       </div>
     </details>
   </div>
@@ -1225,7 +1428,7 @@
           <div><label class="font-bold">銀行代碼</label><input id="newEvBankCode" placeholder="004" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5 mono" /></div>
           <div><label class="font-bold">銀行名稱</label><input id="newEvBankName" placeholder="台灣銀行" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
           <div class="col-span-2"><label class="font-bold">匯款帳號 *</label><input id="newEvBankAccount" required placeholder="請輸入指定收款帳號" class="w-full px-2 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono font-bold" /></div>
-          <div class="col-span-2 sm:col-span-4"><label class="font-bold">收款戶名</label><input id="newEvBankAccountName" placeholder="社團法人台灣超級馬拉松運動協會" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
+          <div class="col-span-2 sm:col-span-4"><label class="font-bold">收款戶名</label><input id="newEvBankAccountName" placeholder="TUR 台灣超級跑者" class="w-full px-2 py-1.5 border rounded-lg bg-white mt-0.5" /></div>
         </div>
       </div>
 
@@ -1259,7 +1462,7 @@
         </div>
         <div class="sm:col-span-2">
           <label class="font-bold">主辦單位</label>
-          <input id="newEvOrganizer" value="TUR 台灣超馬協會" class="w-full px-3 py-2 border rounded-lg mt-0.5" />
+          <input id="newEvOrganizer" value="TUR 台灣超級跑者" class="w-full px-3 py-2 border rounded-lg mt-0.5" />
         </div>
       </div>
 
@@ -1571,12 +1774,105 @@
   </div>
 </div>
 
-<script src="config.js?v=6.4-map"></script>
-<script src="js/tur-logo.js?v=6.3-clean"></script>
-<script src="js/tur-core.js?v=7.3-collab-r18"></script>
-<script src="js/tur-map.js?v=6.4-map"></script>
-<script src="js/tur-scores.js?v=7.3-collab-r17"></script>
-<script src="js/tur-zones.js?v=7.3-collab-r19"></script>
-<script src="js/tur-app.js?v=7.3-collab-r19"></script>
+<!-- 系統功能介紹 Modal -->
+<div id="sysIntroModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-3 sm:p-4">
+  <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div class="hud-banner text-white px-5 py-3.5 flex items-center justify-between gap-3 border-b border-sky-400/30">
+      <div class="min-w-0">
+        <div class="text-[11px] text-amber-300 font-black tracking-wide">📖 系統功能介紹 · TUR 台灣超級跑者</div>
+        <h3 class="font-black text-base sm:text-lg leading-tight mt-0.5">跑管家｜一體化路跑賽事管理系統</h3>
+      </div>
+      <button type="button" id="btnCloseSysIntro" class="text-slate-300 hover:text-white text-lg px-2 py-1 rounded-lg hover:bg-white/10 shrink-0">✕</button>
+    </div>
+    <div class="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-800 flex-1">
+      <div class="space-y-2">
+        <div class="font-black text-slate-900 flex items-center gap-1.5 text-sm">
+          <span>🚀</span><span>五大核心使用效益</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="p-2.5 rounded-xl bg-sky-50/80 border border-sky-200 space-y-0.5">
+            <div class="font-black text-sky-950">1. 一條龍管制・減少重複作業</div>
+            <p class="text-[11px] sm:text-xs text-slate-700 leading-snug">報名、收款對帳、配號、發卡計時到結案報表單一資料庫連動，告別多份 Excel 人工核對。</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-0.5">
+            <div class="font-black text-amber-950">2. 協作式線上團報</div>
+            <p class="text-[11px] sm:text-xs text-slate-700 leading-snug">團長開團產出專屬連結，團員各自線上填表，團長集中檢核與一次匯款送單。</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-0.5">
+            <div class="font-black text-emerald-950">3. 離線 NFC 計時與賽道安全</div>
+            <p class="text-[11px] sm:text-xs text-slate-700 leading-snug">Web NFC 秒速寫卡感應、斷網自動本機留存並復網同步，結合賽道戰情室與 DNF 即時回報。</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-indigo-50/80 border border-indigo-200 space-y-0.5">
+            <div class="font-black text-indigo-950">4. 五階段防呆把關</div>
+            <p class="text-[11px] sm:text-xs text-slate-700 leading-snug">報名 → 繳費 → 晶片整備 → 賽道管制 → 結案鎖定，層層攔截未繳發卡與重複衝線。</p>
+          </div>
+          <div class="sm:col-span-2 p-2.5 rounded-xl bg-purple-50/80 border border-purple-200 space-y-0.5">
+            <div class="font-black text-purple-950">5. 國際 DUV 與客製化完賽證書</div>
+            <p class="text-[11px] sm:text-xs text-slate-700 leading-snug">一鍵匯出國際 DUV 標準成績、八百壯士英雄榜累計，支援官方與跑者自訂照片感言 PNG／PDF 證書下載。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="font-black text-slate-900 flex items-center gap-1.5 text-sm">
+          <span>👥</span><span>四大角色功能簡介</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div class="font-black text-slate-900">🏃 民眾／跑者</div>
+            <div class="text-[11px] sm:text-xs text-slate-600 leading-snug">個人／協作團報／聯合報名、會員一鍵帶入、自助查詢修改、NFC 自助寫卡報到、即時成績與完賽證書。</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div class="font-black text-slate-900">👤 賽事承辦人</div>
+            <div class="text-[11px] sm:text-xs text-slate-600 leading-snug">活動上架與組別早鳥設定、對帳配號、晶片站點與作業員派發、首頁公告置頂發布與結案報表。</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div class="font-black text-slate-900">📡 現場站點作業員</div>
+            <div class="text-[11px] sm:text-xs text-slate-600 leading-snug">單頁專注執勤介面、NTAG 發卡寫入與回讀驗證、檢查站／繞圈／終點秒速感應、高對比模式與補登。</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div class="font-black text-slate-900">🛡️ 最高管理員</div>
+            <div class="text-[11px] sm:text-xs text-slate-600 leading-snug">全平台活動統籌、承辦人帳號權限控管、歷屆成績智慧清洗匯入、雲端資料庫與即時地圖雙引擎設定。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-2.5 rounded-xl bg-slate-900 text-sky-200 text-[11px] flex flex-wrap items-center justify-between gap-2">
+        <span>營運單位：<b class="text-white">TUR 台灣超級跑者</b></span>
+        <span class="mono text-amber-300 font-bold" id="sysIntroVersionText">跑管家</span>
+      </div>
+    </div>
+    <div class="px-5 py-3 bg-slate-50 border-t flex items-center justify-end gap-2">
+      <button type="button" id="btnSysIntroShare" class="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs">🔗 分享給跑友</button>
+      <button type="button" id="btnCloseSysIntroFooter" class="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs">我知道了</button>
+    </div>
+  </div>
+</div>
+
+<!-- 手動複製分享連結 Fallback Modal -->
+<div id="shareFallbackModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden text-xs">
+    <div class="bg-slate-950 text-white px-4 py-3 flex items-center justify-between gap-2">
+      <div class="font-black text-sm text-amber-300">🔗 分享「跑管家」系統連結</div>
+      <button type="button" id="btnCloseShareFallback" class="text-slate-300 hover:text-white text-lg px-2 py-0.5 rounded-lg hover:bg-white/10">✕</button>
+    </div>
+    <div class="p-4 space-y-2.5">
+      <p class="text-slate-600">請複製以下文案與連結，直接貼到 LINE 或社群傳給朋友：</p>
+      <textarea id="shareFallbackTextarea" rows="4" readonly class="w-full p-2.5 border rounded-xl bg-slate-50 text-slate-900 text-xs leading-relaxed"></textarea>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" id="btnShareFallbackSelect" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black">📋 全選並複製</button>
+        <button type="button" id="btnCloseShareFallbackFooter" class="px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold">關閉</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="config.js?v=7.4-20261206"></script>
+<script src="js/tur-logo.js?v=7.4-20261206"></script>
+<script src="js/tur-core.js?v=7.4-20261206"></script>
+<script src="js/tur-map.js?v=7.4-20261206"></script>
+<script src="js/tur-scores.js?v=7.4-20261206"></script>
+<script src="js/tur-zones.js?v=7.4-20261206"></script>
+<script src="js/tur-app.js?v=7.4-20261206"></script>
 </body>
 </html>
