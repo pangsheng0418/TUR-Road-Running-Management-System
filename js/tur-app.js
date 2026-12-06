@@ -1194,8 +1194,8 @@
           </div>
         </div>
 
-        <!-- 四大區塊 2×2 深藍 HUD 動感卡片（手機與桌機皆採 2×2 緊湊排布，保留首屏空間給最新公告） -->
-        <div class="grid grid-cols-2 gap-2 sm:gap-3.5">
+        <!-- 六宮格深藍 HUD 動感主入口（桌機 3×2 對稱、手機 2×3 零增高，保留首屏空間給最新公告） -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
           <!-- 活動報名 -->
           <button type="button" data-enter-pillar="register" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
@@ -1294,7 +1294,7 @@
             <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
-          <!-- 📡 站點執勤（作業員） -->
+          <!-- 📡 站點執勤 -->
           <button type="button" data-enter-pillar="timing" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#38bdf8;box-shadow:0 0 12px #38bdf8;"></div>
@@ -1327,15 +1327,15 @@
                 <path d="M68 8 a22 22 0 0 1 0 34" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
               </svg>
               <div class="min-w-0">
-                <div class="text-sm sm:text-lg font-black text-white group-hover:text-sky-200 leading-tight tracking-wide transition truncate">站點執勤（作業員）</div>
+                <div class="text-sm sm:text-lg font-black text-white group-hover:text-sky-200 leading-tight tracking-wide transition truncate">站點執勤</div>
                 <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">志工登入與晶片感應</div>
               </div>
             </div>
             <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
-          <!-- 賽事管理（精簡跨欄，保留首屏空間給最新公告） -->
-          <button type="button" data-enter-pillar="admin" class="portal-card col-span-2 group rounded-xl sm:rounded-2xl px-3 py-1.5 sm:px-5 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-3 text-left cursor-pointer">
+          <!-- 賽事管理（與操作手冊並排，桌機 3×2、手機 2×3 完美對稱） -->
+          <button type="button" data-enter-pillar="admin" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#a855f7;box-shadow:0 0 12px #a855f7;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
@@ -1381,6 +1381,33 @@
             </div>
             <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
+
+          <!-- 📚 操作手冊（第 6 格：內嵌「選手與團長指南」與「承辦人與作業員手冊」新分頁直達按鈕） -->
+          <div class="portal-card rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-3 flex flex-col justify-center gap-1.5 sm:gap-2 text-left">
+            <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
+            <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#f59e0b;box-shadow:0 0 12px #f59e0b;"></div>
+            <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
+              <path d="M10 22 L10 6 L56 6" fill="none" stroke="#f59e0b" stroke-opacity="0.82" stroke-width="1.8"/>
+              <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
+            </svg>
+            <div class="relative z-10 flex items-center justify-between gap-1.5">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-sm sm:text-base shrink-0">📚</span>
+                <span class="text-xs sm:text-base font-black text-white leading-tight tracking-wide truncate">操作手冊</span>
+              </div>
+              <span class="hidden sm:inline text-[10px] text-amber-300/90 font-bold whitespace-nowrap">新分頁開啟 ↗</span>
+            </div>
+            <div class="relative z-10 grid grid-cols-2 gap-1 sm:gap-1.5">
+              <a href="./manual-runner.html" target="_blank" rel="noopener noreferrer" title="開啟選手與跑團團長使用指南（新分頁）" class="px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/65 text-emerald-200 hover:text-white font-black text-[10px] sm:text-xs text-center whitespace-nowrap transition truncate">
+                <span class="sm:hidden">📘 選手指南</span>
+                <span class="hidden sm:inline">📘 選手與團長</span>
+              </a>
+              <a href="./manual-organizer.html" target="_blank" rel="noopener noreferrer" title="開啟承辦人與現場作業員操作手冊（新分頁）" class="px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/65 text-amber-200 hover:text-white font-black text-[10px] sm:text-xs text-center whitespace-nowrap transition truncate">
+                <span class="sm:hidden">📙 承辦手冊</span>
+                <span class="hidden sm:inline">📙 承辦與作業員</span>
+              </a>
+            </div>
+          </div>
         </div>
 
         <!-- 首頁最新公告（置頂固定於最上方、每頁最多 20 條自動分頁、手機一屏可見前 5 條） -->
@@ -1516,12 +1543,14 @@
           `}
         </div>
 
-        <!-- 常態系統版本與更新時間（含功能介紹捷徑） -->
+        <!-- 常態系統版本與更新時間（含功能介紹與雙操作手冊捷徑） -->
         <div class="pt-0.5 text-center text-[11px] sm:text-xs text-slate-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span class="font-bold">跑管家｜TUR 台灣超級跑者</span>
           <span>·</span>
-          <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-bold mono">${C.escapeHtml(C.APP_VERSION_LABEL || C.APP_VERSION || 'v7.4')}</span>
+          <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-bold mono">${C.escapeHtml(C.APP_VERSION_LABEL || C.APP_VERSION || 'v7.8')}</span>
           <button type="button" id="btnOpenSysIntroFooter" class="px-2 py-0.5 rounded-full bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold transition cursor-pointer">📖 系統功能介紹</button>
+          <a href="./manual-runner.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold transition">📘 選手與團長指南 ↗</a>
+          <a href="./manual-organizer.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold transition">📙 承辦與作業員手冊 ↗</a>
         </div>
       </div>`;
 
@@ -1642,7 +1671,7 @@
       register: '📝 活動報名',
       scores: '🏆 成績查詢',
       runner: '🏃 選手作業區',
-      timing: '📡 站點執勤（作業員）',
+      timing: '📡 站點執勤',
       admin: '⚙️ 賽事管理'
     };
 
