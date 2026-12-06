@@ -106,8 +106,12 @@
     z2EventId: '',
     opEventId: '',
     opLockedStation: '',
-    timingEntryMode: 'self', // 'self' (選手自助) | 'staff' (作業人員登入)
-    selfServiceTab: 'write', // 'write' | 'query' | 'dnf'
+    timingEntryMode: 'staff',
+    selfServiceTab: 'write', // 'write' | 'query' | 'dnf' | 'downgrade'
+    selfDgEventId: '',
+    selfDgVerified: null,
+    opSeenDnfEventId: '',
+    opSeenDnfIds: new Set(),
     groupCart: [],
     lookupSession: null,
     selectedWriterPid: null,
@@ -444,6 +448,11 @@
       inlineB.textContent = `${label}${cnt > 0 ? ` · 待傳 ${cnt}` : ''}`;
       inlineB.className = `px-2.5 py-1 rounded-full text-[11px] font-black ${lightBadgeCls}`;
     }
+    const runnerB = $('#runnerZoneSyncBadge');
+    if (runnerB) {
+      runnerB.textContent = `${label}${cnt > 0 ? ` · 待傳 ${cnt}` : ''}`;
+      runnerB.className = `px-2.5 py-0.5 rounded-full text-[11px] font-black ${lightBadgeCls}`;
+    }
 
     const btnOff = $('#btnSyncModeOffline');
     const btnCloud = $('#btnSyncModeCloud');
@@ -680,8 +689,20 @@
       }
     }
     rebuildIndices();
+    // 執勤志工背景 12 秒同步：不中斷目前感應畫面與輸入框，僅局部更新狀態膠囊、檢查新棄賽通報與刷新紀錄
+    if (silent && State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
+      const opEv = State.events.find((e) => e.eventId === State.opEventId);
+      if (opEv) {
+        checkAndNotifyNewDnfForOperator(opEv);
+        renderOpLiveStatusBar(opEv);
+        renderOpLogs();
+        if (State.opLockedStation === 'WRITER') renderWriterList();
+      }
+      updateNetworkBadge();
+      return;
+    }
     // 背景同步時若使用者正在前台表單填寫，避免重繪清空尚未送出的加購與自訂欄位
-    const editingFormViews = ['public-register', 'public-multi', 'public-lookup'];
+    const editingFormViews = ['public-register', 'public-multi', 'public-lookup', 'runner-zone'];
     if (silent && editingFormViews.includes(State.activeView)) {
       if (State.activeView === 'public-register' && State.currentMember && shouldAutoFillMemberOnRegForm() && !State._regMemberUnlockedManual && !($('#regName')?.value || '').trim()) {
         applyMemberToRegForm(State.currentMember, 'reg');
@@ -1025,6 +1046,7 @@
     if (viewId === 'portal-home') return 'portal';
     if (['public-home', 'public-register', 'reg-confirm', 'public-multi', 'public-lookup', 'public-group-hub', 'host-ops'].includes(viewId)) return 'register';
     if (viewId === 'scores') return 'scores';
+    if (viewId === 'runner-zone') return 'runner';
     if (viewId === 'operator-station') return 'timing';
     return 'admin';
   }
@@ -1251,7 +1273,25 @@
             <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
-          <!-- 晶片計時 -->
+          <!-- 🏃 選手作業區（獨立入口：自助寫卡報到、查晶片、棄賽回報、申請降組） -->
+          <button type="button" data-enter-pillar="runner" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
+            <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
+            <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#22c55e;box-shadow:0 0 12px #22c55e;"></div>
+            <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
+              <path d="M10 22 L10 6 L56 6" fill="none" stroke="#22c55e" stroke-opacity="0.78" stroke-width="1.8"/>
+              <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
+            </svg>
+            <div class="relative z-10 flex items-center gap-2 sm:gap-3.5 min-w-0">
+              <div class="w-9 h-8 sm:w-14 sm:h-12 shrink-0 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-xl sm:text-3xl">🏃</div>
+              <div class="min-w-0">
+                <div class="text-sm sm:text-lg font-black text-white group-hover:text-emerald-200 leading-tight tracking-wide transition truncate">選手作業區</div>
+                <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">自助報到・棄賽・降組</div>
+              </div>
+            </div>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
+          </button>
+
+          <!-- 📡 站點執勤（作業員） -->
           <button type="button" data-enter-pillar="timing" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#38bdf8;box-shadow:0 0 12px #38bdf8;"></div>
@@ -1284,15 +1324,15 @@
                 <path d="M68 8 a22 22 0 0 1 0 34" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
               </svg>
               <div class="min-w-0">
-                <div class="text-sm sm:text-lg font-black text-white group-hover:text-sky-200 leading-tight tracking-wide transition truncate">晶片計時</div>
-                <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">自助報到與站點感應</div>
+                <div class="text-sm sm:text-lg font-black text-white group-hover:text-sky-200 leading-tight tracking-wide transition truncate">站點執勤（作業員）</div>
+                <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">志工登入與晶片感應</div>
               </div>
             </div>
             <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
-          <!-- 賽事管理 -->
-          <button type="button" data-enter-pillar="admin" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
+          <!-- 賽事管理（精簡跨欄，保留首屏空間給最新公告） -->
+          <button type="button" data-enter-pillar="admin" class="portal-card col-span-2 group rounded-xl sm:rounded-2xl px-3 py-1.5 sm:px-5 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#a855f7;box-shadow:0 0 12px #a855f7;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
@@ -1551,6 +1591,7 @@
         const p = btn.dataset.enterPillar;
         if (p === 'register') switchView('public-home');
         else if (p === 'scores') switchView('scores');
+        else if (p === 'runner') switchView('runner-zone');
         else if (p === 'timing') switchView('operator-station');
         else if (p === 'admin') {
           if (isAdminOrOrg) {
@@ -1597,7 +1638,8 @@
     const pillarTitles = {
       register: '📝 活動報名',
       scores: '🏆 成績查詢',
-      timing: '📡 晶片計時',
+      runner: '🏃 選手作業區',
+      timing: '📡 站點執勤（作業員）',
       admin: '⚙️ 賽事管理'
     };
 
@@ -1626,8 +1668,8 @@
         ['scores:warriors', '🏅 八百壯士'],
         ['scores:cert', '🏆 完賽證書']
       ];
-    } else if (pillar === 'timing') {
-      pills = []; // 晶片計時採極簡單頁專注，無需次級頁籤
+    } else if (pillar === 'timing' || pillar === 'runner') {
+      pills = []; // 選手作業區與站點執勤採單頁專注，無需次級頁籤
     } else if (pillar === 'admin') {
       if (u.role === 'super_admin') {
         pills = [
@@ -1699,7 +1741,7 @@
     }
 
     if (viewId !== 'portal-home') stopHeroCarousel();
-    if (viewId !== 'operator-station' && viewId !== 'zone1' && (C.NFC.isScanning || C.NFC.isBusy || State.nfcScanning)) {
+    if (viewId !== 'operator-station' && viewId !== 'runner-zone' && viewId !== 'zone1' && (C.NFC.isScanning || C.NFC.isBusy || State.nfcScanning)) {
       C.NFC.stopScanning();
       C.NFC.cancelActiveOperation();
       State.nfcScanning = false;
@@ -1730,6 +1772,7 @@
     else if (v === 'scores') {
       if (global.TurScores?.renderScoresView) global.TurScores.renderScoresView(AppBridge);
     }
+    else if (v === 'runner-zone') renderRunnerZone();
     else if (v === 'operator-station') renderOperatorStation();
     else if (v === 'zone1') Z.renderZone1(AppBridge);
     else if (v === 'zone2') Z.renderZone2(AppBridge);
@@ -2353,7 +2396,15 @@
             }).join('')}
           </div>
         </div>` : '';
-      $('#brochureModalBody').innerHTML = (html || '<div class="py-6 text-center text-slate-400">主辦單位尚未編輯詳細簡章內容，請洽主辦單位或參閱場次資訊。</div>') + routeSectionHtml;
+      const dgCfg = C.getEventDowngradeConfig(ev);
+      const dgNoticeHtml = dgCfg.allowDowngradeAfterPaid ? `
+        <div class="mt-4 p-3 rounded-xl bg-purple-50 border border-purple-300 text-purple-950 text-xs space-y-1">
+          <div class="font-black text-sm">⬇️ 本活動開放「已繳費後自助申請降組」</div>
+          <div>• <b>🟢 賽前降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天含以上）</b>：改至較短組別，列入目標組別總名次與分組名次計算。</div>
+          <div>• <b>🟡 逾期降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天內至賽前結案前）</b>：改至較短組別，仍紀錄完賽時間並可領取完賽證書，但不列入名次排名。</div>
+          <div class="text-[11px] text-purple-800">• 降組一律不退報名費差額、保留原號碼布、不可自行升回原組；請由首頁進入「<b>🏃 選手作業區 → ⬇️ 申請降組</b>」辦理。</div>
+        </div>` : '';
+      $('#brochureModalBody').innerHTML = (html || '<div class="py-6 text-center text-slate-400">主辦單位尚未編輯詳細簡章內容，請洽主辦單位或參閱場次資訊。</div>') + routeSectionHtml + dgNoticeHtml;
       const goBtn = $('#btnBrochureGoReg');
       const goGrpBtn = $('#btnBrochureGoGroup');
       const openFromBrochure = (mode) => {
@@ -5916,36 +5967,272 @@
   }
 
   /* --------------------------------------------------------------------------
-   * View D: 晶片計時（雙軌入口：選手自助作業 / 作業人員登入 ＋ 晶片感應作業）
+   * View C4: 🏃 選手作業區（自助寫卡報到 / 查詢晶片 / 棄賽回報 DNF / 申請降組）
    * -------------------------------------------------------------------------- */
   function setTimingEntryMode(mode) {
-    State.timingEntryMode = mode === 'staff' ? 'staff' : 'self';
-    const isSelf = State.timingEntryMode === 'self';
-    if ($('#btnTimingModeSelf')) {
-      $('#btnTimingModeSelf').className = isSelf
-        ? 'py-2 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 text-center font-black text-sm shadow-sm transition'
-        : 'py-2 px-3 rounded-xl border-2 border-slate-200 bg-white hover:border-emerald-400 text-slate-800 text-center font-black text-sm transition';
-    }
-    if ($('#btnTimingModeStaff')) {
-      $('#btnTimingModeStaff').className = !isSelf
-        ? 'py-2 px-3 rounded-xl border-2 border-indigo-500 bg-indigo-50 text-indigo-950 text-center font-black text-sm shadow-sm transition'
-        : 'py-2 px-3 rounded-xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-slate-800 text-center font-black text-sm transition';
-    }
-    if ($('#timingSelfServicePanel')) $('#timingSelfServicePanel').classList.toggle('hidden', !isSelf);
-    if ($('#opInlineLoginCard')) $('#opInlineLoginCard').classList.toggle('hidden', isSelf);
+    State.timingEntryMode = 'staff';
+    if ($('#opInlineLoginCard')) $('#opInlineLoginCard').classList.remove('hidden');
     saveNavState();
   }
 
   function setSelfServiceTab(tab) {
-    State.selfServiceTab = ['write', 'query', 'dnf'].includes(tab) ? tab : 'write';
+    State.selfServiceTab = ['write', 'query', 'dnf', 'downgrade'].includes(tab) ? tab : 'write';
     $$('[data-self-tab]').forEach((b) => {
       const act = b.dataset.selfTab === State.selfServiceTab;
-      b.className = `py-2.5 px-2 rounded-xl font-black text-xs sm:text-sm transition ${act ? 'bg-emerald-600 text-white shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
+      const actCls = b.dataset.selfTab === 'downgrade'
+        ? 'bg-purple-700 text-white shadow'
+        : (b.dataset.selfTab === 'dnf' ? 'bg-rose-600 text-white shadow' : 'bg-emerald-600 text-white shadow');
+      b.className = `py-2 px-2 rounded-xl font-black text-xs sm:text-sm transition ${act ? actCls : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
     });
     if ($('#selfTabWrite')) $('#selfTabWrite').classList.toggle('hidden', State.selfServiceTab !== 'write');
     if ($('#selfTabQuery')) $('#selfTabQuery').classList.toggle('hidden', State.selfServiceTab !== 'query');
     if ($('#selfTabDnf')) $('#selfTabDnf').classList.toggle('hidden', State.selfServiceTab !== 'dnf');
+    if ($('#selfTabDowngrade')) $('#selfTabDowngrade').classList.toggle('hidden', State.selfServiceTab !== 'downgrade');
+    if ($('#runnerChipEventWrap')) $('#runnerChipEventWrap').classList.toggle('hidden', State.selfServiceTab === 'downgrade');
+    if (State.selfServiceTab === 'downgrade') renderSelfDowngradeTab();
     saveNavState();
+  }
+
+  function getRunnerZoneEventId() {
+    return $('#runnerZoneEventSelect')?.value || State.opEventId || '';
+  }
+
+  function renderRunnerZone() {
+    updateNetworkBadge();
+    const chipEvs = getChipReadyEvents();
+    const sel = $('#runnerZoneEventSelect');
+    if (sel) {
+      const prev = sel.value || State.opEventId;
+      sel.innerHTML = chipEvs.map((e) => `<option value="${e.eventId}">${C.escapeHtml(C.formatChipEventOptionLabel(e))}</option>`).join('')
+        || '<option value="">目前無已配號可作業場次</option>';
+      if (prev && chipEvs.some((e) => e.eventId === prev)) sel.value = prev;
+      State.opEventId = sel.value || '';
+    }
+    const warBtn = $('#btnRunnerWarRoom');
+    if (warBtn) warBtn.disabled = !State.opEventId;
+    setSelfServiceTab(State.selfServiceTab || 'write');
+  }
+
+  function renderSelfDowngradeTab() {
+    const sel = $('#selfDgEventSelect');
+    const ruleBox = $('#selfDgRuleBanner');
+    const offlineWarn = $('#selfDgOfflineWarn');
+    const verifyBox = $('#selfDgVerifyBox');
+    const runnerCard = $('#selfDgRunnerCard');
+    const resBox = $('#selfDgResult');
+    if (!sel || !ruleBox) return;
+
+    const isCloud = isCloudSyncEnabled();
+    if (offlineWarn) offlineWarn.classList.toggle('hidden', isCloud);
+
+    // 列出所有尚未結案且承辦人已開啟「允許已繳費自助申請降組」之活動（不受配號鎖定限制）
+    const openDgEvents = State.events
+      .filter((e) => e && String(e.status || '').toLowerCase() !== 'finished' && C.getEventDowngradeConfig(e).allowDowngradeAfterPaid)
+      .sort((a, b) => String(a.raceStart || '9999').localeCompare(String(b.raceStart || '9999')));
+
+    const prevEvId = sel.value || State.selfDgEventId;
+    if (!openDgEvents.length) {
+      sel.innerHTML = '<option value="">目前尚無開放自助申請降組之賽事</option>';
+      State.selfDgEventId = '';
+      State.selfDgVerified = null;
+      ruleBox.innerHTML = '<div class="font-bold text-slate-600">目前沒有開放線上自助申請降組的活動。如需變更組別，請直接聯繫該賽事承辦單位。</div>';
+      if (verifyBox) verifyBox.classList.add('hidden');
+      if (runnerCard) runnerCard.classList.add('hidden');
+      return;
+    }
+
+    sel.innerHTML = openDgEvents.map((e) => {
+      const dl = C.evaluateDowngradeType(e);
+      const tag = dl.downgradeType === 'pre_race' ? '🟢 賽前計名次' : '🟡 逾期不計名次';
+      return `<option value="${e.eventId}">${C.escapeHtml(e.nameZh)}（${C.escapeHtml(String(e.raceStart || '').slice(0, 10) || '日期待定')}｜${tag}）</option>`;
+    }).join('');
+    if (prevEvId && openDgEvents.some((e) => e.eventId === prevEvId)) sel.value = prevEvId;
+    State.selfDgEventId = sel.value;
+
+    const ev = openDgEvents.find((e) => e.eventId === State.selfDgEventId) || openDgEvents[0];
+    const evalInfo = C.evaluateDowngradeType(ev);
+    const isPre = evalInfo.downgradeType === 'pre_race';
+    ruleBox.className = `p-3 rounded-xl border text-xs space-y-1 ${isPre ? 'bg-emerald-50 border-emerald-300 text-emerald-950' : 'bg-amber-50 border-amber-300 text-amber-950'}`;
+    ruleBox.innerHTML = `
+      <div class="font-black text-sm">${C.escapeHtml(evalInfo.badgeText)}</div>
+      <div>${C.escapeHtml(evalInfo.ruleSummary)}</div>
+      <div class="text-[11px] opacity-85">活動日：<b>${C.escapeHtml(evalInfo.raceDateStr || '待公告')}</b>${evalInfo.deadlineDateStr ? ` ｜ 賽前計名次截止日：<b>${C.escapeHtml(evalInfo.deadlineDateStr)}</b>（含當日）` : ''} ｜ 僅限降組（較短距離／時數）、不退差額、保留原號碼布。</div>`;
+    if (verifyBox) verifyBox.classList.remove('hidden');
+
+    if (!State.selfDgVerified || State.selfDgVerified.event?.eventId !== ev.eventId) {
+      State.selfDgVerified = null;
+      if (runnerCard) runnerCard.classList.add('hidden');
+    }
+    if (resBox && !State.selfDgVerified) resBox.classList.add('hidden');
+  }
+
+  function verifySelfDowngradeRunner() {
+    const evId = $('#selfDgEventSelect')?.value || State.selfDgEventId;
+    const ev = State.events.find((e) => e.eventId === evId);
+    const name = ($('#selfDgName')?.value || '').trim();
+    const idCard = ($('#selfDgId')?.value || '').trim().toUpperCase();
+    const runnerCard = $('#selfDgRunnerCard');
+    const summaryEl = $('#selfDgRunnerSummary');
+    const targetSel = $('#selfDgTargetCatSelect');
+    const resBox = $('#selfDgResult');
+    if (resBox) resBox.classList.add('hidden');
+    if (runnerCard) runnerCard.classList.add('hidden');
+    State.selfDgVerified = null;
+
+    if (!ev) return toast('請先選擇開放降組之活動', 'warn');
+    if (!name || !idCard) return toast('請輸入姓名與身分證字號', 'warn');
+    if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
+
+    const target = State.participants.find((p) =>
+      p.eventId === ev.eventId &&
+      String(p.payStatus || '').toUpperCase() !== 'CANCELLED' &&
+      String(p.idCard || '').trim().toUpperCase() === idCard &&
+      String(p.name || '').trim() === name
+    );
+    if (!target) {
+      Feedback.error();
+      if (resBox) {
+        resBox.className = 'p-3.5 rounded-xl border-2 border-rose-400 bg-rose-50 text-rose-900 font-bold text-xs';
+        resBox.innerHTML = '❌ 查無符合「姓名 ＋ 身分證字號」之本場報名資料，請核對後再試。';
+        resBox.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (String(target.payStatus || '').toUpperCase() !== 'PAID') {
+      Feedback.warn();
+      if (resBox) {
+        resBox.className = 'p-3.5 rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 text-xs space-y-2';
+        resBox.innerHTML = `
+          <div class="font-black text-sm">💡 您尚未完成繳費入帳（目前狀態：${C.escapeHtml(target.payStatus || '待繳費')}）</div>
+          <div>尚未繳費鎖定前，請直接前往「報名查詢與修改」自行修改報名組別，無須使用降組申請！</div>
+          <button type="button" id="btnSelfDgGoLookup" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-amber-300 font-black">🔍 前往報名查詢與修改 →</button>`;
+        resBox.classList.remove('hidden');
+        if ($('#btnSelfDgGoLookup')) $('#btnSelfDgGoLookup').onclick = () => switchView('public-lookup');
+      }
+      return;
+    }
+
+    const curCat = State.categories.find((c) => c.catId === target.catId);
+    if (!curCat) return toast('查無目前組別設定，請洽主辦單位', 'error');
+    const targetCats = C.getDowngradeTargetCategories(ev, curCat, State.categories);
+    const evalInfo = C.evaluateDowngradeType(ev);
+    const prevDg = C.getParticipantDowngrade(target);
+
+    if (!targetCats.length) {
+      Feedback.warn();
+      if (resBox) {
+        resBox.className = 'p-3.5 rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 text-xs space-y-1';
+        resBox.innerHTML = `
+          <div class="font-black text-sm">ℹ️ 您目前已在最短距離／最短時數組別（${C.escapeHtml(curCat.name)}）</div>
+          <div>本活動無更短組別可供降組；系統禁止升組或換回原組。如有特殊需求請聯繫承辦單位。</div>`;
+        resBox.classList.remove('hidden');
+      }
+      return;
+    }
+
+    State.selfDgVerified = { participant: target, event: ev, currentCat: curCat, targetCats, evalInfo };
+    const isLap = ev.raceType === 'lap_timed';
+    const curSpec = isLap ? `${curCat.timeLimitHours || 0}H 限時` : `${C.formatDistanceKm(curCat.distanceKm)} km`;
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-black text-sm text-slate-900">✅ 身分驗證通過：${C.escapeHtml(target.name)}</span>
+          <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black">號碼布：${C.escapeHtml(target.bibNumber || '待配號')}</span>
+        </div>
+        <div class="text-slate-700">目前組別：<b>${C.escapeHtml(curCat.name)}</b>（${curSpec}）｜已繳金額：<b class="mono">NT$${Number(target.totalAmount || 0).toLocaleString()}</b></div>
+        ${prevDg.isDowngraded ? `<div class="text-purple-800 font-bold">ℹ️ 既有降組紀錄：原「${C.escapeHtml(prevDg.originalCategory)}」→「${C.escapeHtml(curCat.name)}」</div>` : ''}
+        <div class="font-bold ${evalInfo.downgradeType === 'pre_race' ? 'text-emerald-700' : 'text-amber-800'}">判定類型：${C.escapeHtml(evalInfo.badgeText)}</div>`;
+    }
+    if (targetSel) {
+      targetSel.innerHTML = targetCats.map((c) => {
+        const spec = isLap ? `${c.timeLimitHours || 0}H 限時` : `${C.formatDistanceKm(c.distanceKm)} km（限時 ${c.timeLimitHours || '-'}H）`;
+        return `<option value="${c.catId}">⬇️ ${C.escapeHtml(c.name)} — ${spec}</option>`;
+      }).join('');
+    }
+    if ($('#selfDgNotes')) $('#selfDgNotes').value = '';
+    if (runnerCard) runnerCard.classList.remove('hidden');
+    Feedback.success();
+  }
+
+  function openSelfDowngradeConfirmModal() {
+    if (!isCloudSyncEnabled()) {
+      return toast('📴 單機離線模式無法自助降組，請切換至雲端連線模式後再申請', 'error');
+    }
+    const ctx = State.selfDgVerified;
+    if (!ctx) return toast('請先驗證身分', 'warn');
+    const targetCatId = $('#selfDgTargetCatSelect')?.value || '';
+    const nextCat = ctx.targetCats.find((c) => c.catId === targetCatId);
+    if (!nextCat) return toast('請選擇目標降組組別', 'error');
+    const notes = ($('#selfDgNotes')?.value || '').trim();
+    const isPre = ctx.evalInfo.downgradeType === 'pre_race';
+    $('#selfDgConfirmBody').innerHTML = `
+      <div>活動名稱：<b>${C.escapeHtml(ctx.event.nameZh)}</b></div>
+      <div>選手姓名：<b>${C.escapeHtml(ctx.participant.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(ctx.participant.bibNumber || '待配號')}</b>）</div>
+      <div>組別變更：<span class="line-through text-slate-500">${C.escapeHtml(ctx.currentCat.name)}</span> → <b class="text-purple-800 text-sm">${C.escapeHtml(nextCat.name)}</b></div>
+      <div class="p-2 rounded-lg font-bold ${isPre ? 'bg-emerald-50 text-emerald-900 border border-emerald-300' : 'bg-amber-50 text-amber-950 border border-amber-300'}">${C.escapeHtml(ctx.evalInfo.badgeText)}</div>
+      ${notes ? `<div>備註說明：${C.escapeHtml(notes)}</div>` : ''}`;
+    $('#selfDgConfirmModal')?.classList.remove('hidden');
+  }
+
+  async function submitSelfDowngrade() {
+    if (!isCloudSyncEnabled()) {
+      $('#selfDgConfirmModal')?.classList.add('hidden');
+      return toast('📴 自助申請降組須連線雲端模式，請確認網路與 GAS 設定', 'error');
+    }
+    const ctx = State.selfDgVerified;
+    if (!ctx) return;
+    const targetCatId = $('#selfDgTargetCatSelect')?.value || '';
+    const nextCat = ctx.targetCats.find((c) => c.catId === targetCatId);
+    if (!nextCat) return toast('請選擇目標降組組別', 'error');
+    const notes = ($('#selfDgNotes')?.value || '').trim();
+    const btn = $('#btnSubmitSelfDgConfirm');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ 送出處理中…'; }
+    try {
+      const res = await C.gasPost(State.gasUrl, {
+        action: 'applySelfDowngrade',
+        eventId: ctx.event.eventId,
+        idCard: ctx.participant.idCard,
+        name: ctx.participant.name,
+        targetCatId: nextCat.catId,
+        notes
+      }, { timeoutMs: 25000 });
+      if (!res || !res.ok) throw new Error(res?.error || '雲端降組處理失敗');
+      const updated = res.participant;
+      if (updated && updated.participantId) {
+        const localP = State.participants.find((x) => x.participantId === updated.participantId);
+        if (localP) {
+          localP.catId = updated.catId;
+          localP.remark = updated.remark;
+          localP.customFieldsJson = updated.customFieldsJson;
+          await C.TurDB.put('participants', localP);
+        }
+      }
+      rebuildIndices(ctx.event.eventId);
+      $('#selfDgConfirmModal')?.classList.add('hidden');
+      $('#selfDgRunnerCard')?.classList.add('hidden');
+      State.selfDgVerified = null;
+      const dg = res.downgrade || {};
+      const isPre = dg.downgradeType === 'pre_race';
+      const resBox = $('#selfDgResult');
+      if (resBox) {
+        resBox.className = 'p-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 space-y-1.5 text-xs';
+        resBox.innerHTML = `
+          <div class="font-black text-base text-emerald-800">✅ 已完成自助降組申請！</div>
+          <div>選手：<b>${C.escapeHtml(ctx.participant.name)}</b>（保留原號碼布 <b class="mono">${C.escapeHtml(ctx.participant.bibNumber || '待配號')}</b>）</div>
+          <div>組別變更：<b>${C.escapeHtml(ctx.currentCat.name)}</b> → <b class="text-purple-800">${C.escapeHtml(nextCat.name)}</b></div>
+          <div>名次判定：<b>${isPre ? '🟢 賽前降組（列入目標組別總名次與分組名次計算）' : '🟡 逾期降組（不計名次，仍紀錄完賽時間並可領取完賽證書）'}</b></div>
+          <div class="text-[11px] text-emerald-800">${res.emailSent ? '📧 已自動寄發降組通知信給本場活動承辦人。' : '📋 資料庫已即時更新，承辦人可於後台檢視。'}</div>`;
+        resBox.classList.remove('hidden');
+      }
+      Feedback.success();
+      toast(`✅ 已完成降組：${ctx.currentCat.name} → ${nextCat.name}`, 'success');
+    } catch (err) {
+      Feedback.error();
+      toast(`降組申請失敗：${err.message}`, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '✅ 確認送出降組申請'; }
+    }
   }
 
   function setNfcBtnSensing(btnSel, active, activeHtml = '') {
@@ -5962,7 +6249,7 @@
   }
 
   async function runSelfWriteAndCheckin(sim = false) {
-    const evId = $('#opInlineEventSelect')?.value || '';
+    const evId = getRunnerZoneEventId();
     const box = $('#selfWriteResult');
     if (!evId) return toast('請先選擇場次', 'warn');
     const name = ($('#selfWriteName')?.value || '').trim();
@@ -6008,6 +6295,7 @@
     target.chipUid = uidVal;
     target.checkinStatus = 'checked_in';
     await C.TurDB.put('participants', target);
+    // 自助報到僅更新狀態與計時紀錄，絕不逐筆寄信以節省寄信額度
     await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' });
     const hasChk = State.timingLogs.some((l) => l.eventId === evId && l.bibNumber === target.bibNumber && l.stationCode === 'CHECKIN' && l.isValid !== false);
     if (!hasChk && target.bibNumber) {
@@ -6038,7 +6326,7 @@
   }
 
   async function runSelfQueryChip(sim = false) {
-    const evId = $('#opInlineEventSelect')?.value || '';
+    const evId = getRunnerZoneEventId();
     const box = $('#selfQueryResult');
     if (!evId) return toast('請先選擇場次', 'warn');
     let matched = null;
@@ -6087,7 +6375,7 @@
   }
 
   async function runSelfDnf(useNfc = true) {
-    const evId = $('#opInlineEventSelect')?.value || '';
+    const evId = getRunnerZoneEventId();
     const box = $('#selfDnfResult');
     if (!evId) return toast('請先選擇場次', 'warn');
     const idCard = ($('#selfDnfId')?.value || '').trim().toUpperCase();
@@ -6122,7 +6410,7 @@
 
     if (useNfc) {
       if (!('NDEFReader' in window)) {
-        return toast('此手機不支援 Web NFC，請改按「🤝 無 NFC 代辦確認棄賽」或委託志工手機感應', 'warn');
+        return toast('此手機不支援 Web NFC，請改按「🤝 無 NFC 代辦棄賽」或委託志工手機感應', 'warn');
       }
       try {
         setNfcBtnSensing('#btnSelfNfcDnf', true, '📡 請感應晶片');
@@ -6141,22 +6429,52 @@
         setNfcBtnSensing('#btnSelfNfcDnf', false);
       }
     } else {
-      if (!confirm(`🛑 確認代辦回報棄賽 (DNF)？\n\n選手：${target.name}（號碼布 ${target.bibNumber || '-'}）\n回報後系統將即刻標示為 DNF（棄賽）並上傳通知大會。`)) return;
+      if (!confirm(`🛑 確認回報棄賽 (DNF)？\n\n選手：${target.name}（號碼布 ${target.bibNumber || '-'}）${note ? `\n位置／原因：${note}` : ''}\n回報後系統將即刻標示為 DNF（棄賽）並通知大會承辦人與賽道志工。`)) return;
     }
 
+    const dnfAt = C.formatDateTime();
+    const cf = C.parseJsonSafe(target.customFieldsJson, {});
+    cf.dnf = { dnfAt, dnfNote: note, source: useNfc ? 'self_nfc' : 'self_manual' };
     target.raceStatus = 'dnf';
-    const dnfRemark = `[棄賽回報 DNF ${C.formatDateTime().slice(11)}${note ? '：' + note : ''}]`;
-    target.remark = [target.remark, dnfRemark].filter(Boolean).join(' ');
+    target.customFieldsJson = JSON.stringify(cf);
+    const cleanRem = String(target.remark || '').replace(/\s*\[棄賽回報 DNF[^\]]*\]/g, '').trim();
+    const dnfRemark = `[棄賽回報 DNF ${dnfAt.slice(11)}${note ? '：' + note : ''}]`;
+    target.remark = cleanRem ? `${cleanRem} ${dnfRemark}` : dnfRemark;
     await C.TurDB.put('participants', target);
-    await enqueueSync('updateParticipant', { participantId: target.participantId, raceStatus: 'dnf', remark: target.remark });
+
+    let emailNotified = false;
+    const dnfPayload = {
+      participantId: target.participantId,
+      eventId: evId,
+      idCard: target.idCard,
+      dnfAt,
+      dnfNote: note,
+      source: useNfc ? 'self_nfc' : 'self_manual'
+    };
+    if (isCloudSyncEnabled()) {
+      try {
+        const res = await C.gasPost(State.gasUrl, { action: 'reportRunnerDnf', ...dnfPayload }, { timeoutMs: 20000 });
+        if (res && res.ok) {
+          emailNotified = Boolean(res.emailSent);
+        } else {
+          await enqueueSync('reportRunnerDnf', dnfPayload);
+        }
+      } catch (_) {
+        await enqueueSync('reportRunnerDnf', dnfPayload);
+      }
+    } else {
+      await enqueueSync('reportRunnerDnf', dnfPayload);
+    }
+
     rebuildIndices(evId);
     Feedback.warn();
     if (box) {
       box.className = 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 space-y-1';
       box.innerHTML = `
         <div class="font-black text-base text-rose-700">🛑 已完成棄賽回報（DNF）</div>
-        <div class="text-xs">選手：<b>${C.escapeHtml(target.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(target.bibNumber || '-')}</b>）</div>
-        <div class="text-xs">系統已即刻更新賽道管制狀態為 <b>DNF（棄賽）</b>，請安全返回會場或於最近補給站等候接駁。</div>`;
+        <div class="text-xs">選手：<b>${C.escapeHtml(target.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(target.bibNumber || '-')}</b>）｜時間：<span class="mono">${C.escapeHtml(dnfAt.slice(11))}</span></div>
+        ${note ? `<div class="text-xs">位置／原因：<b>${C.escapeHtml(note)}</b></div>` : ''}
+        <div class="text-xs">系統已即刻更新賽道管制狀態為 <b>DNF（棄賽）</b>${emailNotified ? '，並已自動寄發棄賽通報給活動承辦人' : ''}，請安全返回會場或於最近補給站等候接駁。</div>`;
       box.classList.remove('hidden');
     }
     toast(`🛑 ${target.bibNumber || ''} ${target.name} 已標示為 DNF（棄賽）`, 'warn');
@@ -6230,6 +6548,95 @@
     renderOpSelectedEventDetailCard();
   }
 
+  let opDnfAlertTimer = null;
+  function showOpDnfAlertBanner(msg) {
+    const bar = $('#opDnfAlertBanner');
+    const txt = $('#opDnfAlertText');
+    if (!bar || !txt) return;
+    txt.textContent = msg;
+    bar.classList.remove('hidden');
+    if (opDnfAlertTimer) clearTimeout(opDnfAlertTimer);
+    opDnfAlertTimer = setTimeout(() => {
+      bar.classList.add('hidden');
+      opDnfAlertTimer = null;
+    }, 6000);
+  }
+
+  function getEventDnfRunnersSorted(evId) {
+    const catMap = new Map(State.categories.filter((c) => c.eventId === evId).map((c) => [c.catId, c.name]));
+    return State.participants
+      .filter((p) => p.eventId === evId && String(p.payStatus || '').toUpperCase() === 'PAID' && String(p.raceStatus || '').toLowerCase() === 'dnf')
+      .map((p) => {
+        const info = C.getParticipantDnfInfo(p);
+        return { p, catName: catMap.get(p.catId) || '-', dnfAt: info.dnfAt || '', dnfNote: info.dnfNote || '' };
+      })
+      .sort((a, b) => String(b.dnfAt || '').localeCompare(String(a.dnfAt || '')) || String(a.p.bibNumber || '').localeCompare(String(b.p.bibNumber || '')));
+  }
+
+  function renderOpLiveStatusBar(ev) {
+    if (!ev) return;
+    const paid = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus || '').toUpperCase() === 'PAID' && p.bibNumber);
+    const checkedCnt = paid.filter((p) => String(p.checkinStatus || '').toLowerCase() === 'checked_in').length;
+    const dnfList = getEventDnfRunnersSorted(ev.eventId);
+    if ($('#opCapsuleCheckedIn')) {
+      $('#opCapsuleCheckedIn').textContent = `✅ 已報到 ${checkedCnt} 人`;
+    }
+    if ($('#btnOpOpenDnfModal')) {
+      $('#btnOpOpenDnfModal').textContent = `🛑 棄賽通報 ${dnfList.length} 人 ▾`;
+      $('#btnOpOpenDnfModal').className = dnfList.length > 0
+        ? 'px-2.5 py-0.5 rounded-full bg-rose-600 hover:bg-rose-500 border border-rose-700 text-white font-black transition cursor-pointer shadow-sm'
+        : 'px-2.5 py-0.5 rounded-full bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-900 font-black transition cursor-pointer';
+    }
+    // 初次進入本場執勤時建立既有 DNF 快照，避免舊資料誤跳警示
+    if (State.opSeenDnfEventId !== ev.eventId) {
+      State.opSeenDnfEventId = ev.eventId;
+      State.opSeenDnfIds = new Set(dnfList.map((x) => x.p.participantId));
+    }
+  }
+
+  function checkAndNotifyNewDnfForOperator(ev) {
+    if (!ev) return;
+    const dnfList = getEventDnfRunnersSorted(ev.eventId);
+    if (State.opSeenDnfEventId !== ev.eventId) {
+      State.opSeenDnfEventId = ev.eventId;
+      State.opSeenDnfIds = new Set(dnfList.map((x) => x.p.participantId));
+      return;
+    }
+    const newlyAdded = dnfList.filter((x) => !State.opSeenDnfIds.has(x.p.participantId));
+    if (!newlyAdded.length) return;
+    newlyAdded.forEach((x) => State.opSeenDnfIds.add(x.p.participantId));
+    const latest = newlyAdded[0];
+    const extra = newlyAdded.length > 1 ? `（共新增 ${newlyAdded.length} 筆）` : '';
+    const notePart = latest.dnfNote ? `（${latest.dnfNote}）` : '';
+    showOpDnfAlertBanner(`🛑 新棄賽通報：${latest.p.bibNumber || '未配號'} ${latest.p.name}${notePart}${extra}`);
+    Feedback.warn();
+  }
+
+  function openOpDnfListModal() {
+    const ev = State.events.find((e) => e.eventId === State.opEventId);
+    if (!ev) return;
+    const list = getEventDnfRunnersSorted(ev.eventId);
+    if ($('#opDnfModalSub')) $('#opDnfModalSub').textContent = `${ev.nameZh}｜目前共 ${list.length} 位棄賽（依最新時間排序）`;
+    const body = $('#opDnfModalList');
+    if (body) {
+      body.innerHTML = list.length
+        ? list.map((x) => `
+            <div class="py-2 flex items-start justify-between gap-2">
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black">${C.escapeHtml(x.p.bibNumber || '未配號')}</span>
+                  <span class="font-black text-slate-900 text-sm">${C.escapeHtml(x.p.name)}</span>
+                  <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">${C.escapeHtml(x.catName)}</span>
+                </div>
+                <div class="text-[11px] text-rose-800 font-bold">📍 ${C.escapeHtml(x.dnfNote || '（未填寫位置／原因）')}</div>
+              </div>
+              <span class="mono text-[11px] text-slate-500 shrink-0">${C.escapeHtml(x.dnfAt ? x.dnfAt.slice(11) : '已標記')}</span>
+            </div>`).join('')
+        : '<div class="py-8 text-center text-slate-400 font-bold">✅ 目前尚無選手通報棄賽（DNF）</div>';
+    }
+    $('#opDnfListModal')?.classList.remove('hidden');
+  }
+
   function renderOperatorStation() {
     const isOp = State.currentUser?.role === 'operator';
     const gateway = $('#timingEntryGateway');
@@ -6248,8 +6655,6 @@
         if (prev && chipEvs.some((e) => e.eventId === prev)) sel.value = prev;
         State.opEventId = sel.value || '';
       }
-      setTimingEntryMode(State.timingEntryMode || 'self');
-      setSelfServiceTab(State.selfServiceTab || 'write');
       renderOpInlineStationGrid();
       updateTimingWarRoomCard();
       return;
@@ -6269,41 +6674,42 @@
     const stationTimeGuard = C.evaluateStationTimeGuard(ev, stCode, { categories: State.categories });
     const needsGun = stCode !== 'WRITER' && stCode !== 'CHECKIN' && !stationTimeGuard.allowed;
 
-    $('#opStationTitle').textContent = stCode === 'WRITER' ? '📡 發卡與寫入 (WRITER)' : `⏱️ ${stCode} ${sop.stationName}`;
+    $('#opStationTitle').textContent = stCode === 'WRITER' ? '📡 發卡寫入站 (WRITER)' : `⏱️ ${stCode} ${sop.stationName}`;
     $('#opEventSubtitle').textContent = `${sop.raceTypeLabel} · ${ev.nameZh} · ${State.currentUser.username}`;
+    renderOpLiveStatusBar(ev);
 
-    // 管制點進度與 SOP（預設收合，保留主畫面空間給刷卡/寫卡）
+    // 管制點進度與 SOP（極簡 1 行預設收合，確保第一螢幕免捲動即可看見感應結果與選手姓名）
     const sopBox = $('#opStationSopBanner');
     if (sopBox) {
-      sopBox.className = `rounded-2xl border-2 text-xs shadow-sm outdoor-card overflow-hidden ${needsGun ? 'bg-amber-50 border-amber-400' : (ev.status === 'finished' ? 'bg-rose-50 border-rose-400' : 'bg-white border-indigo-200')}`;
+      sopBox.className = `rounded-xl border text-[11px] shadow-sm outdoor-card overflow-hidden ${needsGun ? 'bg-amber-50 border-amber-400' : (ev.status === 'finished' ? 'bg-rose-50 border-rose-400' : 'bg-white border-indigo-200')}`;
       const statusPill = ev.status === 'finished'
-        ? '<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black">🔒 已結案</span>'
+        ? '<span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-black">🔒 已結案</span>'
         : (needsGun
-          ? `<span class="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">🔒 ${stationTimeGuard.code === 'BEFORE_RACE_START' ? `未達開賽時間 (${C.escapeHtml(stationTimeGuard.startTimeStr.slice(0, 16))})` : '未設開賽時間'}</span>`
+          ? `<span class="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">🔒 未達開賽</span>`
           : (stCode === 'CHECKIN' || stCode === 'WRITER'
-            ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 提前報到／寫卡開放中</span>'
-            : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 已開賽・執勤中</span>'));
+            ? '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 開放中</span>'
+            : '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 執勤中</span>'));
       sopBox.innerHTML = `
         <details>
-          <summary class="px-4 py-2.5 cursor-pointer flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
+          <summary class="px-3 py-1.5 cursor-pointer flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
               <span class="acc-arrow inline-block text-slate-400">▶</span>
-              <span class="px-2 py-0.5 rounded-full bg-slate-900 text-amber-400 font-black mono">${sop.code}</span>
-              <span class="font-black text-slate-900">${C.escapeHtml(sop.roleLabel)}</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-400 font-black mono">${sop.code}</span>
+              <span class="font-black text-slate-900 truncate">${C.escapeHtml(sop.roleLabel)}</span>
               ${statusPill}
             </div>
-            <div class="mono font-bold text-slate-700">進度：<b>${passedCount}/${paid.length}</b> (${pct}%)</div>
+            <div class="mono font-bold text-slate-700 shrink-0">${passedCount}/${paid.length} (${pct}%)</div>
           </summary>
-          ${needsGun ? `<div class="px-4 py-2 bg-amber-100/90 border-t border-amber-300 text-amber-950 font-black">🔒 開賽前時間防呆：${C.escapeHtml(stationTimeGuard.reason)}</div>` : ''}
-          <div class="px-4 pb-3 pt-2 border-t space-y-2">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
-              <div class="p-2 rounded-lg bg-slate-50 border"><b>📡 作業：</b>${C.escapeHtml(sop.action)}</div>
-              <div class="p-2 rounded-lg bg-amber-50/70 border border-amber-200"><b>🛡️ 防呆：</b>${C.escapeHtml(sop.guard)}</div>
-              <div class="p-2 rounded-lg bg-sky-50/70 border border-sky-200"><b>🛠️ 補登：</b>${C.escapeHtml(sop.fallback)}</div>
+          ${needsGun ? `<div class="px-3 py-1.5 bg-amber-100/90 border-t border-amber-300 text-amber-950 font-black">🔒 開賽前時間防呆：${C.escapeHtml(stationTimeGuard.reason)}</div>` : ''}
+          <div class="px-3 pb-2.5 pt-1.5 border-t space-y-1.5">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-1.5">
+              <div class="p-1.5 rounded-lg bg-slate-50 border"><b>📡 作業：</b>${C.escapeHtml(sop.action)}</div>
+              <div class="p-1.5 rounded-lg bg-amber-50/70 border border-amber-200"><b>🛡️ 防呆：</b>${C.escapeHtml(sop.guard)}</div>
+              <div class="p-1.5 rounded-lg bg-sky-50/70 border border-sky-200"><b>🛠️ 補登：</b>${C.escapeHtml(sop.fallback)}</div>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div class="flex flex-wrap items-center gap-1 text-[10px]">
               <span class="font-bold text-slate-500">賽道：</span>
-              ${sop.routeNodes.map((n, i) => `${i > 0 ? '<span class="text-slate-400">→</span>' : ''}<span class="px-2 py-0.5 rounded-lg mono font-bold ${n === stCode ? 'bg-amber-400 text-slate-950 ring-2 ring-amber-500' : 'bg-slate-100 text-slate-600'}">${n}</span>`).join('')}
+              ${sop.routeNodes.map((n, i) => `${i > 0 ? '<span class="text-slate-400">→</span>' : ''}<span class="px-1.5 py-0.5 rounded mono font-bold ${n === stCode ? 'bg-amber-400 text-slate-950 ring-1 ring-amber-500' : 'bg-slate-100 text-slate-600'}">${n}</span>`).join('')}
             </div>
           </div>
         </details>`;
@@ -6312,6 +6718,9 @@
     const isWriter = stCode === 'WRITER';
     $('#opWriterPanel').classList.toggle('hidden', !isWriter);
     $('#opTimingPanel').classList.toggle('hidden', isWriter);
+    if ($('#opLapFinishStrip')) {
+      $('#opLapFinishStrip').classList.toggle('hidden', !(ev.raceType === 'lap_timed' && stCode === 'LAP'));
+    }
 
     if (isWriter) {
       $('#nfcSupportBadge').textContent = 'NDEFReader' in window ? '🟢 支援 Web NFC' : '🟡 模擬演練模式';
@@ -6650,15 +7059,31 @@
 
   function renderOpLogs() {
     const logs = State.timingLogs.filter((l) => l.eventId === State.opEventId && l.stationCode === State.opLockedStation).reverse().slice(0, 40);
+    const nameByBib = new Map();
+    State.participants.forEach((p) => {
+      if (p.eventId === State.opEventId && p.bibNumber) {
+        nameByBib.set(String(p.bibNumber).trim().toUpperCase(), p.name || '');
+      }
+    });
     $('#stationLogCount').textContent = `${logs.length} 筆`;
-    $('#recentLogsList').innerHTML = logs.map((l) => `
-      <div class="py-2 flex items-start justify-between gap-2">
+    $('#recentLogsList').innerHTML = logs.map((l) => {
+      const bibKey = String(l.bibNumber || '').trim().toUpperCase();
+      const runnerName = nameByBib.get(bibKey) || State.idxByBib.get(bibKey)?.name || '';
+      return `
+      <div class="py-1.5 flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <div><b class="mono">${l.bibNumber}</b> ${l.lapCount ? `第${l.lapCount}圈` : ''} ${l.source === 'manual_fallback' ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">🛠️手動補登</span>' : ''} ${l.isValid === false ? '<span class="text-rose-600 font-bold">(超時)</span>' : ''}</div>
+          <div class="flex flex-wrap items-center gap-1">
+            <b class="mono text-slate-900">${C.escapeHtml(l.bibNumber)}</b>
+            ${runnerName ? `<span class="font-bold text-slate-800">${C.escapeHtml(runnerName)}</span>` : ''}
+            ${l.lapCount ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 text-[10px] font-bold">第${l.lapCount}圈</span>` : ''}
+            ${l.source === 'manual_fallback' ? '<span class="px-1 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">🛠️補登</span>' : ''}
+            ${l.isValid === false ? '<span class="text-rose-600 font-bold">(無效)</span>' : ''}
+          </div>
           ${l.note && l.source === 'manual_fallback' ? `<div class="text-[10px] text-slate-500 truncate">${C.escapeHtml(l.note)}</div>` : ''}
         </div>
         <span class="mono text-slate-500 shrink-0">${String(l.sensedTime).slice(11)}</span>
-      </div>`).join('') || '<p class="text-slate-400 text-center py-6">尚無本站感應紀錄</p>';
+      </div>`;
+    }).join('') || '<p class="text-slate-400 text-center py-4">尚無本站感應紀錄</p>';
   }
 
   function resolveParticipantFromScanInput(rawOrTag) {
@@ -6763,10 +7188,30 @@
       return;
     }
     if (String(p.raceStatus || '').toLowerCase() === 'dnf') {
+      const dnfInfo = C.getParticipantDnfInfo(p);
       Feedback.error();
-      banner.className = 'p-5 rounded-xl bg-orange-100 border-2 border-orange-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-orange-800">🛑 此選手已回報棄賽（DNF）</div><div class="text-2xl font-black mono mt-1">${p.bibNumber} ${C.escapeHtml(p.name)}</div>`;
+      banner.className = 'p-3.5 rounded-xl bg-rose-100 border-4 border-amber-500 text-center shadow';
+      banner.innerHTML = `
+        <div class="text-xs sm:text-sm font-black text-rose-800">⚠️ 注意：此選手已通報棄賽（DNF），請現場確認選手安全狀況！</div>
+        <div class="text-2xl sm:text-3xl font-black text-rose-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>
+        ${dnfInfo.dnfNote || dnfInfo.dnfAt ? `<div class="text-xs font-bold text-amber-950 mt-0.5">通報時間：${C.escapeHtml(dnfInfo.dnfAt ? dnfInfo.dnfAt.slice(11) : '已標記')}${dnfInfo.dnfNote ? ` ｜ ${C.escapeHtml(dnfInfo.dnfNote)}` : ''}</div>` : ''}`;
+      toast(`⚠️ 注意：${p.bibNumber} ${p.name} 已通報棄賽（DNF），請確認安全狀況！`, 'error');
       return;
+    }
+    // 計圈賽完賽／限時鎖定防呆：選手已標記 FINISH 或比賽限時已到，嚴禁再新增圈數
+    if (stCode === 'LAP' && ev.raceType === 'lap_timed') {
+      const lapCat = State.categories.find((c) => c.catId === p.catId);
+      const lapLock = C.isLapRaceLockedForRunner(ev, p, lapCat, State.timingLogs, preSenseMs, State.categories);
+      if (lapLock.locked) {
+        Feedback.error();
+        banner.className = 'p-3.5 rounded-xl bg-rose-100 border-2 border-rose-500 text-center';
+        banner.innerHTML = `
+          <div class="text-xs font-black text-rose-800">🔒 計圈鎖定攔截（禁止再新增圈數）</div>
+          <div class="text-2xl font-black text-rose-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>
+          <div class="text-xs font-bold text-rose-700 mt-0.5">${C.escapeHtml(lapLock.reason)}</div>`;
+        toast(`🔒 ${lapLock.reason}`, 'error');
+        return;
+      }
     }
     if (!opts.customTime && nowMs - (State.lastScanMap.get(key) || 0) < cooldownMs) {
       Feedback.warn();
@@ -6805,15 +7250,18 @@
       note = reasonPrefix + '報到檢錄完成（不計入成績與圈數）';
     } else if (stCode === 'LAP') {
       const cat = pCat;
-      lapCount = State.timingLogs.filter((l) => l.eventId === ev.eventId && l.bibNumber === p.bibNumber && l.stationCode === 'LAP' && l.isValid !== false).length + 1;
-      const startDt = C.parseDateTime(effectiveRaceStart);
-      if (startDt && cat && Number(cat.timeLimitHours) > 0 && ((senseMs - startDt.getTime()) / 1000) > Number(cat.timeLimitHours) * 3600) {
-        isValid = false;
-        note = reasonPrefix + `⚠️ 超時圈（留存紀錄但不計有效里程）`;
-      } else {
-        note = reasonPrefix + `第 ${lapCount} 圈有效｜累計 ${(lapCount * Number(ev.lapDistanceKm || cat?.distanceKm || 1)).toFixed(1)} km`;
+      // 再次檢核（防手動指定時間超時）：計圈賽逾限時鎖定禁止新增圈數
+      const lapLockFinal = C.isLapRaceLockedForRunner(ev, p, cat, State.timingLogs, senseMs, State.categories);
+      if (lapLockFinal.locked) {
+        Feedback.error();
+        banner.className = 'p-3.5 rounded-xl bg-rose-100 border-2 border-rose-500 text-center';
+        banner.innerHTML = `<div class="text-xs font-black text-rose-800">🔒 計圈鎖定攔截</div><div class="text-2xl font-black mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs font-bold text-rose-700 mt-0.5">${C.escapeHtml(lapLockFinal.reason)}</div>`;
+        return toast(`🔒 ${lapLockFinal.reason}`, 'error');
       }
-      if (p.raceStatus === 'dns') {
+      lapCount = State.timingLogs.filter((l) => l.eventId === ev.eventId && l.bibNumber === p.bibNumber && l.stationCode === 'LAP' && l.isValid !== false).length + 1;
+      note = reasonPrefix + `第 ${lapCount} 圈有效｜累計 ${(lapCount * Number(ev.lapDistanceKm || cat?.distanceKm || 1)).toFixed(1)} km`;
+      // 計圈賽限時內計圈一律維持進行中 (on_track)，絕不提前跳為 finished
+      if (p.raceStatus !== 'on_track') {
         p.raceStatus = 'on_track';
         await C.TurDB.put('participants', p);
         await enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'on_track' });
@@ -6849,13 +7297,60 @@
     $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
     if (isValid) {
       Feedback.success();
-      banner.className = 'p-5 rounded-xl bg-emerald-100 border-2 border-emerald-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-emerald-800">🟢 ${source === 'manual_fallback' ? '手動補登成功' : '感應成功'} (${stCode}) · ${nowStr.slice(11)}</div><div class="text-3xl font-black text-emerald-950 mono mt-1">${p.bibNumber} ${C.escapeHtml(p.name)}</div><div class="text-sm font-bold text-emerald-800 mt-1">${C.escapeHtml(note)}</div>`;
+      banner.className = 'p-3.5 rounded-xl bg-emerald-100 border-2 border-emerald-500 text-center';
+      banner.innerHTML = `<div class="text-xs font-bold text-emerald-800">🟢 ${source === 'manual_fallback' ? '手動補登成功' : '感應成功'} (${stCode}) · ${nowStr.slice(11)}</div><div class="text-2xl sm:text-3xl font-black text-emerald-950 mono mt-0.5">${p.bibNumber} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-emerald-800 mt-0.5">${C.escapeHtml(note)}</div>`;
     } else {
       Feedback.warn();
-      banner.className = 'p-5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🟡 超時無效圈已留存</div><div class="text-2xl font-black mono mt-1">${p.bibNumber} ${C.escapeHtml(p.name)}</div><div class="text-sm font-bold text-rose-700 mt-1">${C.escapeHtml(note)}</div>`;
+      banner.className = 'p-3.5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
+      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🟡 超時無效圈已留存</div><div class="text-2xl font-black mono mt-0.5">${p.bibNumber} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-rose-700 mt-0.5">${C.escapeHtml(note)}</div>`;
     }
+    scheduleOpStationRefresh();
+  }
+
+  async function markLapRunnerEarlyFinish(rawToken) {
+    const ev = State.events.find((e) => e.eventId === State.opEventId);
+    if (!ev || ev.raceType !== 'lap_timed') return;
+    if (ev.status === 'finished') return toast('🔒 本活動已結案鎖定', 'error');
+    const { p } = resolveParticipantFromScanInput(rawToken);
+    if (!p || String(p.payStatus || '').toUpperCase() !== 'PAID' || !p.bibNumber) {
+      return toast('查無本場已繳費配號選手，請確認號碼布', 'error');
+    }
+    if (String(p.raceStatus || '').toLowerCase() === 'finished') {
+      return toast(`ℹ️ ${p.bibNumber} ${p.name} 已標記 FINISH 完賽`, 'info');
+    }
+    if (String(p.raceStatus || '').toLowerCase() === 'dnf') {
+      return toast(`⚠️ ${p.bibNumber} ${p.name} 已通報棄賽（DNF）`, 'warn');
+    }
+    const validLaps = State.timingLogs.filter((l) => l.eventId === ev.eventId && String(l.bibNumber).toUpperCase() === String(p.bibNumber).toUpperCase() && l.stationCode === 'LAP' && l.isValid !== false).length;
+    if (!confirm(`🏁 確認將計圈選手提前標記 FINISH 完賽？\n\n選手：${p.bibNumber} ${p.name}\n目前已計有效圈數：${validLaps} 圈\n\n標記後將轉為「已完賽」，並鎖定禁止再為此選手新增圈數。`)) return;
+
+    const nowStr = C.formatDateTime();
+    p.raceStatus = 'finished';
+    await C.TurDB.put('participants', p);
+    await enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'finished' });
+    const finLog = {
+      logId: `LOG-${Date.now()}-${p.bibNumber}-FINISH`,
+      eventId: ev.eventId,
+      stationCode: 'FINISH',
+      bibNumber: p.bibNumber,
+      idCardHash: await C.sha256Hex(p.idCard || ''),
+      sensedTime: nowStr,
+      lapCount: validLaps,
+      operator: State.currentUser?.username || 'operator',
+      source: 'manual',
+      isValid: true,
+      note: `計圈賽提前結束 FINISH（累計 ${validLaps} 圈）`
+    };
+    State.timingLogs.push(finLog);
+    await C.TurDB.put('timingLogs', finLog);
+    await enqueueSync('addTimingLog', finLog, false);
+    const banner = $('#senseResultBanner');
+    if (banner) {
+      banner.className = 'p-3.5 rounded-xl bg-indigo-100 border-2 border-indigo-500 text-center';
+      banner.innerHTML = `<div class="text-xs font-black text-indigo-800">🏁 已標記 FINISH 提前完賽（已鎖定禁止再計圈）</div><div class="text-2xl sm:text-3xl font-black text-indigo-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs font-bold text-indigo-800 mt-0.5">累計有效 ${validLaps} 圈 · ${nowStr.slice(11)}</div>`;
+    }
+    Feedback.success();
+    toast(`🏁 ${p.bibNumber} ${p.name} 已標記 FINISH 完賽並鎖定計圈`, 'success');
     scheduleOpStationRefresh();
   }
 
@@ -7190,16 +7685,54 @@
       };
     }
 
-    // 雙軌晶片計時入口：選手自助作業 vs 作業人員登入
-    if ($('#btnTimingModeSelf')) $('#btnTimingModeSelf').onclick = () => setTimingEntryMode('self');
-    if ($('#btnTimingModeStaff')) $('#btnTimingModeStaff').onclick = () => setTimingEntryMode('staff');
+    // 選手作業區 ＋ 站點執勤（作業員）事件綁定
     $$('[data-self-tab]').forEach((b) => { b.onclick = () => setSelfServiceTab(b.dataset.selfTab); });
+    if ($('#runnerZoneEventSelect')) $('#runnerZoneEventSelect').onchange = () => {
+      State.opEventId = $('#runnerZoneEventSelect').value || '';
+      if ($('#btnRunnerWarRoom')) $('#btnRunnerWarRoom').disabled = !State.opEventId;
+      saveNavState();
+    };
+    if ($('#btnRunnerWarRoom')) $('#btnRunnerWarRoom').onclick = () => {
+      const evId = getRunnerZoneEventId();
+      if (!evId) return toast('請先選擇一場進行中活動', 'warn');
+      if (global.TurScores?.openLiveForEvent) {
+        global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true });
+      } else {
+        State.scoreSubTab = 'live';
+        switchView('scores');
+      }
+    };
+    if ($('#selfDgEventSelect')) $('#selfDgEventSelect').onchange = () => {
+      State.selfDgEventId = $('#selfDgEventSelect').value || '';
+      State.selfDgVerified = null;
+      renderSelfDowngradeTab();
+    };
+    if ($('#btnSelfDgVerify')) $('#btnSelfDgVerify').onclick = verifySelfDowngradeRunner;
+    if ($('#btnSelfDgOpenConfirm')) $('#btnSelfDgOpenConfirm').onclick = openSelfDowngradeConfirmModal;
+    if ($('#btnCloseSelfDgConfirm')) $('#btnCloseSelfDgConfirm').onclick = () => $('#selfDgConfirmModal')?.classList.add('hidden');
+    if ($('#btnCancelSelfDgConfirm')) $('#btnCancelSelfDgConfirm').onclick = () => $('#selfDgConfirmModal')?.classList.add('hidden');
+    if ($('#btnSubmitSelfDgConfirm')) $('#btnSubmitSelfDgConfirm').onclick = submitSelfDowngrade;
+
     if ($('#btnSelfNfcWrite')) $('#btnSelfNfcWrite').onclick = () => runSelfWriteAndCheckin(false);
     if ($('#btnSelfSimWrite')) $('#btnSelfSimWrite').onclick = () => runSelfWriteAndCheckin(true);
     if ($('#btnSelfNfcQuery')) $('#btnSelfNfcQuery').onclick = () => runSelfQueryChip(false);
     if ($('#btnSelfSimQuery')) $('#btnSelfSimQuery').onclick = () => runSelfQueryChip(true);
     if ($('#btnSelfNfcDnf')) $('#btnSelfNfcDnf').onclick = () => runSelfDnf(true);
     if ($('#btnSelfManualDnf')) $('#btnSelfManualDnf').onclick = () => runSelfDnf(false);
+    if ($('#btnOpOpenDnfModal')) $('#btnOpOpenDnfModal').onclick = openOpDnfListModal;
+    if ($('#btnCloseOpDnfModal')) $('#btnCloseOpDnfModal').onclick = () => $('#opDnfListModal')?.classList.add('hidden');
+    if ($('#btnCloseOpDnfModalFooter')) $('#btnCloseOpDnfModalFooter').onclick = () => $('#opDnfListModal')?.classList.add('hidden');
+    if ($('#btnDismissOpDnfAlert')) $('#btnDismissOpDnfAlert').onclick = () => {
+      $('#opDnfAlertBanner')?.classList.add('hidden');
+      if (opDnfAlertTimer) { clearTimeout(opDnfAlertTimer); opDnfAlertTimer = null; }
+    };
+    if ($('#btnOpLapEarlyFinish')) $('#btnOpLapEarlyFinish').onclick = async () => {
+      const inp = $('#opLapFinishInput');
+      const val = (inp?.value || '').trim();
+      if (!val) return toast('請輸入要標記提前完賽 FINISH 的號碼布', 'warn');
+      await markLapRunnerEarlyFinish(val);
+      if (inp) inp.value = '';
+    };
     if ($('#opInlineEventSelect')) $('#opInlineEventSelect').onchange = () => {
       State.opEventId = $('#opInlineEventSelect').value || '';
       saveNavState();
@@ -8487,6 +9020,21 @@
         if (left === 0) { State.lookupSession = null; $('#lookupEditBox')?.classList.add('hidden'); }
       }
     }, 1000);
+
+    // 志工執勤 12 秒背景自動同步（自動拉取最新報到與棄賽 DNF 通報，不中斷 NFC 感應）
+    let opBgSyncBusy = false;
+    setInterval(async () => {
+      if (opBgSyncBusy) return;
+      if (State.currentUser?.role !== 'operator' || State.activeView !== 'operator-station') return;
+      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) return;
+      opBgSyncBusy = true;
+      try {
+        await syncBidirectional(true);
+      } catch (_) {
+      } finally {
+        opBgSyncBusy = false;
+      }
+    }, 12000);
   }
 
   /* --------------------------------------------------------------------------
@@ -8820,7 +9368,7 @@
         const saved = JSON.parse(sessionStorage.getItem('TUR_NAV_STATE') || 'null');
         if (!saved || !saved.activeView) return;
         const role = State.currentUser?.role || 'public';
-        const allowedPublic = ['portal-home', 'public-home', 'public-register', 'public-group-hub', 'public-multi', 'public-lookup', 'scores', 'operator-station'];
+        const allowedPublic = ['portal-home', 'public-home', 'public-register', 'public-group-hub', 'public-multi', 'public-lookup', 'scores', 'runner-zone', 'operator-station'];
         const allowedOrg = [...allowedPublic, 'host-ops', 'zone1', 'zone2', 'zone5'];
         const allowedSuper = [...allowedOrg, 'zone3', 'zone4'];
         const allowList = role === 'super_admin' ? allowedSuper : (role === 'organizer' ? allowedOrg : allowedPublic);

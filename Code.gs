@@ -64,7 +64,7 @@ const SHEET_SCHEMAS = {
   ],
   Users: [
     'username', 'passwordHash', 'displayName', 'role',
-    'parentOrganizer', 'allowedEventId', 'allowedStation', 'enabled'
+    'parentOrganizer', 'allowedEventId', 'allowedStation', 'enabled', 'email'
   ],
   GlobalConfig: [
     'configKey', 'configValue', 'description', 'updatedAt'
@@ -748,6 +748,10 @@ function doPost(e) {
         result = handleBatchUploadLogs(payload); break;
       case 'updateParticipant':
         result = handleUpdateParticipant(payload); break;
+      case 'reportRunnerDnf':
+        result = handleReportRunnerDnf(payload); break;
+      case 'applySelfDowngrade':
+        result = handleApplySelfDowngrade(payload); break;
       case 'deleteParticipant':
         result = handleDeleteParticipant(payload); break;
       case 'batchUpdateParticipants':
@@ -1830,6 +1834,374 @@ function handleUpdateParticipant(payload) {
   if (!pid) return { ok: false, error: '缺少 participantId' };
   // 效能優化＋規則重整：單筆更新／後台入帳僅執行單次 Upsert，不再整表重讀亦不再自動寄發入帳確認信
   return handleUpsertRow('Participants', 'participantId', payload);
+}
+
+function resolveOrganizerNotifyEmail(ev, cfg) {
+  const users = readSheetAsObjects('Users');
+  const ownerKey = String((ev && ev.ownerUsername) || '').trim().toLowerCase();
+  if (ownerKey) {
+    for (let i = 0; i < users.length; i++) {
+      const u = users[i];
+      if (String(u.username || '').trim().toLowerCase() === ownerKey) {
+        const em = String(u.email || '').trim();
+        if (em && em.indexOf('@') > 0) {
+          return { email: em, name: String(u.displayName || u.username || ''), source: 'organizer' };
+        }
+      }
+    }
+  }
+  const c = cfg || readGlobalConfigMap();
+  const cfgFallback = String(c.notifyEmail || c.adminEmail || c.contactEmail || '').trim();
+  if (cfgFallback && cfgFallback.indexOf('@') > 0) {
+    return { email: cfgFallback, name: '系統預設信箱', source: 'config' };
+  }
+  for (let i = 0; i < users.length; i++) {
+    const u = users[i];
+    if (String(u.role || '').trim().toLowerCase() === 'super_admin' && normalizeEnabledServer(u.enabled) === 1) {
+      const em = String(u.email || '').trim();
+      if (em && em.indexOf('@') > 0) {
+        return { email: em, name: String(u.displayName || u.username || ''), source: 'super_admin' };
+      }
+    }
+  }
+  try {
+    const activeEm = String(Session.getActiveUser().getEmail() || '').trim();
+    if (activeEm && activeEm.indexOf('@') > 0) {
+      return { email: activeEm, name: '系統管理信箱', source: 'session' };
+    }
+  } catch (_) {}
+  return { email: '', name: '', source: 'none' };
+}
+
+function stripDowngradeRemarkServer(remarkStr) {
+  return String(remarkStr || '')
+    .replace(/\s*\[(?:賽前)?降組[（(:：][^\]]*\]/g, '')
+    .trim();
+}
+
+function handleReportRunnerDnf(payload) {
+  const pid = String(payload.participantId || '').trim();
+  const evId = String(payload.eventId || '').trim();
+  const idCard = String(payload.idCard || '').trim().toUpperCase();
+  const dnfNote = String(payload.dnfNote || payload.note || '').trim().slice(0, 200);
+  const dnfAt = String(payload.dnfAt || formatNow()).trim();
+  const source = String(payload.source || 'self_service').trim();
+
+  const parts = readSheetAsObjects('Participants');
+  let target = null;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (pid && String(p.participantId || '').trim() === pid) {
+      target = p;
+      break;
+    }
+    if (!pid && evId && idCard && String(p.eventId || '').trim() === evId && String(p.idCard || '').trim().toUpperCase() === idCard && String(p.payStatus || '').toUpperCase() === 'PAID') {
+      target = p;
+      break;
+    }
+  }
+  if (!target) return { ok: false, error: '查無此參賽紀錄，無法回報棄賽' };
+  if (String(target.payStatus || '').toUpperCase() !== 'PAID') {
+    return { ok: false, error: '僅限已繳費參賽選手回報棄賽（DNF）' };
+  }
+
+  const evs = readSheetAsObjects('Events');
+  let ev = null;
+  for (let i = 0; i < evs.length; i++) {
+    if (String(evs[i].eventId || '').trim() === String(target.eventId || '').trim()) { ev = evs[i]; break; }
+  }
+  if (ev && String(ev.status || '').toLowerCase() === 'finished') {
+    return { ok: false, error: '本活動已結案鎖定，無法異動棄賽狀態' };
+  }
+  const cats = readSheetAsObjects('Categories');
+  let cat = null;
+  for (let i = 0; i < cats.length; i++) {
+    if (String(cats[i].catId || '').trim() === String(target.catId || '').trim()) { cat = cats[i]; break; }
+  }
+
+  let cf = {};
+  try {
+    const parsed = JSON.parse(String(target.customFieldsJson || '{}'));
+    if (parsed && typeof parsed === 'object') cf = parsed;
+  } catch (_) {}
+  cf.dnf = {
+    dnfAt: dnfAt,
+    dnfNote: dnfNote,
+    source: source
+  };
+  const nextCfJson = JSON.stringify(cf);
+  const cleanRem = String(target.remark || '').replace(/\s*\[棄賽回報 DNF[^\]]*\]/g, '').trim();
+  const dnfTag = '[棄賽回報 DNF ' + dnfAt.slice(11) + (dnfNote ? '：' + dnfNote : '') + ']';
+  const nextRemark = cleanRem ? (cleanRem + ' ' + dnfTag) : dnfTag;
+
+  const updRes = handleUpsertRow('Participants', 'participantId', {
+    participantId: target.participantId,
+    raceStatus: 'dnf',
+    remark: nextRemark,
+    customFieldsJson: nextCfJson
+  });
+  if (!updRes.ok) return updRes;
+
+  // 若系統啟用自動寄信，寄發棄賽通報給本場活動承辦人信箱（無則退回系統預設信箱）
+  let emailSent = false;
+  let emailTo = '';
+  try {
+    const cfg = readGlobalConfigMap();
+    if (String(cfg.autoSendEmail || '1') === '1') {
+      const dest = resolveOrganizerNotifyEmail(ev, cfg);
+      if (dest && dest.email) {
+        const evName = (ev && ev.nameZh) ? ev.nameZh : String(target.eventId || '路跑賽事');
+        const bib = String(target.bibNumber || '未配號');
+        const runnerName = String(target.name || '');
+        const catName = (cat && cat.name) ? cat.name : String(target.catId || '-');
+        const phone = String(target.phone || '未填');
+        const subject = '【棄賽通報】' + evName + '｜號碼布 ' + bib + ' ' + runnerName;
+        const bodyText = [
+          '您好（' + (dest.name || '活動承辦人') + '）：',
+          '',
+          '系統收到一筆現場／選手自助棄賽通報（DNF），請立即確認選手安全狀況並通知賽道志工：',
+          '',
+          '• 活動名稱：' + evName,
+          '• 選手姓名：' + runnerName,
+          '• 號碼布編號：' + bib,
+          '• 參賽組別：' + catName,
+          '• 聯絡電話：' + phone,
+          '• 棄賽回報時間：' + dnfAt,
+          '• 目前位置／簡要原因：' + (dnfNote || '（未填寫）'),
+          '',
+          '— 跑管家｜TUR 台灣超級跑者 系統自動通報'
+        ].join('\n');
+        const htmlBody = [
+          '<div style="font-family:sans-serif;max-width:560px;margin:0 auto;border:2px solid #f43f5e;border-radius:12px;overflow:hidden;">',
+          '<div style="background:#881337;color:#ffffff;padding:14px 18px;font-weight:bold;font-size:16px;">🛑 賽道棄賽通報（DNF）</div>',
+          '<div style="padding:16px 18px;font-size:14px;color:#0f172a;line-height:1.7;">',
+          '<p style="margin:0 0 10px;">請立即確認以下選手安全狀況並留意賽道收容：</p>',
+          '<table style="width:100%;border-collapse:collapse;font-size:13px;">',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;width:36%;">活動名稱</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + escapeHtmlServer(evName) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">選手姓名</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-weight:bold;color:#be123c;">' + escapeHtmlServer(runnerName) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">號碼布編號</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-family:monospace;font-weight:bold;">' + escapeHtmlServer(bib) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">參賽組別</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + escapeHtmlServer(catName) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">聯絡電話</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-family:monospace;">' + escapeHtmlServer(phone) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">棄賽時間</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-family:monospace;">' + escapeHtmlServer(dnfAt) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#fff1f2;border:1px solid #fecdd3;font-weight:bold;">位置／原因</td><td style="padding:6px 8px;background:#fff1f2;border:1px solid #fecdd3;font-weight:bold;">' + escapeHtmlServer(dnfNote || '（未填寫）') + '</td></tr>',
+          '</table>',
+          '<p style="margin:14px 0 0;font-size:12px;color:#64748b;">— 跑管家｜TUR 台灣超級跑者 系統自動通報</p>',
+          '</div></div>'
+        ].join('');
+        emailSent = sendTurMailSafe(dest.email, subject, bodyText, htmlBody);
+        if (emailSent) emailTo = dest.email;
+      }
+    }
+  } catch (_) {}
+
+  return {
+    ok: true,
+    participantId: target.participantId,
+    raceStatus: 'dnf',
+    dnfAt: dnfAt,
+    dnfNote: dnfNote,
+    remark: nextRemark,
+    customFieldsJson: nextCfJson,
+    emailSent: emailSent,
+    emailTo: emailTo
+  };
+}
+
+function handleApplySelfDowngrade(payload) {
+  const evId = String(payload.eventId || '').trim();
+  const idCard = String(payload.idCard || '').trim().toUpperCase();
+  const name = String(payload.name || '').trim();
+  const targetCatId = String(payload.targetCatId || '').trim();
+  const notes = String(payload.notes || payload.reason || '').trim().slice(0, 200);
+  if (!evId || !idCard || !name || !targetCatId) {
+    return { ok: false, error: '請提供完整活動、身分證字號、姓名與目標組別' };
+  }
+
+  const evs = readSheetAsObjects('Events');
+  let ev = null;
+  for (let i = 0; i < evs.length; i++) {
+    if (String(evs[i].eventId || '').trim() === evId) { ev = evs[i]; break; }
+  }
+  if (!ev) return { ok: false, error: '找不到指定活動' };
+  if (String(ev.status || '').toLowerCase() === 'finished') {
+    return { ok: false, error: '本活動已結案鎖定，不可再申請降組' };
+  }
+
+  let schema = {};
+  try {
+    const parsed = JSON.parse(String(ev.formSchemaJson || '{}'));
+    if (parsed && typeof parsed === 'object') schema = parsed;
+  } catch (_) {}
+  if (!schema.allowDowngradeAfterPaid) {
+    return { ok: false, error: '本活動未開放選手自助申請降組，請聯繫活動承辦單位' };
+  }
+
+  const parts = readSheetAsObjects('Participants');
+  let target = null;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (
+      String(p.eventId || '').trim() === evId &&
+      String(p.payStatus || '').toUpperCase() !== 'CANCELLED' &&
+      String(p.idCard || '').trim().toUpperCase() === idCard &&
+      String(p.name || '').trim() === name
+    ) {
+      target = p;
+      break;
+    }
+  }
+  if (!target) return { ok: false, error: '查無符合身分證字號與姓名之本場報名資料' };
+  if (String(target.payStatus || '').toUpperCase() !== 'PAID') {
+    return { ok: false, error: '您尚未完成繳費入帳，請直接前往「報名查詢與修改」自行修改組別' };
+  }
+
+  const cats = readSheetAsObjects('Categories').filter(function (c) {
+    return String(c.eventId || '').trim() === evId;
+  });
+  let curCat = null;
+  let nextCat = null;
+  for (let i = 0; i < cats.length; i++) {
+    if (String(cats[i].catId || '').trim() === String(target.catId || '').trim()) curCat = cats[i];
+    if (String(cats[i].catId || '').trim() === targetCatId) nextCat = cats[i];
+  }
+  if (!curCat || !nextCat) return { ok: false, error: '找不到原組別或目標組別設定' };
+  if (curCat.catId === nextCat.catId) return { ok: false, error: '目標組別不可與目前組別相同' };
+
+  const isLap = String(ev.raceType || '').toLowerCase() === 'lap_timed';
+  const isStrictDowngrade = isLap
+    ? (Number(nextCat.timeLimitHours || 0) < Number(curCat.timeLimitHours || 0))
+    : (Number(nextCat.distanceKm || 0) < Number(curCat.distanceKm || 0) ||
+      (Number(nextCat.distanceKm || 0) === Number(curCat.distanceKm || 0) && Number(nextCat.timeLimitHours || 0) < Number(curCat.timeLimitHours || 0)));
+  if (!isStrictDowngrade) {
+    return { ok: false, error: '僅限申請「降組」（目標組別距離或時數須短於目前組別），禁止升組或換回原組' };
+  }
+
+  // 依承辦人設定之「活動日前 N 天」自動判定賽前降組（計名次）vs 逾期降組（不計名次）
+  const rawDeadline = Number(schema.downgradeDeadlineDays);
+  const deadlineDays = (!isNaN(rawDeadline) && rawDeadline >= 0) ? Math.round(rawDeadline) : 5;
+  const todayStr = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
+  const raceDateStr = String(ev.raceStart || '').trim().slice(0, 10);
+  let downgradeType = 'pre_race';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raceDateStr)) {
+    const tParts = todayStr.split('-').map(Number);
+    const rParts = raceDateStr.split('-').map(Number);
+    const todayMs = Date.UTC(tParts[0], tParts[1] - 1, tParts[2]);
+    const raceMs = Date.UTC(rParts[0], rParts[1] - 1, rParts[2]);
+    const daysBeforeRace = Math.round((raceMs - todayMs) / 86400000);
+    downgradeType = daysBeforeRace >= deadlineDays ? 'pre_race' : 'late';
+  }
+  const excludeFromRank = downgradeType !== 'pre_race';
+  const nowStr = formatNow();
+
+  let cf = {};
+  try {
+    const parsed = JSON.parse(String(target.customFieldsJson || '{}'));
+    if (parsed && typeof parsed === 'object') cf = parsed;
+  } catch (_) {}
+  const prevDg = (cf.downgrade && typeof cf.downgrade === 'object') ? cf.downgrade : null;
+  const origCatId = (prevDg && prevDg.fromCatId) ? String(prevDg.fromCatId) : String(curCat.catId);
+  const origCatName = (prevDg && (prevDg.originalCategory || prevDg.fromCatName)) ? String(prevDg.originalCategory || prevDg.fromCatName) : String(curCat.name);
+  const origDistKm = (prevDg && prevDg.fromDistanceKm) ? Number(prevDg.fromDistanceKm) : Number(curCat.distanceKm || 0);
+  const origBib = (prevDg && prevDg.originalBibNumber) ? String(prevDg.originalBibNumber) : String(target.bibNumber || '');
+
+  const dgObj = {
+    downgradeType: downgradeType,
+    excludeFromRank: excludeFromRank,
+    originalCategory: origCatName,
+    downgradedAt: nowStr,
+    notes: notes,
+    fromCatId: origCatId,
+    fromCatName: origCatName,
+    fromDistanceKm: origDistKm,
+    toCatId: String(nextCat.catId),
+    toCatName: String(nextCat.name),
+    stage: downgradeType === 'pre_race' ? 'pre_race' : 'mid_race',
+    excludeRanking: excludeFromRank,
+    keepOriginalStart: downgradeType !== 'pre_race',
+    originalBibNumber: origBib,
+    source: 'self',
+    operator: 'self_service',
+    reason: notes
+  };
+  cf.downgrade = dgObj;
+  const nextCfJson = JSON.stringify(cf);
+
+  const cleanRem = stripDowngradeRemarkServer(target.remark);
+  const prefixLabel = downgradeType === 'pre_race' ? '賽前降組' : '降組';
+  const dgTag = '[' + prefixLabel + '（原：' + origCatName + ' → ' + nextCat.name + '）' + (notes ? '｜' + notes : '') + ']';
+  const nextRemark = cleanRem ? (cleanRem + ' ' + dgTag) : dgTag;
+
+  const updRes = handleUpsertRow('Participants', 'participantId', {
+    participantId: target.participantId,
+    catId: nextCat.catId,
+    remark: nextRemark,
+    customFieldsJson: nextCfJson
+  });
+  if (!updRes.ok) return updRes;
+
+  // 若啟用自動寄信，寄發降組通知給本場活動承辦人信箱
+  let emailSent = false;
+  let emailTo = '';
+  try {
+    const cfg = readGlobalConfigMap();
+    if (String(cfg.autoSendEmail || '1') === '1') {
+      const dest = resolveOrganizerNotifyEmail(ev, cfg);
+      if (dest && dest.email) {
+        const typeTitle = downgradeType === 'pre_race' ? '賽前降組' : '逾期降組・不計名次';
+        const rankRuleTxt = downgradeType === 'pre_race'
+          ? '🟢 賽前降組（活動日前 ' + deadlineDays + ' 天含以上）：列入目標組別總名次與分組名次計算'
+          : '🟡 逾期降組（活動日前 ' + deadlineDays + ' 天內）：紀錄完賽時間並可領取完賽證書，但不列入名次排名';
+        const subject = '【選手降組通知】' + ev.nameZh + '｜' + target.name + '（' + typeTitle + '）';
+        const bodyText = [
+          '您好（' + (dest.name || '活動承辦人') + '）：',
+          '',
+          '以下已繳費選手已透過「選手作業區」自助申請降組，系統已自動更新組別並維持原號碼布與已繳費用：',
+          '',
+          '• 活動名稱：' + ev.nameZh,
+          '• 選手姓名：' + target.name,
+          '• 號碼布編號：' + (target.bibNumber || '待配號'),
+          '• 降組變更：' + origCatName + ' → ' + nextCat.name,
+          '• 判定類型：' + rankRuleTxt,
+          '• 聯絡電話：' + (target.phone || '未填'),
+          '• 申請時間：' + nowStr,
+          '• 備註說明：' + (notes || '（無）'),
+          '',
+          '— 跑管家｜TUR 台灣超級跑者 系統自動通知'
+        ].join('\n');
+        const htmlBody = [
+          '<div style="font-family:sans-serif;max-width:560px;margin:0 auto;border:2px solid #7c3aed;border-radius:12px;overflow:hidden;">',
+          '<div style="background:#4c1d95;color:#ffffff;padding:14px 18px;font-weight:bold;font-size:16px;">⬇️ 選手自助降組通知（' + escapeHtmlServer(typeTitle) + '）</div>',
+          '<div style="padding:16px 18px;font-size:14px;color:#0f172a;line-height:1.7;">',
+          '<table style="width:100%;border-collapse:collapse;font-size:13px;">',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;width:36%;">活動名稱</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + escapeHtmlServer(ev.nameZh) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">選手姓名</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-weight:bold;">' + escapeHtmlServer(target.name) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">號碼布（保留原號）</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-family:monospace;font-weight:bold;">' + escapeHtmlServer(target.bibNumber || '待配號') + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">組別異動</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-weight:bold;color:#6d28d9;">' + escapeHtmlServer(origCatName) + ' → ' + escapeHtmlServer(nextCat.name) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f5f3ff;border:1px solid #ddd6fe;font-weight:bold;">名次判定</td><td style="padding:6px 8px;background:#f5f3ff;border:1px solid #ddd6fe;font-weight:bold;">' + escapeHtmlServer(rankRuleTxt) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">申請時間</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-family:monospace;">' + escapeHtmlServer(nowStr) + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">備註</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + escapeHtmlServer(notes || '（無）') + '</td></tr>',
+          '</table>',
+          '<p style="margin:14px 0 0;font-size:12px;color:#64748b;">— 跑管家｜TUR 台灣超級跑者 系統自動通知</p>',
+          '</div></div>'
+        ].join('');
+        emailSent = sendTurMailSafe(dest.email, subject, bodyText, htmlBody);
+        if (emailSent) emailTo = dest.email;
+      }
+    }
+  } catch (_) {}
+
+  const updatedParticipant = Object.assign({}, target, {
+    catId: nextCat.catId,
+    remark: nextRemark,
+    customFieldsJson: nextCfJson
+  });
+  return {
+    ok: true,
+    participant: updatedParticipant,
+    downgrade: dgObj,
+    emailSent: emailSent,
+    emailTo: emailTo
+  };
 }
 
 function handleBatchUpdateParticipants(payload) {

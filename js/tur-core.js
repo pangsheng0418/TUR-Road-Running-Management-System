@@ -7,8 +7,8 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v7.5';
-  const APP_UPDATED_AT = '2026-12-06 21:25';
+  const APP_VERSION = 'v7.6';
+  const APP_UPDATED_AT = '2026-12-06 21:45';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -40,28 +40,159 @@
 
   function getParticipantDowngrade(p) {
     if (!p || typeof p !== 'object') {
-      return { isDowngraded: false, excludeRanking: false, keepOriginalStart: false };
+      return { isDowngraded: false, downgradeType: '', excludeFromRank: false, excludeRanking: false, keepOriginalStart: false, originalCategory: '', notes: '' };
     }
     const cf = parseJsonSafe(p.customFieldsJson, {});
     const dg = cf && typeof cf === 'object' ? cf.downgrade : null;
-    if (!dg || typeof dg !== 'object' || !dg.fromCatId) {
-      return { isDowngraded: false, excludeRanking: false, keepOriginalStart: false };
+    if (!dg || typeof dg !== 'object' || (!dg.fromCatId && !dg.originalCategory && !dg.fromCatName)) {
+      return { isDowngraded: false, downgradeType: '', excludeFromRank: false, excludeRanking: false, keepOriginalStart: false, originalCategory: '', notes: '' };
     }
+    const excludeFromRank = typeof dg.excludeFromRank === 'boolean'
+      ? dg.excludeFromRank
+      : (typeof dg.excludeRanking === 'boolean' ? dg.excludeRanking : (dg.downgradeType === 'pre_race' ? false : true));
+    const downgradeType = String(dg.downgradeType || (excludeFromRank ? 'late' : 'pre_race'));
+    const origCatName = String(dg.originalCategory || dg.fromCatName || '');
+    const notesVal = String(dg.notes || dg.reason || '');
     return {
       isDowngraded: true,
+      downgradeType,
+      excludeFromRank,
+      excludeRanking: excludeFromRank,
+      originalCategory: origCatName,
       fromCatId: String(dg.fromCatId || ''),
-      fromCatName: String(dg.fromCatName || ''),
+      fromCatName: origCatName,
       fromDistanceKm: Number(dg.fromDistanceKm || 0),
       toCatId: String(dg.toCatId || p.catId || ''),
       toCatName: String(dg.toCatName || ''),
-      stage: String(dg.stage || 'mid_race'),
-      excludeRanking: dg.excludeRanking !== false,
+      stage: String(dg.stage || (downgradeType === 'pre_race' ? 'pre_race' : 'mid_race')),
       keepOriginalStart: Boolean(dg.keepOriginalStart),
       originalBibNumber: String(dg.originalBibNumber || ''),
       downgradedAt: String(dg.downgradedAt || ''),
+      source: String(dg.source || (dg.operator === 'self_service' ? 'self' : 'admin')),
       operator: String(dg.operator || ''),
-      reason: String(dg.reason || '')
+      notes: notesVal,
+      reason: notesVal
     };
+  }
+
+  function getParticipantDnfInfo(p) {
+    if (!p || typeof p !== 'object') return { isDnf: false, dnfAt: '', dnfNote: '', source: '' };
+    const isDnf = String(p.raceStatus || '').toLowerCase() === 'dnf';
+    const cf = parseJsonSafe(p.customFieldsJson, {});
+    const d = (cf && typeof cf === 'object' && cf.dnf && typeof cf.dnf === 'object') ? cf.dnf : null;
+    let dnfAt = String(d?.dnfAt || '').trim();
+    let dnfNote = String(d?.dnfNote || '').trim();
+    const source = String(d?.source || '').trim();
+    if ((!dnfAt || !dnfNote) && p.remark) {
+      const m = String(p.remark).match(/\[棄賽回報 DNF\s*([0-9: -]*)(?:[：:]([^\]]*))?\]/);
+      if (m) {
+        if (!dnfAt && m[1]) dnfAt = String(m[1]).trim();
+        if (!dnfNote && m[2]) dnfNote = String(m[2]).trim();
+      }
+    }
+    return { isDnf, dnfAt, dnfNote, source };
+  }
+
+  function getEventDowngradeConfig(ev) {
+    const schema = parseJsonSafe(ev?.formSchemaJson, {});
+    const rawDays = Number(schema?.downgradeDeadlineDays);
+    const downgradeDeadlineDays = (!isNaN(rawDays) && rawDays >= 0) ? Math.min(90, Math.round(rawDays)) : 5;
+    return {
+      allowDowngradeAfterPaid: Boolean(schema?.allowDowngradeAfterPaid),
+      downgradeDeadlineDays
+    };
+  }
+
+  function evaluateDowngradeType(ev, nowDate = new Date()) {
+    const cfg = getEventDowngradeConfig(ev);
+    const raceDateStr = normalizeExcelDate(ev?.raceStart || '') || String(ev?.raceStart || '').trim().slice(0, 10);
+    const todayStr = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
+    let daysBeforeRace = null;
+    let deadlineDateStr = '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raceDateStr)) {
+      const [ry, rm, rd] = raceDateStr.split('-').map(Number);
+      const [ty, tm, td] = todayStr.split('-').map(Number);
+      const raceMs = Date.UTC(ry, rm - 1, rd);
+      const todayMs = Date.UTC(ty, tm - 1, td);
+      daysBeforeRace = Math.round((raceMs - todayMs) / 86400000);
+      const dlDt = new Date(raceMs - cfg.downgradeDeadlineDays * 86400000);
+      deadlineDateStr = `${dlDt.getUTCFullYear()}-${pad2(dlDt.getUTCMonth() + 1)}-${pad2(dlDt.getUTCDate())}`;
+    }
+    const isPreRace = daysBeforeRace === null ? true : (daysBeforeRace >= cfg.downgradeDeadlineDays);
+    const downgradeType = isPreRace ? 'pre_race' : 'late';
+    const excludeFromRank = !isPreRace;
+    return {
+      downgradeType,
+      excludeFromRank,
+      daysBeforeRace,
+      deadlineDays: cfg.downgradeDeadlineDays,
+      raceDateStr,
+      deadlineDateStr,
+      badgeText: isPreRace
+        ? `🟢 賽前降組（計名次 · 活動日前 ${cfg.downgradeDeadlineDays} 天含以上）`
+        : `🟡 逾期降組（不計名次 · 距離活動日已少於 ${cfg.downgradeDeadlineDays} 天）`,
+      ruleSummary: isPreRace
+        ? '目前於賽前計名次期限內：降組後將列入目標組別總名次與分組名次計算。'
+        : '目前已進入逾期降組區間：降組後仍紀錄完賽時間並可領取完賽證書，但不列入總名次與分組名次計算。'
+    };
+  }
+
+  function getDowngradeTargetCategories(ev, currentCat, categories = []) {
+    if (!ev || !currentCat) return [];
+    const isLap = String(ev.raceType || '').toLowerCase() === 'lap_timed';
+    const curDist = Number(currentCat.distanceKm || 0);
+    const curHours = Number(currentCat.timeLimitHours || 0);
+    return (categories || [])
+      .filter((c) => c && c.eventId === ev.eventId && c.catId !== currentCat.catId)
+      .filter((c) => {
+        const d = Number(c.distanceKm || 0);
+        const h = Number(c.timeLimitHours || 0);
+        if (isLap) return h > 0 && curHours > 0 ? h < curHours : false;
+        return d < curDist || (d === curDist && curHours > 0 && h > 0 && h < curHours);
+      })
+      .sort((a, b) => isLap
+        ? (Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0))
+        : (Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
+  }
+
+  function isLapRaceLockedForRunner(event, participant, category, timingLogs = [], nowMs = Date.now(), categories = []) {
+    if (!event || String(event.raceType || '').toLowerCase() !== 'lap_timed') {
+      return { locked: false, code: '', reason: '' };
+    }
+    if (String(event.status || '').toLowerCase() === 'finished') {
+      return { locked: true, code: 'EVENT_FINISHED', reason: '本活動已結案鎖定，禁止再新增圈數！' };
+    }
+    if (participant) {
+      const bibU = String(participant.bibNumber || '').trim().toUpperCase();
+      const hasExplicitFinish = String(participant.raceStatus || '').toLowerCase() === 'finished' ||
+        (bibU && (timingLogs || []).some((l) =>
+          l && l.eventId === event.eventId &&
+          l.isValid !== false &&
+          String(l.bibNumber || '').trim().toUpperCase() === bibU &&
+          String(l.stationCode || '').trim().toUpperCase() === 'FINISH'
+        ));
+      if (hasExplicitFinish) {
+        return {
+          locked: true,
+          code: 'RUNNER_FINISHED',
+          reason: `選手 ${participant.bibNumber || ''} ${participant.name || ''} 已標記 FINISH 完賽，鎖定禁止再新增圈數！`
+        };
+      }
+    }
+    const effStart = getEffectiveParticipantRaceStart(event, participant, categories);
+    const startDt = parseDateTime(effStart || event.raceStart);
+    const limitHours = Number(category?.timeLimitHours || 0);
+    if (startDt && limitHours > 0) {
+      const endMs = startDt.getTime() + limitHours * 3600 * 1000;
+      if (nowMs >= endMs) {
+        return {
+          locked: true,
+          code: 'TIME_EXPIRED',
+          reason: `比賽限時（${limitHours} 小時）已截止，鎖定禁止再新增圈數！`
+        };
+      }
+    }
+    return { locked: false, code: '', reason: '' };
   }
 
   function getEffectiveParticipantRaceStart(event, participant, categories = []) {
@@ -102,7 +233,8 @@
       parentOrganizer: String(u.parentOrganizer || '').trim(),
       allowedEventId: String(u.allowedEventId || 'ALL').trim() || 'ALL',
       allowedStation: String(u.allowedStation || 'ALL').trim() || 'ALL',
-      enabled: isUserEnabled(u.enabled) ? 1 : 0
+      enabled: isUserEnabled(u.enabled) ? 1 : 0,
+      email: String(u.email || '').trim()
     };
   }
 
@@ -2178,7 +2310,18 @@
         const validLapSecs = validLaps.map((l) => l.lapSec).filter((x) => x !== null && x > 0);
         const bestLapSec = validLapSecs.length ? Math.min(...validLapSecs) : null;
         const avgLapSec = validLapSecs.length ? Math.round(validLapSecs.reduce((a, b) => a + b, 0) / validLapSecs.length) : null;
-        const status = p.raceStatus === 'dnf' ? 'dnf' : (event.status === 'finished' && lapCount > 0 ? 'finished' : (lapCount > 0 ? (p.raceStatus === 'finished' ? 'finished' : 'on_track') : p.raceStatus));
+        const hasExplicitFinish = String(p.raceStatus || '').toLowerCase() === 'finished' ||
+          trackLogs.some((l) => String(l.stationCode).toUpperCase() === 'FINISH');
+        const isTimeExpired = Boolean(startDt && limitSec > 0 && Date.now() >= startDt.getTime() + limitSec * 1000);
+        // 計圈賽完賽判定：在限時內持續透過拱門計圈一律維持進行中 (on_track)；
+        // 僅有「比賽限時已到（或活動已結案）」或「明確標記 FINISH 提前完賽」才轉為已完賽 (finished)
+        const status = p.raceStatus === 'dnf'
+          ? 'dnf'
+          : (hasExplicitFinish
+            ? 'finished'
+            : ((event.status === 'finished' || isTimeExpired) && lapCount > 0
+              ? 'finished'
+              : (lapCount > 0 ? 'on_track' : (p.raceStatus === 'on_track' ? 'on_track' : 'dns'))));
 
         return {
           event, participant: p, category: cat, raceType: 'lap_timed',
@@ -2640,18 +2783,115 @@
     // Stage 4: 活動進行中管制
     const s4Status = !hasGunStart ? 'locked' : (event.status === 'finished' ? 'pass' : (evLogs.length > 0 || onTrackParts.length > 0 ? 'active' : 'ready'));
 
-    // Stage 5: 結案鎖定把關
+    // Stage 5: 結案鎖定把關（嚴格核對實際狀態，不誤攔 DNF 與已逾限時之計圈完賽選手，並明確列出受影響選手清單）
+    const catNameMap = new Map(evCats.map((c) => [c.catId, c.name]));
+    const lbRowsForGate = computeLeaderboard({ event, categories, stations, participants: paidParts, timingLogs });
+    const lbByPidGate = new Map(lbRowsForGate.map((r) => [r.participant.participantId, r]));
+    const effectiveOnTrackParts = paidParts.filter((p) => {
+      if (String(p.raceStatus || '').toLowerCase() === 'dnf') return false;
+      const lb = lbByPidGate.get(p.participantId);
+      if (lb) return lb.status === 'on_track';
+      return p.raceStatus === 'on_track';
+    });
+    const effectiveFinishedParts = paidParts.filter((p) => {
+      const lb = lbByPidGate.get(p.participantId);
+      if (lb) return lb.status === 'finished';
+      return p.raceStatus === 'finished';
+    });
+    const dnfParts = paidParts.filter((p) => String(p.raceStatus || '').toLowerCase() === 'dnf');
+    const paidBibSet = new Set(paidParts.map((p) => String(p.bibNumber || '').trim().toUpperCase()).filter(Boolean));
+    const orphanLogs = evLogs.filter((l) => {
+      const b = String(l.bibNumber || '').trim().toUpperCase();
+      return b && !paidBibSet.has(b);
+    });
+    const toRunnerBrief = (p, note = '') => ({
+      participantId: p.participantId || '',
+      bibNumber: p.bibNumber || '未配號',
+      name: p.name || '-',
+      catName: catNameMap.get(p.catId) || '',
+      note
+    });
+
     const closureBlockers = [];
     const closureWarnings = [];
-    if (!hasGunStart) closureBlockers.push('尚未套用起跑時間（缺少完整起跑時間 YYYY-MM-DD HH:mm:ss）');
-    if (pendingSyncCount > 0) {
-      if (hasCloudGas) closureBlockers.push(`本機尚有 ${pendingSyncCount} 筆離線待上傳佇列，請先同步至雲端再結案`);
-      else closureWarnings.push(`目前為純本機模式，尚有 ${pendingSyncCount} 筆本機待同步佇列（尚未綁定 GAS 網址）`);
+    const closureBlockerDetails = [];
+    const closureWarningDetails = [];
+
+    if (!hasGunStart) {
+      const msg = '尚未設定完整鳴槍／起跑時間（須為 YYYY-MM-DD HH:mm:ss）';
+      closureBlockers.push(msg);
+      closureBlockerDetails.push({ key: 'no_gun', title: '缺少鳴槍起跑時間', detail: msg, jumpTab: 'setup', jumpSubTab: '', runners: [] });
     }
-    if (paidParts.length === 0) closureBlockers.push('本場無任何已繳費選手，無法進行正式結案');
-    if (onTrackParts.length > 0) closureWarnings.push(`仍有 ${onTrackParts.length} 位選手處於「賽道進行中 (on_track)」，結案前建議確認完賽或轉列 DNF`);
-    if (unpaidParts.length > 0) closureWarnings.push(`仍有 ${unpaidParts.length} 筆待對帳未繳費名單`);
-    if (paidNoBib.length > 0) closureWarnings.push(`仍有 ${paidNoBib.length} 位已繳費選手尚未配號`);
+    if (pendingSyncCount > 0) {
+      if (hasCloudGas) {
+        const msg = `本機尚有 ${pendingSyncCount} 筆離線待上傳佇列，請先同步至雲端再結案`;
+        closureBlockers.push(msg);
+        closureBlockerDetails.push({ key: 'pending_sync', title: `待上傳同步佇列（${pendingSyncCount} 筆）`, detail: msg, jumpTab: 'score', jumpSubTab: '', runners: [] });
+      } else {
+        const msg = `目前為純本機模式，尚有 ${pendingSyncCount} 筆本機待同步佇列（尚未綁定 GAS 網址）`;
+        closureWarnings.push(msg);
+        closureWarningDetails.push({ key: 'pending_sync_local', title: `本機佇列（${pendingSyncCount} 筆）`, detail: msg, jumpTab: 'score', jumpSubTab: '', runners: [] });
+      }
+    }
+    if (paidParts.length === 0) {
+      const msg = '本場無任何已繳費（PAID）選手，無法進行正式結案';
+      closureBlockers.push(msg);
+      closureBlockerDetails.push({ key: 'no_paid', title: '無已繳費選手', detail: msg, jumpTab: 'recon', jumpSubTab: '', runners: [] });
+    }
+    if (effectiveOnTrackParts.length > 0) {
+      const msg = `仍有 ${effectiveOnTrackParts.length} 位選手處於「賽道進行中（在途未歸隊）」，結案前建議確認完賽或轉列 DNF`;
+      closureWarnings.push(msg);
+      closureWarningDetails.push({
+        key: 'on_track',
+        title: `賽道進行中尚未完賽／歸隊（${effectiveOnTrackParts.length} 人）`,
+        detail: event.raceType === 'lap_timed'
+          ? '計圈賽限時內仍在途之選手（若已提前結束請點 FINISH，若逾限時或結案鎖定將自動依有效圈數結算）'
+          : '選手已過中途站但尚未衝線，請確認是否補登 FINISH 或轉列 DNF',
+        jumpTab: 'chip',
+        jumpSubTab: 'track',
+        runners: effectiveOnTrackParts.map((p) => {
+          const lb = lbByPidGate.get(p.participantId);
+          return toRunnerBrief(p, event.raceType === 'lap_timed' ? `${lb?.lapCount || 0} 圈` : (lb?.splitDetails?.slice(-1)[0]?.code || '在途'));
+        })
+      });
+    }
+    if (unpaidParts.length > 0) {
+      const msg = `仍有 ${unpaidParts.length} 筆待對帳未繳費名單（未入帳不會納入正式成績與證書）`;
+      closureWarnings.push(msg);
+      closureWarningDetails.push({
+        key: 'unpaid',
+        title: `未對帳／未繳費名單（${unpaidParts.length} 人）`,
+        detail: '請至「對帳配號」確認入帳或取消未繳報名',
+        jumpTab: 'recon',
+        jumpSubTab: '',
+        runners: unpaidParts.map((p) => toRunnerBrief(p, p.remittanceLast5 ? `末五碼 ${p.remittanceLast5}` : '尚未對帳'))
+      });
+    }
+    if (paidNoBib.length > 0) {
+      const msg = `仍有 ${paidNoBib.length} 位已繳費選手尚未配發號碼布`;
+      closureWarnings.push(msg);
+      closureWarningDetails.push({
+        key: 'no_bib',
+        title: `已繳費但未配號（${paidNoBib.length} 人）`,
+        detail: '請至「對帳配號」執行自動補配號碼布',
+        jumpTab: 'recon',
+        jumpSubTab: '',
+        runners: paidNoBib.map((p) => toRunnerBrief(p, '缺號碼布'))
+      });
+    }
+    if (orphanLogs.length > 0) {
+      const uniqOrphanBibs = [...new Set(orphanLogs.map((l) => String(l.bibNumber || '').toUpperCase()))];
+      const msg = `偵測到 ${orphanLogs.length} 筆異常感應紀錄對應不到已繳費號碼布（${uniqOrphanBibs.slice(0, 6).join('、')}${uniqOrphanBibs.length > 6 ? '…' : ''}）`;
+      closureWarnings.push(msg);
+      closureWarningDetails.push({
+        key: 'orphan_logs',
+        title: `異常計時紀錄（${orphanLogs.length} 筆）`,
+        detail: '以下號碼布於感應紀錄中出現，但找不到對應之已繳費選手，建議檢視並作廢誤刷紀錄',
+        jumpTab: 'score',
+        jumpSubTab: '',
+        runners: uniqOrphanBibs.map((b) => ({ participantId: '', bibNumber: b, name: '查無已繳選手', catName: '', note: `${orphanLogs.filter((l) => String(l.bibNumber || '').toUpperCase() === b).length} 筆紀錄` }))
+      });
+    }
     const s5Status = event.status === 'finished' ? 'pass' : (closureBlockers.length > 0 ? 'block' : (closureWarnings.length > 0 ? 'warn' : 'ready'));
 
     const currentStage = event.status === 'finished' ? 5 : (hasGunStart && allStationsBound ? 4 : (paidParts.length > 0 ? 3 : (activeParts.length > 0 ? 2 : 1)));
@@ -2666,9 +2906,11 @@
         paidNoBibCount: paidNoBib.length,
         paidNoChipCount: paidNoChip.length,
         checkedInCount: checkedInParts.length,
-        onTrackCount: onTrackParts.length,
-        finishedCount: finishedParts.length,
+        onTrackCount: effectiveOnTrackParts.length,
+        finishedCount: effectiveFinishedParts.length,
+        dnfCount: dnfParts.length,
         validLogCount: evLogs.length,
+        orphanLogCount: orphanLogs.length,
         pendingSyncCount,
         hasGunStart,
         hasTimingStation,
@@ -2680,11 +2922,13 @@
       gunWarnings,
       closureBlockers,
       closureWarnings,
+      closureBlockerDetails,
+      closureWarningDetails,
       stages: [
         { step: 1, key: 'setup', tab: 'setup', subTab: '', title: '活動設定', status: s1Status, detail: `${evCats.length} 組｜${activeParts.length} 人` },
         { step: 2, key: 'recon', tab: 'recon', subTab: '', title: '對帳配號', status: s2Status, detail: `已繳 ${paidParts.length}｜待繳 ${unpaidParts.length}` },
         { step: 3, key: 'gun', tab: 'chip', subTab: 'start', title: '晶片整備', status: s3Status, detail: !allStationsBound ? `缺帳號 ${missingOpStations.length}/${stationReadiness.length} 站` : (hasGunStart ? `已整備 ${stationReadiness.length} 站｜${String(event.raceStart).slice(11)}` : `全站已綁定｜待套用起跑`) },
-        { step: 4, key: 'inrace', tab: 'chip', subTab: 'track', title: '賽道管制', status: s4Status, detail: `報到 ${checkedInParts.length}｜在途 ${onTrackParts.length}｜完賽 ${finishedParts.length}` },
+        { step: 4, key: 'inrace', tab: 'chip', subTab: 'track', title: '賽道管制', status: s4Status, detail: `報到 ${checkedInParts.length}｜在途 ${effectiveOnTrackParts.length}｜完賽 ${effectiveFinishedParts.length}` },
         { step: 5, key: 'closure', tab: 'score', subTab: '', title: '結案鎖定', status: s5Status, detail: event.status === 'finished' ? '已歸檔' : (closureBlockers.length ? `阻塞 ${closureBlockers.length}` : (closureWarnings.length ? `提醒 ${closureWarnings.length}` : '可結案')) }
       ]
     };
@@ -3998,7 +4242,7 @@
     }
     if (cfg.showOverallRank || cfg.showCatRank) {
       if (isUnrankedStd) {
-        cards.push({ label: 'RANKING 名次', val: '降組不計' });
+        cards.push({ label: 'RANKING 名次', val: '—' });
       } else {
         const rParts = [];
         if (cfg.showOverallRank) rParts.push(`總 #${row?.overallRank ?? '-'}`);
@@ -5826,6 +6070,11 @@
     normalizeDietValue,
     isWeakSequentialPassword,
     getParticipantDowngrade,
+    getParticipantDnfInfo,
+    getEventDowngradeConfig,
+    evaluateDowngradeType,
+    getDowngradeTargetCategories,
+    isLapRaceLockedForRunner,
     getEffectiveParticipantRaceStart,
     isUserEnabled,
     normalizeUserRecord,

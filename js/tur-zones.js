@@ -1342,6 +1342,24 @@
                   </div>
                 </div>`;
             })()}
+            ${(() => {
+              const dgCfg = C.getEventDowngradeConfig(ev);
+              return `
+                <div class="col-span-2 p-2.5 rounded-xl bg-purple-50 border border-purple-300 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-1">
+                    <label class="inline-flex items-center gap-1.5 font-black text-purple-950 cursor-pointer">
+                      <input id="z1AllowDowngradeAfterPaid" type="checkbox" ${dgCfg.allowDowngradeAfterPaid ? 'checked' : ''} class="accent-purple-600" />
+                      <span>⬇️ 允許已繳費鎖定後之選手於「選手作業區」自助申請降組</span>
+                    </label>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${dgCfg.allowDowngradeAfterPaid ? 'bg-purple-700 text-white' : 'bg-slate-200 text-slate-600'}">${dgCfg.allowDowngradeAfterPaid ? '🟢 已開放自助降組' : '未開放'}</span>
+                  </div>
+                  <div id="z1DowngradeDeadlineWrap" class="${dgCfg.allowDowngradeAfterPaid ? '' : 'hidden'} flex flex-wrap items-center gap-2 pt-0.5">
+                    <label class="text-[11px] font-bold text-purple-900">賽前降組計名次期限（活動日前 N 天）：</label>
+                    <input id="z1DowngradeDeadlineDays" type="number" min="0" max="90" value="${dgCfg.downgradeDeadlineDays}" class="w-20 px-2 py-1 border border-purple-400 rounded-lg bg-white mono font-black text-center" />
+                    <span class="text-[11px] text-purple-800">天（含當日以上計名次；少於此天數逾期降組不計名次，仍可領完賽證書）</span>
+                  </div>
+                </div>`;
+            })()}
             <div>
               <label class="font-bold">狀態</label>
               <select id="z1Status" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5">
@@ -1721,6 +1739,12 @@
         if ($('#z1CatEarlyFee')) $('#z1CatEarlyFee').disabled = !on;
       };
     }
+    if ($('#z1AllowDowngradeAfterPaid')) {
+      $('#z1AllowDowngradeAfterPaid').onchange = (e) => {
+        const on = e.target.checked;
+        if ($('#z1DowngradeDeadlineWrap')) $('#z1DowngradeDeadlineWrap').classList.toggle('hidden', !on);
+      };
+    }
 
     C.attachSmartEventNameTranslator($('#z1NameZh'), $('#z1NameEn'), {
       statusEl: $('#z1NameEnHint'),
@@ -1806,6 +1830,9 @@
       const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd(ebEndRaw) : '';
       schema.earlyBirdEnabled = ebOn;
       schema.earlyBirdEnd = ebEndNorm;
+      schema.allowDowngradeAfterPaid = Boolean($('#z1AllowDowngradeAfterPaid')?.checked);
+      const rawDgDays = Number($('#z1DowngradeDeadlineDays')?.value);
+      schema.downgradeDeadlineDays = (!isNaN(rawDgDays) && rawDgDays >= 0) ? Math.min(90, Math.round(rawDgDays)) : 5;
       schema.bankInfo = {
         bankCode,
         bankName,
@@ -3073,7 +3100,9 @@
   }
 
   function stripDowngradeRemarkTag(remarkStr) {
-    return String(remarkStr || '').replace(/\s*\[降組[：:][^\]]*\]/g, '').trim();
+    return String(remarkStr || '')
+      .replace(/\s*\[(?:賽前)?降組[（(:：][^\]]*\]/g, '')
+      .trim();
   }
 
   function openDowngradeRunnerModal(App, ev, pid, defaultStage = '') {
@@ -3109,39 +3138,37 @@
     const existBanner = $('#dgExistingBanner');
     if (dg.isDowngraded) {
       existBanner.classList.remove('hidden');
-      $('#dgExistingTitle').textContent = `⬇️ 已辦理降組：原「${dg.fromCatName}」→「${curCat.name}」${dg.excludeRanking ? '（不計名次）' : '（保留計名次）'}`;
-      $('#dgExistingDesc').textContent = `時機：${dg.stage === 'mid_race' ? '賽中降組' : '賽前降組'}｜起跑時間：${dg.keepOriginalStart ? '沿用原組' : '套用新組'}｜經辦：${dg.operator || '-'} @ ${dg.downgradedAt || '-'}${dg.reason ? `｜原因：${dg.reason}` : ''}`;
+      const srcLabel = dg.source === 'self' ? '選手自助申請' : `後台經辦 (${dg.operator || 'admin'})`;
+      $('#dgExistingTitle').textContent = `⬇️ 已辦理降組：原「${dg.originalCategory || dg.fromCatName}」→「${curCat.name}」${dg.excludeFromRank ? '（🟡 不計名次）' : '（🟢 計名次）'}`;
+      $('#dgExistingDesc').textContent = `類型：${dg.downgradeType === 'pre_race' ? '賽前降組（計名次）' : '逾期／賽中降組（不計名次）'}｜來源：${srcLabel} @ ${dg.downgradedAt || '-'}${dg.notes ? `｜備註：${dg.notes}` : ''}`;
     } else {
       existBanner.classList.add('hidden');
     }
 
-    const candidates = evCats.filter((c) => c.catId !== p.catId);
-    const shorter = candidates.filter((c) => Number(c.distanceKm || 0) < Number(curCat.distanceKm || 0));
-    const recommendedCat = shorter[0] || candidates[0];
+    // 若已辦理降組，允許維持目前目標組別以修改「賽前計名次 vs 逾期不計名次」類型
+    const candidates = dg.isDowngraded ? evCats : evCats.filter((c) => c.catId !== p.catId);
+    const shorter = candidates.filter((c) => c.catId !== p.catId && Number(c.distanceKm || 0) < Number(curCat.distanceKm || 0));
+    const recommendedCat = dg.isDowngraded ? curCat : (shorter[0] || candidates[0]);
     $('#dgTargetCatId').innerHTML = candidates.map((c) => {
+      const isCur = c.catId === p.catId;
       const isShorter = Number(c.distanceKm || 0) < Number(curCat.distanceKm || 0);
-      return `<option value="${c.catId}" ${recommendedCat && c.catId === recommendedCat.catId ? 'selected' : ''}>${isShorter ? '⬇️ ' : ''}${C.escapeHtml(c.name)}（${C.formatDistanceKm(c.distanceKm)} km · 限時 ${c.timeLimitHours || '-'}h · 起跑 ${C.escapeHtml(c.customRaceStart || ev.raceStart || '-')}）</option>`;
+      return `<option value="${c.catId}" ${recommendedCat && c.catId === recommendedCat.catId ? 'selected' : ''}>${isCur ? '📌 [維持目前組別僅調整類型] ' : (isShorter ? '⬇️ ' : '')}${C.escapeHtml(c.name)}（${C.formatDistanceKm(c.distanceKm)} km · 限時 ${c.timeLimitHours || '-'}h · 起跑 ${C.escapeHtml(c.customRaceStart || ev.raceStart || '-')}）</option>`;
     }).join('');
 
-    const initStage = defaultStage || (isInRace ? 'mid_race' : 'pre_race');
+    const initType = dg.isDowngraded
+      ? (dg.downgradeType === 'pre_race' ? 'pre_race' : 'late')
+      : (defaultStage === 'pre_race' ? 'pre_race' : (isInRace ? 'late' : C.evaluateDowngradeType(ev).downgradeType));
     const stageRadios = $$('input[name="dgStage"]');
-    stageRadios.forEach((r) => { r.checked = r.value === initStage; });
-    $('#dgReason').value = dg.reason || '';
+    stageRadios.forEach((r) => { r.checked = r.value === initType; });
+    $('#dgReason').value = dg.notes || dg.reason || '';
 
     const syncStageGuards = () => {
-      const stg = ($('input[name="dgStage"]:checked')?.value || 'mid_race');
+      const stg = ($('input[name="dgStage"]:checked')?.value || 'late');
       const exCb = $('#dgExcludeRanking');
       const keepCb = $('#dgKeepOriginalStart');
       const reBibCb = $('#dgReassignBib');
-      if (stg === 'mid_race') {
-        exCb.checked = true;
-        exCb.disabled = true;
-        keepCb.checked = true;
-        keepCb.disabled = true;
-        reBibCb.checked = false;
-        reBibCb.disabled = true;
-      } else {
-        exCb.checked = true;
+      if (stg === 'pre_race') {
+        exCb.checked = false;
         exCb.disabled = false;
         keepCb.checked = false;
         keepCb.disabled = false;
@@ -3149,9 +3176,16 @@
           reBibCb.checked = false;
           reBibCb.disabled = true;
         } else {
-          reBibCb.checked = String(p.payStatus || '').toUpperCase() === 'PAID';
+          reBibCb.checked = false;
           reBibCb.disabled = false;
         }
+      } else {
+        exCb.checked = true;
+        exCb.disabled = true;
+        keepCb.checked = isInRace;
+        keepCb.disabled = isInRace;
+        reBibCb.checked = false;
+        reBibCb.disabled = true;
       }
     };
     stageRadios.forEach((r) => { r.onchange = syncStageGuards; });
@@ -3163,7 +3197,7 @@
 
     $('#btnDgRestoreOriginal').onclick = async () => {
       if (!dg.isDowngraded || !dg.fromCatId) return;
-      if (!confirm(`確定將「${p.name}」還原回原報名組別「${dg.fromCatName}」並恢復正式排名資格嗎？`)) return;
+      if (!confirm(`確定將「${p.name}」還原回原報名組別「${dg.originalCategory || dg.fromCatName}」並恢復正式排名資格嗎？`)) return;
       const cf = C.parseJsonSafe(p.customFieldsJson, {});
       delete cf.downgrade;
       p.catId = dg.fromCatId;
@@ -3183,43 +3217,51 @@
       App.rebuildIndices(ev.eventId);
       closeDgModal();
       App.renderAll();
-      App.toast(`↩️ 已將「${p.name}」還原回原組別「${dg.fromCatName}」並恢復正式排名！`, 'success');
+      App.toast(`↩️ 已將「${p.name}」還原回原組別「${dg.originalCategory || dg.fromCatName}」並恢復正式排名！`, 'success');
     };
 
     $('#downgradeRunnerForm').onsubmit = async (e) => {
       e.preventDefault();
       const targetCatId = $('#dgTargetCatId').value;
       const targetCat = catMap.get(targetCatId);
-      if (!targetCat || targetCat.catId === p.catId) {
+      if (!targetCat || (!dg.isDowngraded && targetCat.catId === p.catId)) {
         return App.toast('請選擇與目前不同的目標組別', 'error');
       }
-      const stage = $('input[name="dgStage"]:checked')?.value || 'mid_race';
-      const excludeRanking = stage === 'mid_race' ? true : Boolean($('#dgExcludeRanking').checked);
-      const keepOriginalStart = stage === 'mid_race' ? true : Boolean($('#dgKeepOriginalStart').checked);
-      const reassignBib = stage === 'pre_race' && !hasLogs && Boolean($('#dgReassignBib').checked);
-      const reason = ($('#dgReason').value || '').trim();
+      const selectedType = $('input[name="dgStage"]:checked')?.value === 'pre_race' ? 'pre_race' : 'late';
+      const excludeFromRank = selectedType === 'late' ? true : Boolean($('#dgExcludeRanking').checked);
+      const downgradeType = excludeFromRank ? 'late' : 'pre_race';
+      const keepOriginalStart = Boolean($('#dgKeepOriginalStart').checked);
+      const reassignBib = downgradeType === 'pre_race' && !hasLogs && Boolean($('#dgReassignBib').checked);
+      const notes = ($('#dgReason').value || '').trim();
 
       const origCat = dg.isDowngraded ? (catMap.get(dg.fromCatId) || curCat) : curCat;
+      const origCatName = dg.isDowngraded ? (dg.originalCategory || dg.fromCatName || origCat.name) : origCat.name;
       const origBib = dg.originalBibNumber || p.bibNumber || '';
       const cf = C.parseJsonSafe(p.customFieldsJson, {});
       cf.downgrade = {
+        downgradeType,
+        excludeFromRank,
+        originalCategory: origCatName,
+        downgradedAt: C.formatDateTime(),
+        notes,
         fromCatId: origCat.catId,
-        fromCatName: origCat.name,
+        fromCatName: origCatName,
         fromDistanceKm: Number(origCat.distanceKm || 0),
         toCatId: targetCat.catId,
         toCatName: targetCat.name,
-        stage,
-        excludeRanking,
+        stage: downgradeType === 'pre_race' ? 'pre_race' : 'mid_race',
+        excludeRanking: excludeFromRank,
         keepOriginalStart,
         originalBibNumber: origBib,
-        downgradedAt: C.formatDateTime(),
+        source: 'admin',
         operator: App.State.currentUser?.username || 'admin',
-        reason
+        reason: notes
       };
       p.catId = targetCat.catId;
       p.customFieldsJson = JSON.stringify(cf);
       const cleanRem = stripDowngradeRemarkTag(p.remark);
-      const dgTag = `[降組：原${origCat.name}→${targetCat.name}${excludeRanking ? '・不計名次' : ''}${reason ? `｜${reason}` : ''}]`;
+      const prefixLbl = downgradeType === 'pre_race' ? '賽前降組' : '降組';
+      const dgTag = `[${prefixLbl}（原：${origCatName} → ${targetCat.name}）${notes ? `｜${notes}` : ''}]`;
       p.remark = cleanRem ? `${cleanRem} ${dgTag}` : dgTag;
 
       let reBibMsg = '';
@@ -3238,7 +3280,7 @@
       App.rebuildIndices(ev.eventId);
       closeDgModal();
       App.renderAll();
-      App.toast(`⬇️ 已完成降組：${p.name}（${origCat.name} → ${targetCat.name}）${excludeRanking ? '｜不計名次' : ''}${reBibMsg}`, 'success');
+      App.toast(`⬇️ 已更新降組：${p.name}（${origCatName} → ${targetCat.name}）｜${excludeFromRank ? '🟡 不計名次' : '🟢 賽前降組計名次'}${reBibMsg}`, 'success');
     };
 
     $('#downgradeRunnerModal').classList.remove('hidden');
@@ -3490,17 +3532,18 @@
       await App.enqueueSync('updateParticipant', { participantId: runner.participantId, checkinStatus: 'checked_in' });
       note = note || '晶片管制報到完成';
     } else if (stCode === 'LAP') {
+      // 計圈賽鎖定防呆：若選手已標記 FINISH 完賽或比賽限時已到，禁止再新增圈數
+      const lapLock = C.isLapRaceLockedForRunner(ev, runner, cat, App.State.timingLogs, senseMs, App.State.categories);
+      if (lapLock.locked) {
+        C.NFC.sound.beepError();
+        return { ok: false, level: 'error', runner, msg: `🔒 ${lapLock.reason}` };
+      }
       const prevLaps = evValidLogs.filter((l) => String(l.bibNumber).toUpperCase() === bibU && String(l.stationCode).toUpperCase() === 'LAP').length;
       lapCount = prevLaps + 1;
-      const startDt = C.parseDateTime(effStart);
-      if (startDt && cat && Number(cat.timeLimitHours) > 0 && ((senseMs - startDt.getTime()) / 1000) > Number(cat.timeLimitHours) * 3600) {
-        isValid = false;
-        note = note || `⚠️ 逾 ${cat.timeLimitHours}H 限時（留存超時無效圈）`;
-      } else {
-        const lapKm = Number(ev.lapDistanceKm || cat?.distanceKm || 1.0);
-        note = note || `第 ${lapCount} 圈（累計 ${(lapCount * lapKm).toFixed(2)} km）`;
-      }
-      if (runner.raceStatus === 'dns') {
+      const lapKm = Number(ev.lapDistanceKm || cat?.distanceKm || 1.0);
+      note = note || `第 ${lapCount} 圈（累計 ${(lapCount * lapKm).toFixed(2)} km）`;
+      // 計圈賽限時內計圈一律維持進行中 (on_track)
+      if (runner.raceStatus !== 'on_track') {
         runner.raceStatus = 'on_track';
         await C.TurDB.put('participants', runner);
         await App.enqueueSync('updateParticipant', { participantId: runner.participantId, raceStatus: 'on_track' });
@@ -5186,13 +5229,46 @@
       syncQueue: App.State.syncQueue, hasCloudGas: Boolean(App.State.gasUrl)
     });
     const hasBlockers = gate.closureBlockers.length > 0;
+    const renderGateDetailCard = (item, tone) => {
+      const isBlock = tone === 'block';
+      const jumpLabelMap = { setup: '⚙️ 前往活動設定', recon: '💳 前往對帳配號', chip: '📡 前往賽道管制', score: '☁️ 檢查佇列／紀錄' };
+      const runnerListHtml = Array.isArray(item.runners) && item.runners.length ? `
+        <div class="mt-1.5 flex flex-wrap gap-1 max-h-28 overflow-y-auto">
+          ${item.runners.map((rn) => `
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border ${isBlock ? 'border-rose-300 text-rose-950' : 'border-amber-300 text-amber-950'} text-[11px] font-bold">
+              <span class="mono font-black">${C.escapeHtml(rn.bibNumber || '未配號')}</span>
+              <span>${C.escapeHtml(rn.name || '-')}</span>
+              ${rn.note ? `<span class="text-[10px] opacity-75">(${C.escapeHtml(rn.note)})</span>` : ''}
+            </span>`).join('')}
+        </div>` : '';
+      return `
+        <div class="p-2.5 rounded-lg ${isBlock ? 'bg-rose-100/90 border border-rose-300 text-rose-950' : 'bg-amber-100/80 border border-amber-300 text-amber-950'} space-y-1">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-black">${isBlock ? '⛔' : '⚠️'} ${C.escapeHtml(item.title || item.detail)}</div>
+            ${item.jumpTab && item.jumpTab !== 'score' ? `<button type="button" data-z1-gate-jump="${C.escapeHtml(item.jumpTab)}" data-z1-gate-sub="${C.escapeHtml(item.jumpSubTab || '')}" class="px-2.5 py-0.5 rounded-lg ${isBlock ? 'bg-rose-700 hover:bg-rose-600 text-white' : 'bg-amber-600 hover:bg-amber-500 text-white'} font-black text-[11px]">${jumpLabelMap[item.jumpTab] || '前往處理'} →</button>` : ''}
+          </div>
+          <div class="text-[11px] opacity-90">${C.escapeHtml(item.detail || '')}</div>
+          ${runnerListHtml}
+        </div>`;
+    };
+    const blockerCards = (gate.closureBlockerDetails && gate.closureBlockerDetails.length)
+      ? gate.closureBlockerDetails.map((it) => renderGateDetailCard(it, 'block')).join('')
+      : gate.closureBlockers.map((b) => `<div class="p-2 rounded bg-rose-100 text-rose-900">⛔ ${C.escapeHtml(b)}</div>`).join('');
+    const warningCards = (gate.closureWarningDetails && gate.closureWarningDetails.length)
+      ? gate.closureWarningDetails.map((it) => renderGateDetailCard(it, 'warn')).join('')
+      : gate.closureWarnings.map((w) => `<div class="p-2 rounded bg-amber-100 text-amber-950">⚠️ ${C.escapeHtml(w)}</div>`).join('');
 
     const box = $('#z1-score');
     box.innerHTML = `
       <div id="z1ClosureGateBox" class="rounded-xl p-4 border-2 ${hasBlockers ? 'bg-rose-50 border-rose-300' : (gate.closureWarnings.length ? 'bg-amber-50 border-amber-300' : 'bg-emerald-50 border-emerald-300')} space-y-2.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="font-black text-sm ${hasBlockers ? 'text-rose-950' : (gate.closureWarnings.length ? 'text-amber-950' : 'text-emerald-950')}">
-            🔒 結案檢核（${hasBlockers ? `阻塞 ${gate.closureBlockers.length} 項` : (gate.closureWarnings.length ? `提醒 ${gate.closureWarnings.length} 項` : '✅ 全數通過')}）
+          <div>
+            <div class="font-black text-sm ${hasBlockers ? 'text-rose-950' : (gate.closureWarnings.length ? 'text-amber-950' : 'text-emerald-950')}">
+              🔒 階段 5 結案檢核（${hasBlockers ? `阻塞 ${gate.closureBlockers.length} 項` : (gate.closureWarnings.length ? `提醒 ${gate.closureWarnings.length} 項・可結案` : '✅ 全數通過')}）
+            </div>
+            <div class="text-[11px] text-slate-600 mt-0.5">
+              已繳 <b>${gate.metrics.paidCount}</b> ｜ 完賽 <b>${gate.metrics.finishedCount}</b> ｜ 在途 <b>${gate.metrics.onTrackCount}</b> ｜ 棄賽 DNF <b>${gate.metrics.dnfCount || 0}</b>（不阻塞結案）
+            </div>
           </div>
           <div class="flex flex-wrap gap-2">
             ${gate.metrics.pendingSyncCount > 0 ? '<button id="btnZ1ClosureSync" class="px-3 py-2 rounded-xl bg-sky-600 text-white font-bold">☁️ 上傳佇列</button>' : ''}
@@ -5200,8 +5276,8 @@
             <button id="btnZ1LockFinish" ${hasBlockers ? 'disabled' : ''} class="px-4 py-2 rounded-xl font-black shadow ${hasBlockers ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-rose-600 hover:bg-rose-500 text-white'}">🔒 結案鎖定</button>
           </div>
         </div>
-        ${gate.closureBlockers.length ? `<div class="p-2.5 rounded-lg bg-rose-100/80 text-rose-900 space-y-0.5"><div class="font-black">⛔ 阻塞項目：</div>${gate.closureBlockers.map((b) => `<div>• ${C.escapeHtml(b)}</div>`).join('')}</div>` : ''}
-        ${gate.closureWarnings.length ? `<div class="p-2.5 rounded-lg bg-amber-100/80 text-amber-950 space-y-0.5"><div class="font-black">⚠️ 提醒：</div>${gate.closureWarnings.map((w) => `<div>• ${C.escapeHtml(w)}</div>`).join('')}</div>` : ''}
+        ${gate.closureBlockers.length ? `<div class="space-y-1.5">${blockerCards}</div>` : ''}
+        ${gate.closureWarnings.length ? `<div class="space-y-1.5">${warningCards}</div>` : ''}
       </div>
 
       ${buildEventRatioStatsHtml(App, ev, '📊 活動統計')}
@@ -5278,11 +5354,21 @@
       </div>`;
 
     if ($('#btnZ1ClosureSync')) $('#btnZ1ClosureSync').onclick = async () => { await App.syncPushNow(false); renderZone1(App); };
+    $$('[data-z1-gate-jump]').forEach((b) => {
+      b.onclick = () => {
+        const tgtTab = b.dataset.z1GateJump;
+        const tgtSub = b.dataset.z1GateSub || '';
+        if (tgtTab === 'chip' && tgtSub) App.State.z1ChipSub = tgtSub;
+        enterZ1EventDetail(App, ev.eventId, tgtTab);
+      };
+    });
     if ($('#btnZ1MarkOnTrackDnf')) {
       $('#btnZ1MarkOnTrackDnf').onclick = async () => {
+        const onTrackDetail = (gate.closureWarningDetails || []).find((d) => d.key === 'on_track');
+        const targetIds = new Set((onTrackDetail?.runners || []).map((rn) => rn.participantId).filter(Boolean));
         if (!confirm(`確定將本場目前仍處於「賽道進行中 (on_track)」之 ${gate.metrics.onTrackCount} 位選手批次標註為 DNF（未完賽）？`)) return;
         for (const p of App.State.participants) {
-          if (p.eventId === ev.eventId && String(p.payStatus).toUpperCase() === 'PAID' && p.raceStatus === 'on_track') {
+          if (p.eventId === ev.eventId && String(p.payStatus).toUpperCase() === 'PAID' && (targetIds.size ? targetIds.has(p.participantId) : p.raceStatus === 'on_track')) {
             p.raceStatus = 'dnf';
             await C.TurDB.put('participants', p);
             await App.enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'dnf' });
@@ -5334,11 +5420,18 @@
       if (!runner) return App.toast(`🔒 階段 4 防呆攔截：找不到本場已繳費之號碼布「${bib}」`, 'error');
       if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(tm)) return App.toast('時間格式須為 YYYY-MM-DD HH:mm:ss', 'error');
       const effStartLog = C.getEffectiveParticipantRaceStart(ev, runner, App.State.categories);
+      const logDt = C.parseDateTime(tm);
       if (st !== 'CHECKIN' && effStartLog) {
         const stDt = C.parseDateTime(effStartLog);
-        const logDt = C.parseDateTime(tm);
         if (stDt && logDt && logDt.getTime() < stDt.getTime()) {
           return App.toast(`🔒 階段 4 防呆攔截：補登時間 (${tm}) 不可早於鳴槍起跑時間 (${effStartLog})！`, 'error');
+        }
+      }
+      if (st === 'LAP' && ev.raceType === 'lap_timed') {
+        const runnerCat = App.State.categories.find((c) => c.catId === runner.catId);
+        const lapLock = C.isLapRaceLockedForRunner(ev, runner, runnerCat, App.State.timingLogs, logDt ? logDt.getTime() : Date.now(), App.State.categories);
+        if (lapLock.locked) {
+          return App.toast(`🔒 ${lapLock.reason}`, 'error');
         }
       }
       const log = {
@@ -6603,10 +6696,11 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               <button type="submit" id="btnZ3Submit" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-black">+ 新增作業員</button>
             </div>
           ` : `
-            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
               <input id="z3User" required placeholder="帳號" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
               <input id="z3Pass" required type="text" autocomplete="off" placeholder="密碼" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
               <input id="z3Name" required placeholder="姓名 / 單位名稱" class="px-2.5 py-1.5 border rounded-lg bg-white" />
+              <input id="z3Email" type="email" placeholder="聯絡信箱（接收賽道棄賽與降組通報，選填）" class="px-2.5 py-1.5 border rounded-lg bg-white" />
               <select id="z3Role" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
                 <option value="super_admin" ${tab === 'super_admin' ? 'selected' : ''}>🛡️ 管理員</option>
                 <option value="organizer" ${tab === 'organizer' ? 'selected' : ''}>👤 承辦人</option>
@@ -6657,6 +6751,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                   <th class="p-2">帳號</th>
                   <th class="p-2">密碼</th>
                   <th class="p-2">姓名 / 單位</th>
+                  <th class="p-2">聯絡信箱（棄賽／降組通報）</th>
                   <th class="p-2">名下承辦活動</th>
                   <th class="p-2">狀態</th>
                   <th class="p-2">操作</th>
@@ -6687,6 +6782,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       $('#z3User').disabled = false;
       $('#z3Pass').value = '';
       $('#z3Name').value = '';
+      if ($('#z3Email')) $('#z3Email').value = '';
       if ($('#z3Role')) { $('#z3Role').value = tab; $('#z3Role').disabled = false; }
       if ($('#z3Event')) {
         $('#z3Event').value = firstEvId;
@@ -6710,7 +6806,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         if (!q) return true;
         const evNm = evNameMap.get(u.allowedEventId) || '';
         const stLbl = getStLabel(u.allowedEventId, u.allowedStation);
-        return `${u.username} ${u.passwordHash || ''} ${u.displayName || ''} ${u.parentOrganizer || ''} ${u.allowedEventId || ''} ${evNm} ${u.allowedStation || ''} ${stLbl}`.toUpperCase().includes(q);
+        return `${u.username} ${u.passwordHash || ''} ${u.displayName || ''} ${u.email || ''} ${u.parentOrganizer || ''} ${u.allowedEventId || ''} ${evNm} ${u.allowedStation || ''} ${stLbl}`.toUpperCase().includes(q);
       });
 
       const cntEl = $('#z3UsersCount');
@@ -6755,6 +6851,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               </td>
               <td class="p-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold select-all">${C.escapeHtml(u.passwordHash || '-')}</span></td>
               <td class="p-2 whitespace-nowrap font-semibold">${C.escapeHtml(u.displayName)}</td>
+              <td class="p-2 whitespace-nowrap">${u.email ? `<span class="mono text-sky-800 font-semibold">${C.escapeHtml(u.email)}</span>` : '<span class="text-slate-400">未設定</span>'}</td>
               <td class="p-2">${evPills}</td>
               <td class="p-2 whitespace-nowrap">
                 <button data-z3-toggle="${C.escapeHtml(u.username)}" ${isSelf ? 'disabled' : ''} class="px-2 py-0.5 rounded font-bold ${C.isUserEnabled(u) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'} ${isSelf ? 'opacity-50 cursor-not-allowed' : ''}">${C.isUserEnabled(u) ? '啟用中' : '已停用'}</button>
@@ -6766,7 +6863,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                 </div>
               </td>
             </tr>`;
-        }).join('') || '<tr><td colspan="6" class="p-6 text-center text-slate-400">查無符合條件之帳號</td></tr>';
+        }).join('') || '<tr><td colspan="7" class="p-6 text-center text-slate-400">查無符合條件之帳號</td></tr>';
       }
 
       $$('[data-z3-toggle]').forEach((b) => {
@@ -6794,6 +6891,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           $('#z3User').disabled = true;
           $('#z3Pass').value = target.passwordHash || '';
           $('#z3Name').value = target.displayName || '';
+          if ($('#z3Email')) $('#z3Email').value = target.email || '';
           if ($('#z3Role')) {
             $('#z3Role').value = target.role;
             $('#z3Role').disabled = isSelf;
@@ -6866,7 +6964,11 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       const un = $('#z3User').value.trim();
       const pw = $('#z3Pass').value.trim();
       const nm = $('#z3Name').value.trim();
+      const emailVal = ($('#z3Email')?.value || '').trim();
       if (!un || !pw || !nm) return App.toast('請填寫完整帳號、密碼與名稱', 'error');
+      if (emailVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+        return App.toast('聯絡信箱格式不正確，請重新確認（或留空）', 'error');
+      }
 
       if (origUser) {
         const target = App.State.users.find((x) => x.username === origUser);
@@ -6882,6 +6984,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         target.passwordHash = pw;
         target.displayName = nm;
         target.role = nextRole;
+        if ($('#z3Email')) target.email = emailVal;
         if (tab === 'operator') {
           const evId = $('#z3Event')?.value || 'ALL';
           const evObj = App.State.events.find((x) => x.eventId === evId);
@@ -6917,7 +7020,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           obj = {
             username: un, passwordHash: pw, displayName: nm,
             role: roleVal, parentOrganizer: '', allowedEventId: 'ALL',
-            allowedStation: 'ALL', enabled: 1
+            allowedStation: 'ALL', enabled: 1, email: emailVal
           };
         }
         App.State.users.push(obj);

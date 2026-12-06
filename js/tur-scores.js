@@ -237,7 +237,7 @@
               <span class="text-xs font-bold text-amber-400">${S.fromTimingWarRoom ? '⚡ 賽道戰情室・即時成績' : '📊 即時成績'}</span>
               ${statusBadge}
               <span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px] font-bold">${ev.raceType === 'lap_timed' ? `🔁 繞圈計時賽` : '🏃 距離賽'}</span>
-              ${S.fromTimingWarRoom ? '<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs">← 返回晶片中心</button>' : ''}
+              ${S.fromTimingWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs">← 返回${App.State.currentUser?.role === 'operator' ? '站點執勤' : '選手作業區'}</button>` : ''}
               <button type="button" id="btnScLiveRefresh" class="ml-auto sm:ml-1 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1">🔄 即時更新</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
@@ -281,7 +281,7 @@
     if ($('#btnScBackTiming')) {
       $('#btnScBackTiming').onclick = () => {
         S.fromTimingWarRoom = false;
-        App.switchView('operator-station');
+        App.switchView(App.State.currentUser?.role === 'operator' ? 'operator-station' : 'runner-zone');
       };
     }
     $('#btnScLiveRefresh').onclick = async () => {
@@ -587,7 +587,7 @@
               <div class="text-[11px] text-slate-400 leading-tight mt-0.5">${C.escapeHtml(r.category.name)}</div>
               <div class="flex flex-wrap gap-1 mt-0.5">
                 ${r.isWarrior800 ? '<span class="inline-block px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-300 text-[10px] font-bold">🏅 八百壯士</span>' : ''}
-                ${dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-400/40 text-[10px] font-bold">⬇️ 原 ${C.escapeHtml(dg.fromCatName || '')} 降組</span>` : ''}
+                ${dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded ${dg.excludeFromRank ? 'bg-purple-500/20 text-purple-200 border border-purple-400/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'} text-[10px] font-bold">⬇️ ${dg.excludeFromRank ? '降組' : '賽前降組'}（原 ${C.escapeHtml(dg.originalCategory || dg.fromCatName || '')}）</span>` : ''}
               </div>
             </td>
             <td class="p-2.5">

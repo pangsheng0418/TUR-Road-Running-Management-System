@@ -4,18 +4,18 @@
  * - 連網一律優先取最新程式，絕不卡舊快取；離線時自動回退本機快取
  * - 完全略過 GAS / 外部網域與非 GET 請求，確保同步與金流/報名不受干擾
  */
-const CACHE_NAME = 'tur-run-manager-v7.5-20261206';
+const CACHE_NAME = 'tur-run-manager-v7.6-20261206';
 const CORE_ASSETS = [
   './',
   './index.html',
   './public.html',
-  './config.js?v=7.5-20261206',
-  './js/tur-logo.js?v=7.5-20261206',
-  './js/tur-core.js?v=7.5-20261206',
-  './js/tur-map.js?v=7.5-20261206',
-  './js/tur-scores.js?v=7.5-20261206',
-  './js/tur-zones.js?v=7.5-20261206',
-  './js/tur-app.js?v=7.5-20261206',
+  './config.js?v=7.6-20261206',
+  './js/tur-logo.js?v=7.6-20261206',
+  './js/tur-core.js?v=7.6-20261206',
+  './js/tur-map.js?v=7.6-20261206',
+  './js/tur-scores.js?v=7.6-20261206',
+  './js/tur-zones.js?v=7.6-20261206',
+  './js/tur-app.js?v=7.6-20261206',
   './manifest.webmanifest?v=6.8-pwa',
   './assets/icon-180.png?v=6.3-icon2',
   './assets/icon-192.png?v=6.3-icon2',
