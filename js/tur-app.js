@@ -2069,7 +2069,7 @@
                   <th class="p-2 w-24 hc-dist-col">距離(km, 3位小數)</th>
                   <th class="p-2 w-40 hc-stagger-col hidden">分組起跑日期時間 *</th>
                   <th class="p-2 w-24">限時(小時)</th>
-                  <th class="p-2 w-40 hc-stagger-col hidden">關門時間 (雙向連動)</th>
+                  <th class="p-2 w-40 hc-stagger-col hidden">🔒 關門時間（自動推算）</th>
                   <th class="p-2 w-24">一般費(NT$)</th>
                   <th class="p-2 w-24 hc-eb-col hidden">早鳥費(NT$)*</th>
                   <th class="p-2 w-16">字首</th>
@@ -2150,6 +2150,8 @@
       tb.innerHTML = hostCreateCats.map((c, idx) => {
         const effStart = (stagOn && c.customRaceStart) ? c.customRaceStart : baseStart;
         const cutoffStr = C.calcCutoffFromStartAndHours(effStart, c.timeLimitHours);
+        const isCrossDayCut = Boolean(effStart && cutoffStr && effStart.slice(0, 10) !== cutoffStr.slice(0, 10));
+        const cutoffDisplay = cutoffStr ? `${cutoffStr.slice(0, 16)}${isCrossDayCut ? ' (跨日)' : ''}` : '依限時自動推算';
         return `
         <tr>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="name" value="${C.escapeHtml(c.name)}" required class="w-full px-2 py-1 border rounded font-bold" /></td>
@@ -2157,9 +2159,11 @@
           <td class="p-1.5 ${stagOn ? '' : 'hidden'}"><input data-hc-cat="${idx}" data-hc-f="customRaceStart" type="datetime-local" step="1" ${stagOn ? '' : 'disabled'} value="${C.escapeHtml(toLocalInputVal(effStart))}" class="w-full px-1.5 py-1 border border-indigo-300 rounded mono text-[11px]" /></td>
           <td class="p-1.5">
             <input data-hc-cat="${idx}" data-hc-f="timeLimitHours" type="number" step="0.5" min="0.5" value="${c.timeLimitHours}" class="w-full px-2 py-1 border rounded mono" />
-            ${(!stagOn && cutoffStr) ? `<div class="text-[10px] text-slate-500 mono mt-0.5">關門 ${C.escapeHtml(cutoffStr.slice(5, 16))}</div>` : ''}
+            ${(!stagOn && cutoffStr) ? `<div class="text-[10px] text-amber-800 mono mt-0.5">🔒 關門 ${C.escapeHtml(cutoffStr.slice(5, 16))}${isCrossDayCut ? '(跨日)' : ''}</div>` : ''}
           </td>
-          <td class="p-1.5 ${stagOn ? '' : 'hidden'}"><input data-hc-cat="${idx}" data-hc-f="cutoffTime" type="datetime-local" step="1" ${stagOn ? '' : 'disabled'} value="${C.escapeHtml(toLocalInputVal(cutoffStr))}" class="w-full px-1.5 py-1 border border-amber-300 rounded mono text-[11px]" /></td>
+          <td class="p-1.5 ${stagOn ? '' : 'hidden'}">
+            <input type="text" readonly tabindex="-1" value="${C.escapeHtml(cutoffDisplay)}" title="系統依「起跑時間＋限時」自動推算，防止手動誤填" class="w-full px-2 py-1 border border-slate-200 rounded bg-slate-100 text-amber-900 font-bold mono text-[11px] cursor-not-allowed select-all" />
+          </td>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="fee" type="number" min="0" value="${c.fee}" class="w-full px-2 py-1 border rounded mono" /></td>
           <td class="p-1.5 ${ebOn ? '' : 'hidden'}"><input data-hc-cat="${idx}" data-hc-f="earlyBirdFee" type="number" min="1" ${ebOn ? '' : 'disabled'} value="${ebOn ? (c.earlyBirdFee || '') : ''}" placeholder="必填" class="w-full px-2 py-1 border border-emerald-400 rounded mono" /></td>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="bibPrefix" value="${C.escapeHtml(c.bibPrefix)}" maxlength="3" class="w-full px-2 py-1 border rounded mono uppercase" /></td>
@@ -2177,16 +2181,6 @@
           else if (f === 'customRaceStart') {
             hostCreateCats[i].customRaceStart = fromLocalInputVal(inp.value);
             drawCatRows();
-          } else if (f === 'cutoffTime') {
-            const effS = hostCreateCats[i].customRaceStart || fromLocalInputVal($('#hcRaceStart')?.value || '');
-            const hrs = C.calcHoursBetweenStartAndCutoff(effS, fromLocalInputVal(inp.value));
-            if (hrs !== null && hrs >= 0.5) {
-              hostCreateCats[i].timeLimitHours = hrs;
-              drawCatRows();
-            } else {
-              toast('⏰ 關門時間須晚於該組起跑時間至少 0.5 小時', 'warn');
-              drawCatRows();
-            }
           } else if (f === 'timeLimitHours') {
             hostCreateCats[i][f] = Number(inp.value || 0);
             drawCatRows();
@@ -9519,11 +9513,12 @@
         const effStart = (stagOn && cat.customRaceStart) ? cat.customRaceStart : baseStartNorm;
         const cutoffStr = C.calcCutoffFromStartAndHours(effStart, cat.timeLimitHours);
         const effStartInp = effStart ? effStart.replace(' ', 'T').slice(0, 19) : '';
-        const cutoffInp = cutoffStr ? cutoffStr.replace(' ', 'T').slice(0, 19) : '';
+        const isCrossDayCut = Boolean(effStart && cutoffStr && effStart.slice(0, 10) !== cutoffStr.slice(0, 10));
+        const cutoffDisp = cutoffStr ? `${cutoffStr.slice(0, 16)}${isCrossDayCut ? '（跨日）' : ''}` : '請先設定起跑時間與限時';
         return `
         <div data-new-cat-uid="${cat.uid}" class="p-3 rounded-xl bg-white border ${isLap ? 'border-indigo-200' : 'border-sky-200'} space-y-2 shadow-xs">
           <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
-            <span class="font-black text-slate-800">分組 #${idx + 1}${(!stagOn && cutoffStr) ? ` <span class="text-[11px] font-bold text-amber-700 mono">· 預計關門 ${C.escapeHtml(cutoffStr.slice(5, 16))}</span>` : ''}</span>
+            <span class="font-black text-slate-800">分組 #${idx + 1}<span data-cat-cutoff-badge="${cat.uid}" class="${(!stagOn && cutoffStr) ? '' : 'hidden'} text-[11px] font-bold text-amber-700 mono"> · 🔒 關門 ${C.escapeHtml(cutoffStr ? cutoffStr.slice(5, 16) : '')}${isCrossDayCut ? '(跨日)' : ''}</span></span>
             <div class="flex items-center gap-2">
               <label class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-950 cursor-pointer">
                 <input type="checkbox" data-cat-field="isWarrior800" data-uid="${cat.uid}" ${cat.isWarrior800 ? 'checked' : ''} class="accent-amber-600" />
@@ -9553,9 +9548,9 @@
                 <label class="font-bold text-[11px] text-indigo-950">🏁 本組起跑日期時間（可選跨日）*</label>
                 <input type="datetime-local" step="1" data-cat-field="customRaceStart" data-uid="${cat.uid}" value="${C.escapeHtml(effStartInp)}" class="w-full px-2 py-1 border border-indigo-300 rounded-lg bg-white mt-0.5 mono text-xs" />
               </div>
-              <div class="col-span-2 sm:col-span-3 p-2 rounded-lg bg-amber-50/70 border border-amber-200">
-                <label class="font-bold text-[11px] text-amber-950">⏰ 本組關門時間（改此欄自動反算限時）</label>
-                <input type="datetime-local" step="1" data-cat-field="cutoffTime" data-uid="${cat.uid}" value="${C.escapeHtml(cutoffInp)}" class="w-full px-2 py-1 border border-amber-300 rounded-lg bg-white mt-0.5 mono text-xs" />
+              <div class="col-span-2 sm:col-span-3 p-2 rounded-lg bg-slate-100 border border-slate-300">
+                <label class="font-bold text-[11px] text-slate-700">🔒 本組關門時間（依限時自動推算・防打錯）</label>
+                <input type="text" readonly tabindex="-1" data-cat-cutoff-display="${cat.uid}" value="${C.escapeHtml(cutoffDisp)}" class="w-full px-2 py-1 border border-slate-200 rounded-lg bg-slate-50 text-amber-900 font-bold mt-0.5 mono text-xs cursor-not-allowed select-all" />
               </div>` : ''}
             <div class="col-span-2 sm:col-span-2">
               <label class="font-bold text-[11px] text-slate-900">一般價格 (NT$) <span class="text-rose-600">*</span></label>
@@ -9606,29 +9601,27 @@
             renderNewEvCategories();
             return;
           }
-          if (field === 'cutoffTime') {
-            const v = String(el.value || '').trim();
-            const cutoffNorm = v ? (v.replace('T', ' ') + (v.length === 16 ? ':00' : '')) : '';
-            const baseRaw = ($('#newEvRaceStart')?.value || '').trim();
-            const baseNorm = baseRaw ? (baseRaw.replace('T', ' ') + (baseRaw.length === 16 ? ':00' : '')) : '';
-            const effS = target.customRaceStart || baseNorm;
-            const hrs = C.calcHoursBetweenStartAndCutoff(effS, cutoffNorm);
-            if (hrs !== null && hrs >= 0.5) {
-              target.timeLimitHours = String(hrs);
-            } else if (cutoffNorm) {
-              toast('⏰ 關門時間須晚於該組起跑時間至少 0.5 小時', 'warn');
-            }
-            renderNewEvCategories();
-            return;
-          }
           target[field] = el.value;
           if (field === 'timeLimitHours') {
             const baseRaw = ($('#newEvRaceStart')?.value || '').trim();
             const baseNorm = baseRaw ? (baseRaw.replace('T', ' ') + (baseRaw.length === 16 ? ':00' : '')) : '';
-            const effS = ($('#newEvStaggeredStart')?.checked && target.customRaceStart) ? target.customRaceStart : baseNorm;
+            const stagNow = Boolean($('#newEvStaggeredStart')?.checked);
+            const effS = (stagNow && target.customRaceStart) ? target.customRaceStart : baseNorm;
             const nextCut = C.calcCutoffFromStartAndHours(effS, target.timeLimitHours);
-            const cutInp = document.querySelector(`[data-new-cat-uid="${uid}"] [data-cat-field="cutoffTime"]`);
-            if (cutInp && nextCut) cutInp.value = nextCut.replace(' ', 'T').slice(0, 19);
+            const crossDay = Boolean(effS && nextCut && effS.slice(0, 10) !== nextCut.slice(0, 10));
+            const cutDispEl = document.querySelector(`[data-cat-cutoff-display="${uid}"]`);
+            if (cutDispEl) {
+              cutDispEl.value = nextCut ? `${nextCut.slice(0, 16)}${crossDay ? '（跨日）' : ''}` : '請先設定起跑時間與限時';
+            }
+            const cutBadgeEl = document.querySelector(`[data-cat-cutoff-badge="${uid}"]`);
+            if (cutBadgeEl) {
+              if (!stagNow && nextCut) {
+                cutBadgeEl.textContent = ` · 🔒 關門 ${nextCut.slice(5, 16)}${crossDay ? '(跨日)' : ''}`;
+                cutBadgeEl.classList.remove('hidden');
+              } else {
+                cutBadgeEl.classList.add('hidden');
+              }
+            }
           }
           if (field === 'name' || field === 'fee') {
             updateNewEvEarlyBirdRowSummary(target);

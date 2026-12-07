@@ -1553,10 +1553,10 @@
                     <input id="z1CatCustomStart" type="datetime-local" step="1" value="" class="w-full px-2 py-1 border border-indigo-300 rounded-lg bg-white mt-0.5 mono text-xs" />
                     <div class="text-[10px] text-indigo-700 mt-0.5">跨兩天舉辦或分批開跑時，可直接選不同日期與時刻</div>
                   </div>
-                  <div class="p-2 rounded-lg bg-amber-50/70 border border-amber-200">
-                    <label class="font-bold text-[11px] text-amber-950 block">⏰ 本組關門時間（與限時小時雙向即時換算）</label>
-                    <input id="z1CatCutoffTime" type="datetime-local" step="1" value="" class="w-full px-2 py-1 border border-amber-300 rounded-lg bg-white mt-0.5 mono text-xs" />
-                    <div class="text-[10px] text-amber-800 mt-0.5">調整關門時刻將自動反算「限時 (小時)」</div>
+                  <div class="p-2 rounded-lg bg-slate-100 border border-slate-300">
+                    <label class="font-bold text-[11px] text-slate-700 block">🔒 本組關門時間（依限時自動推算）</label>
+                    <input id="z1CatCutoffTime" type="text" readonly tabindex="-1" value="" placeholder="請先設定起跑時間與限時" class="w-full px-2 py-1 border border-slate-200 rounded-lg bg-slate-50 text-amber-900 font-bold mt-0.5 mono text-xs cursor-not-allowed select-all" />
+                    <div class="text-[10px] text-slate-500 mt-0.5">系統依「起跑時間 ＋ 分組限時」自動計算，防止手動打錯</div>
                   </div>
                 </div>
                 <div class="col-span-2 sm:col-span-4 pt-1 border-t border-sky-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2016,28 +2016,18 @@
       const effS = fromDtLocalVal($('#z1CatCustomStart')?.value) || String($('#z1RaceStart')?.value || ev.raceStart || '').trim();
       const hrs = Number($('#z1CatHrs')?.value || 0);
       const cut = C.calcCutoffFromStartAndHours(effS, hrs);
-      if ($('#z1CatCutoffTime')) $('#z1CatCutoffTime').value = toDtLocalVal(cut);
+      const crossDay = Boolean(effS && cut && effS.slice(0, 10) !== cut.slice(0, 10));
+      if ($('#z1CatCutoffTime')) {
+        $('#z1CatCutoffTime').value = cut ? `${cut.slice(0, 16)}${crossDay ? '（跨日）' : ''}` : '';
+      }
     };
     if ($('#z1CatHrs')) $('#z1CatHrs').oninput = syncZ1CatCutoffFromHrs;
     if ($('#z1CatCustomStart')) $('#z1CatCustomStart').onchange = syncZ1CatCutoffFromHrs;
+    if ($('#z1RaceStart')) $('#z1RaceStart').addEventListener('change', syncZ1CatCutoffFromHrs);
     if ($('#btnZ1CatClrStart')) {
       $('#btnZ1CatClrStart').onclick = () => {
         if ($('#z1CatCustomStart')) $('#z1CatCustomStart').value = '';
         syncZ1CatCutoffFromHrs();
-      };
-    }
-    if ($('#z1CatCutoffTime')) {
-      $('#z1CatCutoffTime').onchange = () => {
-        const effS = fromDtLocalVal($('#z1CatCustomStart')?.value) || String($('#z1RaceStart')?.value || ev.raceStart || '').trim();
-        const cutStr = fromDtLocalVal($('#z1CatCutoffTime').value);
-        if (!cutStr) return;
-        const hrs = C.calcHoursBetweenStartAndCutoff(effS, cutStr);
-        if (hrs !== null && hrs >= 0.5) {
-          if ($('#z1CatHrs')) $('#z1CatHrs').value = String(hrs);
-        } else {
-          App.toast('⏰ 關門時間須晚於該組起跑時間至少 0.5 小時', 'warn');
-          syncZ1CatCutoffFromHrs();
-        }
       };
     }
 
