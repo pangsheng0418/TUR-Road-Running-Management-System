@@ -185,6 +185,9 @@
     // O(1) Memory Indices
     idxById: new Map(), idxByBib: new Map(), idxByUid: new Map(), idxByIdCard: new Map()
   };
+  if (C.setAuthTokenProvider) {
+    C.setAuthTokenProvider(() => State.authToken || '');
+  }
 
   const DEFAULT_PUBLIC_SITE_URL = 'https://running-beta-ten.vercel.app/';
 
@@ -597,8 +600,9 @@
         if (q.action === 'addTimingLog') {
           logItems.push(q.payload);
           logQids.push(q.qid);
-        } else if (q.action === 'updateParticipant') {
-          partUpd.push(q.payload);
+        } else if (q.action === 'updateParticipant' || q.action === 'saveParticipant') {
+          const pObj = q.action === 'saveParticipant' ? (q.payload?.participant || q.payload) : q.payload;
+          if (pObj && pObj.participantId) partUpd.push(pObj);
           partQids.push(q.qid);
         } else if (q.action === 'deleteHistoryEvent') {
           const evDate = String(q.payload?.eventDate || '').trim();
@@ -641,6 +645,10 @@
           const res = await C.gasPost(State.gasUrl, body);
           if (!res || !res.ok) {
             const errMsg = (res && res.error) || `同步 ${it.action} 失敗`;
+            if (res && res.code === 'AUTH_REQUIRED') {
+              if (!silent) toast('🔐 登入憑證已過期或缺失，請重新登入後再自動同步（本機待傳資料已保留）', 'warn');
+              throw new Error(errMsg);
+            }
             // 伺服器明確商業邏輯拒絕（非網路暫時失敗）時，避免毒丸卡死整條佇列
             const isBizReject = Boolean(res && res.ok === false && res.error && !/超時|timeout|network|failed to fetch|鎖定|lock/i.test(String(res.error)));
             if (isBizReject && it.action !== 'registerRunner') {
@@ -700,19 +708,35 @@
           updateQueueBadge();
         }
 
-        // 4. 批次更新選手狀態 / 配號 / 晶片（依第 2 階段規則：不再於後台入帳時自動寄信）
-        if (partUpd.length) {
-          const res = await C.gasPost(State.gasUrl, { action: 'batchUpdateParticipants', updates: partUpd, sendMail: false, siteUrl: pubSiteUrl });
-          if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
+        // 4. 批次更新選手狀態 / 配號 / 晶片（每批 200 筆切塊上傳，避免大場次單次超時）
+        if (partQids.length) {
+          // 同 participantId 多筆更新合併去重，減少冗餘寫入
+          const mergedPartMap = new Map();
+          partUpd.forEach((u) => {
+            if (!u || !u.participantId) return;
+            const pid = String(u.participantId);
+            mergedPartMap.set(pid, { ...(mergedPartMap.get(pid) || {}), ...u });
+          });
+          const mergedPartList = [...mergedPartMap.values()];
+          const PART_CHUNK = 200;
+          for (let i = 0; i < mergedPartList.length; i += PART_CHUNK) {
+            const chunk = mergedPartList.slice(i, i + PART_CHUNK);
+            const res = await C.gasPost(State.gasUrl, { action: 'batchUpdateParticipants', updates: chunk, sendMail: false, siteUrl: pubSiteUrl });
+            if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
+          }
           const partIdSet = new Set(partQids);
           await C.TurDB.bulkRemove('syncQueue', partQids);
           State.syncQueue = State.syncQueue.filter((x) => !partIdSet.has(x.qid));
-          uploaded += partUpd.length;
+          uploaded += mergedPartList.length || partQids.length;
         }
-        // 5. 最後批次寫入高頻感應紀錄（伺服器端自動依 logId 去重）
+        // 5. 最後批次寫入高頻感應紀錄（每批 400 筆切塊上傳，伺服器端自動依 logId 去重）
         if (logItems.length) {
-          const res = await C.gasPost(State.gasUrl, { action: 'batchUploadLogs', timingLogs: logItems });
-          if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳感應紀錄失敗');
+          const LOG_CHUNK = 400;
+          for (let i = 0; i < logItems.length; i += LOG_CHUNK) {
+            const chunk = logItems.slice(i, i + LOG_CHUNK);
+            const res = await C.gasPost(State.gasUrl, { action: 'batchUploadLogs', timingLogs: chunk });
+            if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳感應紀錄失敗');
+          }
           const logIdSet = new Set(logQids);
           await C.TurDB.bulkRemove('syncQueue', logQids);
           State.syncQueue = State.syncQueue.filter((x) => !logIdSet.has(x.qid));
@@ -3823,9 +3847,6 @@
       if (!isManual) $('#groupUnifiedLast5').value = '';
     }
     if ($('#payuniTypeSelect')) $('#payuniTypeSelect').disabled = isManual;
-    if ($('#regPayModeHeader')) {
-      $('#regPayModeHeader').textContent = isManual ? '繳費方式：🏦 銀行轉帳' : '繳費方式：💳 統一金流（PAYUNi）';
-    }
     $('#btnSubmitSingle').textContent = isManual ? '✅ 送出報名' : '💳 送出並線上付款';
   }
 
@@ -7639,19 +7660,11 @@
     });
   }
 
-  function renderOpSelectedEventDetailCard() {
-    const card = $('#opSelectedEventDetailCard');
-    if (!card) return;
-    card.classList.add('hidden');
-    card.innerHTML = '';
-  }
-
   function updateTimingWarRoomCard() {
     const btn = $('#btnTimingWarRoom');
     const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
     const ev = State.events.find((e) => e.eventId === evId) || null;
     if (btn) btn.disabled = !ev;
-    renderOpSelectedEventDetailCard();
   }
 
   let opDnfAlertTimer = null;
@@ -10789,10 +10802,16 @@
     });
     window.addEventListener('offline', updateNetworkBadge);
 
-    // 碼錶（僅於工作站或專區 1 顯示）與 45 分鐘查改倒數
+    // 碼錶（僅於工作站或專區 1 顯示）與 45 分鐘查改倒數（背景分頁自動休眠節電）
     setInterval(() => {
-      const topClock = $('#topGunClock');
+      if (document.hidden) return;
       const isTimingView = State.activeView === 'operator-station' || State.activeView === 'zone1';
+      if (!isTimingView && !State.lookupSession) {
+        const topClock = $('#topGunClock');
+        if (topClock && !topClock.classList.contains('hidden')) topClock.classList.add('hidden');
+        return;
+      }
+      const topClock = $('#topGunClock');
       const ev = isTimingView ? State.events.find((e) => e.eventId === (State.opEventId || State.z1EventId)) : null;
       if (ev && ev.raceStart) {
         const dt = C.parseDateTime(ev.raceStart);

@@ -740,6 +740,117 @@ function doGet(e) {
   }
 }
 
+function isSelfCheckinPayloadOnly_(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  const allowed = {
+    action: true, siteUrl: true, authToken: true, sendMail: true,
+    participantId: true, chipUid: true, checkinStatus: true
+  };
+  const keys = Object.keys(obj);
+  if (!keys.length) return false;
+  for (let i = 0; i < keys.length; i++) {
+    if (!allowed[keys[i]]) return false;
+  }
+  return Boolean(String(obj.participantId || '').trim());
+}
+
+function checkPostActionAuth_(action, payload) {
+  const act = String(action || '').trim();
+  // 1. 公開／民眾自助／自有驗證機制之動作（免 staff authToken）
+  const publicActions = {
+    authLogin: true, memberLogin: true, memberForgotPassword: true,
+    verifySelfRunner: true, verifyLookupRunner: true,
+    registerRunner: true, updateSelfRegistration: true, payuniConfirm: true,
+    updateBundleLast5: true, updateGroupLast5: true,
+    createGroupDraft: true, upsertGroupDraftMember: true,
+    getGroupDraftMemberSelf: true, getGroupDraftLeaderView: true,
+    removeGroupDraftMember: true, cancelGroupDraft: true, submitGroupDraft: true,
+    getEventComments: true, addEventComment: true, updateOrDeleteComment: true,
+    applySelfDowngrade: true, saveMember: true, reportRunnerDnf: true
+  };
+  if (publicActions[act]) return { ok: true };
+
+  const authCtx = verifyAuthToken_(payload && payload.authToken);
+  const role = authCtx ? String(authCtx.r || '').trim().toLowerCase() : '';
+  const isStaff = (role === 'super_admin' || role === 'organizer' || role === 'operator');
+  const isAdminOrOrg = (role === 'super_admin' || role === 'organizer');
+  const isSuper = (role === 'super_admin');
+  const deny = function (msg) {
+    return { ok: false, code: 'AUTH_REQUIRED', error: msg || '🔐 權限驗證失敗或登入憑證已過期，請重新登入後再操作' };
+  };
+
+  // 2. 最高管理員限定動作
+  const superOnlyActions = {
+    deleteMember: true, saveGlobalConfig: true, saveAnnouncement: true, deleteAnnouncement: true,
+    batchImportHistory: true, saveHistory: true, deleteHistoryEvent: true, batchDeleteHistoryEvents: true,
+    adminBatchUpdateSheet: true, clearTestSuiteData: true, resetCleanPlatform: true
+  };
+  if (superOnlyActions[act]) {
+    return isSuper ? { ok: true, authCtx: authCtx } : deny('🔐 此操作僅限最高管理員執行，請先以管理員身分登入');
+  }
+
+  // 3. 帳號管理（super_admin 全權；organizer 僅可建置／管理所屬之站點作業員 operator 帳號）
+  if (act === 'saveUser') {
+    if (isSuper) return { ok: true, authCtx: authCtx };
+    if (role === 'organizer') {
+      const targetUser = (payload && payload.user) || {};
+      const targetRole = String(targetUser.role || '').trim().toLowerCase();
+      if (targetRole === 'operator') return { ok: true, authCtx: authCtx };
+    }
+    return deny('🔐 權限不足：僅管理員可維護後台帳號（承辦人僅可維護所屬站點作業員）');
+  }
+  if (act === 'deleteUser') {
+    if (isSuper) return { ok: true, authCtx: authCtx };
+    if (role === 'organizer') {
+      const targetUn = String((payload && payload.username) || '').trim().toLowerCase();
+      const matched = readSheetAsObjects('Users', 'username').find(function (u) {
+        return String(u.username || '').trim().toLowerCase() === targetUn;
+      });
+      if (!matched || String(matched.role || '').trim().toLowerCase() === 'operator') {
+        return { ok: true, authCtx: authCtx };
+      }
+    }
+    return deny('🔐 權限不足：無法刪除非所屬作業員帳號');
+  }
+
+  // 4. 承辦人以上管理動作
+  const orgActions = {
+    saveEvent: true, deleteEvent: true, updateEventPhotoAlbum: true,
+    saveCategory: true, deleteCategory: true,
+    saveStation: true, deleteStation: true,
+    saveParticipant: true, deleteParticipant: true,
+    markBundlePaid: true, triggerGunStart: true, adjustTimingLog: true,
+    replyEventComment: true, toggleCommentStatus: true
+  };
+  if (orgActions[act]) {
+    return isAdminOrOrg ? { ok: true, authCtx: authCtx } : deny('🔐 此操作僅限活動承辦人或管理員執行，請重新登入');
+  }
+
+  // 5. 站點作業員以上動作（兼顧選手自助寫卡報到之最小權限白名單）
+  if (act === 'updateParticipant') {
+    if (isStaff) return { ok: true, authCtx: authCtx };
+    if (isSelfCheckinPayloadOnly_(payload)) return { ok: true };
+    return deny('🔐 權限不足：修改選手報名或繳費資料須登入工作人員帳號');
+  }
+  if (act === 'batchUpdateParticipants') {
+    if (isStaff) return { ok: true, authCtx: authCtx };
+    const upds = Array.isArray(payload && payload.updates) ? payload.updates : [];
+    if (upds.length > 0 && upds.every(isSelfCheckinPayloadOnly_)) return { ok: true };
+    return deny('🔐 權限不足：批次更新選手資料須登入工作人員帳號');
+  }
+  if (act === 'batchUploadLogs') {
+    if (isStaff) return { ok: true, authCtx: authCtx };
+    const logs = Array.isArray(payload && payload.timingLogs) ? payload.timingLogs : [];
+    const allSelfCheckin = logs.length > 0 && logs.every(function (l) {
+      return l && String(l.stationCode || '').trim().toUpperCase() === 'CHECKIN' && String(l.operator || '').trim() === 'self_service';
+    });
+    if (allSelfCheckin) return { ok: true };
+    return deny('🔐 權限不足：上傳站點計時感應紀錄須登入站點工作人員帳號');
+  }
+
+  return isStaff ? { ok: true, authCtx: authCtx } : deny();
+}
+
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
@@ -747,6 +858,10 @@ function doPost(e) {
     const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const payload = JSON.parse(raw);
     const action = String(payload.action || '');
+    const authCheck = checkPostActionAuth_(action, payload);
+    if (!authCheck.ok) {
+      return jsonResponse(authCheck);
+    }
     let result = { ok: false, error: 'Unknown POST action: ' + action };
 
     switch (action) {
@@ -770,6 +885,8 @@ function doPost(e) {
         result = handleBatchUploadLogs(payload); break;
       case 'updateParticipant':
         result = handleUpdateParticipant(payload); break;
+      case 'saveParticipant':
+        result = handleUpsertRow('Participants', 'participantId', payload.participant || payload); break;
       case 'reportRunnerDnf':
         result = handleReportRunnerDnf(payload); break;
       case 'applySelfDowngrade':
@@ -3878,19 +3995,33 @@ function handleSubmitGroupDraft(payload) {
 function handleTriggerGunStart(payload) {
   const eventId = String(payload.eventId || '').trim();
   const raceStart = String(payload.raceStart || '').trim();
+  const targetCatId = String(payload.catId || '').trim();
+  const updateEventStart = payload.updateEventStart !== false;
+  const excludeSet = {};
+  if (Array.isArray(payload.excludeCatIds)) {
+    payload.excludeCatIds.forEach(function (cid) {
+      const k = String(cid || '').trim();
+      if (k) excludeSet[k] = true;
+    });
+  }
   if (!eventId || !raceStart) return { ok: false, error: '缺少 eventId 或 raceStart' };
 
-  handleUpsertRow('Events', 'eventId', { eventId: eventId, raceStart: raceStart });
+  if (updateEventStart && !targetCatId) {
+    handleUpsertRow('Events', 'eventId', { eventId: eventId, raceStart: raceStart });
+  }
 
   const parts = readSheetAsObjects('Participants', 'participantId').filter(function (p) {
-    return String(p.eventId) === eventId &&
-      String(p.payStatus || '').toUpperCase() === 'PAID' &&
-      String(p.raceStatus || 'dns').toLowerCase() === 'dns';
+    if (String(p.eventId) !== eventId) return false;
+    if (String(p.payStatus || '').toUpperCase() !== 'PAID') return false;
+    if (String(p.raceStatus || 'dns').toLowerCase() !== 'dns') return false;
+    if (targetCatId && String(p.catId || '') !== targetCatId) return false;
+    if (!targetCatId && excludeSet[String(p.catId || '')]) return false;
+    return true;
   });
   const updates = parts.map(function (p) { return { participantId: p.participantId, raceStatus: 'on_track' }; });
   if (updates.length) handleBatchUpdateParticipants({ updates: updates, sendMail: false });
 
-  return { ok: true, eventId: eventId, raceStart: raceStart, transitioned: updates.length };
+  return { ok: true, eventId: eventId, catId: targetCatId || '', raceStart: raceStart, transitioned: updates.length };
 }
 
 function handleBatchUploadLogs(payload) {

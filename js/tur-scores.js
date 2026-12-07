@@ -2170,6 +2170,11 @@
     };
 
     drawCertNow(ev);
+    if (C.onLogoReady) {
+      C.onLogoReady(() => {
+        if ($('#scCertCanvas') === cv) drawCertNow(ev);
+      });
+    }
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
         if ($('#scCertCanvas') === cv) drawCertNow(ev);

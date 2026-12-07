@@ -4615,16 +4615,25 @@
         ev.status = 'closed';
       }
       await C.TurDB.put('events', ev);
+      const gunUpdates = [];
       for (const p of App.State.participants) {
         if (p.eventId === ev.eventId && String(p.payStatus).toUpperCase() === 'PAID' && p.raceStatus === 'dns' && !staggeredCatIds.has(p.catId)) {
           p.raceStatus = 'on_track';
           await C.TurDB.put('participants', p);
-          await App.enqueueSync('saveParticipant', { participant: p });
+          gunUpdates.push({ participantId: p.participantId, raceStatus: 'on_track' });
         }
       }
       await App.enqueueSync('saveEvent', { event: ev });
-      if (!evSchedApply.isStaggered) {
-        await App.enqueueSync('triggerGunStart', { eventId: ev.eventId, raceStart: timeStr });
+      await App.enqueueSync('triggerGunStart', {
+        eventId: ev.eventId,
+        raceStart: timeStr,
+        excludeCatIds: [...staggeredCatIds]
+      });
+      if (staggeredCatIds.size > 0 && gunUpdates.length > 0) {
+        // 向下相容舊版尚未支援 excludeCatIds 之 Code.gs：同步於本機快取更新，雲端由 triggerGunStart 處理
+        for (const uItem of gunUpdates) {
+          await App.enqueueSync('updateParticipant', uItem, false);
+        }
       }
       C.NFC.sound.beepGun();
       App.renderAll();
@@ -4644,14 +4653,26 @@
 
       let transitioned = 0;
       if (timeVal) {
-        // 僅將本組已繳費未起跑選手轉為 on_track，絕不誤觸發其他組別
+        // 僅將本組已繳費未起跑選手轉為 on_track，絕不誤觸發其他組別（並於雲端單次批次同步）
+        const catGunUpdates = [];
         for (const p of App.State.participants) {
           if (p.eventId === ev.eventId && p.catId === cat.catId && String(p.payStatus).toUpperCase() === 'PAID' && p.raceStatus === 'dns') {
             p.raceStatus = 'on_track';
             transitioned++;
             await C.TurDB.put('participants', p);
-            await App.enqueueSync('saveParticipant', { participant: p });
+            catGunUpdates.push({ participantId: p.participantId, raceStatus: 'on_track' });
           }
+        }
+        if (catGunUpdates.length > 0) {
+          for (const uItem of catGunUpdates) {
+            await App.enqueueSync('updateParticipant', uItem, false);
+          }
+          await App.enqueueSync('triggerGunStart', {
+            eventId: ev.eventId,
+            catId: cat.catId,
+            raceStart: timeVal,
+            updateEventStart: false
+          });
         }
         // 若本組成為全活動最早起跑組別，同步 ev.raceStart 讓開站防呆一致
         const sched = C.getEventScheduleSummary(ev, App.State.categories);

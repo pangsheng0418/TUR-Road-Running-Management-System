@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.18';
-  const APP_UPDATED_AT = '2026-12-07 23:03';
-  const APP_ASSET_TAG = '8.0.18-20261207';
+  const APP_VERSION = 'v8.0.19';
+  const APP_UPDATED_AT = '2026-12-07 23:16';
+  const APP_ASSET_TAG = '8.0.19-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -543,33 +543,55 @@
   const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbwPoUdjUz_jGTbATwsqTWbydoFW9ycoXb0jx0EY52GYLMRLJ81zUeqKZgKkb0lWwNOd/exec';
 
   /* --------------------------------------------------------------------------
-   * 0. Official TUR Logo Preloader (Zero CORS Taint via Data URI)
+   * 0. Official TUR Logo Lazy Loader (按需載入 350KB 透明去背圖，不阻塞首屏載入)
    * -------------------------------------------------------------------------- */
   let turLogoImg = null;
   let turLogoReady = false;
+  let turLogoLoading = false;
   const logoListeners = [];
 
-  function initTurLogo() {
-    if (typeof Image === 'undefined') return;
+  function loadTurLogoImageNow() {
+    if (typeof Image === 'undefined' || turLogoReady) return;
     const src = global.TUR_LOGO_DATA_URI || 'assets/tur-logo.jpg';
     const img = new Image();
     img.onload = () => {
       turLogoImg = img;
       turLogoReady = true;
+      turLogoLoading = false;
       logoListeners.forEach((fn) => { try { fn(img); } catch (_) {} });
     };
+    img.onerror = () => { turLogoLoading = false; };
     img.src = src;
   }
-  initTurLogo();
+
+  function ensureTurLogoLoaded() {
+    if (typeof Image === 'undefined' || turLogoReady || turLogoLoading) return;
+    turLogoLoading = true;
+    if (global.TUR_LOGO_DATA_URI) {
+      loadTurLogoImageNow();
+      return;
+    }
+    ensureAppModule('logo').then(() => {
+      loadTurLogoImageNow();
+    }).catch(() => {
+      loadTurLogoImageNow();
+    });
+  }
 
   function onLogoReady(fn) {
     if (typeof fn !== 'function') return;
     if (turLogoReady && turLogoImg) fn(turLogoImg);
-    else logoListeners.push(fn);
+    else {
+      logoListeners.push(fn);
+      ensureTurLogoLoaded();
+    }
   }
 
   function drawTurLogoBadge(ctx, x, y, w, h, borderColor = '#f59e0b', opts = {}) {
-    if (!turLogoImg || !turLogoReady) return;
+    if (!turLogoImg || !turLogoReady) {
+      ensureTurLogoLoaded();
+      return;
+    }
     ctx.save();
     // 去背透明 TUR LOGO 直接融合於證書底圖（不再加白色矩形外框）
     const isLightBg = Boolean(opts && opts.lightBg);
@@ -2806,10 +2828,24 @@
     throw lastErr;
   }
 
+  let _authTokenProvider = null;
+  function setAuthTokenProvider(fn) {
+    _authTokenProvider = typeof fn === 'function' ? fn : null;
+  }
+
   async function gasPost(baseUrl, bodyObj, opts = {}) {
     const url = validateGasUrl(baseUrl);
     const timeoutMs = Number(opts.timeoutMs) || 30000;
     const retries = opts.retries !== undefined ? Number(opts.retries) : 1;
+    const reqBody = (bodyObj && typeof bodyObj === 'object' && !Array.isArray(bodyObj))
+      ? { ...bodyObj }
+      : bodyObj;
+    if (reqBody && typeof reqBody === 'object' && !Array.isArray(reqBody) && reqBody.authToken === undefined && _authTokenProvider) {
+      try {
+        const tk = String(_authTokenProvider() || '').trim();
+        if (tk) reqBody.authToken = tk;
+      } catch (_) {}
+    }
     let lastErr = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
@@ -2817,7 +2853,7 @@
           method: 'POST',
           redirect: 'follow',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(bodyObj)
+          body: JSON.stringify(reqBody)
         }, timeoutMs);
         const parsed = parseGasText(await resp.text());
         if (parsed && parsed.ok === false && /Lock|鎖定|busy|too many times/i.test(String(parsed.error || '')) && attempt < retries) {
@@ -7013,7 +7049,8 @@
   const _appModPromises = {};
   const APP_MODULE_SPECS = {
     zones: { src: () => `js/tur-zones.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TurZones) },
-    map: { src: () => `js/tur-map.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TurMap) }
+    map: { src: () => `js/tur-map.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TurMap) },
+    logo: { src: () => `js/tur-logo.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TUR_LOGO_DATA_URI) }
   };
 
   function ensureAppModule(name) {
@@ -8583,7 +8620,7 @@
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, validateRunnerBaseFields, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, buildStandardBrochureTemplate, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
     getBannerStyle, resolveBannerAsset, renderBannerVisualLayersHtml, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
-    TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost,
+    TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost, setAuthTokenProvider,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, parseHistoryWarrior800Flag, buildHistory18SampleRows, mergeHistoryNameCells, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows, filterHistoryResults, buildHistoryQueryExportData,
