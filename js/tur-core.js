@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.14';
-  const APP_UPDATED_AT = '2026-12-07 21:37';
-  const APP_ASSET_TAG = '8.0.14-20261207';
+  const APP_VERSION = 'v8.0.16';
+  const APP_UPDATED_AT = '2026-12-07 22:18';
+  const APP_ASSET_TAG = '8.0.16-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -726,6 +726,27 @@
       }
     });
     return `op${String(maxNum + 1).padStart(3, '0')}`;
+  }
+
+  function buildAutoStationOperatorUser({ event, station, users = [], fallbackOwner = '', defaultPassword = '1234' } = {}) {
+    if (!event || !station) return null;
+    const code = String(station.stationCode || '').trim().toUpperCase();
+    if (!code) return null;
+    const username = getNextOperatorUsername(users);
+    const stName = String(station.name || '').trim();
+    const displayName = stName
+      ? (stName.toUpperCase().startsWith(code) ? stName : `${code} ${stName}`)
+      : `${code} 作業員`;
+    return {
+      username,
+      passwordHash: String(defaultPassword || '1234'),
+      displayName,
+      role: 'operator',
+      parentOrganizer: String(event.ownerUsername || fallbackOwner || '').trim(),
+      allowedEventId: String(event.eventId || '').trim(),
+      allowedStation: code,
+      enabled: 1
+    };
   }
 
   /* --------------------------------------------------------------------------
@@ -8436,7 +8457,7 @@
     NFC: TurNFC,
     onLogoReady,
     pad2, formatDateTime, parseDateTime, formatDuration, parseDurationToSec, formatPace, escapeHtml, maskIdCard, maskPhone, maskNdefPayload,
-    formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername,
+    formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername, buildAutoStationOperatorUser,
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, validateRunnerBaseFields, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, buildStandardBrochureTemplate, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,

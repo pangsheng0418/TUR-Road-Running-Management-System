@@ -4555,9 +4555,19 @@
         </div>
       ` : ''}`;
 
-    const jumpToOpsForStation = (stationCode = '') => {
+    const jumpToOpsForStation = (stationCode = '', editUsername = '') => {
       const opsBtn = document.querySelector('[data-z1tab="ops"]');
       if (opsBtn) opsBtn.click();
+      if (editUsername) {
+        setTimeout(() => {
+          const edBtn = document.querySelector(`[data-edit-op="${CSS.escape ? CSS.escape(editUsername) : editUsername}"]`);
+          if (edBtn) {
+            edBtn.click();
+            if ($('#opNewPass')) { $('#opNewPass').focus(); $('#opNewPass').select(); }
+          }
+        }, 70);
+        return;
+      }
       if (stationCode) {
         setTimeout(() => {
           const sel = $('#opNewStation');
@@ -4675,7 +4685,8 @@
       renderZ1StageGateBar(App, ev);
       renderZ1ChipControl(App, ev);
     }, {
-      onAssignOp: (stCode) => jumpToOpsForStation(stCode)
+      onAssignOp: (stCode) => jumpToOpsForStation(stCode),
+      onEditOp: (username) => jumpToOpsForStation('', username)
     });
 
     if ($('#btnZ1ToggleRouteMapEditor')) {
@@ -4705,7 +4716,10 @@
               z1DirtyTabs.add('setup');
               renderZ1StageGateBar(App, ev);
               renderZ1ChipControl(App, ev);
-            }, { onAssignOp: (stCode) => jumpToOpsForStation(stCode) });
+            }, {
+              onAssignOp: (stCode) => jumpToOpsForStation(stCode),
+              onEditOp: (username) => jumpToOpsForStation('', username)
+            });
           });
         }
       };
@@ -5300,10 +5314,39 @@
       return opEv === 'ALL' && (!x.parentOrganizer || x.parentOrganizer === (ev.ownerUsername || ''));
     });
     const opCountByCode = new Map();
+    const opsByCode = new Map();
     evOps.forEach((op) => {
       const c = String(op.allowedStation || '').toUpperCase();
       opCountByCode.set(c, (opCountByCode.get(c) || 0) + 1);
+      if (!opsByCode.has(c)) opsByCode.set(c, []);
+      opsByCode.get(c).push(op);
     });
+    const missingOpsStations = sts.filter((s) => !(opsByCode.get(String(s.stationCode || '').toUpperCase()) || []).length);
+
+    const createAutoOpForStation = async (stObj) => {
+      const buildFn = C.buildAutoStationOperatorUser || (({ event, station, users, fallbackOwner }) => ({
+        username: C.getNextOperatorUsername(users),
+        passwordHash: '1234',
+        displayName: `${station.stationCode} ${station.name || '作業員'}`.trim(),
+        role: 'operator',
+        parentOrganizer: event.ownerUsername || fallbackOwner || '',
+        allowedEventId: event.eventId,
+        allowedStation: String(station.stationCode || '').toUpperCase(),
+        enabled: 1
+      }));
+      const op = buildFn({
+        event: ev,
+        station: stObj,
+        users: App.State.users,
+        fallbackOwner: App.State.currentUser?.username || '',
+        defaultPassword: '1234'
+      });
+      if (!op) return null;
+      App.State.users.push(op);
+      await C.TurDB.put('users', op);
+      await App.enqueueSync('saveUser', { user: op });
+      return op;
+    };
 
     hostEl.innerHTML = `
       <div class="bg-white p-4 rounded-xl border shadow-sm space-y-3 text-xs">
@@ -5312,7 +5355,10 @@
             <h3 class="font-black text-sm">📍 管制點與站點配置</h3>
             <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold mono">${sts.length} 站</span>
           </div>
-          <button type="button" data-st-open-add class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">+ 新增站點</button>
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${missingOpsStations.length > 0 ? `<button type="button" data-st-auto-fill-all class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow-xs">⚡ 一鍵補齊缺帳 (${missingOpsStations.length}站・密1234)</button>` : ''}
+            <button type="button" data-st-open-add class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">+ 新增站點</button>
+          </div>
         </div>
 
         <div data-st-editor class="hidden p-3 rounded-xl bg-sky-50/80 border-2 border-sky-300 space-y-2.5">
@@ -5344,6 +5390,10 @@
               <input data-st-field="distanceKm" type="text" inputmode="decimal" autocomplete="off" value="" placeholder="例：10、25 或 42.195" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono font-bold" />
             </div>
           </div>
+          <label data-st-auto-op-wrap class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 font-bold text-[11px] cursor-pointer">
+            <input type="checkbox" data-st-auto-op checked class="accent-emerald-600" />
+            <span>⚡ 建站時自動分配作業員帳號（自動順編 <code class="mono">opXXX</code>・預設密碼 <code class="mono">1234</code>，如需改密碼再修改即可）</span>
+          </label>
           <div data-st-lock-hint class="hidden text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"></div>
           <div class="flex justify-end gap-2">
             <button type="button" data-st-cancel class="px-3 py-1.5 rounded-lg bg-white border font-bold text-slate-600">取消</button>
@@ -5354,7 +5404,11 @@
         <div class="space-y-1.5">
           ${sts.map((s, idx) => {
             const tm = stTypeMeta[s.stationType] || stTypeMeta.checkpoint;
-            const opCnt = opCountByCode.get(String(s.stationCode || '').toUpperCase()) || 0;
+            const stOps = opsByCode.get(String(s.stationCode || '').toUpperCase()) || [];
+            const firstOp = stOps[0] || null;
+            const opBadgeHtml = firstOp
+              ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-900 mono" title="預設密碼 1234，點右側「改密碼」即可變更">🟢 ${C.escapeHtml(firstOp.username)}｜密 ${C.escapeHtml(firstOp.passwordHash || '1234')}${stOps.length > 1 ? ` (+${stOps.length - 1})` : ''}</span>`
+              : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">🔴 尚未綁定帳號</span>';
             return `
               <div class="p-2 rounded-lg bg-slate-50 border flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -5363,10 +5417,13 @@
                   <b class="text-slate-900">${C.escapeHtml(s.name)}</b>
                   <span class="px-1.5 py-0.5 rounded font-bold text-[10px] ${tm.badge}">${tm.label}</span>
                   <span class="text-slate-500 mono">${Number(s.distanceKm || 0)} km</span>
-                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${opCnt > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${opCnt > 0 ? `🟢 ${opCnt} 名作業人員` : '🔴 尚未綁定帳號'}</span>
+                  ${opBadgeHtml}
                 </div>
-                <div class="flex items-center gap-1 shrink-0">
-                  ${opts.onAssignOp ? `<button type="button" data-assign-op-st="${C.escapeHtml(s.stationCode)}" class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 font-bold text-[11px]">+ 設帳號</button>` : ''}
+                <div class="flex flex-wrap items-center gap-1 shrink-0">
+                  ${firstOp
+                    ? (opts.onEditOp ? `<button type="button" data-st-edit-op="${C.escapeHtml(firstOp.username)}" class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-[11px]">🔑 改密碼</button>` : '')
+                    : `<button type="button" data-st-quick-auto-op="${s.stationId}" class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]">⚡ 自動配帳</button>`}
+                  ${opts.onAssignOp ? `<button type="button" data-assign-op-st="${C.escapeHtml(s.stationCode)}" class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 font-bold text-[11px]">${firstOp ? '+ 加派' : '+ 手動設'}</button>` : ''}
                   <button type="button" data-move-st="${s.stationId}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-white border hover:bg-slate-100 disabled:opacity-35" title="上移">↑</button>
                   <button type="button" data-move-st="${s.stationId}" data-dir="1" ${idx === sts.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-white border hover:bg-slate-100 disabled:opacity-35" title="下移">↓</button>
                   <button type="button" data-edit-st="${s.stationId}" class="px-2 py-0.5 rounded bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 font-bold text-[11px]">✏️ 修改</button>
@@ -5385,6 +5442,8 @@
     const fName = q('[data-st-field="name"]');
     const fType = q('[data-st-field="stationType"]');
     const fKm = q('[data-st-field="distanceKm"]');
+    const fAutoOp = q('[data-st-auto-op]');
+    const fAutoOpWrap = q('[data-st-auto-op-wrap]');
     const lockHint = q('[data-st-lock-hint]');
     const edTitle = q('[data-st-ed-title]');
 
@@ -5406,6 +5465,8 @@
       fName.value = '';
       fType.value = ev.raceType === 'lap_timed' ? 'lap' : 'checkpoint';
       fKm.value = '';
+      if (fAutoOp) fAutoOp.checked = true;
+      if (fAutoOpWrap) fAutoOpWrap.classList.remove('hidden');
       lockHint.classList.add('hidden');
       lockHint.textContent = '';
       edTitle.textContent = '➕ 新增管制站點';
@@ -5448,6 +5509,7 @@
         fName.value = stObj.name || '';
         fType.value = stObj.stationType || 'checkpoint';
         fKm.value = String(Number(stObj.distanceKm || 0));
+        if (fAutoOpWrap) fAutoOpWrap.classList.add('hidden');
         if (logCnt > 0) {
           lockHint.textContent = `🔒 本站已有 ${logCnt} 筆感應紀錄，站點代碼鎖定不可改（仍可自由修改站名、類型與距離）`;
           lockHint.classList.remove('hidden');
@@ -5511,10 +5573,48 @@
         App.State.stations.push(st);
         await C.TurDB.put('stations', st);
         await App.enqueueSync('saveStation', { station: st });
-        App.toast(`✅ 已新增站點「${code} ${name}」`, 'success');
+        const wantAutoOp = fAutoOp ? Boolean(fAutoOp.checked) : true;
+        const alreadyHasOp = (opsByCode.get(code) || []).length > 0;
+        if (wantAutoOp && !alreadyHasOp) {
+          const newOp = await createAutoOpForStation(st);
+          App.toast(`✅ 已新增站點「${code} ${name}」並自動配發帳號 ${newOp.username}（預設密碼 1234）`, 'success');
+        } else {
+          App.toast(`✅ 已新增站點「${code} ${name}」`, 'success');
+        }
       }
       if (onChanged) onChanged();
     };
+
+    if (q('[data-st-auto-fill-all]')) {
+      q('[data-st-auto-fill-all]').onclick = async () => {
+        if (!missingOpsStations.length) return;
+        const created = [];
+        for (const stObj of missingOpsStations) {
+          const op = await createAutoOpForStation(stObj);
+          if (op) created.push(`${stObj.stationCode}:${op.username}`);
+        }
+        App.toast(`⚡ 已為 ${created.length} 個站點自動配發帳號（預設密碼 1234）：${created.join('、')}`, 'success');
+        if (onChanged) onChanged();
+      };
+    }
+
+    qAll('[data-st-quick-auto-op]').forEach((b) => {
+      b.onclick = async () => {
+        const stObj = sts.find((x) => x.stationId === b.dataset.stQuickAutoOp);
+        if (!stObj) return;
+        const op = await createAutoOpForStation(stObj);
+        if (op) {
+          App.toast(`⚡ 已為站點「${stObj.stationCode}」自動配發帳號 ${op.username}（預設密碼 1234）`, 'success');
+          if (onChanged) onChanged();
+        }
+      };
+    });
+
+    qAll('[data-st-edit-op]').forEach((b) => {
+      b.onclick = () => {
+        if (opts.onEditOp) opts.onEditOp(b.dataset.stEditOp);
+      };
+    });
 
     qAll('[data-move-st]').forEach((b) => {
       b.onclick = async () => {
@@ -5906,7 +6006,7 @@
           <input type="hidden" id="opEditEventId" value="${C.escapeHtml(ev.eventId)}" />
           <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
             <input id="opNewUser" required value="${C.escapeHtml(C.getNextOperatorUsername(App.State.users))}" placeholder="自動編號 op001" class="px-2.5 py-1.5 border rounded-lg bg-white mono font-bold" />
-            <input id="opNewPass" required type="text" autocomplete="off" placeholder="密碼" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
+            <input id="opNewPass" required type="text" autocomplete="off" value="1234" placeholder="預設 1234，需要再改" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
             <input id="opNewName" required placeholder="顯示名稱" class="px-2.5 py-1.5 border rounded-lg bg-white" />
             <select id="opNewStation" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
               ${buildStationOptionsHtml(ev.eventId)}
@@ -5959,7 +6059,7 @@
       $('#opEditEventId').value = ev.eventId;
       $('#opNewUser').value = C.getNextOperatorUsername(App.State.users);
       $('#opNewUser').disabled = false;
-      $('#opNewPass').value = '';
+      $('#opNewPass').value = '1234';
       $('#opNewName').value = '';
       $('#opNewStation').innerHTML = buildStationOptionsHtml(ev.eventId);
       $('#z1OpFormTitle').textContent = `➕ 為「${ev.nameZh}」新增晶片作業員`;
@@ -5980,13 +6080,19 @@
         resetOpForm();
         $('#opNewStation').value = stCode;
         const stObj = App.State.stations.find((s) => s.eventId === ev.eventId && s.stationCode === stCode);
-        const slug = String(stCode).toLowerCase().replace(/[^a-z0-9]/g, '');
-        $('#opNewUser').value = `${slug}_${ev.eventId.slice(-3).toLowerCase()}`;
+        $('#opNewUser').value = C.getNextOperatorUsername(App.State.users);
         $('#opNewPass').value = '1234';
-        $('#opNewName').value = stObj ? `${stObj.name}作業員` : `${stCode} 作業員`;
+        $('#opNewName').value = stObj ? `${stObj.stationCode} ${stObj.name}` : `${stCode} 作業員`;
         $('#z1NewOpForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
-        $('#opNewUser').focus();
-        $('#opNewUser').select();
+        $('#opNewPass').focus();
+        $('#opNewPass').select();
+      },
+      onEditOp: (username) => {
+        const edBtn = document.querySelector(`[data-edit-op="${CSS.escape ? CSS.escape(username) : username}"]`);
+        if (edBtn) {
+          edBtn.click();
+          if ($('#opNewPass')) { $('#opNewPass').focus(); $('#opNewPass').select(); }
+        }
       }
     });
 
@@ -7806,7 +7912,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           ${tab === 'operator' ? `
             <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
               <input id="z3User" required value="${C.escapeHtml(C.getNextOperatorUsername(App.State.users))}" placeholder="自動編號 (op001)" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
-              <input id="z3Pass" required type="text" autocomplete="off" placeholder="密碼" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
+              <input id="z3Pass" required type="text" autocomplete="off" value="1234" placeholder="預設 1234，需要再改" class="px-2.5 py-1.5 border rounded-lg bg-white mono" />
               <input id="z3Name" required placeholder="名稱" class="px-2.5 py-1.5 border rounded-lg bg-white" />
               <select id="z3Event" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
                 ${App.State.events.map((e) => `<option value="${e.eventId}">${C.escapeHtml(e.nameZh)} (${C.escapeHtml(e.ownerUsername || '-')})</option>`).join('')}
@@ -8125,8 +8231,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         App.toast(`✅ 已修訂帳號「${origUser}」`, 'success');
       } else {
         if (App.State.users.some((x) => x.username === un)) return App.toast('此帳號已存在', 'error');
-        if (C.isWeakSequentialPassword && C.isWeakSequentialPassword(pw)) {
-          return App.toast('🔒 密碼強度防呆：正式帳號密碼須至少 4 碼，且不可使用連續或相同數字（如 1234、0000）', 'error');
+        if (tab !== 'operator' && C.isWeakSequentialPassword && C.isWeakSequentialPassword(pw)) {
+          return App.toast('🔒 密碼強度防呆：管理員／承辦人帳號密碼須至少 4 碼，且不可使用連續或相同數字（如 1234、0000）', 'error');
         }
         let obj;
         if (tab === 'operator') {
