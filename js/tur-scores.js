@@ -92,6 +92,7 @@
 
   function getLiveEligibleEvents(data) {
     return (data.events || []).filter((e) => {
+      if (!e || String(e.status || '').toLowerCase() === 'finished') return false;
       if (!C.isEventBibConfirmed(e)) return false;
       return (data.participants || []).some((p) =>
         p.eventId === e.eventId &&
@@ -213,11 +214,21 @@
     const ev = ensureActiveEvent(data, true);
     if (!ev || !liveEvents.length) {
       box.innerHTML = `
-        <div class="bg-slate-900 text-slate-200 p-10 rounded-2xl border border-slate-800 text-center space-y-2">
+        <div class="bg-slate-900 text-slate-200 p-8 sm:p-10 rounded-2xl border border-slate-800 text-center space-y-3">
           <div class="text-3xl">🏁</div>
-          <div class="text-base font-black text-white">目前尚無已完成繳費與最終配號確認的即時賽事</div>
-          <div class="text-xs text-slate-400">賽事須由主辦單位於「核帳／名單」完成「✅ 確認完成最終配號」後，才會公開顯示於即時賽事名單。</div>
+          <div class="text-base font-black text-white">目前尚無「已配號進行中」的即時賽事</div>
+          <div class="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">即時成績僅顯示進行中且已完成「✅ 確認完成最終配號」之場次；已結案活動請改至「歷年成績」查詢名次或直接下載完賽證書。</div>
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+            <button type="button" id="btnScLiveGoHistory" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">📚 查看歷年／已結案成績</button>
+            <button type="button" id="btnScLiveGoCert" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs">🏆 下載完賽證書</button>
+          </div>
         </div>`;
+      if ($('#btnScLiveGoHistory')) {
+        $('#btnScLiveGoHistory').onclick = () => { App.State.scoreSubTab = 'history'; App.switchView('scores'); };
+      }
+      if ($('#btnScLiveGoCert')) {
+        $('#btnScLiveGoCert').onclick = () => { App.State.scoreSubTab = 'cert'; App.switchView('scores'); };
+      }
       return;
     }
 
@@ -273,8 +284,7 @@
               <select id="scLiveEventSelect" class="bg-slate-950 border border-slate-700 text-amber-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-black max-w-full">
                 ${liveEvents.map((e) => {
                   const cnt = data.participants.filter((p) => p.eventId === e.eventId && String(p.payStatus || '').toUpperCase() === 'PAID' && Boolean(String(p.bibNumber || '').trim())).length;
-                  const tag = e.status === 'finished' ? '已結案' : '已配號進行中';
-                  return `<option value="${e.eventId}" ${e.eventId === ev.eventId ? 'selected' : ''}>[${tag}] ${C.escapeHtml(e.nameZh)} (${cnt}人)</option>`;
+                  return `<option value="${e.eventId}" ${e.eventId === ev.eventId ? 'selected' : ''}>[已配號進行中] ${C.escapeHtml(e.nameZh)} (${cnt}人)</option>`;
                 }).join('')}
               </select>
               ${(() => {
@@ -2166,11 +2176,28 @@
     App.switchView('scores');
   }
 
+  function openHistoryForEvent(App, ev) {
+    if (!ev) return;
+    const dateStr = C.normalizeExcelDate(ev.raceStart) || String(ev.raceStart || '').slice(0, 10);
+    const yr = (dateStr.match(/^(\d{4})/) || [])[1] || '未知';
+    const cleanName = String(ev.nameZh || '').trim();
+    const evKey = cleanName ? `EVKEY::${yr}::${cleanName}` : '';
+    S.hisYear = 'ALL';
+    S.hisEvent = evKey;
+    S.hisSearch = '';
+    S.hisWarriorOnly = false;
+    S.hisApplied = evKey ? { year: 'ALL', event: evKey, search: '', warriorOnly: false } : null;
+    S.hisDirty = false;
+    S.hisPage = 1;
+    App.State.scoreSubTab = 'history';
+    App.switchView('scores');
+  }
+
   function openLiveMap(eventId = '') {
     const evId = String(eventId || '').trim();
     if (evId) S.activeEventId = evId;
     S.liveSub = 'map';
   }
 
-  global.TurScores = { renderScoresView, openCertFromRecord, openLiveForEvent, openLiveMap };
+  global.TurScores = { renderScoresView, openCertFromRecord, openLiveForEvent, openHistoryForEvent, openLiveMap };
 })(window);

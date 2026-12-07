@@ -1148,7 +1148,31 @@ function handleMemberLogin(payload) {
     try { handleUpsertRow('Members', 'memberId', outMember); } catch (_) {}
   }
 
-  return { ok: true, member: outMember };
+  // 一併回傳此會員本人（含身為團長之同團）未取消報名紀錄，確保手機端登入即可準確偵測重複報名並顯示一頁式總覽（零他人個資外洩）
+  let myParticipants = [];
+  try {
+    const allParts = readSheetAsObjects('Participants', 'participantId');
+    const own = allParts.filter(function (p) {
+      if (String(p.payStatus || '').toUpperCase() === 'CANCELLED') return false;
+      const idMatch = String(p.idCard || '').trim().toUpperCase() === idCard;
+      const memMatch = outMember.memberId && String(p.memberId || '').trim() === String(outMember.memberId).trim();
+      return idMatch || memMatch;
+    });
+    const map = {};
+    own.forEach(function (m) {
+      map[m.participantId] = m;
+      if (m.groupCode && String(m.groupRole || '').toLowerCase() === 'leader') {
+        allParts.forEach(function (gm) {
+          if (gm.eventId === m.eventId && gm.groupCode === m.groupCode && String(gm.payStatus || '').toUpperCase() !== 'CANCELLED') {
+            map[gm.participantId] = gm;
+          }
+        });
+      }
+    });
+    myParticipants = Object.keys(map).map(function (k) { return map[k]; });
+  } catch (_) {}
+
+  return { ok: true, member: outMember, myParticipants: myParticipants };
 }
 
 function generateStrongTempPassword_() {
