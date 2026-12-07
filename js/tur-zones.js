@@ -1538,8 +1538,11 @@
           </div>
 
           <div class="space-y-2 pt-2 border-t">
-            <label class="font-bold block">🎨 活動橫幅（與報名表風格一致・防切頭構圖）</label>
-            <div class="h-28 sm:h-32 rounded-xl flex items-end p-3 text-white font-black text-sm shadow-inner" id="z1BannerPreview" style="${C.getBannerStyle(ev.bannerUrl)}">${C.escapeHtml(ev.nameZh)}</div>
+            <label class="font-bold block">🎨 活動橫幅（與報名表風格一致・防切頭／電腦版不壓縮）</label>
+            <div class="relative overflow-hidden h-32 sm:h-44 rounded-xl bg-slate-900 flex items-end shadow-inner" id="z1BannerPreview">
+              <div id="z1BannerPreviewVisual" class="absolute inset-0 overflow-hidden pointer-events-none">${C.renderBannerVisualLayersHtml ? C.renderBannerVisualLayersHtml(ev.bannerUrl, ev.nameZh) : ''}</div>
+              <div class="relative z-10 w-full px-3 py-2 bg-gradient-to-t from-slate-950/80 via-slate-950/35 to-transparent text-white font-black text-sm drop-shadow">${C.escapeHtml(ev.nameZh)}</div>
+            </div>
             <details class="rounded-xl bg-slate-50 border p-2.5">
               <summary class="cursor-pointer font-bold text-slate-700 flex items-center justify-between">
                 <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>更換橫幅（6 款實景主題 / 漸層 / 自訂上傳）</span></span>
@@ -1937,10 +1940,18 @@
         App.toast(`💰 本活動金流作業模式已設為「${schema.paymentMode === 'ONLINE_PAYUNi' ? '結合金流廠商 PAYUNi' : '轉帳核對末五碼'}」`, 'success');
       };
     });
+    const syncZ1BannerPreview = () => {
+      const vis = $('#z1BannerPreviewVisual');
+      if (vis && C.renderBannerVisualLayersHtml) {
+        vis.innerHTML = C.renderBannerVisualLayersHtml(ev.bannerUrl, ev.nameZh);
+      } else if ($('#z1BannerPreview')) {
+        $('#z1BannerPreview').setAttribute('style', C.getBannerStyle(ev.bannerUrl));
+      }
+    };
     $$('[data-pick-banner]').forEach((b) => {
       b.onclick = () => {
         ev.bannerUrl = b.dataset.pickBanner;
-        $('#z1BannerPreview').setAttribute('style', C.getBannerStyle(ev.bannerUrl));
+        syncZ1BannerPreview();
         $$('[data-pick-banner]').forEach((x) => x.classList.remove('ring-2', 'ring-amber-400'));
         b.classList.add('ring-2', 'ring-amber-400');
       };
@@ -1953,7 +1964,7 @@
       reader.onload = async () => {
         const compressed = await C.compressCustomBgImage(reader.result, 1000, 38000);
         ev.bannerUrl = compressed;
-        $('#z1BannerPreview').setAttribute('style', C.getBannerStyle(ev.bannerUrl));
+        syncZ1BannerPreview();
         App.toast(`🖼️ 橫幅已自動壓縮最佳化（${Math.round(compressed.length / 1024)} KB），不超過試算表儲存上限`, 'info');
       };
       reader.readAsDataURL(f);

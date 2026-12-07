@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.11';
-  const APP_UPDATED_AT = '2026-12-07 20:38';
-  const APP_ASSET_TAG = '8.0.11-20261207';
+  const APP_VERSION = 'v8.0.12';
+  const APP_UPDATED_AT = '2026-12-07 21:10';
+  const APP_ASSET_TAG = '8.0.12-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -1632,6 +1632,46 @@
     }
     ev.brochureText = sanitizeBrochureText(ev.brochureText);
     return ev;
+  }
+
+  function resolveBannerAsset(bannerUrl) {
+    const raw = String(bannerUrl || '').trim();
+    const mappedId = LEGACY_BANNER_ALIAS[raw] || raw;
+    if (!mappedId) {
+      const first = CURATED_BANNERS[0];
+      if (first.img) return { kind: 'photo', img: first.img, css: '', pos: first.pos || 'center 25%' };
+      return { kind: 'gradient', img: '', css: first.css, pos: 'center center' };
+    }
+    if (mappedId.startsWith('data:') || /^https?:\/\//i.test(mappedId)) {
+      return { kind: 'custom', img: mappedId, css: '', pos: 'center center' };
+    }
+    if (/^assets\//i.test(mappedId)) {
+      return { kind: 'photo', img: mappedId, css: '', pos: 'center 25%' };
+    }
+    const preset = CURATED_BANNERS.find((b) => b.id === mappedId) || CURATED_BANNERS[0];
+    if (preset.img) return { kind: 'photo', img: preset.img, css: '', pos: preset.pos || 'center 25%' };
+    return { kind: 'gradient', img: '', css: preset.css, pos: 'center center' };
+  }
+
+  function renderBannerVisualLayersHtml(bannerUrl, altText = '') {
+    const asset = resolveBannerAsset(bannerUrl);
+    if (asset.kind === 'custom') {
+      const safeSrc = escapeHtml(asset.img);
+      const safeAlt = escapeHtml(altText || '活動橫幅');
+      return `
+        <img src="${safeSrc}" alt="" aria-hidden="true" class="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-55 pointer-events-none select-none" />
+        <img src="${safeSrc}" alt="${safeAlt}" class="absolute inset-0 w-full h-full object-contain pointer-events-none select-none" />
+        <div class="absolute inset-0 bg-gradient-to-b from-slate-950/35 via-transparent to-slate-950/55 pointer-events-none"></div>`;
+    }
+    if (asset.kind === 'photo') {
+      const safeSrc = escapeHtml(asset.img);
+      const safeAlt = escapeHtml(altText || '活動橫幅');
+      const pos = escapeHtml(asset.pos || 'center 25%');
+      return `
+        <img src="${safeSrc}" alt="${safeAlt}" class="absolute inset-0 w-full h-full object-cover pointer-events-none select-none" style="object-position:${pos};" />
+        <div class="absolute inset-0 bg-gradient-to-b from-slate-950/25 via-slate-950/15 to-slate-950/55 pointer-events-none"></div>`;
+    }
+    return `<div class="absolute inset-0 pointer-events-none" style="background:${asset.css};"></div>`;
   }
 
   function getBannerStyle(bannerUrl) {
@@ -8400,7 +8440,7 @@
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, validateRunnerBaseFields, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, buildStandardBrochureTemplate, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
-    getBannerStyle, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
+    getBannerStyle, resolveBannerAsset, renderBannerVisualLayersHtml, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,

@@ -3277,7 +3277,21 @@
   function renderPublicRegister() {
     const ev = State.events.find((e) => e.eventId === State.regEventId) || State.events[0];
     if (!ev) return;
-    $('#regBannerHero').setAttribute('style', C.getBannerStyle(ev.bannerUrl));
+    const heroEl = $('#regBannerHero');
+    const visEl = $('#regBannerVisual');
+    const bannerAsset = C.resolveBannerAsset ? C.resolveBannerAsset(ev.bannerUrl) : { kind: 'photo' };
+    if (heroEl && visEl && C.renderBannerVisualLayersHtml) {
+      heroEl.removeAttribute('style');
+      const hCls = bannerAsset.kind === 'custom'
+        ? 'min-h-[150px] sm:min-h-[210px] md:min-h-[250px] lg:min-h-[280px]'
+        : (bannerAsset.kind === 'gradient'
+          ? 'min-h-[88px] sm:min-h-[112px]'
+          : 'min-h-[136px] sm:min-h-[185px] md:min-h-[220px] lg:min-h-[250px]');
+      heroEl.className = `relative rounded-2xl overflow-hidden shadow-md text-white bg-slate-900 flex flex-col justify-between ${hCls}`;
+      visEl.innerHTML = C.renderBannerVisualLayersHtml(ev.bannerUrl, ev.nameZh);
+    } else if (heroEl) {
+      heroEl.setAttribute('style', C.getBannerStyle(ev.bannerUrl));
+    }
     $('#regEventTitle').textContent = ev.nameZh;
     const regSched = C.getEventScheduleSummary(ev, State.categories);
     const regStartLabel = regSched.isMultiDay

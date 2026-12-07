@@ -416,18 +416,19 @@
 
   <!-- ==================== 視圖 B：前台線上報名表單 (/register/:slug) ==================== -->
   <section id="view-public-register" class="app-view hidden space-y-2.5">
-    <!-- 精簡賽事標頭＋模式進度小方塊 -->
-    <div id="regBannerHero" class="rounded-2xl overflow-hidden shadow-md text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 min-h-[72px] sm:min-h-[82px]">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <button id="btnBackToHome" class="px-2.5 py-1 rounded-lg bg-black/45 hover:bg-black/65 text-white text-xs font-bold backdrop-blur-sm shrink-0">← 返回</button>
-        <div class="min-w-0">
-          <div id="regEventTitle" class="font-black text-base sm:text-xl leading-tight drop-shadow truncate">-</div>
-          <div id="regEventMeta" class="text-[11px] sm:text-xs text-white/90 drop-shadow truncate">-</div>
-        </div>
-      </div>
-      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-        <div id="regHeaderTags" class="flex flex-wrap items-center gap-1"></div>
+    <!-- 響應式賽事橫幅標頭（電腦版維持大氣比例不壓縮；自訂海報採雙層無裁切呈現） -->
+    <div id="regBannerHero" class="relative rounded-2xl overflow-hidden shadow-md text-white bg-slate-900 flex flex-col justify-between min-h-[136px] sm:min-h-[185px] md:min-h-[220px] lg:min-h-[250px]">
+      <div id="regBannerVisual" class="absolute inset-0 overflow-hidden pointer-events-none"></div>
+      <div class="relative z-10 flex items-center justify-between gap-2 px-3 sm:px-4 pt-2.5 sm:pt-3">
+        <button id="btnBackToHome" class="px-2.5 py-1 rounded-lg bg-black/50 hover:bg-black/70 text-white text-xs font-bold backdrop-blur-sm border border-white/15 shrink-0">← 返回</button>
         <span id="regModeBadge" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-xs shadow border border-white/40 whitespace-nowrap">🏃 個人報名</span>
+      </div>
+      <div class="relative z-10 px-3.5 sm:px-5 pt-6 pb-2.5 sm:pb-3.5 bg-gradient-to-t from-slate-950/85 via-slate-950/45 to-transparent flex flex-wrap items-end justify-between gap-2">
+        <div class="min-w-0 flex-1">
+          <div id="regEventTitle" class="font-black text-base sm:text-xl md:text-2xl leading-tight drop-shadow">-</div>
+          <div id="regEventMeta" class="text-[11px] sm:text-xs text-white/95 drop-shadow mt-0.5">-</div>
+        </div>
+        <div id="regHeaderTags" class="flex flex-wrap items-center gap-1 shrink-0"></div>
       </div>
     </div>
 
@@ -2047,10 +2048,10 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.11-20261207"></script>
-<script src="js/tur-logo.js?v=8.0.11-20261207"></script>
-<script src="js/tur-core.js?v=8.0.11-20261207"></script>
-<script src="js/tur-scores.js?v=8.0.11-20261207"></script>
-<script src="js/tur-app.js?v=8.0.11-20261207"></script>
+<script src="config.js?v=8.0.12-20261207"></script>
+<script src="js/tur-logo.js?v=8.0.12-20261207"></script>
+<script src="js/tur-core.js?v=8.0.12-20261207"></script>
+<script src="js/tur-scores.js?v=8.0.12-20261207"></script>
+<script src="js/tur-app.js?v=8.0.12-20261207"></script>
 </body>
 </html>
