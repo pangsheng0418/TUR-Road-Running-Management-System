@@ -2166,7 +2166,8 @@
         const i = Number(wrap.dataset.hcDt24);
         C.bindDateTime24(wrap, (nextVal) => {
           if (!hostCreateCats[i]) return;
-          hostCreateCats[i].customRaceStart = nextVal;
+          const baseNow = String($('#hcRaceStart')?.value || '').trim();
+          hostCreateCats[i].customRaceStart = (nextVal && baseNow && nextVal.slice(0, 16) === baseNow.slice(0, 16)) ? '' : nextVal;
           drawCatRows();
         });
       });
@@ -2195,10 +2196,6 @@
     };
     if ($('#hcStaggeredStart')) {
       $('#hcStaggeredStart').onchange = () => {
-        const baseS = String($('#hcRaceStart')?.value || '').trim();
-        if ($('#hcStaggeredStart').checked && baseS) {
-          hostCreateCats.forEach((c) => { if (!c.customRaceStart) c.customRaceStart = baseS; });
-        }
         drawCatRows();
       };
     }
@@ -9580,7 +9577,8 @@
         C.bindDateTime24(wrap, (nextVal) => {
           const target = newEvDraftCats.find((c) => c.uid === uid);
           if (!target) return;
-          target.customRaceStart = nextVal;
+          const baseNow = String($('#newEvRaceStart')?.value || '').trim();
+          target.customRaceStart = (nextVal && baseNow && nextVal.slice(0, 16) === baseNow.slice(0, 16)) ? '' : nextVal;
           renderNewEvCategories();
         });
       });
@@ -9696,10 +9694,6 @@
     $('#newEvEarlyBird').onchange = (e) => syncNewEvEarlyBirdUI(e.target.checked);
     if ($('#newEvStaggeredStart')) {
       $('#newEvStaggeredStart').onchange = () => {
-        const baseNorm = String($('#newEvRaceStart')?.value || '').trim();
-        if ($('#newEvStaggeredStart').checked && baseNorm) {
-          newEvDraftCats.forEach((c) => { if (!c.customRaceStart) c.customRaceStart = baseNorm; });
-        }
         renderNewEvCategories();
       };
     }

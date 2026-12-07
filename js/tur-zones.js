@@ -1619,12 +1619,15 @@
                 </div>
                 <div class="col-span-2 sm:col-span-4 pt-1 border-t border-indigo-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div class="p-2 rounded-lg bg-indigo-50/70 border border-indigo-200 space-y-1">
-                    <div class="flex items-center justify-between gap-1">
-                      <label class="font-bold text-[11px] text-indigo-950">🏁 本組起跑時間（24小時制・留空跟隨統一）</label>
-                      <button type="button" id="btnZ1CatClrStart" class="text-[10px] font-bold text-indigo-700 hover:underline">改回跟隨統一</button>
+                    <div class="flex flex-wrap items-center justify-between gap-1">
+                      <label class="font-bold text-[11px] text-indigo-950">🏁 本組起跑時間（24小時制）</label>
+                      <div class="flex items-center gap-1.5">
+                        <span id="z1CatStartModeBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">🟢 跟隨統一時間</span>
+                        <button type="button" id="btnZ1CatClrStart" class="hidden text-[10px] font-bold text-indigo-700 hover:underline">↩️ 改回統一時間</button>
+                      </div>
                     </div>
-                    ${C.renderDateTime24Html({ id: 'z1CatCustomStart', value: '', compact: true, borderClass: 'border-indigo-300' })}
-                    <div class="text-[10px] text-indigo-700">跨兩天舉辦或分批開跑時，可直接選不同日期與 00–23 時</div>
+                    ${C.renderDateTime24Html({ id: 'z1CatCustomStart', value: ev.raceStart || '', compact: true, borderClass: 'border-indigo-300' })}
+                    <div class="text-[10px] text-indigo-700">預設同本場統一時間；僅此組不同時間或跨日開跑時再修改即可</div>
                   </div>
                   <div class="p-2 rounded-lg bg-slate-100 border border-slate-300">
                     <label class="font-bold text-[11px] text-slate-700 block">🔒 本組關門時間（依限時自動推算）</label>
@@ -2077,21 +2080,50 @@
         };
       }
     }
+    const getZ1BaseRaceStart = () => String($('#z1RaceStart')?.value || ev.raceStart || '').trim();
+    const isSameDt24Minute = (a, b) => {
+      const sa = String(a || '').trim().replace('T', ' ').slice(0, 16);
+      const sb = String(b || '').trim().replace('T', ' ').slice(0, 16);
+      return Boolean(sa && sb && sa === sb);
+    };
+    let lastZ1BaseStart = getZ1BaseRaceStart();
+    const updateZ1CatStartBadge = () => {
+      const baseS = getZ1BaseRaceStart();
+      const curS = String($('#z1CatCustomStart')?.value || '').trim();
+      const isCustom = Boolean(curS && (!baseS || !isSameDt24Minute(curS, baseS)));
+      const badge = $('#z1CatStartModeBadge');
+      const clrBtn = $('#btnZ1CatClrStart');
+      if (badge) {
+        badge.className = isCustom
+          ? 'px-1.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-600 text-white'
+          : 'px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800';
+        badge.textContent = isCustom ? '🟣 本組獨立起跑' : '🟢 跟隨統一時間';
+      }
+      if (clrBtn) clrBtn.classList.toggle('hidden', !isCustom);
+    };
     const syncZ1CatCutoffFromHrs = () => {
-      const effS = String($('#z1CatCustomStart')?.value || '').trim() || String($('#z1RaceStart')?.value || ev.raceStart || '').trim();
+      const effS = String($('#z1CatCustomStart')?.value || '').trim() || getZ1BaseRaceStart();
       const hrs = Number($('#z1CatHrs')?.value || 0);
       const cut = C.calcCutoffFromStartAndHours(effS, hrs);
       const crossDay = Boolean(effS && cut && effS.slice(0, 10) !== cut.slice(0, 10));
       if ($('#z1CatCutoffTime')) {
         $('#z1CatCutoffTime').value = cut ? `${cut.slice(0, 16)}${crossDay ? '（跨日）' : ''}` : '';
       }
+      updateZ1CatStartBadge();
     };
     if ($('#z1CatHrs')) $('#z1CatHrs').oninput = syncZ1CatCutoffFromHrs;
     C.bindDateTime24($('#z1CatCustomStart'), syncZ1CatCutoffFromHrs);
-    C.bindDateTime24($('#z1RaceStart'), syncZ1CatCutoffFromHrs);
+    C.bindDateTime24($('#z1RaceStart'), (nextBase) => {
+      const curCatVal = String($('#z1CatCustomStart')?.value || '').trim();
+      if (!curCatVal || isSameDt24Minute(curCatVal, lastZ1BaseStart)) {
+        C.setDateTime24Value($('#z1CatCustomStart'), nextBase || ev.raceStart || '');
+      }
+      lastZ1BaseStart = String(nextBase || '').trim();
+      syncZ1CatCutoffFromHrs();
+    });
     if ($('#btnZ1CatClrStart')) {
       $('#btnZ1CatClrStart').onclick = () => {
-        C.setDateTime24Value($('#z1CatCustomStart'), '');
+        C.setDateTime24Value($('#z1CatCustomStart'), getZ1BaseRaceStart());
         syncZ1CatCutoffFromHrs();
       };
     }
@@ -2109,8 +2141,8 @@
       $('#z1CatStartNum').value = '';
       $('#z1CatQuota').value = '';
       $('#z1CatW800').checked = false;
-      C.setDateTime24Value($('#z1CatCustomStart'), '');
-      if ($('#z1CatCutoffTime')) $('#z1CatCutoffTime').value = '';
+      C.setDateTime24Value($('#z1CatCustomStart'), getZ1BaseRaceStart());
+      syncZ1CatCutoffFromHrs();
       if ($('#z1CatRouteDesc')) $('#z1CatRouteDesc').value = '';
       if ($('#z1CatRouteUrl')) $('#z1CatRouteUrl').value = '';
       $('#z1CatEditorTitle').textContent = '➕ 新增分組';
@@ -2151,7 +2183,7 @@
         $('#z1CatStartNum').value = cat.bibStartNum || '';
         $('#z1CatQuota').value = cat.quota !== undefined ? String(cat.quota) : '';
         $('#z1CatW800').checked = C.isCategoryWarrior800(cat);
-        C.setDateTime24Value($('#z1CatCustomStart'), cat.customRaceStart || '');
+        C.setDateTime24Value($('#z1CatCustomStart'), cat.customRaceStart || getZ1BaseRaceStart());
         syncZ1CatCutoffFromHrs();
         if ($('#z1CatRouteDesc')) $('#z1CatRouteDesc').value = cat.routeDesc || '';
         if ($('#z1CatRouteUrl')) $('#z1CatRouteUrl').value = cat.routeUrl || '';
@@ -2172,7 +2204,9 @@
       const startNum = $('#z1CatStartNum').value.trim() || '001';
       const quotaRaw = $('#z1CatQuota').value.trim();
       const isWarrior800 = Boolean($('#z1CatW800').checked);
-      const customRaceStart = String($('#z1CatCustomStart')?.value || '').trim();
+      const pickedStart = String($('#z1CatCustomStart')?.value || '').trim();
+      const baseStartNow = getZ1BaseRaceStart();
+      const customRaceStart = (pickedStart && (!baseStartNow || !isSameDt24Minute(pickedStart, baseStartNow))) ? pickedStart : '';
       const routeDesc = String($('#z1CatRouteDesc')?.value || '').trim();
       const rawRouteUrl = String($('#z1CatRouteUrl')?.value || '').trim();
       const routeUrl = rawRouteUrl ? C.sanitizeSafeUrl(rawRouteUrl) : '';
