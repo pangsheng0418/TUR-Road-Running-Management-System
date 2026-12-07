@@ -102,6 +102,7 @@
 
   function loadCertConfigForEvent(ev) {
     if (!ev) return;
+    S._loadedCertSig = `${ev.eventId || ''}::${ev.certConfigJson || ''}`;
     const cfg = C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig());
     S.certMode = cfg.certMode || 'official';
     S.overrideOrient = cfg.orientation || 'landscape';
@@ -1523,7 +1524,8 @@
       S.selectedRow = eligAll[0] || null;
     }
     const ev = S.selectedRow?.event || activeSrc.event;
-    if (!S.overrideLayout) loadCertConfigForEvent(ev);
+    const curCertSig = `${ev?.eventId || ''}::${ev?.certConfigJson || ''}`;
+    if (!S.overrideLayout || S._loadedCertSig !== curCertSig) loadCertConfigForEvent(ev);
     const evCertCfg = C.parseJsonSafe(ev?.certConfigJson, C.defaultCertConfig());
     const lockStylePreset = Boolean(evCertCfg.customBgDataUrl) || Boolean(evCertCfg.useFreeLayout);
 

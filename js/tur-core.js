@@ -2058,6 +2058,9 @@
       paletteId: 'tur-gold',
       fontId: 'sans-modern',
       customBgDataUrl: '',
+      customBgFit: 'cover', // 'cover' (滿版裁切) | 'stretch' (滿版貼合A4不裁邊) | 'contain' (完整保留比例)
+      customBgOverlayOpacity: 0, // 0 ~ 0.55 底圖遮罩暗度
+      customBgTextShadow: true, // 深色底圖開啟立體陰影；淺色底圖關閉讓深色字更銳利
       customTextPos: {
         nameX: 0.5, nameY: 0.38,
         bibX: 0.5, bibY: 0.46,
@@ -4962,6 +4965,97 @@
     ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
   }
 
+  function drawCustomBgImage(ctx, img, w, h, fitMode = 'cover', fallbackBg = '#ffffff') {
+    if (!img || !img.width || !img.height) return;
+    if (fitMode === 'stretch') {
+      ctx.drawImage(img, 0, 0, w, h);
+      return;
+    }
+    if (fitMode === 'contain') {
+      ctx.save();
+      ctx.fillStyle = fallbackBg || '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+      const scale = Math.min(w / img.width, h / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      return;
+    }
+    drawCoverImage(ctx, img, 0, 0, w, h);
+  }
+
+  function drawBuiltinCertBackground(ctx, W, H, pal, layoutId, isPortrait) {
+    const cx = W / 2;
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, pal.bg1);
+    grad.addColorStop(1, pal.bg2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // 細緻底圖裝飾線條
+    ctx.save();
+    ctx.strokeStyle = pal.accent;
+    ctx.globalAlpha = 0.06;
+    ctx.lineWidth = 2;
+    for (let x = -H; x < W + H; x += 64) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + H, H); ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    if (layoutId === 'classic') {
+      ctx.strokeStyle = pal.accent; ctx.lineWidth = 10; ctx.strokeRect(40, 40, W - 80, H - 80);
+      ctx.lineWidth = 2; ctx.strokeRect(58, 58, W - 116, H - 116);
+    } else if (layoutId === 'diagonal') {
+      ctx.fillStyle = pal.accent; ctx.globalAlpha = 0.16;
+      ctx.beginPath(); ctx.moveTo(W * 0.56, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(W * 0.36, H); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1; ctx.fillRect(0, 0, 24, H);
+    } else if (layoutId === 'minimal') {
+      ctx.fillStyle = pal.accent; ctx.fillRect(cx - 100, 62, 200, 8); ctx.fillRect(90, H - 60, W - 180, 3);
+    } else if (layoutId === 'trail') {
+      ctx.fillStyle = pal.accent; ctx.globalAlpha = 0.15;
+      ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(0, H * 0.72); ctx.lineTo(W * 0.25, H * 0.54);
+      ctx.lineTo(W * 0.5, H * 0.74); ctx.lineTo(W * 0.75, H * 0.46); ctx.lineTo(W, H * 0.62); ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+    } else if (layoutId === 'neon') {
+      ctx.shadowColor = pal.accent2; ctx.shadowBlur = 24;
+      ctx.strokeStyle = pal.accent2; ctx.lineWidth = 6; ctx.strokeRect(46, 46, W - 92, H - 92);
+      ctx.shadowBlur = 0;
+    } else if (layoutId === 'podium') {
+      const podiumH = isPortrait ? 268 : 254;
+      ctx.fillStyle = pal.accent; ctx.fillRect(0, 0, W, podiumH);
+      ctx.fillStyle = pal.accent2; ctx.fillRect(0, podiumH, W, 10);
+    }
+    ctx.restore();
+  }
+
+  function renderCertificateBackgroundOnlyCanvas(canvas, configInput, userOpts = {}) {
+    const cfg = { ...defaultCertConfig(), ...(configInput || {}) };
+    const isPortrait = cfg.orientation === 'portrait';
+    const W = isPortrait ? 1131 : 1600;
+    const H = isPortrait ? 1600 : 1131;
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+    const ctx = canvas.getContext('2d');
+    const pal = CERT_PALETTES.find((p) => p.id === cfg.paletteId) || CERT_PALETTES[0];
+    ctx.clearRect(0, 0, W, H);
+    if (userOpts.customBgImg) {
+      drawCustomBgImage(ctx, userOpts.customBgImg, W, H, cfg.customBgFit || 'cover', '#ffffff');
+      const ov = Math.max(0, Math.min(0.6, Number(cfg.customBgOverlayOpacity || 0)));
+      if (ov > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(15, 23, 42, ${ov})`;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+    } else {
+      drawBuiltinCertBackground(ctx, W, H, pal, cfg.layoutId, isPortrait);
+    }
+    return { width: W, height: H, isCustomBg: Boolean(userOpts.customBgImg) };
+  }
+
   function drawRunnerPhotoFrame(ctx, photoBox, pal, userOpts) {
     const frameStyle = userOpts.photoFrame || 'rounded';
     ctx.save();
@@ -5340,18 +5434,16 @@
     const useDraggableEngine = Boolean(userOpts.customBgImg || cfg.useFreeLayout);
     if (useDraggableEngine) {
       if (userOpts.customBgImg) {
-        drawCoverImage(ctx, userOpts.customBgImg, 0, 0, W, H);
+        drawCustomBgImage(ctx, userOpts.customBgImg, W, H, cfg.customBgFit || 'cover', '#ffffff');
+        const ov = Math.max(0, Math.min(0.6, Number(cfg.customBgOverlayOpacity || 0)));
+        if (ov > 0) {
+          ctx.save();
+          ctx.fillStyle = `rgba(15, 23, 42, ${ov})`;
+          ctx.fillRect(0, 0, W, H);
+          ctx.restore();
+        }
       } else {
-        const gradBg = ctx.createLinearGradient(0, 0, W, H);
-        gradBg.addColorStop(0, pal.bg1);
-        gradBg.addColorStop(1, pal.bg2);
-        ctx.fillStyle = gradBg;
-        ctx.fillRect(0, 0, W, H);
-        ctx.save();
-        ctx.strokeStyle = pal.accent;
-        ctx.lineWidth = 8;
-        ctx.strokeRect(36, 36, W - 72, H - 72);
-        ctx.restore();
+        drawBuiltinCertBackground(ctx, W, H, pal, cfg.layoutId, isPortrait);
       }
       const elems = getMergedCustomBgElements(cfg);
       const hitBoxes = [];
@@ -5465,7 +5557,7 @@
           const lx = Math.round(px - logoW / 2);
           const ly = Math.round(py - logoH / 2);
           drawTurLogoBadge(ctx, lx, ly, logoW, logoH, el.color || pal.accent, {
-            lightBg: !userOpts.customBgImg && pal.id === 'royal'
+            lightBg: userOpts.customBgImg ? (cfg.customBgTextShadow === false) : (pal.id === 'royal')
           });
           hitBoxes.push({ key: meta.key, label: meta.label, x: lx - 8, y: ly - 8, w: logoW + 16, h: logoH + 16, cx: px, cy: py });
           return;
@@ -5478,8 +5570,13 @@
         ctx.textAlign = el.align || 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = el.color || '#ffffff';
-        ctx.shadowColor = 'rgba(0,0,0,0.52)';
-        ctx.shadowBlur = 10;
+        if (cfg.customBgTextShadow !== false) {
+          ctx.shadowColor = 'rgba(0,0,0,0.52)';
+          ctx.shadowBlur = 10;
+        } else {
+          ctx.shadowColor = 'transparent';
+          ctx.shadowBlur = 0;
+        }
         ctx.fillText(spec.text, px, py, W - 80);
 
         const tw = Math.min(W - 80, Math.max(80, ctx.measureText(spec.text).width));
@@ -5535,46 +5632,7 @@
     canvas._customHitBoxes = [];
 
     // 2. 內建 6 種底圖（漸層＋質感紋理）與 6 種樣式（版型）
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, pal.bg1);
-    grad.addColorStop(1, pal.bg2);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
-
-    // 細緻底圖裝飾線條
-    ctx.save();
-    ctx.strokeStyle = pal.accent;
-    ctx.globalAlpha = 0.06;
-    ctx.lineWidth = 2;
-    for (let x = -H; x < W + H; x += 64) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + H, H); ctx.stroke();
-    }
-    ctx.restore();
-
-    ctx.save();
-    if (cfg.layoutId === 'classic') {
-      ctx.strokeStyle = pal.accent; ctx.lineWidth = 10; ctx.strokeRect(40, 40, W - 80, H - 80);
-      ctx.lineWidth = 2; ctx.strokeRect(58, 58, W - 116, H - 116);
-    } else if (cfg.layoutId === 'diagonal') {
-      ctx.fillStyle = pal.accent; ctx.globalAlpha = 0.16;
-      ctx.beginPath(); ctx.moveTo(W * 0.56, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(W * 0.36, H); ctx.closePath(); ctx.fill();
-      ctx.globalAlpha = 1; ctx.fillRect(0, 0, 24, H);
-    } else if (cfg.layoutId === 'minimal') {
-      ctx.fillStyle = pal.accent; ctx.fillRect(cx - 100, 62, 200, 8); ctx.fillRect(90, H - 60, W - 180, 3);
-    } else if (cfg.layoutId === 'trail') {
-      ctx.fillStyle = pal.accent; ctx.globalAlpha = 0.15;
-      ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(0, H * 0.72); ctx.lineTo(W * 0.25, H * 0.54);
-      ctx.lineTo(W * 0.5, H * 0.74); ctx.lineTo(W * 0.75, H * 0.46); ctx.lineTo(W, H * 0.62); ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
-    } else if (cfg.layoutId === 'neon') {
-      ctx.shadowColor = pal.accent2; ctx.shadowBlur = 24;
-      ctx.strokeStyle = pal.accent2; ctx.lineWidth = 6; ctx.strokeRect(46, 46, W - 92, H - 92);
-      ctx.shadowBlur = 0;
-    } else if (cfg.layoutId === 'podium') {
-      const podiumH = isPortrait ? 268 : 254;
-      ctx.fillStyle = pal.accent; ctx.fillRect(0, 0, W, podiumH);
-      ctx.fillStyle = pal.accent2; ctx.fillRect(0, podiumH, W, 10);
-    }
-    ctx.restore();
+    drawBuiltinCertBackground(ctx, W, H, pal, cfg.layoutId, isPortrait);
 
     // 3. 置中標題與活動名稱（字體放大，留足上緣呼吸空間）
     const isPodium = cfg.layoutId === 'podium';
@@ -7646,7 +7704,7 @@
     buildGroupShareUrl, buildGroupLineInviteText, recalcDraftMemberAmount,
     FONT_SCALE_MODES, applyFontScale, getSavedFontScale, getRaceTypeWorkflow, getStationSopInfo,
     bindFastInput, ensureExternalLib, ensureAppModule, ensureCertFonts,
-    CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, CHIP_SPLIT_FORMATS, defaultChipSplitsConfig, defaultOfficialSealConfig, getMergedChipSplitsConfig, getMergedOfficialSealConfig, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, renderCertificateCanvas,
+    CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, CHIP_SPLIT_FORMATS, defaultChipSplitsConfig, defaultOfficialSealConfig, getMergedChipSplitsConfig, getMergedOfficialSealConfig, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, renderCertificateCanvas, renderCertificateBackgroundOnlyCanvas,
     buildFull5EventsSeed, buildCleanBaseUsers,
     TEST_SUITE_PREFIX, isTestSuiteId, isTestSuiteRecord, isTestSuiteSyncQueueItem, countTestSuiteStats, buildTestSuite6Stages, buildTestSuite10Scenarios, mergeTestSuiteIntoState, stripTestSuiteFromState
   };

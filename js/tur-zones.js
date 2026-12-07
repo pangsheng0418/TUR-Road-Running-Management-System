@@ -6317,9 +6317,10 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <p class="text-xs text-slate-500">合格 <b class="text-emerald-700">${certRows.length}</b> 人${excludedCertCount ? `（排除未完賽 ${excludedCertCount} 人）` : ''}</p>
           </div>
           <div class="flex flex-wrap gap-2 text-xs">
-            <button id="btnZ2SaveCertCfg" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white font-black">💾 儲存設定</button>
-            <button id="btnZ2BatchZip" ${certRows.length ? '' : 'disabled'} class="px-3.5 py-2 rounded-xl font-black ${certRows.length ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}">📦 匯出 .zip (${certRows.length})</button>
-            <button id="btnZ2BatchPdf" ${certRows.length ? '' : 'disabled'} class="px-3.5 py-2 rounded-xl font-black ${certRows.length ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}">📄 匯出 .pdf (${certRows.length})</button>
+            <button id="btnZ2SaveCertCfg" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">💾 儲存設定</button>
+            <button id="btnZ2SamplePng" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black">🖼️ 下載樣張 (.png)</button>
+            <button id="btnZ2BatchZip" ${certRows.length ? '' : 'disabled'} class="px-3.5 py-2 rounded-xl font-black ${certRows.length ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}">📦 匯出 .zip (${certRows.length})</button>
+            <button id="btnZ2BatchPdf" ${certRows.length ? '' : 'disabled'} class="px-3.5 py-2 rounded-xl font-black ${certRows.length ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}">📄 匯出 .pdf (${certRows.length})</button>
           </div>
         </div>
 
@@ -6336,6 +6337,70 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
           <div class="lg:col-span-5 space-y-3">
+            <!-- 獨立醒目：上傳官方客製化證書底圖工作區 -->
+            <div class="p-3 rounded-xl bg-gradient-to-br from-indigo-50 via-sky-50 to-white border-2 border-indigo-400 shadow-sm space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="font-black text-indigo-950 text-xs">🖼️ 官方客製化證書底圖上傳</div>
+                <span id="certBgStatusBadge" class="px-2 py-0.5 rounded-full text-[10px] font-black ${cfg.customBgDataUrl ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-slate-100 text-slate-600 border border-slate-200'}">${cfg.customBgDataUrl ? '✅ 已套用自訂底圖' : '🎨 使用內建底圖'}</span>
+              </div>
+
+              <div id="certBgDropZone" class="p-2.5 rounded-xl border-2 border-dashed border-indigo-300 bg-white hover:border-indigo-500 transition flex items-center gap-2.5">
+                <div id="certBgThumbBox" class="w-16 h-12 rounded-lg border bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                  ${cfg.customBgDataUrl
+                    ? `<img id="certBgThumbImg" src="${C.escapeHtml(cfg.customBgDataUrl)}" alt="自訂底圖縮圖" class="w-full h-full object-cover" />`
+                    : '<span class="text-lg">🖼️</span>'}
+                </div>
+                <div class="flex-1 min-w-0 space-y-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <label for="certCustomBgFile" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] cursor-pointer shadow-sm inline-flex items-center gap-1">📤 上傳證書底圖</label>
+                    <input id="certCustomBgFile" type="file" accept="image/*" class="hidden" />
+                    <button type="button" id="btnCertDownloadBg" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 font-bold text-[11px]" title="下載目前使用之純底圖 (.png)">⬇️ 下載底圖</button>
+                    <button type="button" id="btnCertClearBg" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-[11px]">🔄 恢復內建</button>
+                  </div>
+                  <div id="certBgInfoText" class="text-[10px] text-slate-500 leading-tight">${cfg.customBgDataUrl ? `已載入自訂底圖（${/^https?:\/\//i.test(cfg.customBgDataUrl) ? '外部網址' : `${Math.max(1, Math.round(cfg.customBgDataUrl.length / 1024))} KB`}）；可拖曳圖片至此更換` : '點擊上傳或直接拖曳圖片至此（JPG / PNG / WebP；建議 A4 橫式 1600×1131 或直式 1131×1600）'}</div>
+                </div>
+              </div>
+
+              <div id="certBgUnsavedHint" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-bold">
+                ⚠️ 底圖或排版已更新，請記得點右上角「💾 儲存設定」才會同步至前台完賽證書！
+              </div>
+
+              <div class="flex gap-1.5">
+                <input id="certCustomBgUrl" type="url" value="${/^https?:\/\//i.test(cfg.customBgDataUrl || '') ? C.escapeHtml(cfg.customBgDataUrl) : ''}" placeholder="或貼上圖片網址 (https://...)" class="flex-1 px-2 py-1 border rounded-lg bg-white text-[11px]" />
+                <button type="button" id="btnCertApplyBgUrl" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] shrink-0">套用網址</button>
+              </div>
+
+              <div id="certCustomBgStyleTools" class="${cfg.customBgDataUrl ? '' : 'hidden'} p-2.5 rounded-lg bg-white border border-indigo-200 space-y-2 text-[11px]">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                  <div>
+                    <label class="font-bold text-slate-700 block mb-0.5">底圖適配方式</label>
+                    <select id="certBgFitSel" class="w-full px-2 py-1 border rounded-lg bg-slate-50 font-bold text-[11px]">
+                      <option value="stretch" ${cfg.customBgFit === 'stretch' ? 'selected' : ''}>滿版貼合 A4（不裁邊・推薦）</option>
+                      <option value="cover" ${(!cfg.customBgFit || cfg.customBgFit === 'cover') ? 'selected' : ''}>滿版等比裁切（cover）</option>
+                      <option value="contain" ${cfg.customBgFit === 'contain' ? 'selected' : ''}>完整等比保留（contain）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <div class="flex items-center justify-between mb-0.5">
+                      <label class="font-bold text-slate-700">底圖暗化遮罩</label>
+                      <span id="certBgOverlayVal" class="mono font-black text-indigo-700">${Math.round(Number(cfg.customBgOverlayOpacity || 0) * 100)}%</span>
+                    </div>
+                    <input id="certBgOverlayRange" type="range" min="0" max="50" step="5" value="${Math.round(Number(cfg.customBgOverlayOpacity || 0) * 100)}" class="w-full accent-indigo-600" />
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-100">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" id="btnCertThemeLightBg" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold text-[10px]" title="適合白色／淺色官方證書底圖">☀️ 淺底深字</button>
+                    <button type="button" id="btnCertThemeDarkBg" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[10px]" title="適合深色官方證書底圖">🌙 深底白金字</button>
+                  </div>
+                  <label class="inline-flex items-center gap-1 font-bold text-slate-700 cursor-pointer text-[10px]">
+                    <input id="certBgTextShadowCb" type="checkbox" ${cfg.customBgTextShadow !== false ? 'checked' : ''} class="accent-indigo-600" />
+                    <span>✨ 文字立體陰影</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="font-bold block mb-1">方向</label>
@@ -6354,37 +6419,32 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
             <div class="grid grid-cols-2 gap-2">
               <div>
-                <label class="font-bold block mb-1">樣式</label>
+                <label class="font-bold block mb-1">內建樣式</label>
                 <select id="certLayoutSel" class="w-full px-2.5 py-1.5 border rounded-lg">
                   ${C.CERT_LAYOUTS.map((l) => `<option value="${l.id}" ${cfg.layoutId === l.id ? 'selected' : ''}>${l.name}</option>`).join('')}
                 </select>
               </div>
               <div>
-                <label class="font-bold block mb-1">底圖</label>
+                <label class="font-bold block mb-1">內建底圖</label>
                 <select id="certPaletteSel" class="w-full px-2.5 py-1.5 border rounded-lg">
                   ${C.CERT_PALETTES.map((p) => `<option value="${p.id}" ${cfg.paletteId === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}
                 </select>
               </div>
             </div>
+            <div id="certBuiltinLockHint" class="${cfg.customBgDataUrl ? '' : 'hidden'} text-[10px] text-indigo-700 bg-indigo-50/70 px-2.5 py-1 rounded-lg border border-indigo-200">
+              ℹ️ 目前已套用自訂上傳底圖，上方內建樣式與色盤暫不影響底圖（按「恢復內建」可切回內建 6 底圖）。
+            </div>
 
             <details id="certCustomBgDetails" open class="rounded-xl bg-indigo-50/70 border-2 border-indigo-300">
               <summary class="px-3 py-2.5 cursor-pointer font-black text-indigo-950 flex items-center justify-between">
-                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-indigo-500">▶</span><span>🖱️ 畫布自由拖曳排版 / 自訂底圖</span></span>
-                <span class="text-[11px] font-bold ${cfg.useFreeLayout || cfg.customBgDataUrl ? 'text-emerald-700' : 'text-indigo-700'}">${cfg.useFreeLayout || cfg.customBgDataUrl ? '拖曳已啟用 ✓' : '可開啟'}</span>
+                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-indigo-500">▶</span><span>🖱️ 畫布自由拖曳排版（15 欄位置 / 字級 / 顏色）</span></span>
+                <span id="certDragStatusBadge" class="text-[11px] font-bold ${cfg.useFreeLayout || cfg.customBgDataUrl ? 'text-emerald-700' : 'text-indigo-700'}">${cfg.useFreeLayout || cfg.customBgDataUrl ? '拖曳已啟用 ✓' : '可開啟'}</span>
               </summary>
               <div class="px-3 pb-3 pt-2 space-y-2.5 border-t border-indigo-200/70">
                 <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-indigo-300 font-black text-indigo-950 cursor-pointer">
                   <input id="certFreeDragToggle" type="checkbox" ${cfg.useFreeLayout ? 'checked' : ''} class="accent-indigo-600" />
-                  <span>🖱️ 啟用 15 欄畫布自由拖曳排版（免上傳底圖亦可直接拖曳位置）</span>
+                  <span>🖱️ 啟用 15 欄畫布自由拖曳排版（上傳自訂底圖時自動啟用）</span>
                 </label>
-                <div class="flex items-center justify-between gap-2">
-                  <input id="certCustomBgFile" type="file" accept="image/*" class="text-[11px] flex-1" />
-                  <button type="button" id="btnCertClearBg" class="px-2.5 py-1 rounded-lg bg-white border border-indigo-300 text-indigo-800 font-bold text-[11px] shrink-0">恢復內建</button>
-                </div>
-                <div class="flex gap-1.5">
-                  <input id="certCustomBgUrl" type="url" value="${/^https?:\/\//i.test(cfg.customBgDataUrl || '') ? C.escapeHtml(cfg.customBgDataUrl) : ''}" placeholder="或貼上圖片網址 (https://...)" class="flex-1 px-2 py-1 border rounded-lg bg-white text-[11px]" />
-                  <button type="button" id="btnCertApplyBgUrl" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px] shrink-0">套用</button>
-                </div>
 
                 <div id="certCustomElemEditor" class="${cfg.customBgDataUrl || cfg.useFreeLayout ? '' : 'hidden'} p-2.5 rounded-xl bg-white border border-indigo-200 space-y-2.5">
                   <div class="flex items-center justify-between">
@@ -6626,7 +6686,54 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
     const isFreeDragActive = () => Boolean(z2CustomBgImg || cfg.useFreeLayout);
 
+    const markCertBgUnsaved = (dirty = true) => {
+      const hint = $('#certBgUnsavedHint');
+      if (hint) hint.classList.toggle('hidden', !dirty);
+    };
+
+    const syncCustomBgCardUI = () => {
+      const hasBg = Boolean(cfg.customBgDataUrl);
+      const badge = $('#certBgStatusBadge');
+      if (badge) {
+        badge.className = `px-2 py-0.5 rounded-full text-[10px] font-black ${hasBg ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-slate-100 text-slate-600 border border-slate-200'}`;
+        badge.textContent = hasBg ? '✅ 已套用自訂底圖' : '🎨 使用內建底圖';
+      }
+      const dragBadge = $('#certDragStatusBadge');
+      if (dragBadge) {
+        const active = isFreeDragActive() || hasBg;
+        dragBadge.className = `text-[11px] font-bold ${active ? 'text-emerald-700' : 'text-indigo-700'}`;
+        dragBadge.textContent = active ? '拖曳已啟用 ✓' : '可開啟';
+      }
+      const thumbBox = $('#certBgThumbBox');
+      if (thumbBox) {
+        thumbBox.innerHTML = hasBg
+          ? `<img id="certBgThumbImg" src="${C.escapeHtml(cfg.customBgDataUrl)}" alt="自訂底圖縮圖" class="w-full h-full object-cover" />`
+          : '<span class="text-lg">🖼️</span>';
+      }
+      const infoEl = $('#certBgInfoText');
+      if (infoEl) {
+        if (hasBg) {
+          const dimTxt = (z2CustomBgImg && z2CustomBgImg.naturalWidth)
+            ? `${z2CustomBgImg.naturalWidth}×${z2CustomBgImg.naturalHeight}px・`
+            : '';
+          const sizeTxt = /^https?:\/\//i.test(cfg.customBgDataUrl)
+            ? '外部圖片網址'
+            : `${Math.max(1, Math.round(cfg.customBgDataUrl.length / 1024))} KB`;
+          infoEl.textContent = `已載入自訂底圖（${dimTxt}${sizeTxt}）；可點擊更換或拖曳圖片覆蓋`;
+        } else {
+          infoEl.textContent = '點擊上傳或直接拖曳圖片至此（JPG / PNG / WebP；建議 A4 橫式 1600×1131 或直式 1131×1600）';
+        }
+      }
+      if ($('#certCustomBgStyleTools')) $('#certCustomBgStyleTools').classList.toggle('hidden', !hasBg);
+      if ($('#certBuiltinLockHint')) $('#certBuiltinLockHint').classList.toggle('hidden', !hasBg);
+      if ($('#certBgFitSel')) $('#certBgFitSel').value = cfg.customBgFit || 'cover';
+      if ($('#certBgOverlayRange')) $('#certBgOverlayRange').value = String(Math.round(Number(cfg.customBgOverlayOpacity || 0) * 100));
+      if ($('#certBgOverlayVal')) $('#certBgOverlayVal').textContent = `${Math.round(Number(cfg.customBgOverlayOpacity || 0) * 100)}%`;
+      if ($('#certBgTextShadowCb')) $('#certBgTextShadowCb').checked = cfg.customBgTextShadow !== false;
+    };
+
     const syncCustomElemEditorUI = () => {
+      syncCustomBgCardUI();
       const edBox = $('#certCustomElemEditor');
       if (!edBox) return;
       edBox.classList.toggle('hidden', !isFreeDragActive());
@@ -6660,21 +6767,36 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       $('#ceY').value = String(Math.round(Number(cur.y) * 100));
     };
 
-    const redraw = () => {
+    const getPreviewTargetRow = () => {
       const idx = Number($('#certPreviewRunner')?.value || 0);
-      const targetRow = certRows[idx] || certRows[0];
+      if (certRows[idx]) return { row: certRows[idx], isDemo: false };
+      if (certRows[0]) return { row: certRows[0], isDemo: false };
+      const firstCat = (evCats && evCats[0]) || { name: '100K 超馬組', distanceKm: 100 };
+      return {
+        isDemo: true,
+        row: {
+          event: ev,
+          participant: { name: '示範選手', bibNumber: 'A001', gender: 'M', nationality: 'TWN' },
+          category: firstCat,
+          overallRank: 1,
+          catRank: 1,
+          totalDistanceKm: Number(firstCat.distanceKm || 42.195),
+          lapCount: ev.raceType === 'lap_timed' ? 18 : 0,
+          elapsedSec: 13512,
+          finishTimeText: '03:45:12',
+          chipTimeText: '03:45:05',
+          gunTimeText: '03:45:12',
+          avgPace: "5'20\"/km",
+          isWarrior800: Boolean(firstCat.isWarrior800),
+          isHistoryImport: isHistoryEv,
+          source: isHistoryEv ? 'history' : 'live'
+        }
+      };
+    };
+
+    const redraw = () => {
+      const { row: targetRow, isDemo } = getPreviewTargetRow();
       const cEl = $('#z2CertCanvas');
-      if (!targetRow) {
-        cEl.width = 1200; cEl.height = 520;
-        const g = cEl.getContext('2d');
-        g.fillStyle = '#0f172a'; g.fillRect(0, 0, cEl.width, cEl.height);
-        g.strokeStyle = '#f59e0b'; g.lineWidth = 4; g.strokeRect(24, 24, cEl.width - 48, cEl.height - 48);
-        g.fillStyle = '#fbbf24'; g.textAlign = 'center'; g.font = '900 34px "Noto Sans TC", sans-serif';
-        g.fillText('🔒 本活動尚無符合「完賽且有成績」之選手', cEl.width / 2, 235);
-        g.fillStyle = '#cbd5e1'; g.font = '500 22px "Noto Sans TC", sans-serif';
-        g.fillText('DNF / DNS 或無正式成績之選手已自動排除，不得列印完賽證書。', cEl.width / 2, 295);
-        return;
-      }
       C.renderCertificateCanvas(cEl, targetRow, cfg, {
         certMode: cfg.certMode || 'official',
         customBgImg: z2CustomBgImg,
@@ -6682,15 +6804,48 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         showPhotoPlaceholder: cfg.certMode === 'custom_runner',
         quote: '突破極限，感謝每一站熱情的志工！'
       });
+      if (isDemo) {
+        const g = cEl.getContext('2d');
+        g.save();
+        const tag = '示範樣本預覽排版（目前無完賽選手・批次匯出鎖定）';
+        g.font = '700 20px "Noto Sans TC", sans-serif';
+        const tw = g.measureText(tag).width + 28;
+        g.fillStyle = 'rgba(15, 23, 42, 0.86)';
+        g.fillRect(cEl.width - tw - 24, 18, tw, 36);
+        g.strokeStyle = '#f59e0b';
+        g.lineWidth = 2;
+        g.strokeRect(cEl.width - tw - 24, 18, tw, 36);
+        g.fillStyle = '#fde68a';
+        g.textAlign = 'right';
+        g.textBaseline = 'middle';
+        g.fillText(tag, cEl.width - 38, 36);
+        g.restore();
+      }
     };
 
-    const loadCustomBgSrc = (src) => {
+    const loadCustomBgSrc = (src, { isNewUpload = false } = {}) => {
       const im = new Image();
       if (/^https?:\/\//i.test(src)) im.crossOrigin = 'anonymous';
       im.onload = () => {
         z2CustomBgImg = im;
         const det = $('#certCustomBgDetails');
         if (det) det.open = true;
+        if (isNewUpload) {
+          const nw = im.naturalWidth || im.width || 0;
+          const nh = im.naturalHeight || im.height || 0;
+          if (nh > nw * 1.05 && cfg.orientation !== 'portrait') {
+            cfg.orientation = 'portrait';
+            if ($('#certOrientSel')) $('#certOrientSel').value = 'portrait';
+            cfg.customBgElements = C.defaultCustomBgElements('portrait');
+            App.toast('📐 偵測到直式證書底圖，已自動切換為「A4 直式」排版！', 'info');
+          } else if (nw > nh * 1.05 && cfg.orientation !== 'landscape') {
+            cfg.orientation = 'landscape';
+            if ($('#certOrientSel')) $('#certOrientSel').value = 'landscape';
+            cfg.customBgElements = C.defaultCustomBgElements('landscape');
+            App.toast('📐 偵測到橫式證書底圖，已自動切換為「A4 橫式」排版！', 'info');
+          }
+          markCertBgUnsaved(true);
+        }
         syncCustomElemEditorUI();
         redraw();
       };
@@ -6699,7 +6854,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     };
 
     if (cfg.customBgDataUrl && !z2CustomBgImg) {
-      loadCustomBgSrc(cfg.customBgDataUrl);
+      loadCustomBgSrc(cfg.customBgDataUrl, { isNewUpload: false });
     }
     C.onLogoReady(() => { if ($('#z2CertCanvas')) redraw(); });
     syncCustomElemEditorUI();
@@ -6713,7 +6868,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       $('#z2YearFilter').onchange = (e) => { z2Filter.year = e.target.value; z2CustomBgImg = null; renderZone2(App); };
     }
     if ($('#z2EvSearch')) {
-      C.bindFastInput($('#z2EvSearch'), (e) => { z2Filter.q = e.target.value; renderZone2(App); }, 180);
+      C.bindFastInput($('#z2EvSearch'), (e) => { z2Filter.q = e.target.value; z2CustomBgImg = null; renderZone2(App); }, 180);
     }
     if ($('#btnZ2GoZone4')) {
       $('#btnZ2GoZone4').onclick = () => App.switchView('zone4');
@@ -7002,31 +7157,149 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     };
     $('#btnCertClearBg').onclick = () => {
       cfg.customBgDataUrl = '';
+      cfg.customBgOverlayOpacity = 0;
+      cfg.customBgTextShadow = true;
       z2CustomBgImg = null;
-      $('#certCustomBgFile').value = '';
+      if ($('#certCustomBgFile')) $('#certCustomBgFile').value = '';
       if ($('#certCustomBgUrl')) $('#certCustomBgUrl').value = '';
+      markCertBgUnsaved(true);
       syncCustomElemEditorUI();
       redraw();
+      App.toast('🔄 已清除自訂底圖，恢復內建 6 底圖樣式（記得點「儲存設定」）', 'info');
     };
-    $('#btnCertApplyBgUrl').onclick = () => {
-      const url = ($('#certCustomBgUrl')?.value || '').trim();
-      if (!/^https?:\/\/.+/i.test(url)) return App.toast('請輸入 http:// 或 https:// 開頭之底圖網址', 'warn');
-      cfg.customBgDataUrl = url;
-      loadCustomBgSrc(url);
-      App.toast('🖼️ 已載入外部自訂底圖，可直接點選畫布欄位拖曳！', 'success');
-    };
-    $('#certCustomBgFile').onchange = (e) => {
-      const f = e.target.files?.[0];
+    const handleCustomBgFile = (f) => {
       if (!f) return;
+      if (!/^image\//i.test(f.type || '')) {
+        return App.toast('請上傳圖片檔案（JPG / PNG / WebP）', 'warn');
+      }
+      const hadBg = Boolean(cfg.customBgDataUrl);
       const r = new FileReader();
       r.onload = async () => {
         const compressed = await C.compressCustomBgImage(r.result, 1280, 42000);
         cfg.customBgDataUrl = compressed;
-        loadCustomBgSrc(compressed);
-        App.toast(`🖼️ 已載入自訂底圖並自動壓縮最佳化（${Math.round(compressed.length / 1024)} KB），可點選畫布各欄位拖曳微調！`, 'success');
+        if (!hadBg) cfg.customBgFit = 'stretch';
+        loadCustomBgSrc(compressed, { isNewUpload: true });
+        App.toast(`🖼️ 已載入官方客製底圖（${Math.max(1, Math.round(compressed.length / 1024))} KB），可拖曳欄位排版後點「💾 儲存設定」！`, 'success');
       };
       r.readAsDataURL(f);
     };
+    $('#btnCertApplyBgUrl').onclick = () => {
+      const url = ($('#certCustomBgUrl')?.value || '').trim();
+      if (!/^https?:\/\/.+/i.test(url)) return App.toast('請輸入 http:// 或 https:// 開頭之底圖網址', 'warn');
+      const hadBg = Boolean(cfg.customBgDataUrl);
+      cfg.customBgDataUrl = url;
+      if (!hadBg) cfg.customBgFit = 'stretch';
+      loadCustomBgSrc(url, { isNewUpload: true });
+      App.toast('🖼️ 已載入外部自訂底圖，可直接點選畫布欄位拖曳！', 'success');
+    };
+    $('#certCustomBgFile').onchange = (e) => {
+      handleCustomBgFile(e.target.files?.[0]);
+      e.target.value = '';
+    };
+    const bgDropZone = $('#certBgDropZone');
+    if (bgDropZone) {
+      bgDropZone.ondragover = (e) => {
+        e.preventDefault();
+        bgDropZone.classList.add('border-indigo-600', 'bg-indigo-50');
+      };
+      bgDropZone.ondragleave = () => {
+        bgDropZone.classList.remove('border-indigo-600', 'bg-indigo-50');
+      };
+      bgDropZone.ondrop = (e) => {
+        e.preventDefault();
+        bgDropZone.classList.remove('border-indigo-600', 'bg-indigo-50');
+        handleCustomBgFile(e.dataTransfer?.files?.[0]);
+      };
+    }
+    if ($('#certBgFitSel')) {
+      $('#certBgFitSel').onchange = (e) => {
+        cfg.customBgFit = e.target.value;
+        markCertBgUnsaved(true);
+        redraw();
+      };
+    }
+    if ($('#certBgOverlayRange')) {
+      $('#certBgOverlayRange').oninput = (e) => {
+        const pct = Math.max(0, Math.min(55, Number(e.target.value || 0)));
+        cfg.customBgOverlayOpacity = Number((pct / 100).toFixed(2));
+        if ($('#certBgOverlayVal')) $('#certBgOverlayVal').textContent = `${pct}%`;
+        markCertBgUnsaved(true);
+        redraw();
+      };
+    }
+    if ($('#certBgTextShadowCb')) {
+      $('#certBgTextShadowCb').onchange = (e) => {
+        cfg.customBgTextShadow = e.target.checked;
+        markCertBgUnsaved(true);
+        redraw();
+      };
+    }
+    if ($('#btnCertThemeLightBg')) {
+      $('#btnCertThemeLightBg').onclick = () => {
+        cfg.customBgTextShadow = false;
+        cfg.customBgOverlayOpacity = 0;
+        const accentKeys = new Set(['eventName', 'primaryResult', 'category']);
+        C.CERT_CUSTOM_ELEMENTS.forEach((m) => {
+          if (!cfg.customBgElements[m.key]) return;
+          if (m.isLogo) {
+            cfg.customBgElements[m.key].color = '#0f172a';
+          } else if (accentKeys.has(m.key)) {
+            cfg.customBgElements[m.key].color = '#1e3a8a';
+          } else {
+            cfg.customBgElements[m.key].color = '#0f172a';
+          }
+        });
+        if (cfg.chipSplitsConfig) cfg.chipSplitsConfig.color = '#0f172a';
+        markCertBgUnsaved(true);
+        syncCustomElemEditorUI();
+        redraw();
+        App.toast('☀️ 已套用「淺底深字」主題（深藍黑字＋關閉陰影）', 'info');
+      };
+    }
+    if ($('#btnCertThemeDarkBg')) {
+      $('#btnCertThemeDarkBg').onclick = () => {
+        cfg.customBgTextShadow = true;
+        const goldKeys = new Set(['eventName', 'primaryResult', 'overallRank', 'catRank']);
+        C.CERT_CUSTOM_ELEMENTS.forEach((m) => {
+          if (!cfg.customBgElements[m.key]) return;
+          if (m.isLogo) {
+            cfg.customBgElements[m.key].color = '#f59e0b';
+          } else if (goldKeys.has(m.key)) {
+            cfg.customBgElements[m.key].color = '#fde047';
+          } else {
+            cfg.customBgElements[m.key].color = '#ffffff';
+          }
+        });
+        if (cfg.chipSplitsConfig) cfg.chipSplitsConfig.color = '#ffffff';
+        markCertBgUnsaved(true);
+        syncCustomElemEditorUI();
+        redraw();
+        App.toast('🌙 已套用「深底白金字」主題（白金配色＋立體陰影）', 'info');
+      };
+    }
+    if ($('#btnCertDownloadBg')) {
+      $('#btnCertDownloadBg').onclick = () => {
+        const tmp = document.createElement('canvas');
+        const orientLabel = cfg.orientation === 'portrait' ? '直式' : '橫式';
+        const baseNm = safeExportFileName(ev.nameZh || ev.eventId);
+        try {
+          C.renderCertificateBackgroundOnlyCanvas(tmp, cfg, { customBgImg: z2CustomBgImg });
+          const dataUrl = tmp.toDataURL('image/png');
+          const a = document.createElement('a');
+          a.href = dataUrl;
+          a.download = `${baseNm}_${z2CustomBgImg ? '官方證書自訂底圖' : `官方證書內建底圖_${orientLabel}`}.png`;
+          a.click();
+          App.toast(`⬇️ 已下載高解析證書純底圖（${tmp.width}×${tmp.height} px）`, 'success');
+        } catch (err) {
+          if (/^https?:\/\//i.test(cfg.customBgDataUrl || '')) {
+            window.open(cfg.customBgDataUrl, '_blank', 'noopener,noreferrer');
+            App.toast('外部底圖受跨網域限制，已改開原圖分頁供右鍵另存', 'info');
+          } else {
+            App.toast('下載底圖失敗，請改用本機上傳底圖後再試', 'error');
+          }
+        }
+      };
+    }
 
     // 自訂底圖畫布直接點選任一欄位＋獨立拖曳（含水平中線 50% 磁吸）
     const cv = $('#z2CertCanvas');
@@ -7100,16 +7373,39 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         App.State.globalConfig.push(rec);
         await C.TurDB.put('globalConfig', rec);
         await App.enqueueSync('saveGlobalConfig', { items: [rec] });
-        App.toast('✅ 歷屆活動專屬證書版型已儲存並同步前台「歷年成績 → 完賽證書」！', 'success');
+        markCertBgUnsaved(false);
+        App.toast('✅ 歷屆活動專屬證書版型與自訂底圖已儲存並同步前台「歷年成績 → 完賽證書」！', 'success');
       } else {
         ev.certConfigJson = cfgJson;
         await C.TurDB.put('events', ev);
         await App.enqueueSync('saveEvent', { event: ev });
+        markCertBgUnsaved(false);
         App.toast('✅ 證書設定（模式 / 6樣式 / 6底圖 / 6字型 / 自訂底圖套印）已儲存並同步前台！', 'success');
       }
     };
 
     const certFileBase = safeExportFileName(ev.nameZh || ev.eventId);
+    if ($('#btnZ2SamplePng')) {
+      $('#btnZ2SamplePng').onclick = () => {
+        const { row: sampleRow, isDemo } = getPreviewTargetRow();
+        const tmp = document.createElement('canvas');
+        try {
+          C.renderCertificateCanvas(tmp, sampleRow, cfg, {
+            certMode: cfg.certMode || 'official',
+            customBgImg: z2CustomBgImg,
+            showPhotoPlaceholder: cfg.certMode === 'custom_runner',
+            quote: '突破極限，感謝每一站熱情的志工！'
+          });
+          const a = document.createElement('a');
+          a.href = tmp.toDataURL('image/png');
+          a.download = `${certFileBase}_${isDemo ? '示範樣張' : safeExportFileName(sampleRow.participant?.name || '樣張')}_完賽證書.png`;
+          a.click();
+          App.toast(`🖼️ 已下載預覽樣張 (.png)${isDemo ? '（示範選手資料）' : ''}`, 'success');
+        } catch (err) {
+          App.toast('⚠️ 下載樣張失敗（外部底圖可能受跨網域限制），請改用本機上傳底圖後再試', 'error');
+        }
+      };
+    }
     $('#btnZ2BatchZip').onclick = async () => {
       if (!certRows.length) return App.toast('🔒 本活動無符合「已結案完賽有成績」之選手，無法批次匯出證書', 'warn');
       if (!global.JSZip) { App.toast('⏳ 正在載入壓縮套件...', 'info'); await C.ensureExternalLib('jszip'); }
