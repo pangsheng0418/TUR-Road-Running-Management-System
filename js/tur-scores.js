@@ -358,7 +358,7 @@
 
     const subBox = $('#scLiveSubBody');
     if (S.liveSub === 'groups') {
-      renderLiveGroupsSub(subBox, A);
+      renderLiveGroupsSub(subBox, ev, A, evCats);
     } else if (S.liveSub === 'stations') {
       renderLiveStationsSub(subBox, ev, A, evSts, scopedData, evCats);
     } else if (S.liveSub === 'map' && mapEnabled) {
@@ -393,7 +393,7 @@
     }
   }
 
-  function renderLiveGroupsSub(subBox, A) {
+  function renderLiveGroupsSub(subBox, ev, A, evCats = []) {
     const gTotal = Math.max(1, A.byGender.M + A.byGender.F + A.byGender.other);
     const mPct = Math.round((A.byGender.M / gTotal) * 100);
     const fPct = Math.round((A.byGender.F / gTotal) * 100);
@@ -420,8 +420,8 @@
             <tbody class="divide-y divide-slate-800 mono">
               ${A.byCategory.map((c) => {
                 const chkRate = c.paid > 0 ? Math.round((c.checkedIn / c.paid) * 100) : 0;
-                const catObj = data.categories.find((x) => x.catId === c.catId) || c;
-                const cs = C.getCategorySchedule(ev, catObj);
+                const catObj = (evCats || []).find((x) => x.catId === c.catId) || c;
+                const cs = (ev && C.getCategorySchedule) ? C.getCategorySchedule(ev, catObj) : { startStr: '', cutoffStr: '' };
                 return `
                   <tr class="hover:bg-slate-800/40">
                     <td class="p-2.5 font-sans font-bold text-white">

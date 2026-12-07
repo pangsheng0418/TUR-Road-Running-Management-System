@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.17';
-  const APP_UPDATED_AT = '2026-12-07 22:36';
-  const APP_ASSET_TAG = '8.0.17-20261207';
+  const APP_VERSION = 'v8.0.18';
+  const APP_UPDATED_AT = '2026-12-07 23:03';
+  const APP_ASSET_TAG = '8.0.18-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
