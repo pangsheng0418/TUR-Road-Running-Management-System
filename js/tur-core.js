@@ -3998,6 +3998,74 @@
     remark: { exact: ['備註', '說明', '註記', '附註', '備註事項', 'remark', 'note', 'notes', 'memo'], partial: ['備註', '註記', 'remark', 'note'] }
   };
 
+  const HISTORY_LAST_NAME_HEADERS = new Set([
+    '姓', '姓氏', '中文姓', '英文姓', '選手姓', '跑者姓',
+    'lastname', 'surname', 'familyname', 'lname', 'last'
+  ]);
+  const HISTORY_FIRST_NAME_HEADERS = new Set([
+    '名', '名字', '中文名', '英文名', '選手名', '跑者名',
+    'firstname', '1stname', 'givenname', 'forename', 'fname', 'first'
+  ]);
+  const HISTORY_EXACT_FULL_NAME_HEADERS = new Set([
+    '姓名', '選手姓名', '跑者姓名', '參賽者姓名', '中文姓名',
+    'fullname', 'runnername', 'name'
+  ]);
+  const HISTORY_SPLIT_SURNAME_EXCLUDE = new Set(['男', '女', '組', '圈', '名', '第', '總', '無', '有', '是', '否', '完', '棄']);
+  const HISTORY_SPLIT_GIVEN_EXCLUDE_RE = /^(男|女|男性|女性|完賽|未完賽|棄賽|失格|全馬|半馬|一般組|公開組|台灣|臺灣|台北|臺北|新北|桃園|台中|臺中|台南|臺南|高雄)$/;
+
+  function normHistoryHeaderCell(cell) {
+    return String(cell ?? '').trim().toLowerCase().replace(/[\s*()（）\-_:：.]/g, '');
+  }
+
+  function mergeHistoryNameCells(lastVal, firstVal) {
+    const rawL = String(lastVal ?? '').trim();
+    const rawF = String(firstVal ?? '').trim();
+    if (!rawL) return rawF;
+    if (!rawF) return rawL;
+    if (/^[\u4e00-\u9fff\u3000\s]+$/.test(rawL) && /^[\u4e00-\u9fff\u3000\s]+$/.test(rawF)) {
+      return `${rawL.replace(/[\u3000\s]+/g, '')}${rawF.replace(/[\u3000\s]+/g, '')}`;
+    }
+    return mergeNameParts(rawL, rawF);
+  }
+
+  function detectAdjacentSplitNamePair(normHeaders = [], usedCols = new Set()) {
+    for (let c = 0; c < normHeaders.length - 1; c++) {
+      if (usedCols.has(c) || usedCols.has(c + 1)) continue;
+      const h1 = normHeaders[c];
+      const h2 = normHeaders[c + 1];
+      if (!h1 || !h2) continue;
+      if (HISTORY_LAST_NAME_HEADERS.has(h1) && HISTORY_FIRST_NAME_HEADERS.has(h2)) {
+        return { lastCol: c, firstCol: c + 1 };
+      }
+      if (HISTORY_FIRST_NAME_HEADERS.has(h1) && HISTORY_LAST_NAME_HEADERS.has(h2)) {
+        return { lastCol: c + 1, firstCol: c };
+      }
+    }
+    return null;
+  }
+
+  function isAdjacentSplitZhNameSamples(sampleRows = [], leftCol = -1, rightCol = -1) {
+    if (leftCol < 0 || rightCol < 0) return false;
+    const pairs = (sampleRows || [])
+      .slice(0, 8)
+      .map((r) => [
+        Array.isArray(r) && r[leftCol] !== undefined && r[leftCol] !== null ? String(r[leftCol]).trim() : '',
+        Array.isArray(r) && r[rightCol] !== undefined && r[rightCol] !== null ? String(r[rightCol]).trim() : ''
+      ])
+      .filter(([l, f]) => l !== '' && f !== '');
+    if (!pairs.length) return false;
+    const hits = pairs.filter(([l, f]) => {
+      const lClean = l.replace(/[\u3000\s]+/g, '');
+      const fClean = f.replace(/[\u3000\s]+/g, '');
+      const isValidSurname = (/^[\u4e00-\u9fff]$/.test(lClean) && !HISTORY_SPLIT_SURNAME_EXCLUDE.has(lClean))
+        || COMPOUND_SURNAMES_28.includes(lClean);
+      const isValidGiven = /^[\u4e00-\u9fff]{1,3}$/.test(fClean) && !HISTORY_SPLIT_GIVEN_EXCLUDE_RE.test(fClean);
+      return isValidSurname && isValidGiven;
+    }).length;
+    const threshold = pairs.length === 1 ? 1 : Math.ceil(pairs.length * 0.6);
+    return hits >= threshold;
+  }
+
   function detectHistoryHeaderRowIndex(matrix = []) {
     if (!Array.isArray(matrix) || !matrix.length) return 0;
     const limit = Math.min(12, matrix.length);
@@ -4009,9 +4077,17 @@
       const row = Array.isArray(matrix[r]) ? matrix[r] : [];
       const nonEmpty = row.map((x) => String(x ?? '').trim()).filter(Boolean);
       if (nonEmpty.length < 2) continue;
+      const normRow = row.map(normHistoryHeaderCell);
+      const splitPair = detectAdjacentSplitNamePair(normRow);
+      const splitCols = new Set();
       let hits = 0;
-      nonEmpty.forEach((cell) => {
-        const norm = cell.toLowerCase().replace(/[\s*()（）\-_:：]/g, '');
+      if (splitPair) {
+        hits += 2;
+        splitCols.add(splitPair.lastCol);
+        splitCols.add(splitPair.firstCol);
+      }
+      normRow.forEach((norm, cIdx) => {
+        if (!norm || splitCols.has(cIdx)) return;
         if (allKw.some((kw) => norm === kw.toLowerCase() || (kw.length >= 2 && norm.includes(kw.toLowerCase())))) {
           hits++;
         }
@@ -4031,9 +4107,7 @@
       ...(sampleRows || []).slice(0, 5).map((r) => (Array.isArray(r) ? r.length : 0)),
       0
     );
-    const normHeaders = Array.from({ length: colCount }, (_, i) =>
-      String(headers[i] ?? '').trim().toLowerCase().replace(/[\s*()（）\-_:：]/g, '')
-    );
+    const normHeaders = Array.from({ length: colCount }, (_, i) => normHistoryHeaderCell(headers[i]));
     const samplesByCol = Array.from({ length: colCount }, (_, c) =>
       (sampleRows || [])
         .slice(0, 8)
@@ -4047,6 +4121,7 @@
     const usedCols = new Set();
     const fieldKeys = (HISTORY_IMPORT_SPEC || []).map((s) => s.key);
     fieldKeys.forEach((k) => { mapping[k] = -1; sources[k] = 'none'; });
+    mapping.nameFirst = -1;
 
     // Layer 1A: 完賽時間優先比對「晶片/淨時間」（優於大會/槍響時間）
     const ftSpec = HISTORY_WIZARD_SYNONYMS.finishTime;
@@ -4058,6 +4133,38 @@
         sources.finishTime = 'header';
         usedCols.add(c);
         break;
+      }
+    }
+
+    // Layer 1A-Name: 姓名智慧對應（優先明確完整姓名，若無或為水平合併表頭拆分則自動偵測相鄰「姓」＋「名」兩欄合併）
+    for (let c = 0; c < colCount; c++) {
+      if (usedCols.has(c)) continue;
+      if (HISTORY_EXACT_FULL_NAME_HEADERS.has(normHeaders[c])) {
+        mapping.name = c;
+        usedCols.add(c);
+        if (
+          c + 1 < colCount &&
+          !usedCols.has(c + 1) &&
+          !normHeaders[c + 1] &&
+          isAdjacentSplitZhNameSamples(sampleRows, c, c + 1)
+        ) {
+          mapping.nameFirst = c + 1;
+          sources.name = 'merged_sample';
+          usedCols.add(c + 1);
+        } else {
+          sources.name = 'header';
+        }
+        break;
+      }
+    }
+    if (mapping.name < 0) {
+      const splitPair = detectAdjacentSplitNamePair(normHeaders, usedCols);
+      if (splitPair) {
+        mapping.name = splitPair.lastCol;
+        mapping.nameFirst = splitPair.firstCol;
+        sources.name = 'merged_header';
+        usedCols.add(splitPair.lastCol);
+        usedCols.add(splitPair.firstCol);
       }
     }
 
@@ -4147,6 +4254,20 @@
           mapping.eventDate = c;
           sources.eventDate = 'sample';
           usedCols.add(c);
+          break;
+        }
+      }
+    }
+
+    if (mapping.name < 0) {
+      for (let c = 0; c < colCount - 1; c++) {
+        if (usedCols.has(c) || usedCols.has(c + 1)) continue;
+        if (isAdjacentSplitZhNameSamples(sampleRows, c, c + 1)) {
+          mapping.name = c;
+          mapping.nameFirst = c + 1;
+          sources.name = 'merged_sample';
+          usedCols.add(c);
+          usedCols.add(c + 1);
           break;
         }
       }
@@ -4277,7 +4398,10 @@
       let eventName = getStr('eventName') || defEvent;
       let categoryName = getStr('categoryName') || sheetCatFallback || defCat;
       const bibNumber = getStr('bibNumber').toUpperCase();
-      const name = getStr('name');
+      const rawNameMain = getStr('name');
+      const hasNameMerge = typeof mapping.nameFirst === 'number' && mapping.nameFirst >= 0 && mapping.nameFirst !== mapping.name;
+      const rawNameFirst = hasNameMerge && cols[mapping.nameFirst] !== undefined ? String(cols[mapping.nameFirst] ?? '').trim() : '';
+      const name = hasNameMerge ? mergeHistoryNameCells(rawNameMain, rawNameFirst) : rawNameMain;
 
       // 過濾疑似純頁尾合計列（無姓名、無號碼布、無時間）
       const rawTime = getRaw('finishTime');
@@ -7250,7 +7374,7 @@
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
-    extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows,
+    extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, mergeHistoryNameCells, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,
     buildGroupShareUrl, buildGroupLineInviteText, recalcDraftMemberAmount,

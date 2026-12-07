@@ -8542,29 +8542,53 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         </div>
 
         <!-- 步驟 2：兩層式智慧欄位對應 -->
+        ${(() => {
+          const nmCol = typeof z4Wizard.mapping.name === 'number' ? z4Wizard.mapping.name : -1;
+          const nmFirstCol = typeof z4Wizard.mapping.nameFirst === 'number' ? z4Wizard.mapping.nameFirst : -1;
+          const hasNameMergeHdr = nmCol >= 0 && nmFirstCol >= 0 && nmFirstCol !== nmCol;
+          return `
         <details open class="bg-white rounded-xl border border-sky-200 overflow-hidden">
           <summary class="px-3 py-2 bg-sky-50 font-black text-sky-950 cursor-pointer flex flex-wrap items-center justify-between gap-2">
-            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-sky-600">▶</span><span>② 步驟 2｜智慧欄位自動對應（13 欄標準對應・可手動微調晶片／大會時間）</span></span>
-            <span class="text-[11px] font-bold text-sky-700">共偵測 ${colCount} 欄來源欄位</span>
+            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-sky-600">▶</span><span>② 步驟 2｜智慧欄位自動對應（13 欄標準對應・可手動微調晶片／大會時間與姓＋名合併）</span></span>
+            <span class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-sky-700">
+              ${hasNameMergeHdr ? `<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">✨ 已自動合併姓＋名（欄 ${colIndexToLetter(nmCol)}＋欄 ${colIndexToLetter(nmFirstCol)}）</span>` : ''}
+              <span>共偵測 ${colCount} 欄來源欄位</span>
+            </span>
           </summary>
           <div class="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             ${(C.HISTORY_IMPORT_SPEC || []).map((spec) => {
               const curCol = typeof z4Wizard.mapping[spec.key] === 'number' ? z4Wizard.mapping[spec.key] : -1;
               const srcType = z4Wizard.sources[spec.key] || 'none';
-              const badge = curCol >= 0
-                ? (srcType === 'sample'
-                  ? '<span class="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-bold">🔍 內容抽樣</span>'
-                  : (srcType === 'manual'
-                    ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">✏️ 手動指定</span>'
-                    : '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">✨ 表頭命中</span>'))
-                : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">未對應</span>';
-              const curSamples = curCol >= 0 ? (z4Wizard.samplesByCol[curCol] || []) : [];
+              const isNameSpec = spec.key === 'name';
+              const nameFirstCol = isNameSpec && typeof z4Wizard.mapping.nameFirst === 'number' ? z4Wizard.mapping.nameFirst : -1;
+              const isNameMerged = isNameSpec && curCol >= 0 && nameFirstCol >= 0 && nameFirstCol !== curCol;
+              const badge = isNameMerged
+                ? (srcType === 'merged_sample'
+                  ? '<span class="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-bold">🔍 抽樣合併姓+名</span>'
+                  : (srcType === 'merged_manual'
+                    ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">✏️ 手動合併姓+名</span>'
+                    : '<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">✨ 自動合併姓+名</span>'))
+                : (curCol >= 0
+                  ? (srcType === 'sample'
+                    ? '<span class="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-bold">🔍 內容抽樣</span>'
+                    : (srcType === 'manual'
+                      ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">✏️ 手動指定</span>'
+                      : '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">✨ 表頭命中</span>'))
+                  : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">未對應</span>');
+              const curSamples = isNameMerged
+                ? (z4Wizard.sampleRows || [])
+                  .slice(0, 8)
+                  .map((r) => C.mergeHistoryNameCells(Array.isArray(r) ? r[curCol] : '', Array.isArray(r) ? r[nameFirstCol] : ''))
+                  .filter(Boolean)
+                  .slice(0, 3)
+                : (curCol >= 0 ? (z4Wizard.samplesByCol[curCol] || []) : []);
               return `
-                <div class="p-2 rounded-lg border ${curCol >= 0 ? 'border-emerald-200 bg-emerald-50/30' : (spec.required ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200 bg-slate-50/40')} space-y-1">
+                <div class="p-2 rounded-lg border ${isNameMerged ? 'border-indigo-300 bg-indigo-50/40' : (curCol >= 0 ? 'border-emerald-200 bg-emerald-50/30' : (spec.required ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200 bg-slate-50/40'))} space-y-1">
                   <div class="flex items-center justify-between gap-1">
                     <span class="font-black text-slate-800">${spec.order}. ${C.escapeHtml(spec.label)}</span>
                     ${badge}
                   </div>
+                  ${isNameMerged ? '<div class="text-[10px] font-bold text-indigo-800">姓氏欄（主欄）</div>' : ''}
                   <select data-z4-wiz-map="${spec.key}" class="w-full px-2 py-1 border rounded bg-white text-[11px] font-bold">
                     <option value="-1" ${curCol < 0 ? 'selected' : ''}>— 不對應（使用預設或留空）</option>
                     ${Array.from({ length: colCount }, (_, ci) => {
@@ -8573,11 +8597,28 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                       return `<option value="${ci}" ${curCol === ci ? 'selected' : ''}>欄 ${colIndexToLetter(ci)}｜${C.escapeHtml(hTxt)}${spTxt ? `（${C.escapeHtml(spTxt.slice(0, 28))}）` : ''}</option>`;
                     }).join('')}
                   </select>
-                  ${curSamples.length ? `<div class="text-[10px] text-slate-500 truncate mono">樣本：${C.escapeHtml(curSamples.join(' ｜ '))}</div>` : ''}
+                  ${isNameSpec ? `
+                    <div class="pt-1 border-t border-indigo-200/70 space-y-1">
+                      <div class="flex items-center justify-between gap-1 text-[10px]">
+                        <span class="font-bold text-indigo-800">➕ 合併相鄰「名」欄（選填）</span>
+                        ${isNameMerged ? '<button type="button" id="btnZ4WizSwapName" class="px-1.5 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold" title="對調姓與名欄位順序">⇄ 對調姓／名</button>' : ''}
+                      </div>
+                      <select data-z4-wiz-map-name-first="1" ${curCol < 0 ? 'disabled' : ''} class="w-full px-2 py-1 border rounded bg-white text-[11px] font-bold disabled:opacity-50">
+                        <option value="-1" ${nameFirstCol < 0 ? 'selected' : ''}>— 不合併（單欄即完整姓名）</option>
+                        ${Array.from({ length: colCount }, (_, ci) => {
+                          if (ci === curCol) return '';
+                          const hTxt = String(z4Wizard.headers[ci] ?? '').trim() || `未命名欄 ${ci + 1}`;
+                          const spTxt = (z4Wizard.samplesByCol[ci] || []).slice(0, 2).join(' / ');
+                          return `<option value="${ci}" ${nameFirstCol === ci ? 'selected' : ''}>欄 ${colIndexToLetter(ci)}｜${C.escapeHtml(hTxt)}${spTxt ? `（${C.escapeHtml(spTxt.slice(0, 28))}）` : ''}</option>`;
+                        }).join('')}
+                      </select>
+                    </div>` : ''}
+                  ${curSamples.length ? `<div class="text-[10px] ${isNameMerged ? 'text-indigo-700 font-bold' : 'text-slate-500'} truncate mono">${isNameMerged ? '合併預覽：' : '樣本：'}${C.escapeHtml(curSamples.join(' ｜ '))}</div>` : ''}
                 </div>`;
             }).join('')}
           </div>
-        </details>
+        </details>`;
+        })()}
 
         <!-- 步驟 3-4：互動式總覽校對表格與防重複寫入 -->
         <div class="bg-white p-3 rounded-xl border border-emerald-200 space-y-2.5">
@@ -8705,12 +8746,47 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         sel.onchange = () => {
           const key = sel.dataset.z4WizMap;
           const val = Number(sel.value);
-          z4Wizard.mapping[key] = isNaN(val) ? -1 : val;
-          z4Wizard.sources[key] = val >= 0 ? 'manual' : 'none';
+          const nextVal = isNaN(val) ? -1 : val;
+          z4Wizard.mapping[key] = nextVal;
+          if (key === 'name') {
+            if (nextVal < 0 || z4Wizard.mapping.nameFirst === nextVal) {
+              z4Wizard.mapping.nameFirst = -1;
+            }
+            z4Wizard.sources.name = nextVal >= 0
+              ? (z4Wizard.mapping.nameFirst >= 0 ? 'merged_manual' : 'manual')
+              : 'none';
+          } else {
+            z4Wizard.sources[key] = nextVal >= 0 ? 'manual' : 'none';
+          }
           rebuildWizardFromSheets(true);
           renderZ4Wizard();
         };
       });
+      const selNameFirst = $('[data-z4-wiz-map-name-first]');
+      if (selNameFirst) {
+        selNameFirst.onchange = () => {
+          const val = Number(selNameFirst.value);
+          const mainCol = typeof z4Wizard.mapping.name === 'number' ? z4Wizard.mapping.name : -1;
+          z4Wizard.mapping.nameFirst = (!isNaN(val) && val >= 0 && val !== mainCol) ? val : -1;
+          z4Wizard.sources.name = mainCol >= 0
+            ? (z4Wizard.mapping.nameFirst >= 0 ? 'merged_manual' : 'manual')
+            : 'none';
+          rebuildWizardFromSheets(true);
+          renderZ4Wizard();
+        };
+      }
+      if ($('#btnZ4WizSwapName')) {
+        $('#btnZ4WizSwapName').onclick = () => {
+          const mainCol = typeof z4Wizard.mapping.name === 'number' ? z4Wizard.mapping.name : -1;
+          const secCol = typeof z4Wizard.mapping.nameFirst === 'number' ? z4Wizard.mapping.nameFirst : -1;
+          if (mainCol < 0 || secCol < 0 || mainCol === secCol) return;
+          z4Wizard.mapping.name = secCol;
+          z4Wizard.mapping.nameFirst = mainCol;
+          z4Wizard.sources.name = 'merged_manual';
+          rebuildWizardFromSheets(true);
+          renderZ4Wizard();
+        };
+      }
       if ($('#z4WizOnlyIssues')) $('#z4WizOnlyIssues').onchange = (e) => { z4Wizard.onlyIssues = e.target.checked; z4Wizard.page = 1; renderZ4Wizard(); };
       if ($('#z4WizSkipDup')) $('#z4WizSkipDup').onchange = (e) => { z4Wizard.skipDuplicates = e.target.checked; renderZ4Wizard(); };
       if ($('#btnZ4WizPrev')) $('#btnZ4WizPrev').onclick = () => { if (z4Wizard.page > 1) { z4Wizard.page--; renderZ4Wizard(); } };
@@ -8841,7 +8917,10 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       }
       rebuildWizardFromSheets(false);
       renderZone4(App);
-      App.toast(`🧙‍♂️ 已智慧解析「${f.name}」（共 ${z4Wizard.items.length} 筆），請檢視欄位對應與紅黃綠燈校對結果！`, 'success');
+      const mergedNameNote = (typeof z4Wizard.mapping.name === 'number' && z4Wizard.mapping.name >= 0 && typeof z4Wizard.mapping.nameFirst === 'number' && z4Wizard.mapping.nameFirst >= 0)
+        ? `（✨ 已自動合併欄 ${colIndexToLetter(z4Wizard.mapping.name)}＋${colIndexToLetter(z4Wizard.mapping.nameFirst)}「姓＋名」為姓名）`
+        : '';
+      App.toast(`🧙‍♂️ 已智慧解析「${f.name}」（共 ${z4Wizard.items.length} 筆）${mergedNameNote}，請檢視欄位對應與紅黃綠燈校對結果！`, 'success');
     };
 
     renderZ4Wizard();
