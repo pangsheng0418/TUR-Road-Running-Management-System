@@ -225,6 +225,99 @@
     return Number(diffHours.toFixed(2));
   }
 
+  function splitDateTime24(str, defaultHour = '05', defaultMin = '00') {
+    const s = String(str || '').trim();
+    if (!s) return { date: '', hour: pad2(Number(defaultHour) || 0), minute: pad2(Number(defaultMin) || 0), second: '00' };
+    const m = s.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (m) {
+      const hh = m[2] !== undefined ? Math.max(0, Math.min(23, Number(m[2]))) : (Number(defaultHour) || 0);
+      const mm = m[3] !== undefined ? Math.max(0, Math.min(59, Number(m[3]))) : (Number(defaultMin) || 0);
+      const ss = m[4] !== undefined ? Math.max(0, Math.min(59, Number(m[4]))) : 0;
+      return { date: m[1], hour: pad2(hh), minute: pad2(mm), second: pad2(ss) };
+    }
+    const dt = parseDateTime(s);
+    if (dt) {
+      return {
+        date: `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`,
+        hour: pad2(dt.getHours()),
+        minute: pad2(dt.getMinutes()),
+        second: pad2(dt.getSeconds())
+      };
+    }
+    return { date: '', hour: pad2(Number(defaultHour) || 0), minute: pad2(Number(defaultMin) || 0), second: '00' };
+  }
+
+  function combineDateTime24(dateStr, hourStr = '00', minStr = '00', secStr = '00') {
+    const d = String(dateStr || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return '';
+    const hh = pad2(Math.max(0, Math.min(23, Number(hourStr) || 0)));
+    const mm = pad2(Math.max(0, Math.min(59, Number(minStr) || 0)));
+    const ss = pad2(Math.max(0, Math.min(59, Number(secStr) || 0)));
+    return `${d} ${hh}:${mm}:${ss}`;
+  }
+
+  function renderDateTime24Html({ id = '', value = '', dataAttr = '', required = false, compact = false, borderClass = 'border-amber-400', defaultHour = '05', defaultMin = '00' } = {}) {
+    const parts = splitDateTime24(value, defaultHour, defaultMin);
+    const normVal = parts.date ? combineDateTime24(parts.date, parts.hour, parts.minute, parts.second) : '';
+    const padCls = compact ? 'px-1.5 py-1 text-[11px]' : 'px-2 py-1.5 text-xs';
+    const hrsOpts = Array.from({ length: 24 }, (_, h) => {
+      const h2 = pad2(h);
+      return `<option value="${h2}" ${parts.hour === h2 ? 'selected' : ''}>${h2}時</option>`;
+    }).join('');
+    const minOpts = Array.from({ length: 60 }, (_, m) => {
+      const m2 = pad2(m);
+      return `<option value="${m2}" ${parts.minute === m2 ? 'selected' : ''}>${m2}分</option>`;
+    }).join('');
+    return `
+      <div class="tur-dt24-wrap flex flex-wrap items-center gap-1" ${id ? `data-dt24-for="${escapeHtml(id)}"` : ''} ${dataAttr}>
+        <input type="hidden" ${id ? `id="${escapeHtml(id)}"` : ''} data-dt24-val="1" value="${escapeHtml(normVal)}" />
+        <input type="date" data-dt24-date="1" value="${escapeHtml(parts.date)}" ${required ? 'required' : ''} class="flex-1 min-w-[122px] ${padCls} border ${borderClass} rounded-lg bg-white mono font-bold" />
+        <div class="inline-flex items-center gap-0.5 shrink-0">
+          <select data-dt24-hour="1" aria-label="小時(24小時制)" class="${padCls} border ${borderClass} rounded-lg bg-white mono font-bold">${hrsOpts}</select>
+          <span class="font-black text-slate-500">:</span>
+          <select data-dt24-min="1" aria-label="分鐘" class="${padCls} border ${borderClass} rounded-lg bg-white mono font-bold">${minOpts}</select>
+        </div>
+      </div>`;
+  }
+
+  function bindDateTime24(wrapOrHiddenEl, onChange) {
+    if (!wrapOrHiddenEl) return;
+    const wrap = wrapOrHiddenEl.classList?.contains('tur-dt24-wrap')
+      ? wrapOrHiddenEl
+      : wrapOrHiddenEl.closest?.('.tur-dt24-wrap');
+    if (!wrap) return;
+    const hiddenEl = wrap.querySelector('[data-dt24-val]');
+    const dateEl = wrap.querySelector('[data-dt24-date]');
+    const hourEl = wrap.querySelector('[data-dt24-hour]');
+    const minEl = wrap.querySelector('[data-dt24-min]');
+    const sync = () => {
+      const next = combineDateTime24(dateEl?.value || '', hourEl?.value || '00', minEl?.value || '00', '00');
+      if (hiddenEl) hiddenEl.value = next;
+      if (typeof onChange === 'function') onChange(next, wrap);
+    };
+    [dateEl, hourEl, minEl].forEach((el) => {
+      if (el) el.onchange = sync;
+    });
+  }
+
+  function setDateTime24Value(wrapOrHiddenEl, valueStr, defaultHour = '05', defaultMin = '00') {
+    if (!wrapOrHiddenEl) return;
+    const wrap = wrapOrHiddenEl.classList?.contains('tur-dt24-wrap')
+      ? wrapOrHiddenEl
+      : wrapOrHiddenEl.closest?.('.tur-dt24-wrap');
+    if (!wrap) return;
+    const parts = splitDateTime24(valueStr, defaultHour, defaultMin);
+    const normVal = parts.date ? combineDateTime24(parts.date, parts.hour, parts.minute, parts.second) : '';
+    const hiddenEl = wrap.querySelector('[data-dt24-val]');
+    const dateEl = wrap.querySelector('[data-dt24-date]');
+    const hourEl = wrap.querySelector('[data-dt24-hour]');
+    const minEl = wrap.querySelector('[data-dt24-min]');
+    if (hiddenEl) hiddenEl.value = normVal;
+    if (dateEl) dateEl.value = parts.date;
+    if (hourEl) hourEl.value = parts.hour;
+    if (minEl) minEl.value = parts.minute;
+  }
+
   function getCategorySchedule(event, category) {
     const evStart = String(event?.raceStart || '').trim();
     const customStart = String(category?.customRaceStart || '').trim();
@@ -7806,6 +7899,11 @@
     getEffectiveParticipantRaceStart,
     calcCutoffFromStartAndHours,
     calcHoursBetweenStartAndCutoff,
+    splitDateTime24,
+    combineDateTime24,
+    renderDateTime24Html,
+    bindDateTime24,
+    setDateTime24Value,
     getCategorySchedule,
     getEventScheduleSummary,
     isUserEnabled,

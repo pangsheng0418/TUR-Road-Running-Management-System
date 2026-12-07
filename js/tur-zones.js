@@ -1354,9 +1354,9 @@
               <label class="font-bold">📅 報名截止 (年/月/日) *</label>
               <input id="z1RegEnd" type="date" value="${C.escapeHtml(C.normalizeExcelDate(ev.regEnd) || '')}" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono font-bold" />
             </div>
-            <div class="col-span-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300">
-              <label class="font-black text-amber-950 block">🏁 比賽日期與起跑時間（須晚於報名截止日）*</label>
-              <input id="z1RaceStart" value="${C.escapeHtml(ev.raceStart || '')}" placeholder="YYYY-MM-DD HH:mm:ss" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg mt-1 bg-white mono font-bold" />
+            <div class="col-span-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-1">
+              <label class="font-black text-amber-950 block">🏁 比賽日期與起跑時間（24小時制・須晚於報名截止日）*</label>
+              ${C.renderDateTime24Html({ id: 'z1RaceStart', value: ev.raceStart || '', required: true, borderClass: 'border-amber-400' })}
             </div>
             ${(() => {
               const ebCfg = C.getEventEarlyBirdConfig(ev);
@@ -1545,13 +1545,13 @@
                   </label>
                 </div>
                 <div class="col-span-2 sm:col-span-4 pt-1 border-t border-indigo-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div class="p-2 rounded-lg bg-indigo-50/70 border border-indigo-200">
+                  <div class="p-2 rounded-lg bg-indigo-50/70 border border-indigo-200 space-y-1">
                     <div class="flex items-center justify-between gap-1">
-                      <label class="font-bold text-[11px] text-indigo-950">🏁 本組起跑時間（選填・留空跟隨統一基準）</label>
+                      <label class="font-bold text-[11px] text-indigo-950">🏁 本組起跑時間（24小時制・留空跟隨統一）</label>
                       <button type="button" id="btnZ1CatClrStart" class="text-[10px] font-bold text-indigo-700 hover:underline">改回跟隨統一</button>
                     </div>
-                    <input id="z1CatCustomStart" type="datetime-local" step="1" value="" class="w-full px-2 py-1 border border-indigo-300 rounded-lg bg-white mt-0.5 mono text-xs" />
-                    <div class="text-[10px] text-indigo-700 mt-0.5">跨兩天舉辦或分批開跑時，可直接選不同日期與時刻</div>
+                    ${C.renderDateTime24Html({ id: 'z1CatCustomStart', value: '', compact: true, borderClass: 'border-indigo-300' })}
+                    <div class="text-[10px] text-indigo-700">跨兩天舉辦或分批開跑時，可直接選不同日期與 00–23 時</div>
                   </div>
                   <div class="p-2 rounded-lg bg-slate-100 border border-slate-300">
                     <label class="font-bold text-[11px] text-slate-700 block">🔒 本組關門時間（依限時自動推算）</label>
@@ -2004,16 +2004,8 @@
         };
       }
     }
-    const toDtLocalVal = (s) => {
-      const t = String(s || '').trim();
-      return t ? t.replace(' ', 'T').slice(0, 19) : '';
-    };
-    const fromDtLocalVal = (s) => {
-      const t = String(s || '').trim();
-      return t ? (t.replace('T', ' ') + (t.length === 16 ? ':00' : '')) : '';
-    };
     const syncZ1CatCutoffFromHrs = () => {
-      const effS = fromDtLocalVal($('#z1CatCustomStart')?.value) || String($('#z1RaceStart')?.value || ev.raceStart || '').trim();
+      const effS = String($('#z1CatCustomStart')?.value || '').trim() || String($('#z1RaceStart')?.value || ev.raceStart || '').trim();
       const hrs = Number($('#z1CatHrs')?.value || 0);
       const cut = C.calcCutoffFromStartAndHours(effS, hrs);
       const crossDay = Boolean(effS && cut && effS.slice(0, 10) !== cut.slice(0, 10));
@@ -2022,11 +2014,11 @@
       }
     };
     if ($('#z1CatHrs')) $('#z1CatHrs').oninput = syncZ1CatCutoffFromHrs;
-    if ($('#z1CatCustomStart')) $('#z1CatCustomStart').onchange = syncZ1CatCutoffFromHrs;
-    if ($('#z1RaceStart')) $('#z1RaceStart').addEventListener('change', syncZ1CatCutoffFromHrs);
+    C.bindDateTime24($('#z1CatCustomStart'), syncZ1CatCutoffFromHrs);
+    C.bindDateTime24($('#z1RaceStart'), syncZ1CatCutoffFromHrs);
     if ($('#btnZ1CatClrStart')) {
       $('#btnZ1CatClrStart').onclick = () => {
-        if ($('#z1CatCustomStart')) $('#z1CatCustomStart').value = '';
+        C.setDateTime24Value($('#z1CatCustomStart'), '');
         syncZ1CatCutoffFromHrs();
       };
     }
@@ -2044,7 +2036,7 @@
       $('#z1CatStartNum').value = '';
       $('#z1CatQuota').value = '';
       $('#z1CatW800').checked = false;
-      if ($('#z1CatCustomStart')) $('#z1CatCustomStart').value = '';
+      C.setDateTime24Value($('#z1CatCustomStart'), '');
       if ($('#z1CatCutoffTime')) $('#z1CatCutoffTime').value = '';
       if ($('#z1CatRouteDesc')) $('#z1CatRouteDesc').value = '';
       if ($('#z1CatRouteUrl')) $('#z1CatRouteUrl').value = '';
@@ -2086,7 +2078,7 @@
         $('#z1CatStartNum').value = cat.bibStartNum || '';
         $('#z1CatQuota').value = cat.quota !== undefined ? String(cat.quota) : '';
         $('#z1CatW800').checked = C.isCategoryWarrior800(cat);
-        if ($('#z1CatCustomStart')) $('#z1CatCustomStart').value = toDtLocalVal(cat.customRaceStart || '');
+        C.setDateTime24Value($('#z1CatCustomStart'), cat.customRaceStart || '');
         syncZ1CatCutoffFromHrs();
         if ($('#z1CatRouteDesc')) $('#z1CatRouteDesc').value = cat.routeDesc || '';
         if ($('#z1CatRouteUrl')) $('#z1CatRouteUrl').value = cat.routeUrl || '';
@@ -2107,7 +2099,7 @@
       const startNum = $('#z1CatStartNum').value.trim() || '001';
       const quotaRaw = $('#z1CatQuota').value.trim();
       const isWarrior800 = Boolean($('#z1CatW800').checked);
-      const customRaceStart = fromDtLocalVal($('#z1CatCustomStart')?.value || '');
+      const customRaceStart = String($('#z1CatCustomStart')?.value || '').trim();
       const routeDesc = String($('#z1CatRouteDesc')?.value || '').trim();
       const rawRouteUrl = String($('#z1CatRouteUrl')?.value || '').trim();
       const routeUrl = rawRouteUrl ? C.sanitizeSafeUrl(rawRouteUrl) : '';

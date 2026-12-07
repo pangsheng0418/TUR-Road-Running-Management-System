@@ -1994,12 +1994,12 @@
                   <td class="p-2"><input id="hcRegEnd" type="date" required value="${defaultRegEnd}" class="w-full px-2.5 py-1.5 border rounded-lg mono font-bold" /></td>
                 </tr>
                 <tr>
-                  <th class="p-2.5 bg-slate-50 font-bold">比賽日期與起跑 *</th>
+                  <th class="p-2.5 bg-slate-50 font-bold">比賽日期與起跑 (24H) *</th>
                   <td class="p-2 space-y-1.5">
-                    <input id="hcRaceStart" type="datetime-local" step="1" required value="${defaultStart}" class="w-full px-2.5 py-1.5 border border-amber-400 bg-amber-50/40 rounded-lg mono font-bold" />
+                    ${C.renderDateTime24Html({ id: 'hcRaceStart', value: defaultStart, required: true, borderClass: 'border-amber-400' })}
                     <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-900 cursor-pointer">
                       <input id="hcStaggeredStart" type="checkbox" class="accent-indigo-600" />
-                      <span>🔀 各組起跑時間不同／跨兩天舉辦（於下方各組分別律定起跑與關門時間）</span>
+                      <span>🔀 各組起跑時間不同／跨兩天舉辦（於下方各組分別律定起跑時間，關門自動推算）</span>
                     </label>
                   </td>
                   <th class="p-2.5 bg-slate-50 font-bold">賽制類型 *</th>
@@ -2067,7 +2067,7 @@
                 <tr>
                   <th class="p-2">組別名稱 *</th>
                   <th class="p-2 w-24 hc-dist-col">距離(km, 3位小數)</th>
-                  <th class="p-2 w-40 hc-stagger-col hidden">分組起跑日期時間 *</th>
+                  <th class="p-2 min-w-[235px] hc-stagger-col hidden">分組起跑日期時間 (24H) *</th>
                   <th class="p-2 w-24">限時(小時)</th>
                   <th class="p-2 w-40 hc-stagger-col hidden">🔒 關門時間（自動推算）</th>
                   <th class="p-2 w-24">一般費(NT$)</th>
@@ -2127,23 +2127,13 @@
         </div>
       </form>`;
 
-    const toLocalInputVal = (str) => {
-      const s = String(str || '').trim();
-      if (!s) return '';
-      return s.replace(' ', 'T').slice(0, 19);
-    };
-    const fromLocalInputVal = (str) => {
-      const s = String(str || '').trim();
-      if (!s) return '';
-      return s.replace('T', ' ') + (s.length === 16 ? ':00' : '');
-    };
     const drawCatRows = () => {
       const tb = $('#hcCatRows');
       if (!tb) return;
       const isLap = $('#hcRaceType')?.value === 'lap_timed';
       const ebOn = Boolean($('#hcEarlyBird')?.checked);
       const stagOn = Boolean($('#hcStaggeredStart')?.checked);
-      const baseStart = fromLocalInputVal($('#hcRaceStart')?.value || '');
+      const baseStart = String($('#hcRaceStart')?.value || '').trim();
       $$('.hc-dist-col').forEach((el) => el.classList.toggle('hidden', isLap));
       $$('.hc-eb-col').forEach((el) => el.classList.toggle('hidden', !ebOn));
       $$('.hc-stagger-col').forEach((el) => el.classList.toggle('hidden', !stagOn));
@@ -2156,7 +2146,7 @@
         <tr>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="name" value="${C.escapeHtml(c.name)}" required class="w-full px-2 py-1 border rounded font-bold" /></td>
           <td class="p-1.5 ${isLap ? 'hidden' : ''}"><input data-hc-cat="${idx}" data-hc-f="distanceKm" type="number" step="0.001" min="0.001" value="${c.distanceKm}" class="w-full px-2 py-1 border rounded mono" /></td>
-          <td class="p-1.5 ${stagOn ? '' : 'hidden'}"><input data-hc-cat="${idx}" data-hc-f="customRaceStart" type="datetime-local" step="1" ${stagOn ? '' : 'disabled'} value="${C.escapeHtml(toLocalInputVal(effStart))}" class="w-full px-1.5 py-1 border border-indigo-300 rounded mono text-[11px]" /></td>
+          <td class="p-1.5 ${stagOn ? '' : 'hidden'}">${stagOn ? C.renderDateTime24Html({ value: effStart, dataAttr: `data-hc-dt24="${idx}"`, compact: true, borderClass: 'border-indigo-300' }) : ''}</td>
           <td class="p-1.5">
             <input data-hc-cat="${idx}" data-hc-f="timeLimitHours" type="number" step="0.5" min="0.5" value="${c.timeLimitHours}" class="w-full px-2 py-1 border rounded mono" />
             ${(!stagOn && cutoffStr) ? `<div class="text-[10px] text-amber-800 mono mt-0.5">🔒 關門 ${C.escapeHtml(cutoffStr.slice(5, 16))}${isCrossDayCut ? '(跨日)' : ''}</div>` : ''}
@@ -2172,16 +2162,21 @@
           <td class="p-1.5 text-center">${hostCreateCats.length > 1 ? `<button type="button" data-hc-del-cat="${idx}" class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">✕</button>` : '-'}</td>
         </tr>`;
       }).join('');
+      $$('[data-hc-dt24]').forEach((wrap) => {
+        const i = Number(wrap.dataset.hcDt24);
+        C.bindDateTime24(wrap, (nextVal) => {
+          if (!hostCreateCats[i]) return;
+          hostCreateCats[i].customRaceStart = nextVal;
+          drawCatRows();
+        });
+      });
       $$('[data-hc-cat]').forEach((inp) => {
         inp.onchange = () => {
           const i = Number(inp.dataset.hcCat);
           const f = inp.dataset.hcF;
           if (!hostCreateCats[i]) return;
           if (f === 'isWarrior800') hostCreateCats[i][f] = inp.checked;
-          else if (f === 'customRaceStart') {
-            hostCreateCats[i].customRaceStart = fromLocalInputVal(inp.value);
-            drawCatRows();
-          } else if (f === 'timeLimitHours') {
+          else if (f === 'timeLimitHours') {
             hostCreateCats[i][f] = Number(inp.value || 0);
             drawCatRows();
           } else if (['distanceKm', 'fee', 'earlyBirdFee', 'quota'].includes(f)) hostCreateCats[i][f] = Number(inp.value || 0);
@@ -2200,14 +2195,14 @@
     };
     if ($('#hcStaggeredStart')) {
       $('#hcStaggeredStart').onchange = () => {
-        const baseS = fromLocalInputVal($('#hcRaceStart')?.value || '');
+        const baseS = String($('#hcRaceStart')?.value || '').trim();
         if ($('#hcStaggeredStart').checked && baseS) {
           hostCreateCats.forEach((c) => { if (!c.customRaceStart) c.customRaceStart = baseS; });
         }
         drawCatRows();
       };
     }
-    if ($('#hcRaceStart')) $('#hcRaceStart').onchange = drawCatRows;
+    C.bindDateTime24($('#hcRaceStart'), drawCatRows);
     $('#hcRaceType').onchange = drawCatRows;
     drawCatRows();
 
@@ -9545,8 +9540,8 @@
             </div>
             ${stagOn ? `
               <div class="col-span-2 sm:col-span-3 p-2 rounded-lg bg-indigo-50/70 border border-indigo-200">
-                <label class="font-bold text-[11px] text-indigo-950">🏁 本組起跑日期時間（可選跨日）*</label>
-                <input type="datetime-local" step="1" data-cat-field="customRaceStart" data-uid="${cat.uid}" value="${C.escapeHtml(effStartInp)}" class="w-full px-2 py-1 border border-indigo-300 rounded-lg bg-white mt-0.5 mono text-xs" />
+                <label class="font-bold text-[11px] text-indigo-950 block mb-0.5">🏁 本組起跑日期時間（24小時制・可選跨日）*</label>
+                ${C.renderDateTime24Html({ value: effStart, dataAttr: `data-new-cat-dt24="${cat.uid}"`, compact: true, borderClass: 'border-indigo-300' })}
               </div>
               <div class="col-span-2 sm:col-span-3 p-2 rounded-lg bg-slate-100 border border-slate-300">
                 <label class="font-bold text-[11px] text-slate-700">🔒 本組關門時間（依限時自動推算・防打錯）</label>
@@ -9580,6 +9575,15 @@
         </div>`;
       }).join('');
 
+      box.querySelectorAll('[data-new-cat-dt24]').forEach((wrap) => {
+        const uid = Number(wrap.dataset.newCatDt24);
+        C.bindDateTime24(wrap, (nextVal) => {
+          const target = newEvDraftCats.find((c) => c.uid === uid);
+          if (!target) return;
+          target.customRaceStart = nextVal;
+          renderNewEvCategories();
+        });
+      });
       box.querySelectorAll('[data-cat-field]').forEach((el) => {
         const uid = Number(el.dataset.uid);
         const field = el.dataset.catField;
@@ -9595,16 +9599,9 @@
             target.bibPrefixManual = true;
             return;
           }
-          if (field === 'customRaceStart') {
-            const v = String(el.value || '').trim();
-            target.customRaceStart = v ? (v.replace('T', ' ') + (v.length === 16 ? ':00' : '')) : '';
-            renderNewEvCategories();
-            return;
-          }
           target[field] = el.value;
           if (field === 'timeLimitHours') {
-            const baseRaw = ($('#newEvRaceStart')?.value || '').trim();
-            const baseNorm = baseRaw ? (baseRaw.replace('T', ' ') + (baseRaw.length === 16 ? ':00' : '')) : '';
+            const baseNorm = String($('#newEvRaceStart')?.value || '').trim();
             const stagNow = Boolean($('#newEvStaggeredStart')?.checked);
             const effS = (stagNow && target.customRaceStart) ? target.customRaceStart : baseNorm;
             const nextCut = C.calcCutoffFromStartAndHours(effS, target.timeLimitHours);
@@ -9627,7 +9624,7 @@
             updateNewEvEarlyBirdRowSummary(target);
           }
         };
-        if (el.type === 'checkbox' || el.type === 'datetime-local') el.onchange = handler;
+        if (el.type === 'checkbox') el.onchange = handler;
         else el.oninput = handler;
       });
       box.querySelectorAll('[data-del-new-cat]').forEach((btn) => {
@@ -9688,24 +9685,31 @@
       if (!C.PAYUNi_FEATURE_ENABLED) return toast('🔒 線上金流尚未開放，預設使用銀行轉帳', 'warn');
       setNewEventPayMode('ONLINE_PAYUNi');
     };
+    const initNewEvRaceStart24 = (valStr = '') => {
+      const host = $('#newEvRaceStartHost');
+      if (!host) return;
+      const initVal = valStr || host.dataset.defaultVal || '2026-12-20 05:00:00';
+      host.innerHTML = C.renderDateTime24Html({ id: 'newEvRaceStart', value: initVal, required: true, borderClass: 'border-amber-400' });
+      C.bindDateTime24($('#newEvRaceStart'), () => renderNewEvCategories());
+    };
+    initNewEvRaceStart24();
     $('#newEvEarlyBird').onchange = (e) => syncNewEvEarlyBirdUI(e.target.checked);
     if ($('#newEvStaggeredStart')) {
       $('#newEvStaggeredStart').onchange = () => {
-        const baseRaw = ($('#newEvRaceStart')?.value || '').trim();
-        const baseNorm = baseRaw ? (baseRaw.replace('T', ' ') + (baseRaw.length === 16 ? ':00' : '')) : '';
+        const baseNorm = String($('#newEvRaceStart')?.value || '').trim();
         if ($('#newEvStaggeredStart').checked && baseNorm) {
           newEvDraftCats.forEach((c) => { if (!c.customRaceStart) c.customRaceStart = baseNorm; });
         }
         renderNewEvCategories();
       };
     }
-    if ($('#newEvRaceStart')) $('#newEvRaceStart').onchange = () => renderNewEvCategories();
     $('#btnCloseNewEvent').onclick = () => $('#newEventModal').classList.add('hidden');
     $('#btnCancelNewEvent').onclick = () => $('#newEventModal').classList.add('hidden');
     $('#btnZ1NewEvent').onclick = () => {
       $('#newEvNameZh').value = '';
       $('#newEvEarlyBird').checked = false;
       if ($('#newEvStaggeredStart')) $('#newEvStaggeredStart').checked = false;
+      initNewEvRaceStart24();
       newEvCatSeq = 0;
       newEvDraftCats = [createEmptyNewEvCat(0, false)];
       // 承辦人銀行收款四欄預設皆為空白（絕不預填假資料以免誤填）
