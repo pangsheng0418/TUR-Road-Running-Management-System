@@ -5313,6 +5313,13 @@
       if (opEv === ev.eventId) return true;
       return opEv === 'ALL' && (!x.parentOrganizer || x.parentOrganizer === (ev.ownerUsername || ''));
     });
+    const evCats = App.State.categories
+      .filter((c) => c.eventId === ev.eventId)
+      .sort((a, b) => Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0));
+    const isLapEvent = ev.raceType === 'lap_timed';
+    const hasCustomCatRoutes = evCats.some((c) => C.parseCategoryStationRouteCodes && C.parseCategoryStationRouteCodes(c).length > 0);
+    const allStCodesOrdered = sts.map((s) => String(s.stationCode || '').toUpperCase());
+
     const opCountByCode = new Map();
     const opsByCode = new Map();
     evOps.forEach((op) => {
@@ -5409,6 +5416,16 @@
             const opBadgeHtml = firstOp
               ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-900 mono" title="預設密碼 1234，點右側「改密碼」即可變更">🟢 ${C.escapeHtml(firstOp.username)}｜密 ${C.escapeHtml(firstOp.passwordHash || '1234')}${stOps.length > 1 ? ` (+${stOps.length - 1})` : ''}</span>`
               : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">🔴 尚未綁定帳號</span>';
+            const expInfo = (!isLapEvent && evCats.length > 1 && C.getExpectedCategoriesForStation)
+              ? C.getExpectedCategoriesForStation(s.stationCode, evCats, sts)
+              : null;
+            const catScopeBadge = expInfo
+              ? (expInfo.isAllCategories
+                ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200/80 text-slate-700">適用：全組</span>'
+                : (expInfo.expectedCats.length
+                  ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-indigo-100 text-indigo-900">🎯 ${C.escapeHtml(expInfo.expectedCats.map((c) => c.name).join('、'))}</span>`
+                  : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">⚠️ 尚未指派分組</span>'))
+              : '';
             return `
               <div class="p-2 rounded-lg bg-slate-50 border flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -5417,6 +5434,7 @@
                   <b class="text-slate-900">${C.escapeHtml(s.name)}</b>
                   <span class="px-1.5 py-0.5 rounded font-bold text-[10px] ${tm.badge}">${tm.label}</span>
                   <span class="text-slate-500 mono">${Number(s.distanceKm || 0)} km</span>
+                  ${catScopeBadge}
                   ${opBadgeHtml}
                 </div>
                 <div class="flex flex-wrap items-center gap-1 shrink-0">
@@ -5432,6 +5450,50 @@
               </div>`;
           }).join('') || '<div class="text-slate-400 text-center py-4 border border-dashed rounded-lg">本活動尚未建立站點，請點右上「+ 新增站點」</div>'}
         </div>
+
+        ${(!isLapEvent && evCats.length > 1 && sts.length > 0) ? `
+          <div class="pt-3 border-t border-indigo-200 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-black text-indigo-950 text-xs sm:text-sm">🗺️ 各分組應經站點配置（分組里程不同時必設・精準控制各站未過人數與即時地圖）</div>
+                <div class="text-[11px] text-slate-500">實體站點只需建一套；勾選各組必經站點後，站點志工、手動補登、即時成績與地圖會自動依組別歸類顯示。</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" data-st-auto-route class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow-xs">🪄 依里程一鍵自動勾選</button>
+                ${hasCustomCatRoutes ? '<button type="button" data-st-reset-route class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold">↺ 全部回復全站適用</button>' : ''}
+              </div>
+            </div>
+            <div class="overflow-x-auto border rounded-xl">
+              <table class="min-w-[460px] w-full text-xs text-left">
+                <thead class="bg-indigo-50 text-indigo-950">
+                  <tr>
+                    <th class="p-2 whitespace-nowrap">分組（距離）</th>
+                    ${sts.map((s) => `<th class="p-2 text-center whitespace-nowrap"><div class="mono font-black">${C.escapeHtml(s.stationCode)}</div><div class="text-[10px] font-normal text-slate-500">${Number(s.distanceKm || 0)}K</div></th>`).join('')}
+                  </tr>
+                </thead>
+                <tbody class="divide-y bg-white">
+                  ${evCats.map((cat) => {
+                    const routeCodes = C.parseCategoryStationRouteCodes ? C.parseCategoryStationRouteCodes(cat) : [];
+                    const isAll = routeCodes.length === 0;
+                    const activeCodes = isAll ? allStCodesOrdered : routeCodes;
+                    return `
+                      <tr>
+                        <td class="p-2">
+                          <div class="font-black text-slate-900 whitespace-nowrap">${C.escapeHtml(cat.name)} <span class="mono font-normal text-slate-500">(${Number(cat.distanceKm || 0)}km)</span></div>
+                          <div class="text-[10px] mono ${isAll ? 'text-slate-400' : 'text-indigo-700 font-bold'} mt-0.5">${activeCodes.join(' → ')}${isAll ? '（全站）' : ''}</div>
+                        </td>
+                        ${sts.map((s) => {
+                          const cd = String(s.stationCode || '').toUpperCase();
+                          const checked = isAll ? true : routeCodes.includes(cd);
+                          const isFin = cd === 'FINISH' || s.stationType === 'finish';
+                          return `<td class="p-2 text-center"><input type="checkbox" data-cat-route-cb="${C.escapeHtml(cat.catId)}" data-st-code="${C.escapeHtml(cd)}" ${checked ? 'checked' : ''} title="${C.escapeHtml(cat.name)} 是否經過 ${C.escapeHtml(cd)}${isFin ? '（終點站建議勾選）' : ''}" class="w-4 h-4 accent-indigo-600 cursor-pointer" /></td>`;
+                        }).join('')}
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>` : ''}
       </div>`;
 
     const q = (sel) => hostEl.querySelector(sel);
@@ -5613,6 +5675,55 @@
     qAll('[data-st-edit-op]').forEach((b) => {
       b.onclick = () => {
         if (opts.onEditOp) opts.onEditOp(b.dataset.stEditOp);
+      };
+    });
+
+    const saveCatRoute = async (catObj, nextRouteStr) => {
+      catObj.stationRoute = nextRouteStr;
+      await C.TurDB.put('categories', catObj);
+      await App.enqueueSync('saveCategory', { category: catObj });
+    };
+
+    if (q('[data-st-auto-route]')) {
+      q('[data-st-auto-route]').onclick = async () => {
+        for (const cat of evCats) {
+          const suggested = C.suggestCategoryStationRoute(cat, sts);
+          const sugCodes = suggested.split(',').filter(Boolean);
+          const isIdenticalToAll = sugCodes.length === allStCodesOrdered.length && sugCodes.every((c, i) => c === allStCodesOrdered[i]);
+          await saveCatRoute(cat, isIdenticalToAll ? '' : suggested);
+        }
+        App.toast('🪄 已依各組里程自動設定應經站點順序！', 'success');
+        if (onChanged) onChanged();
+      };
+    }
+
+    if (q('[data-st-reset-route]')) {
+      q('[data-st-reset-route]').onclick = async () => {
+        for (const cat of evCats) {
+          if (cat.stationRoute) await saveCatRoute(cat, '');
+        }
+        App.toast('↺ 已將全部組別回復為「全場站點適用」', 'info');
+        if (onChanged) onChanged();
+      };
+    }
+
+    qAll('[data-cat-route-cb]').forEach((cb) => {
+      cb.onchange = async () => {
+        const catId = cb.dataset.catRouteCb;
+        const catObj = evCats.find((c) => c.catId === catId);
+        if (!catObj) return;
+        const checkedCodes = allStCodesOrdered.filter((cd) => {
+          const box = q(`[data-cat-route-cb="${catId}"][data-st-code="${cd}"]`);
+          return Boolean(box && box.checked);
+        });
+        if (!checkedCodes.length) {
+          cb.checked = true;
+          return App.toast('⚠️ 每個分組至少須勾選 1 個站點', 'warn');
+        }
+        const isAll = checkedCodes.length === allStCodesOrdered.length;
+        await saveCatRoute(catObj, isAll ? '' : checkedCodes.join(','));
+        App.toast(`✅ 已更新「${catObj.name}」應經站點：${checkedCodes.join(' → ')}`, 'success');
+        if (onChanged) onChanged();
       };
     });
 

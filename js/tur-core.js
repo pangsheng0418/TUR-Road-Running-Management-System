@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.16';
-  const APP_UPDATED_AT = '2026-12-07 22:18';
-  const APP_ASSET_TAG = '8.0.16-20261207';
+  const APP_VERSION = 'v8.0.17';
+  const APP_UPDATED_AT = '2026-12-07 22:36';
+  const APP_ASSET_TAG = '8.0.17-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -316,6 +316,92 @@
     if (dateEl) dateEl.value = parts.date;
     if (hourEl) hourEl.value = parts.hour;
     if (minEl) minEl.value = parts.minute;
+  }
+
+  function parseCategoryStationRouteCodes(category) {
+    const raw = category?.stationRoute;
+    if (!raw) return [];
+    let arr = [];
+    if (Array.isArray(raw)) {
+      arr = raw;
+    } else if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return [];
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) arr = parsed;
+        } catch (_) { arr = trimmed.split(','); }
+      } else {
+        arr = trimmed.split(',');
+      }
+    }
+    return arr.map((x) => String(x || '').trim().toUpperCase()).filter(Boolean);
+  }
+
+  function getCategoryStationRoute(category, eventStations = [], { includeCheckin = false } = {}) {
+    const evId = category?.eventId || '';
+    const sorted = (eventStations || [])
+      .filter((s) => s && (!evId || !s.eventId || s.eventId === evId))
+      .filter((s) => includeCheckin || String(s.stationCode || '').toUpperCase() !== 'CHECKIN')
+      .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
+    const codes = parseCategoryStationRouteCodes(category);
+    if (!codes.length) return sorted;
+    const byCode = new Map(
+      (eventStations || [])
+        .filter((s) => s && (!evId || !s.eventId || s.eventId === evId))
+        .map((s) => [String(s.stationCode || '').toUpperCase(), s])
+    );
+    const out = [];
+    codes.forEach((cd) => {
+      if (!includeCheckin && cd === 'CHECKIN') return;
+      const st = byCode.get(cd);
+      if (st) out.push(st);
+    });
+    return out.length ? out : sorted;
+  }
+
+  function isCategoryExpectedAtStation(category, stationCode, eventStations = []) {
+    const code = String(stationCode || '').trim().toUpperCase();
+    if (!code) return true;
+    if (code === 'WRITER' || code === 'START') return true;
+    const codes = parseCategoryStationRouteCodes(category);
+    if (!codes.length) return true;
+    // 若設定中僅列賽道站點未列 CHECKIN，仍預設允許 CHECKIN 報到
+    if (code === 'CHECKIN') {
+      const hasAnyCheckin = (eventStations || []).some((s) => String(s?.stationCode || '').toUpperCase() === 'CHECKIN');
+      if (!hasAnyCheckin) return true;
+      return codes.includes('CHECKIN') || !codes.some((c) => c === 'CHECKIN');
+    }
+    return codes.includes(code);
+  }
+
+  function getExpectedCategoriesForStation(stationCode, categories = [], eventStations = []) {
+    const list = (categories || []).filter(Boolean);
+    const expectedCats = list.filter((c) => isCategoryExpectedAtStation(c, stationCode, eventStations));
+    const isAllCategories = list.length > 0 && expectedCats.length === list.length;
+    return { expectedCats, isAllCategories };
+  }
+
+  function suggestCategoryStationRoute(category, eventStations = []) {
+    const evId = category?.eventId || '';
+    const sorted = (eventStations || [])
+      .filter((s) => s && (!evId || !s.eventId || s.eventId === evId))
+      .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
+    const catDist = Number(category?.distanceKm || 0);
+    const picked = [];
+    sorted.forEach((st) => {
+      const code = String(st.stationCode || '').trim().toUpperCase();
+      if (!code) return;
+      const stType = String(st.stationType || '').toLowerCase();
+      const stDist = Number(st.distanceKm || 0);
+      if (code === 'CHECKIN' || stType === 'checkin' || code === 'FINISH' || stType === 'finish' || code === 'LAP' || stType === 'lap') {
+        picked.push(code);
+      } else if (catDist <= 0 || stDist <= 0 || stDist < catDist - 0.001) {
+        picked.push(code);
+      }
+    });
+    return picked.join(',');
   }
 
   function getCategorySchedule(event, category) {
@@ -2908,12 +2994,13 @@
       } else {
         const splits = {};
         const splitDetails = [];
+        const catStations = getCategoryStationRoute(cat, evStations, { includeCheckin: false });
         let prevTime = startDt;
         let prevKm = 0;
         let maxKm = 0;
         let lastCumSec = null;
 
-        for (const st of evStations) {
+        for (const st of catStations) {
           const found = trackLogs.find((l) => String(l.stationCode).toUpperCase() === String(st.stationCode).toUpperCase());
           if (found) {
             const dt = parseDateTime(found.sensedTime);
@@ -2942,6 +3029,14 @@
         }
 
         const finLog = trackLogs.find((l) => String(l.stationCode).toUpperCase() === 'FINISH');
+        const missingStations = finLog
+          ? catStations
+              .filter((st) => {
+                const cd = String(st.stationCode || '').toUpperCase();
+                return cd !== 'FINISH' && cd !== 'CHECKIN' && !splits[st.stationCode];
+              })
+              .map((st) => st.stationCode)
+          : [];
         let elapsedSec = null;
         if (finLog && startDt) {
           const fdt = parseDateTime(finLog.sensedTime);
@@ -2965,6 +3060,7 @@
         return {
           event, participant: p, category: cat, raceType: 'distance',
           downgrade: dg, isUnranked, effectiveStartStr, cutoffStr, isOvertime,
+          missingStations,
           checkedIn, checkInLog, checkInTime,
           lapCount: 0, overtimeCount: 0, totalDistanceKm, elapsedSec,
           bestLapSec: null, avgLapSec: null, lastLapTime: '',
@@ -3055,6 +3151,8 @@
 
     const stPassedCount = new Map(evStations.map((s) => [String(s.stationCode).toUpperCase(), 0]));
     const stCurrentAtCount = new Map(evStations.map((s) => [String(s.stationCode).toUpperCase(), 0]));
+    const stExpectedPaid = new Map(evStations.map((s) => [String(s.stationCode).toUpperCase(), 0]));
+    const stExpectedCheckedIn = new Map(evStations.map((s) => [String(s.stationCode).toUpperCase(), 0]));
     const catStatsMap = new Map(evCats.map((c) => [c.catId, {
       catId: c.catId, name: c.name, distanceKm: Number(c.distanceKm || 0), quota: Number(c.quota || 0),
       total: 0, active: 0, paid: 0, checkedIn: 0, onTrack: 0, finished: 0, dnf: 0
@@ -3105,9 +3203,12 @@
           if (stage === 'on_track') stCurrentAtCount.set('LAP', (stCurrentAtCount.get('LAP') || 0) + 1);
         }
       } else {
+        const catStations = getCategoryStationRoute(cat, evStations, { includeCheckin: false });
         let passedAny = false;
-        evStations.forEach((st) => {
+        catStations.forEach((st) => {
           const code = String(st.stationCode).toUpperCase();
+          if (isPaid) stExpectedPaid.set(code, (stExpectedPaid.get(code) || 0) + 1);
+          if (isPaid && isCheckedIn) stExpectedCheckedIn.set(code, (stExpectedCheckedIn.get(code) || 0) + 1);
           const sp = lb && lb.splits ? lb.splits[st.stationCode] || lb.splits[code] : null;
           if (sp) {
             passedAny = true;
@@ -3116,7 +3217,13 @@
             stPassedCount.set(code, (stPassedCount.get(code) || 0) + 1);
             steps.push({ code: st.stationCode, label: st.stationCode, state: 'done', detail: sp.time });
           } else {
-            steps.push({ code: st.stationCode, label: st.stationCode, state: (stage === 'dnf' && passedAny) ? 'fail' : 'pending', detail: stage === 'dnf' && passedAny ? '退賽' : '未通過' });
+            const isMissedAfterFinish = stage === 'finished' && code !== 'FINISH';
+            steps.push({
+              code: st.stationCode,
+              label: st.stationCode,
+              state: isMissedAfterFinish ? 'fail' : ((stage === 'dnf' && passedAny) ? 'fail' : 'pending'),
+              detail: isMissedAfterFinish ? '漏過' : (stage === 'dnf' && passedAny ? '退賽' : '未通過')
+            });
           }
         });
         if (stage === 'on_track' && lastStationCode) {
@@ -3167,6 +3274,7 @@
         elapsedSec: lb ? lb.elapsedSec : null,
         avgPace: lb ? lb.avgPace : '--:--',
         isWarrior800: lb ? lb.isWarrior800 : false,
+        missingStations: lb && Array.isArray(lb.missingStations) ? lb.missingStations : [],
         lastStationCode,
         lastStationTime,
         steps
@@ -3232,6 +3340,10 @@
       const code = String(st.stationCode).toUpperCase();
       const passedCount = stPassedCount.get(code) || 0;
       const currentAtCount = stCurrentAtCount.get(code) || 0;
+      const expInfo = getExpectedCategoriesForStation(code, evCats, evStations);
+      const expectedPaidCount = event.raceType === 'lap_timed' ? paid : (stExpectedPaid.get(code) || 0);
+      const expectedCheckedInCount = event.raceType === 'lap_timed' ? checkedIn : (stExpectedCheckedIn.get(code) || 0);
+      const denom = expectedCheckedInCount > 0 ? expectedCheckedInCount : expectedPaidCount;
       return {
         stationCode: st.stationCode,
         name: st.name,
@@ -3239,7 +3351,11 @@
         stationType: st.stationType,
         passedCount,
         currentAtCount,
-        passRate: checkedIn > 0 ? Math.round((passedCount / checkedIn) * 100) : 0
+        expectedPaidCount,
+        expectedCheckedInCount,
+        expectedCatNames: expInfo.expectedCats.map((c) => c.name),
+        isAllCategories: expInfo.isAllCategories,
+        passRate: denom > 0 ? Math.round((passedCount / denom) * 100) : 0
       };
     });
 
@@ -8444,6 +8560,11 @@
     renderDateTime24Html,
     bindDateTime24,
     setDateTime24Value,
+    parseCategoryStationRouteCodes,
+    getCategoryStationRoute,
+    isCategoryExpectedAtStation,
+    getExpectedCategoriesForStation,
+    suggestCategoryStationRoute,
     getCategorySchedule,
     getEventScheduleSummary,
     isUserEnabled,

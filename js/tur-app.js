@@ -7679,17 +7679,23 @@
       .sort((a, b) => String(b.dnfAt || '').localeCompare(String(a.dnfAt || '')) || String(a.p.bibNumber || '').localeCompare(String(b.p.bibNumber || '')));
   }
 
-  // 單次掃描 O(N + M) 建立站點快照：一次算出未過／已過／棄賽／圈數／手動補登名單（千人場次 < 5ms）
+  // 單次掃描 O(N + M) 建立站點快照：依分組應經站點 (stationRoute) 精準算出未過／已過／棄賽／圈數／補登名單（千人場次 < 10ms）
   function buildOpStationSnapshot(ev, stCode) {
     if (!ev) {
       return {
-        catMap: new Map(), evCats: [], paid: [], pending: [], passed: [], dnf: [], manualEligible: [],
+        catMap: new Map(), evCats: [], expectedCats: [], expectedCatNames: [], isAllCategories: true,
+        paid: [], pending: [], passed: [], dnf: [], manualEligible: [],
         passedBibSet: new Set(), lapCountMap: new Map(), latestTimeMap: new Map(), finishBibSet: new Set(),
         stLogsDesc: [], nameByBib: new Map(), checkedInCount: 0, totalTrackable: 0, passedCount: 0, pct: 0
       };
     }
     const evId = ev.eventId;
     const evCats = State.categories.filter((c) => c.eventId === evId);
+    const evStations = State.stations.filter((s) => s.eventId === evId);
+    const expInfo = C.getExpectedCategoriesForStation
+      ? C.getExpectedCategoriesForStation(stCode, evCats, evStations)
+      : { expectedCats: evCats, isAllCategories: true };
+    const expectedCatIds = new Set(expInfo.expectedCats.map((c) => c.catId));
     const catMap = new Map(evCats.map((c) => [c.catId, c.name]));
     const paid = [];
     const nameByBib = new Map();
@@ -7734,19 +7740,28 @@
     const passed = [];
     const dnf = [];
     const manualEligible = [];
+    const useCatScope = !expInfo.isAllCategories && expectedCatIds.size > 0 && ev.raceType !== 'lap_timed' && stCode !== 'WRITER';
     for (let i = 0; i < paid.length; i++) {
       const p = paid[i];
       const bibU = String(p.bibNumber).trim().toUpperCase();
+      const isExpectedCat = !useCatScope || expectedCatIds.has(p.catId);
       const isDnf = String(p.raceStatus || '').toLowerCase() === 'dnf';
       if (isDnf) {
-        const info = C.getParticipantDnfInfo(p);
-        dnf.push({ p, catName: catMap.get(p.catId) || '-', dnfAt: info.dnfAt || '', dnfNote: info.dnfNote || '' });
+        if (isExpectedCat) {
+          const info = C.getParticipantDnfInfo(p);
+          dnf.push({ p, catName: catMap.get(p.catId) || '-', dnfAt: info.dnfAt || '', dnfNote: info.dnfNote || '' });
+        }
         continue;
       }
       const isFinishedLap = stCode === 'LAP' && (String(p.raceStatus || '').toLowerCase() === 'finished' || finishBibSet.has(bibU));
       const isPassed = stCode === 'CHECKIN'
         ? String(p.checkinStatus || '').toLowerCase() === 'checked_in'
         : (stCode === 'WRITER' ? Boolean(p.chipUid) : passedBibSet.has(bibU));
+
+      if (!isExpectedCat) {
+        // 非本站應經組別：絕不灌水「未過本站」與「補登下拉」；但若實際已誤刷過站仍可於紀錄頁查閱
+        continue;
+      }
       if (isPassed) passed.push(p);
       else pending.push(p);
 
@@ -7773,7 +7788,11 @@
     const pct = totalTrackable ? Math.round((passedCount / totalTrackable) * 100) : 0;
 
     return {
-      catMap, catByBib, evCats, paid, pending, passed, dnf, manualEligible,
+      catMap, catByBib, evCats: useCatScope ? expInfo.expectedCats : evCats,
+      expectedCats: expInfo.expectedCats,
+      expectedCatNames: expInfo.expectedCats.map((c) => c.name),
+      isAllCategories: expInfo.isAllCategories,
+      paid, pending, passed, dnf, manualEligible,
       passedBibSet, lapCountMap, latestTimeMap, finishBibSet, stLogsDesc, nameByBib,
       checkedInCount, totalTrackable, passedCount, pct
     };
@@ -7897,8 +7916,11 @@
     const stationTimeGuard = C.evaluateStationTimeGuard(ev, stCode, { categories: State.categories });
     const needsGun = stCode !== 'WRITER' && stCode !== 'CHECKIN' && !stationTimeGuard.allowed;
 
+    const scopeNote = (!snap.isAllCategories && snap.expectedCatNames.length && ev.raceType !== 'lap_timed' && stCode !== 'WRITER')
+      ? ` · 🎯 本站應經：${snap.expectedCatNames.join('、')}`
+      : '';
     $('#opStationTitle').textContent = stCode === 'WRITER' ? '📡 發卡寫入站 (WRITER)' : `⏱️ ${stCode} ${sop.stationName}`;
-    $('#opEventSubtitle').textContent = `${sop.raceTypeLabel} · ${ev.nameZh} · ${State.currentUser.username}`;
+    $('#opEventSubtitle').textContent = `${sop.raceTypeLabel} · ${ev.nameZh} · ${State.currentUser.username}${scopeNote}`;
     renderOpLiveStatusBar(ev, snap);
 
     // 管制點進度與 SOP（極簡 1 行預設收合，確保第一螢幕免捲動即可看見感應結果與選手姓名）
@@ -8651,6 +8673,17 @@
       note = reasonPrefix + `通過 ${stCode} 檢查站`;
     }
 
+    const evStationsForCheck = State.stations.filter((s) => s.eventId === ev.eventId);
+    const isOffRouteStation = Boolean(
+      ev.raceType !== 'lap_timed' &&
+      pCat &&
+      C.isCategoryExpectedAtStation &&
+      !C.isCategoryExpectedAtStation(pCat, stCode, evStationsForCheck)
+    );
+    if (isOffRouteStation) {
+      note = `[⚠️ 非本組站點：${pCat.name}] ` + note;
+    }
+
     const log = {
       logId: `LOG-${nowMs}-${p.bibNumber}-${stCode}`, eventId: ev.eventId, stationCode: stCode,
       bibNumber: p.bibNumber, idCardHash: await C.sha256Hex(p.idCard || ''), sensedTime: nowStr,
@@ -8668,7 +8701,12 @@
     if ($('#opManualFallbackBox')?.open) renderOpFallbackPicker(ev, stCode, postSnap);
     updateNetworkBadge();
     $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
-    if (isValid) {
+    if (isOffRouteStation) {
+      Feedback.warn();
+      banner.className = 'p-3.5 rounded-xl bg-amber-100 border-4 border-amber-500 text-center shadow';
+      banner.innerHTML = `<div class="text-xs font-black text-amber-900">🟡 注意：非本站應經組別（${C.escapeHtml(pCat.name)}）· 已留存行蹤紀錄</div><div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${p.bibNumber} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-amber-900 mt-0.5">請現場提醒選手確認賽道方向（${C.escapeHtml(note)}）</div>`;
+      toast(`🟡 非本站應經組別：${p.bibNumber} ${p.name}（${pCat.name}），已留存紀錄`, 'warn');
+    } else if (isValid) {
       Feedback.success();
       banner.className = 'p-3.5 rounded-xl bg-emerald-100 border-2 border-emerald-500 text-center';
       banner.innerHTML = `<div class="text-xs font-bold text-emerald-800">🟢 ${source === 'manual_fallback' ? '手動補登成功' : '感應成功'} (${stCode}) · ${nowStr.slice(11)}</div><div class="text-2xl sm:text-3xl font-black text-emerald-950 mono mt-0.5">${p.bibNumber} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-emerald-800 mt-0.5">${C.escapeHtml(note)}</div>`;

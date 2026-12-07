@@ -360,14 +360,46 @@
       ];
     }
 
+    const CATEGORY_ROUTE_COLORS = ['#0284c7', '#10b981', '#f59e0b', '#a855f7', '#f43f5e', '#06b6d4', '#84cc16'];
+
+    function getCategoryRouteColor(catId, evCats = [], customColor = '') {
+      const cc = String(customColor || '').trim();
+      if (/^#[0-9a-fA-F]{3,8}$/.test(cc)) return cc;
+      const idx = (evCats || []).findIndex((c) => c.catId === catId);
+      return CATEGORY_ROUTE_COLORS[(idx >= 0 ? idx : 0) % CATEGORY_ROUTE_COLORS.length];
+    }
+
     function parseEventRouteConfig(ev) {
       const cfg = C.parseJsonSafe(ev?.routeConfigJson, null);
       if (!cfg || typeof cfg !== 'object') return null;
       let pts = [];
       if (cfg.polyline) pts = decodePolyline(cfg.polyline);
       else if (Array.isArray(cfg.points)) pts = cfg.points;
-      if (pts.length < 2) return null;
-      const hydrated = hydratePoints(pts);
+
+      const rawCatRoutes = (cfg.categoryRoutes && typeof cfg.categoryRoutes === 'object') ? cfg.categoryRoutes : {};
+      const categoryRoutes = {};
+      Object.entries(rawCatRoutes).forEach(([cid, cr]) => {
+        if (!cid || !cr || typeof cr !== 'object') return;
+        let cPts = [];
+        if (cr.polyline) cPts = decodePolyline(cr.polyline);
+        else if (Array.isArray(cr.points)) cPts = cr.points;
+        if (cPts.length < 2) return;
+        const ch = hydratePoints(cPts);
+        categoryRoutes[cid] = {
+          ...cr,
+          catId: cid,
+          points: ch.points,
+          routeTotalKm: ch.totalKm,
+          bounds: ch.bounds,
+          center: ch.bounds ? [Number(ch.bounds.centerLat.toFixed(5)), Number(ch.bounds.centerLng.toFixed(5))] : (cr.center || [25.0726, 121.5335])
+        };
+      });
+
+      const hasMasterRoute = pts.length >= 2;
+      const firstCatRoute = Object.values(categoryRoutes)[0] || null;
+      if (!hasMasterRoute && !firstCatRoute) return null;
+
+      const hydrated = hasMasterRoute ? hydratePoints(pts) : { points: [], totalKm: 0, bounds: firstCatRoute?.bounds || null };
       const auxMarkers = Array.isArray(cfg.auxMarkers)
         ? cfg.auxMarkers
             .filter((m) => m && typeof m === 'object')
@@ -380,17 +412,52 @@
       return {
         ...cfg,
         auxMarkers,
+        hasMasterRoute,
+        categoryRoutes,
         points: hydrated.points,
         routeTotalKm: hydrated.totalKm,
-        bounds: hydrated.bounds
+        bounds: hydrated.bounds,
+        center: cfg.center || (hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : (firstCatRoute?.center || [25.0726, 121.5335]))
+      };
+    }
+
+    function buildCategoryRouteEntry(rawPts, meta = {}) {
+      const simplified = simplifyPoints(rawPts, 700);
+      if (simplified.length < 2) throw new Error('組別有效軌跡點不足 2 點');
+      const hydrated = hydratePoints(simplified);
+      const polyline = encodePolyline(simplified);
+      return {
+        name: String(meta.name || '分組專屬軌跡').trim(),
+        source: String(meta.source || 'gpx').trim(),
+        color: String(meta.color || '#10b981').trim(),
+        pointCount: simplified.length,
+        rawPointCount: rawPts.length,
+        routeTotalKm: hydrated.totalKm,
+        center: hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : [25.0726, 121.5335],
+        updatedAt: C.formatDateTime(),
+        polyline
       };
     }
 
     function buildEventRouteConfig(rawPts, meta = {}) {
-      const simplified = simplifyPoints(rawPts, 900);
-      if (simplified.length < 2) throw new Error('有效軌跡點不足 2 點');
-      const hydrated = hydratePoints(simplified);
-      const polyline = encodePolyline(simplified);
+      const hasRawMaster = Array.isArray(rawPts) && rawPts.length >= 2;
+      const catRoutesIn = (meta.categoryRoutes && typeof meta.categoryRoutes === 'object') ? meta.categoryRoutes : {};
+      const cleanCatRoutes = {};
+      Object.entries(catRoutesIn).forEach(([cid, cr]) => {
+        if (cid && cr && typeof cr === 'object' && cr.polyline) {
+          cleanCatRoutes[cid] = cr;
+        }
+      });
+      if (!hasRawMaster && !Object.keys(cleanCatRoutes).length) {
+        throw new Error('有效軌跡點不足 2 點');
+      }
+      const simplified = hasRawMaster ? simplifyPoints(rawPts, 900) : [];
+      if (hasRawMaster && simplified.length < 2 && !Object.keys(cleanCatRoutes).length) {
+        throw new Error('有效軌跡點不足 2 點');
+      }
+      const hydrated = simplified.length >= 2 ? hydratePoints(simplified) : { points: [], totalKm: 0, bounds: null };
+      const polyline = simplified.length >= 2 ? encodePolyline(simplified) : '';
+      const firstCatCenter = Object.values(cleanCatRoutes)[0]?.center || [25.0726, 121.5335];
       const auxMarkers = Array.isArray(meta.auxMarkers)
         ? meta.auxMarkers
             .filter((m) => m && String(m.name || '').trim())
@@ -400,25 +467,30 @@
               name: String(m.name || '').trim().slice(0, 40)
             }))
         : [];
-      return {
-        version: 2,
+      const out = {
+        version: 3,
         name: String(meta.name || '賽道主軌跡').trim(),
         source: String(meta.source || 'gpx').trim(),
         color: String(meta.color || '#0284c7').trim(),
         pointCount: simplified.length,
-        rawPointCount: rawPts.length,
+        rawPointCount: Array.isArray(rawPts) ? rawPts.length : 0,
         routeTotalKm: hydrated.totalKm,
-        center: hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : [25.0726, 121.5335],
+        center: hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : firstCatCenter,
         updatedAt: C.formatDateTime(),
         auxMarkers,
         polyline
       };
+      if (Object.keys(cleanCatRoutes).length > 0) {
+        out.categoryRoutes = cleanCatRoutes;
+      }
+      return out;
     }
 
     return {
+      CATEGORY_ROUTE_COLORS, getCategoryRouteColor,
       haversineKm, encodePolyline, decodePolyline, simplifyPoints,
       hydratePoints, pointAtKm, snapToRoute, parseGpxOrKml,
-      getDemoRoutePoints, parseEventRouteConfig, buildEventRouteConfig
+      getDemoRoutePoints, parseEventRouteConfig, buildCategoryRouteEntry, buildEventRouteConfig
     };
   })();
 
@@ -662,9 +734,15 @@
     }
 
     setRoute(points, opts = {}) {
+      if (!points || points.length < 2) {
+        this.setRoutes([]);
+        return;
+      }
+      this.setRoutes([{ points, ...opts }]);
+    }
+
+    setRoutes(routeList = []) {
       if (!this.map) return;
-      const color = opts.color || '#0284c7';
-      const dashed = Boolean(opts.dashed);
       // 清除舊軌跡與里程標
       if (this._routeLayer) {
         if (this.engine === 'google') {
@@ -676,42 +754,69 @@
       }
       this._clearArray(this._mileMarkers);
 
-      if (!points || points.length < 2) return;
+      const valid = (routeList || []).filter((r) => r && Array.isArray(r.points) && r.points.length >= 2);
+      if (!valid.length) return;
+
       if (this.engine === 'google') {
         const g = global.google.maps;
-        const path = points.map((p) => ({ lat: p.lat, lng: p.lng }));
-        const glow = new g.Polyline({
-          path, strokeColor: color, strokeOpacity: 0.28, strokeWeight: 10, map: this.map, clickable: false
+        const layers = [];
+        valid.forEach((r) => {
+          const color = r.color || '#0284c7';
+          const dashed = Boolean(r.dashed);
+          const dimmed = Boolean(r.dimmed);
+          const path = r.points.map((p) => ({ lat: p.lat, lng: p.lng }));
+          if (!dimmed) {
+            layers.push(new g.Polyline({
+              path, strokeColor: color, strokeOpacity: 0.24, strokeWeight: 9, map: this.map, clickable: false
+            }));
+          }
+          layers.push(new g.Polyline({
+            path,
+            strokeColor: color,
+            strokeOpacity: dimmed ? 0.45 : 0.95,
+            strokeWeight: dimmed ? 3 : (r.weight || 4.5),
+            map: this.map,
+            clickable: false,
+            icons: dashed ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: dimmed ? 0.6 : 1, scale: 3 }, offset: '0', repeat: '14px' }] : undefined
+          }));
         });
-        const line = new g.Polyline({
-          path,
-          strokeColor: color,
-          strokeOpacity: 0.95,
-          strokeWeight: 4.5,
-          map: this.map,
-          clickable: false,
-          icons: dashed ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, scale: 3 }, offset: '0', repeat: '14px' }] : undefined
-        });
-        this._routeLayer = [glow, line];
+        this._routeLayer = layers;
       } else {
         const L = global.L;
-        const latlngs = points.map((p) => [p.lat, p.lng]);
-        const glow = L.polyline(latlngs, { color, weight: 10, opacity: 0.22, interactive: false });
-        const line = L.polyline(latlngs, { color, weight: 4.5, opacity: 0.95, dashArray: dashed ? '10 6' : null, interactive: false });
-        this._routeLayer = L.layerGroup([glow, line]).addTo(this.map);
+        const layers = [];
+        valid.forEach((r) => {
+          const color = r.color || '#0284c7';
+          const dashed = Boolean(r.dashed);
+          const dimmed = Boolean(r.dimmed);
+          const latlngs = r.points.map((p) => [p.lat, p.lng]);
+          if (!dimmed) {
+            layers.push(L.polyline(latlngs, { color, weight: 9, opacity: 0.2, interactive: false }));
+          }
+          layers.push(L.polyline(latlngs, {
+            color,
+            weight: dimmed ? 3 : (r.weight || 4.5),
+            opacity: dimmed ? 0.48 : 0.95,
+            dashArray: dashed ? '10 6' : null,
+            interactive: false
+          }));
+        });
+        this._routeLayer = L.layerGroup(layers).addTo(this.map);
       }
 
-      // 里程標記（依路線總長自動決定間隔：<=8km 每 1K、<=30km 每 5K、其餘每 10K）
-      if (opts.showMileTicks !== false && points[points.length - 1].cumKm > 1) {
-        const totalKm = points[points.length - 1].cumKm;
+      // 里程標記（僅針對未關閉 showMileTicks 之主焦點路線繪製，避免多線同時過密）
+      valid.forEach((r) => {
+        if (r.showMileTicks === false || r.dimmed) return;
+        const pts = r.points;
+        const totalKm = pts[pts.length - 1]?.cumKm || 0;
+        if (totalKm <= 1) return;
         const step = totalKm <= 8 ? 1 : (totalKm <= 35 ? 5 : 10);
         for (let km = step; km < totalKm - step * 0.4; km += step) {
-          const pt = Geo.pointAtKm(points, km);
+          const pt = Geo.pointAtKm(pts, km);
           if (!pt) continue;
           const m = this._createDotLabel(pt.lat, pt.lng, `${km}K`, '#0f172a', '#e2e8f0', 10, false);
           if (m) this._mileMarkers.push(m);
         }
-      }
+      });
     }
 
     setStations(stationItems, onSelect) {
@@ -781,7 +886,7 @@
         const showLabel = r.selected || r.pinned || r.isLeader || !dense;
         const color = r.status === 'finished'
           ? '#10b981'
-          : (r.status === 'dnf' ? '#ef4444' : (r.selected || r.pinned ? '#f59e0b' : (r.isLeader ? '#eab308' : '#0ea5e9')));
+          : (r.status === 'dnf' ? '#ef4444' : (r.selected || r.pinned ? '#f59e0b' : (r.isLeader ? '#eab308' : (r.catColor || '#0ea5e9'))));
         const z = r.selected ? 950 : (r.pinned ? 880 : (r.isLeader ? 820 : 500));
         const m = showLabel
           ? this._createBadgeMarker(r.lat, r.lng, {
@@ -927,10 +1032,14 @@
   /* ==========================================================================
    * 4. 晶片感應即時動態推估引擎（完全對齊 TurCore.computeLeaderboard）
    * ========================================================================== */
-  function computeLiveMapModel({ event, categories, stations, participants, timingLogs, mode = 'estimated', nowMs = Date.now() }) {
+  function computeLiveMapModel({ event, categories, stations, participants, timingLogs, mode = 'estimated', nowMs = Date.now(), focusCatId = 'all' }) {
     const route = Geo.parseEventRouteConfig(event);
-    const hasRoute = Boolean(route && route.points.length >= 2);
-    const routeTotalKm = hasRoute ? route.routeTotalKm : 0;
+    const catRouteMap = (route && route.categoryRoutes && typeof route.categoryRoutes === 'object') ? route.categoryRoutes : {};
+    const hasMasterRoute = Boolean(route && Array.isArray(route.points) && route.points.length >= 2);
+    const firstCatRoute = Object.values(catRouteMap)[0] || null;
+    const primaryRoute = hasMasterRoute ? route : firstCatRoute;
+    const hasRoute = Boolean(primaryRoute && primaryRoute.points.length >= 2);
+    const routeTotalKm = hasRoute ? primaryRoute.routeTotalKm : 0;
     const isLap = event.raceType === 'lap_timed';
 
     const officialParts = (participants || []).filter((p) =>
@@ -938,7 +1047,11 @@
       String(p.payStatus || '').toUpperCase() === 'PAID' &&
       Boolean(String(p.bibNumber || '').trim())
     );
-    const evCats = (categories || []).filter((c) => c.eventId === event.eventId);
+    const evCats = (categories || [])
+      .filter((c) => c.eventId === event.eventId)
+      .sort((a, b) => isLap
+        ? (Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0) || Number(b.distanceKm || 0) - Number(a.distanceKm || 0))
+        : (Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
     const evRaceStations = (stations || [])
       .filter((s) => s.eventId === event.eventId && String(s.stationCode).toUpperCase() !== 'CHECKIN')
       .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
@@ -958,8 +1071,8 @@
           stationType: 'start',
           distanceKm: 0,
           routeKm: 0,
-          lat: route.points[0].lat,
-          lng: route.points[0].lng,
+          lat: primaryRoute.points[0].lat,
+          lng: primaryRoute.points[0].lng,
           cutoffTime: '',
           passedCount: 0,
           headingCount: 0,
@@ -983,7 +1096,7 @@
       let lat = hasCoord ? explicitLat : null;
       let lng = hasCoord ? explicitLng : null;
       if (hasRoute && !hasCoord) {
-        const pt = Geo.pointAtKm(route.points, isLap ? 0 : routeKm);
+        const pt = Geo.pointAtKm(primaryRoute.points, isLap ? 0 : routeKm);
         if (pt) { lat = pt.lat; lng = pt.lng; routeKm = pt.km; }
       }
       mapStations.push({
@@ -1001,6 +1114,35 @@
     });
 
     const stByCode = new Map(mapStations.map((s) => [String(s.stationCode).toUpperCase(), s]));
+    const virtualStartObj = mapStations.find((s) => s.isVirtualStart) || null;
+
+    // 預先建立「各分組應經站點順序」與「顏色表」
+    const catStationCodeSets = new Map();
+    const catMapStationsSeq = new Map();
+    const catColorMap = new Map();
+    evCats.forEach((c) => {
+      const customCr = catRouteMap[c.catId] || null;
+      catColorMap.set(c.catId, Geo.getCategoryRouteColor(c.catId, evCats, customCr?.color || ''));
+      const catSts = (!isLap && C.getCategoryStationRoute)
+        ? C.getCategoryStationRoute(c, evRaceStations, { includeCheckin: false })
+        : evRaceStations;
+      const codeSet = new Set(catSts.map((s) => String(s.stationCode || '').toUpperCase()));
+      catStationCodeSets.set(c.catId, codeSet);
+      const seq = [];
+      if (virtualStartObj && !codeSet.has('START')) seq.push(virtualStartObj);
+      catSts.forEach((s) => {
+        const m = stByCode.get(String(s.stationCode || '').toUpperCase());
+        if (m) seq.push(m);
+      });
+      catMapStationsSeq.set(c.catId, seq.length ? seq : mapStations);
+    });
+
+    const getRunnerRoute = (catId) => {
+      const cr = catRouteMap[catId];
+      if (cr && Array.isArray(cr.points) && cr.points.length >= 2) return cr;
+      return hasMasterRoute ? route : primaryRoute;
+    };
+
     const lbRows = C.computeLeaderboard({
       event, categories: evCats, stations: evRaceStations, participants: officialParts, timingLogs
     });
@@ -1018,6 +1160,13 @@
       const stage = ana ? ana.stage : lb.status;
       const startDt = C.parseDateTime(lb.effectiveStartStr);
       const startMs = startDt ? startDt.getTime() : null;
+      const countForFocusStats = (focusCatId === 'all' || !focusCatId || p.catId === focusCatId);
+      const runnerRoute = getRunnerRoute(p.catId);
+      const hasRunnerRoute = Boolean(runnerRoute && runnerRoute.points && runnerRoute.points.length >= 2);
+      const runnerRouteTotalKm = hasRunnerRoute ? runnerRoute.routeTotalKm : 0;
+      const hasCustomCatGpx = Boolean(catRouteMap[p.catId] && catRouteMap[p.catId].points.length >= 2);
+      const catColor = catColorMap.get(p.catId) || '#0ea5e9';
+      const runnerSeq = catMapStationsSeq.get(p.catId) || mapStations;
 
       let lastStationCode = '';
       let lastStationName = '尚未通過計時站';
@@ -1036,7 +1185,7 @@
       const clampPace = (sec) => Math.max(180, Math.min(1200, Math.round(sec)));
 
       if (isLap) {
-        const lapDist = Math.max(0.1, Number(event.lapDistanceKm || routeTotalKm || 1));
+        const lapDist = Math.max(0.1, Number(event.lapDistanceKm || runnerRouteTotalKm || 1));
         const lastSp = lb.splitDetails.length ? lb.splitDetails[lb.splitDetails.length - 1] : null;
         if (lastSp) {
           lastStationCode = 'LAP';
@@ -1061,25 +1210,35 @@
           const maxInLap = Math.max(0.05, lapDist - 0.05);
           if (rawInLapKm >= maxInLap) {
             waitingNextStation = true;
-            estRouteKm = hasRoute ? (maxInLap / lapDist) * routeTotalKm : maxInLap;
+            estRouteKm = hasRunnerRoute ? (maxInLap / lapDist) * runnerRouteTotalKm : maxInLap;
             estDisplayKm = Number((lastOfficialKm + maxInLap).toFixed(2));
           } else {
-            estRouteKm = hasRoute ? (rawInLapKm / lapDist) * routeTotalKm : rawInLapKm;
+            estRouteKm = hasRunnerRoute ? (rawInLapKm / lapDist) * runnerRouteTotalKm : rawInLapKm;
             estDisplayKm = Number((lastOfficialKm + rawInLapKm).toFixed(2));
           }
         } else {
           estRouteKm = 0;
           estDisplayKm = lb.totalDistanceKm;
         }
-        if (lapSt && lb.lapCount > 0) {
+        if (countForFocusStats && lapSt && lb.lapCount > 0) {
           lapSt.passedCount++;
           if (stage === 'on_track') lapSt.atCount++;
           lapSt.recentRunners.push({ bib: p.bibNumber, name: p.name, time: lastStationTimeStr, km: lb.totalDistanceKm });
         }
       } else {
-        // 距離賽：找出最後通過站點與下一站
+        // 距離賽：依「該選手所屬組別之應經站點順序」找出最後通過站點與下一站
         const lastSp = lb.splitDetails.length ? lb.splitDetails[lb.splitDetails.length - 1] : null;
-        let lastIdxInMap = 0;
+        const catTotalDist = Math.max(Number(cat.distanceKm || 0), refTotalKm, 1);
+        const toRunnerRouteKm = (stObj, fallbackOffKm) => {
+          if (hasCustomCatGpx && hasRunnerRoute) {
+            const off = Number(stObj?.distanceKm || fallbackOffKm || 0);
+            if (String(stObj?.stationCode || '').toUpperCase() === 'FINISH') return runnerRouteTotalKm;
+            return Math.min(runnerRouteTotalKm, (off / Math.max(Number(cat.distanceKm || 0), 0.1)) * runnerRouteTotalKm);
+          }
+          return stObj ? stObj.routeKm : (hasRunnerRoute ? Math.min(runnerRouteTotalKm, (Number(fallbackOffKm || 0) / refTotalKm) * runnerRouteTotalKm) : Number(fallbackOffKm || 0));
+        };
+
+        let lastIdxInSeq = 0;
         if (lastSp) {
           lastStationCode = lastSp.code;
           lastStationName = lastSp.name;
@@ -1088,8 +1247,9 @@
           if (dt) lastSensedMs = dt.getTime();
           const stObj = stByCode.get(String(lastSp.code).toUpperCase());
           if (stObj) {
-            lastRouteKm = stObj.routeKm;
-            lastIdxInMap = mapStations.indexOf(stObj);
+            lastRouteKm = toRunnerRouteKm(stObj, lb.totalDistanceKm);
+            const foundIdx = runnerSeq.indexOf(stObj);
+            if (foundIdx >= 0) lastIdxInSeq = foundIdx;
           }
           lastOfficialKm = lb.totalDistanceKm;
           if (lastSp.segSec > 0 && lastSp.segPace && lastSp.segPace !== '--:--') {
@@ -1101,54 +1261,61 @@
         } else {
           lastStationCode = 'START';
           lastStationName = startMs && nowMs >= startMs ? '已起跑（尚未過首站）' : '起跑待機';
+          lastIdxInSeq = (runnerSeq[0] && (runnerSeq[0].isVirtualStart || String(runnerSeq[0].stationCode).toUpperCase() === 'START')) ? 0 : -1;
         }
 
-        // 累計各站通過人數
-        lb.splitDetails.forEach((sp) => {
-          const stObj = stByCode.get(String(sp.code).toUpperCase());
-          if (stObj) {
-            stObj.passedCount++;
-            stObj.recentRunners.push({ bib: p.bibNumber, name: p.name, time: sp.time, km: stObj.distanceKm });
-          }
-        });
+        // 累計各站通過人數（焦點單組時僅計該組，全組模式計全體）
+        if (countForFocusStats) {
+          lb.splitDetails.forEach((sp) => {
+            const stObj = stByCode.get(String(sp.code).toUpperCase());
+            if (stObj) {
+              stObj.passedCount++;
+              stObj.recentRunners.push({ bib: p.bibNumber, name: p.name, time: sp.time, km: stObj.distanceKm });
+            }
+          });
+        }
 
-        nextStation = (lastIdxInMap >= 0 && lastIdxInMap + 1 < mapStations.length)
-          ? mapStations[lastIdxInMap + 1]
+        nextStation = (lastIdxInSeq + 1 >= 0 && lastIdxInSeq + 1 < runnerSeq.length)
+          ? runnerSeq[lastIdxInSeq + 1]
           : null;
 
         if (stage === 'finished') {
-          const finSt = stByCode.get('FINISH') || mapStations[mapStations.length - 1];
-          estRouteKm = finSt ? finSt.routeKm : routeTotalKm;
+          const finSt = stByCode.get('FINISH') || runnerSeq[runnerSeq.length - 1];
+          estRouteKm = hasCustomCatGpx ? runnerRouteTotalKm : (finSt ? finSt.routeKm : runnerRouteTotalKm);
           estDisplayKm = lb.totalDistanceKm;
         } else if (stage === 'dnf') {
           estRouteKm = lastRouteKm;
           estDisplayKm = lastOfficialKm;
         } else if (stage === 'on_track') {
-          const curStObj = stByCode.get(String(lastStationCode).toUpperCase()) || mapStations[0];
-          if (curStObj) curStObj.atCount++;
-          if (nextStation) nextStation.headingCount++;
+          if (countForFocusStats) {
+            const curStObj = stByCode.get(String(lastStationCode).toUpperCase()) || runnerSeq[0];
+            if (curStObj) curStObj.atCount++;
+            if (nextStation) nextStation.headingCount++;
+          }
 
           if (mode === 'estimated' && lastSensedMs && nowMs > lastSensedMs) {
             const dtSec = (nowMs - lastSensedMs) / 1000;
             stalledMinutes = Math.floor(dtSec / 60);
             const deltaKm = dtSec / paceSecPerKm;
             const rawOfficialKm = lastOfficialKm + deltaKm;
-            const scale = (hasRoute && refTotalKm > 0) ? (routeTotalKm / refTotalKm) : 1;
+            const denomKm = hasCustomCatGpx ? Math.max(Number(cat.distanceKm || 0), 0.1) : catTotalDist;
+            const scale = (hasRunnerRoute && denomKm > 0) ? (runnerRouteTotalKm / denomKm) : 1;
             const rawRouteKm = lastRouteKm + deltaKm * scale;
+            const nextRouteKm = nextStation ? toRunnerRouteKm(nextStation, nextStation.distanceKm) : runnerRouteTotalKm;
 
-            if (nextStation && nextStation.routeKm > lastRouteKm) {
-              const capRouteKm = Math.max(lastRouteKm, nextStation.routeKm - 0.08);
+            if (nextStation && nextRouteKm > lastRouteKm) {
+              const capRouteKm = Math.max(lastRouteKm, nextRouteKm - 0.08);
               if (rawRouteKm >= capRouteKm) {
                 waitingNextStation = true;
                 estRouteKm = capRouteKm;
-                const nextOff = Number(nextStation.distanceKm || nextStation.routeKm);
+                const nextOff = Number(nextStation.distanceKm || nextRouteKm);
                 estDisplayKm = Number(Math.max(lastOfficialKm, nextOff - 0.08).toFixed(2));
               } else {
                 estRouteKm = rawRouteKm;
                 estDisplayKm = Number(rawOfficialKm.toFixed(2));
               }
             } else {
-              estRouteKm = hasRoute ? Math.min(routeTotalKm, rawRouteKm) : rawRouteKm;
+              estRouteKm = hasRunnerRoute ? Math.min(runnerRouteTotalKm, rawRouteKm) : rawRouteKm;
               estDisplayKm = Number(Math.min(Number(cat.distanceKm || refTotalKm), rawOfficialKm).toFixed(2));
             }
           } else {
@@ -1164,14 +1331,14 @@
       // 轉換為地圖經緯度（同點多人微幅散開，避免完全重疊點不到）
       let lat = null;
       let lng = null;
-      if (hasRoute) {
-        const pt = Geo.pointAtKm(route.points, estRouteKm);
+      if (hasRunnerRoute) {
+        const pt = Geo.pointAtKm(runnerRoute.points, estRouteKm);
         if (pt) {
           lat = pt.lat;
           lng = pt.lng;
         }
       } else {
-        const stFallback = stByCode.get(String(lastStationCode).toUpperCase()) || mapStations[0];
+        const stFallback = stByCode.get(String(lastStationCode).toUpperCase()) || runnerSeq[0] || mapStations[0];
         if (stFallback && isFinite(stFallback.lat) && isFinite(stFallback.lng)) {
           lat = stFallback.lat;
           lng = stFallback.lng;
@@ -1201,6 +1368,7 @@
         groupName: p.groupName || '',
         catId: p.catId,
         catName: cat.name,
+        catColor,
         catDistanceKm: Number(cat.distanceKm || 0),
         status: stage,
         liveOverallRank: ana ? ana.liveOverallRank : null,
@@ -1223,7 +1391,8 @@
         lat,
         lng,
         steps: ana ? (ana.steps || []) : [],
-        splitDetails: lb.splitDetails || []
+        splitDetails: lb.splitDetails || [],
+        missingStations: lb.missingStations || []
       };
     });
 
@@ -1232,10 +1401,80 @@
       st.recentRunners.sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
     });
 
+    // 依焦點組別過濾顯示站點
+    const visibleStations = (focusCatId && focusCatId !== 'all' && !isLap && catStationCodeSets.has(focusCatId))
+      ? mapStations.filter((s) => s.isVirtualStart || String(s.stationCode).toUpperCase() === 'START' || catStationCodeSets.get(focusCatId).has(String(s.stationCode).toUpperCase()))
+      : mapStations;
+
+    // 決定目前地圖應繪製的軌跡清單（單組分色聚焦 / 全組多色疊加）
+    const activeRoutes = [];
+    if (focusCatId && focusCatId !== 'all') {
+      const catObj = evCats.find((c) => c.catId === focusCatId);
+      const customCr = catRouteMap[focusCatId];
+      const color = catColorMap.get(focusCatId) || route?.color || '#0284c7';
+      if (customCr && customCr.points.length >= 2) {
+        activeRoutes.push({
+          key: `cat:${focusCatId}`,
+          catId: focusCatId,
+          name: catObj?.name || customCr.name || '分組路線',
+          points: customCr.points,
+          color,
+          dashed: isLap,
+          showMileTicks: true,
+          isCustom: true
+        });
+      } else if (hasMasterRoute) {
+        activeRoutes.push({
+          key: `master:${focusCatId}`,
+          catId: focusCatId,
+          name: catObj?.name || route.name || '賽道主軌跡',
+          points: route.points,
+          color,
+          dashed: isLap,
+          showMileTicks: true,
+          isCustom: false
+        });
+      }
+    } else {
+      const customEntries = evCats
+        .filter((c) => catRouteMap[c.catId] && catRouteMap[c.catId].points.length >= 2)
+        .map((c) => ({
+          cat: c,
+          cr: catRouteMap[c.catId],
+          color: catColorMap.get(c.catId) || '#0284c7'
+        }));
+      const someUseMaster = evCats.some((c) => !(catRouteMap[c.catId] && catRouteMap[c.catId].points.length >= 2));
+      if (hasMasterRoute && (!customEntries.length || someUseMaster)) {
+        activeRoutes.push({
+          key: 'master',
+          catId: '__MASTER__',
+          name: route.name || '全場共用主軌跡',
+          points: route.points,
+          color: route.color || '#0284c7',
+          dashed: isLap,
+          showMileTicks: true,
+          isCustom: false
+        });
+      }
+      customEntries.forEach((entry, idx) => {
+        activeRoutes.push({
+          key: `cat:${entry.cat.catId}`,
+          catId: entry.cat.catId,
+          name: entry.cat.name,
+          points: entry.cr.points,
+          color: entry.color,
+          dashed: isLap,
+          showMileTicks: activeRoutes.length === 0 && idx === 0,
+          isCustom: true
+        });
+      });
+    }
+
     // 輔助標示點（折返點、補給站等，純地圖顯示，不影響 NFC 計時站）
-    const auxStations = (hasRoute && Array.isArray(route.auxMarkers))
+    const auxBasePoints = (activeRoutes[0]?.points?.length >= 2) ? activeRoutes[0].points : (primaryRoute?.points || []);
+    const auxStations = (auxBasePoints.length >= 2 && Array.isArray(route?.auxMarkers))
       ? route.auxMarkers.map((am, idx) => {
-          const pt = Geo.pointAtKm(route.points, Number(am.km || 0));
+          const pt = Geo.pointAtKm(auxBasePoints, Number(am.km || 0));
           return {
             stationId: am.id || `AUX-${idx + 1}`,
             stationCode: 'AUX',
@@ -1256,10 +1495,16 @@
     return {
       route,
       hasRoute,
+      hasMasterRoute,
+      categoryRoutes: catRouteMap,
+      activeRoutes,
+      catColorMap: Object.fromEntries(catColorMap.entries()),
       routeTotalKm,
       refTotalKm,
       isLap,
+      focusCatId,
       stations: mapStations,
+      visibleStations,
       auxStations,
       runners: runnerModels,
       summary: analytics.summary,
@@ -1296,9 +1541,13 @@
         : (Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
     const highestCat = C.pickHighestCategory ? C.pickHighestCategory(event, evCatsSorted) : evCatsSorted[0];
 
+    const routeCheck = Geo.parseEventRouteConfig(event);
+    const hasCustomCatRoutesInit = Boolean(routeCheck && routeCheck.categoryRoutes && Object.keys(routeCheck.categoryRoutes).length > 0);
+    const hasCoords = Boolean(routeCheck) || (stations || []).some((s) => s.eventId === event.eventId && s.lat !== '' && isFinite(Number(s.lat)) && Number(s.lat) !== 0);
+
     const localState = {
       mode: 'estimated', // 'estimated' | 'exact'
-      catId: highestCat?.catId || 'all',
+      catId: (evCatsSorted.length > 1 && hasCustomCatRoutesInit) ? 'all' : (highestCat?.catId || 'all'),
       statusFilter: 'all',
       search: '',
       layerStyle: 'road',
@@ -1311,9 +1560,6 @@
       lastFeedTime: C.formatDateTime().slice(11),
       liveFeed: { event, categories, stations, participants, timingLogs }
     };
-
-    const routeCheck = Geo.parseEventRouteConfig(event);
-    const hasCoords = Boolean(routeCheck) || (stations || []).some((s) => s.eventId === event.eventId && s.lat !== '' && isFinite(Number(s.lat)) && Number(s.lat) !== 0);
 
     const canSwitchProvider = Boolean(mapCfg.googleMapsApiKey && mapCfg.allowPublicMapSwitch !== false);
     const dark = !warRoom; // 前台即時成績頁為深色主題，戰情室為淺色卡片主題
@@ -1343,8 +1589,11 @@
 
         <!-- 上方：可收合動態賽道地圖區塊 -->
         <div data-lm-map-wrap class="space-y-2">
+          <!-- 分組路線切換膠囊列 -->
+          ${evCatsSorted.length > 1 ? `
+          <div data-lm-cat-pills class="flex flex-wrap items-center gap-1.5 p-2 rounded-xl border ${dark ? 'bg-slate-950/90 border-slate-800' : 'bg-slate-50 border-slate-200'}"></div>` : ''}
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2 text-[11px] ${dark ? 'text-slate-300' : 'text-slate-600'}">
+            <div data-lm-legend class="flex flex-wrap items-center gap-2 text-[11px] ${dark ? 'text-slate-300' : 'text-slate-600'}">
               <span><b style="color:#0284c7;">■</b> 📡 晶片計時站</span>
               <span><b style="color:#475569;">■</b> 📍 輔助標示點</span>
               <span><b style="color:#f59e0b;">●</b> 領先 / 釘選</span>
@@ -1433,12 +1682,59 @@
     let pollTimer = null;
     let tickTimer = null;
     let destroyed = false;
+    let lastRouteSig = '';
 
     const getModel = () => computeLiveMapModel({
       ...localState.liveFeed,
       mode: localState.mode,
+      focusCatId: localState.catId,
       nowMs: Date.now()
     });
+
+    const selectCategoryFilter = (nextCatId) => {
+      localState.catId = nextCatId || 'all';
+      const sel = q('[data-lm-cat]');
+      if (sel && sel.value !== localState.catId) sel.value = localState.catId;
+      updateUI(true);
+    };
+
+    const renderCatPills = (model) => {
+      const bar = q('[data-lm-cat-pills]');
+      if (!bar) return;
+      const cats = model.categories || evCatsSorted;
+      if (cats.length <= 1) { bar.innerHTML = ''; return; }
+      const cntByCat = new Map();
+      (model.runners || []).forEach((r) => cntByCat.set(r.catId, (cntByCat.get(r.catId) || 0) + 1));
+      const allActive = localState.catId === 'all';
+      const allCls = allActive
+        ? 'bg-amber-400 text-slate-950 border-amber-400 font-black shadow-sm'
+        : (dark ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800 font-bold' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100 font-bold');
+      const pillsHtml = [
+        `<span class="text-[11px] font-black ${dark ? 'text-amber-300' : 'text-slate-700'} mr-0.5">🗺️ 組別路線：</span>`,
+        `<button type="button" data-lm-cat-pill="all" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition ${allCls}">🌐 全部組別 <span class="mono opacity-80">(${model.runners.length})</span></button>`,
+        ...cats.map((c) => {
+          const col = model.catColorMap?.[c.catId] || Geo.getCategoryRouteColor(c.catId, cats);
+          const isOn = localState.catId === c.catId;
+          const hasOwnGpx = Boolean(model.categoryRoutes && model.categoryRoutes[c.catId]);
+          const cnt = cntByCat.get(c.catId) || 0;
+          const distTag = event.raceType === 'lap_timed' ? `${c.timeLimitHours || 0}H` : `${C.formatDistanceKm(c.distanceKm)}K`;
+          const cls = isOn
+            ? 'text-white font-black shadow-sm'
+            : (dark ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800 font-bold' : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100 font-bold');
+          const style = isOn ? `background:${col};border-color:${col};` : '';
+          return `<button type="button" data-lm-cat-pill="${C.escapeHtml(c.catId)}" style="${style}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition ${cls}">
+            <span style="width:8px;height:8px;border-radius:999px;background:${isOn ? '#ffffff' : col};display:inline-block;flex-shrink:0;"></span>
+            <span>${C.escapeHtml(c.name)}</span>
+            <span class="mono opacity-85">${distTag}·${cnt}人</span>
+            ${hasOwnGpx ? '<span class="text-[10px] opacity-90" title="本組具獨立專屬 GPX 路線">✦</span>' : ''}
+          </button>`;
+        })
+      ].join('');
+      bar.innerHTML = pillsHtml;
+      bar.querySelectorAll('[data-lm-cat-pill]').forEach((b) => {
+        b.onclick = () => selectCategoryFilter(b.dataset.lmCatPill);
+      });
+    };
 
     const getFilteredRunners = (model) => {
       const kw = localState.search.trim().toLowerCase();
@@ -1454,15 +1750,17 @@
     const renderLinearFallback = (model) => {
       const box = q('[data-lm-linear-fallback]');
       if (!box) return;
+      const sts = model.visibleStations || model.stations;
+      const focusCat = localState.catId !== 'all' ? (model.categories || []).find((c) => c.catId === localState.catId) : null;
       box.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">📏 尚未佈置賽道 GPX 軌跡（自動切換為站點分布示意軸）</div>
+            <div class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">📏 尚未佈置賽道 GPX 軌跡（自動切換為站點分布示意軸${focusCat ? `・${C.escapeHtml(focusCat.name)}` : ''}）</div>
             <div class="text-[11px] ${dark ? 'text-slate-400' : 'text-slate-600'} mt-0.5">承辦人於「專區 1 → 晶片管制 → 起跑與站點」匯入 GPX 軌跡並擺放站點後，此處即自動顯示真實 Google / 台灣地圖。</div>
           </div>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-          ${model.stations.map((st) => `
+          ${sts.map((st) => `
             <button type="button" data-linear-st="${C.escapeHtml(st.stationCode)}" class="text-left p-2.5 rounded-xl border transition ${dark ? 'bg-slate-900 border-slate-700 hover:border-amber-400' : 'bg-white border-slate-200 hover:border-sky-400'}">
               <div class="flex items-center justify-between">
                 <span class="mono font-black ${dark ? 'text-amber-300' : 'text-sky-700'}">${C.escapeHtml(st.stationCode)}</span>
@@ -1490,7 +1788,8 @@
       // 焦點卡片
       if (card) {
         if (localState.focusType === 'station') {
-          const st = model.stations.find((s) => s.stationCode === localState.focusId) || model.stations[0];
+          const stPool = (model.visibleStations && model.visibleStations.length) ? model.visibleStations : model.stations;
+          const st = stPool.find((s) => s.stationCode === localState.focusId) || stPool[0];
           if (st) {
             card.innerHTML = `
               <div class="flex items-center justify-between gap-2 pb-1.5 border-b ${dark ? 'border-slate-800' : 'border-slate-200'}">
@@ -1626,7 +1925,7 @@
               </td>
               <td class="p-2 whitespace-nowrap">
                 <div class="font-bold ${dark ? 'text-white' : 'text-slate-900'}">${C.escapeHtml(r.name)}${warRoom && r.isStalledAlert ? ' <span title="長時間未過站">⚠️</span>' : ''}</div>
-                <div class="text-[10px] ${dark ? 'text-slate-400' : 'text-slate-500'}">${C.escapeHtml(r.catName)}</div>
+                <div class="text-[10px] ${dark ? 'text-slate-400' : 'text-slate-500'} inline-flex items-center gap-1"><span style="width:7px;height:7px;border-radius:999px;background:${r.catColor || '#0ea5e9'};display:inline-block;"></span>${C.escapeHtml(r.catName)}</div>
               </td>
               <td class="p-2"><div class="flex flex-wrap items-center gap-0.5">${stepsHtml}</div></td>
               <td class="p-2 whitespace-nowrap text-right mono">
@@ -1674,6 +1973,7 @@
       if (destroyed) return;
       const model = getModel();
       const filtered = getFilteredRunners(model);
+      renderCatPills(model);
       renderFocusAndList(model, filtered);
       if (!hasCoords) {
         renderLinearFallback(model);
@@ -1681,16 +1981,33 @@
       }
       if (!uMap || !uMap.map) return;
 
-      if (model.hasRoute && shouldFit) {
-        uMap.setRoute(model.route.points, { color: model.route.color || '#0284c7', dashed: model.isLap, showMileTicks: true });
-        uMap.fitPoints(model.route.points);
-      } else if (shouldFit) {
-        const pts = model.stations.filter((s) => isFinite(s.lat) && isFinite(s.lng));
-        if (pts.length) uMap.fitPoints(pts);
+      const visStations = (model.visibleStations && model.visibleStations.length) ? model.visibleStations : model.stations;
+      const activeRoutes = model.activeRoutes || [];
+      const routeSig = activeRoutes.map((r) => `${r.key}:${r.color}:${r.points.length}:${r.dashed ? 1 : 0}`).join('|');
+
+      if (routeSig !== lastRouteSig || shouldFit) {
+        uMap.setRoutes(activeRoutes);
+        lastRouteSig = routeSig;
+      }
+      if (shouldFit) {
+        const fitPts = [];
+        activeRoutes.forEach((r) => {
+          if (r.points && r.points.length) {
+            const step = Math.max(1, Math.floor(r.points.length / 80));
+            for (let i = 0; i < r.points.length; i += step) fitPts.push(r.points[i]);
+            fitPts.push(r.points[r.points.length - 1]);
+          }
+        });
+        if (fitPts.length >= 2) {
+          uMap.fitPoints(fitPts);
+        } else {
+          const stPts = visStations.filter((s) => isFinite(s.lat) && isFinite(s.lng));
+          if (stPts.length) uMap.fitPoints(stPts);
+        }
       }
 
       const stItems = [
-        ...model.stations.map((s) => ({
+        ...visStations.map((s) => ({
           ...s,
           isAux: false,
           kmLabel: `${Number(s.distanceKm || s.routeKm || 0)}K`,
@@ -1866,7 +2183,7 @@
       };
     }
 
-    if (q('[data-lm-cat]')) q('[data-lm-cat]').onchange = (e) => { localState.catId = e.target.value; updateUI(false); };
+    if (q('[data-lm-cat]')) q('[data-lm-cat]').onchange = (e) => selectCategoryFilter(e.target.value);
     if (q('[data-lm-status]')) q('[data-lm-status]').onchange = (e) => { localState.statusFilter = e.target.value; updateUI(false); };
     if (q('[data-lm-search]')) q('[data-lm-search]').oninput = (e) => { localState.search = e.target.value; updateUI(false); };
     if (q('[data-lm-fit]')) q('[data-lm-fit]').onclick = () => updateUI(true);
@@ -1929,15 +2246,65 @@
 
     const mapCfg = App.getMapSettings ? App.getMapSettings() : { enableLiveMap: true, mapProvider: 'auto', googleMapsApiKey: '' };
     const existingRoute = Geo.parseEventRouteConfig(ev);
+    const evCats = (App.State.categories || [])
+      .filter((c) => c.eventId === ev.eventId)
+      .sort((a, b) => ev.raceType === 'lap_timed'
+        ? (Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0) || Number(b.distanceKm || 0) - Number(a.distanceKm || 0))
+        : (Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
+
+    const initCatRoutes = {};
+    if (existingRoute && existingRoute.categoryRoutes) {
+      Object.entries(existingRoute.categoryRoutes).forEach(([cid, cr]) => {
+        if (cr && Array.isArray(cr.points) && cr.points.length >= 2) {
+          initCatRoutes[cid] = {
+            points: cr.points.map((p) => ({ lat: p.lat, lng: p.lng })),
+            meta: {
+              name: cr.name || '分組專屬軌跡',
+              source: cr.source || 'gpx',
+              color: cr.color || Geo.getCategoryRouteColor(cid, evCats)
+            }
+          };
+        }
+      });
+    }
 
     const ed = {
-      points: existingRoute ? existingRoute.points.map((p) => ({ lat: p.lat, lng: p.lng })) : [],
-      routeMeta: existingRoute ? { name: existingRoute.name, source: existingRoute.source, color: existingRoute.color || '#0284c7' } : { name: `${ev.nameZh} 主賽道`, source: 'manual', color: '#0284c7' },
+      targetId: '__MASTER__', // '__MASTER__' | catId
+      masterPoints: (existingRoute && existingRoute.hasMasterRoute) ? existingRoute.points.map((p) => ({ lat: p.lat, lng: p.lng })) : [],
+      masterMeta: (existingRoute && existingRoute.hasMasterRoute)
+        ? { name: existingRoute.name || `${ev.nameZh} 主賽道`, source: existingRoute.source || 'gpx', color: existingRoute.color || '#0284c7' }
+        : { name: `${ev.nameZh} 主賽道`, source: 'manual', color: '#0284c7' },
+      catRoutes: initCatRoutes,
       auxMarkers: existingRoute && Array.isArray(existingRoute.auxMarkers) ? existingRoute.auxMarkers.map((m) => ({ ...m })) : [],
       drawMode: false,
       selectedStationId: '',
       syncOfficialKm: true,
       dirty: false
+    };
+
+    const isEditingMaster = () => ed.targetId === '__MASTER__';
+    const getActiveCatObj = () => isEditingMaster() ? null : (evCats.find((c) => c.catId === ed.targetId) || null);
+    const getActivePoints = () => isEditingMaster() ? ed.masterPoints : (ed.catRoutes[ed.targetId]?.points || []);
+    const getActiveMeta = () => {
+      if (isEditingMaster()) return ed.masterMeta;
+      const c = getActiveCatObj();
+      return ed.catRoutes[ed.targetId]?.meta || {
+        name: `${c?.name || '分組'} 專屬路線`,
+        source: 'manual',
+        color: Geo.getCategoryRouteColor(ed.targetId, evCats)
+      };
+    };
+    const setActiveDraft = (pts, metaPatch = null) => {
+      if (isEditingMaster()) {
+        ed.masterPoints = pts;
+        if (metaPatch) ed.masterMeta = { ...ed.masterMeta, ...metaPatch };
+      } else {
+        const curMeta = getActiveMeta();
+        ed.catRoutes[ed.targetId] = {
+          points: pts,
+          meta: metaPatch ? { ...curMeta, ...metaPatch } : curMeta
+        };
+      }
     };
 
     const getEvStations = () => App.State.stations
@@ -1951,8 +2318,8 @@
       <div class="bg-white border-2 border-sky-200 rounded-2xl p-4 space-y-3 text-xs shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
           <div>
-            <h3 class="font-black text-sm text-slate-900">🗺️ 動態賽道軌跡與站點里程標示（免查經緯度・即時自動貼點）</h3>
-            <p class="text-[11px] text-slate-500 mt-0.5">① 匯入 GPX / KML 自動依里程貼合所有 CP 站與終點 → ② 於下方表格直接修改里程 (km) 與名稱即時移動圖釘 → ③ 可自由新增折返點／補給站輔助標示點（不影響 NFC 計時）。</p>
+            <h3 class="font-black text-sm text-slate-900">🗺️ 動態賽道軌跡與站點里程標示（支援全場共用 ＋ 各組獨立 GPX）</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">① 先匯入共用主軌跡（或切換下方「編輯對象」替不同里程組別上傳專屬 GPX/KML 與代表色） → ② 修改站點里程即時移動圖釘 → ③ 點擊儲存即可於公開地圖分組分色顯示。</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <label class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black cursor-pointer shadow">
@@ -1965,6 +2332,22 @@
             <button type="button" data-am-clear-route class="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">清除</button>
           </div>
         </div>
+
+        ${evCats.length > 0 ? `
+        <div class="p-2.5 rounded-xl bg-sky-50/80 border border-sky-200 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-black text-sky-950">🎯 軌跡編輯對象：</span>
+            <select data-am-route-target class="px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white font-black text-slate-900"></select>
+            <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white border border-slate-300 cursor-pointer">
+              <span class="font-bold text-slate-700">路線色</span>
+              <input data-am-color type="color" value="${C.escapeHtml(ed.masterMeta.color || '#0284c7')}" class="w-6 h-5 border-0 p-0 bg-transparent cursor-pointer" />
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span data-am-target-note class="text-[11px] font-bold text-sky-900"></span>
+            <button type="button" data-am-revert-cat class="hidden px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-bold">↩️ 改回沿用主軌跡</button>
+          </div>
+        </div>` : ''}
 
         <div data-am-draw-bar class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2">
           <span class="font-bold text-amber-950">✏️ 手動繪製路線中：請依序在地圖上點擊起點 → 轉折點 → 終點</span>
@@ -2029,13 +2412,51 @@
     let uMap = null;
     let destroyed = false;
 
+    const refreshTargetControls = () => {
+      const sel = q('[data-am-route-target]');
+      const colInp = q('[data-am-color]');
+      const noteEl = q('[data-am-target-note]');
+      const revBtn = q('[data-am-revert-cat]');
+      if (sel) {
+        const masterLabel = `🌐 全場共用主軌跡${ed.masterPoints.length >= 2 ? `（${Geo.hydratePoints(ed.masterPoints).totalKm} km）` : '（尚未匯入）'}`;
+        sel.innerHTML = [
+          `<option value="__MASTER__" ${isEditingMaster() ? 'selected' : ''}>${C.escapeHtml(masterLabel)}</option>`,
+          ...evCats.map((c) => {
+            const cr = ed.catRoutes[c.catId];
+            const hasOwn = Boolean(cr && cr.points && cr.points.length >= 2);
+            const kmTag = hasOwn ? `✅ 專屬軌跡 ${Geo.hydratePoints(cr.points).totalKm} km` : '沿用主軌跡';
+            return `<option value="${C.escapeHtml(c.catId)}" ${ed.targetId === c.catId ? 'selected' : ''}>🎯 ${C.escapeHtml(c.name)} (${ev.raceType === 'lap_timed' ? `${c.timeLimitHours || 0}H` : `${C.formatDistanceKm(c.distanceKm)}K`}) — ${kmTag}</option>`;
+          })
+        ].join('');
+      }
+      const meta = getActiveMeta();
+      if (colInp) colInp.value = meta.color || '#0284c7';
+      const hasOwnCat = !isEditingMaster() && getActivePoints().length >= 2;
+      if (revBtn) revBtn.classList.toggle('hidden', !hasOwnCat);
+      if (noteEl) {
+        if (isEditingMaster()) {
+          const customCnt = Object.values(ed.catRoutes).filter((x) => x && x.points && x.points.length >= 2).length;
+          noteEl.textContent = customCnt > 0 ? `目前已有 ${customCnt} 組設定獨立 GPX（地圖以淡虛線參考顯示）` : '未單獨上傳 GPX 之組別皆共用此主軌跡';
+        } else if (hasOwnCat) {
+          noteEl.textContent = '✅ 本組已啟用獨立專屬軌跡（公開地圖將以指定色線呈現）';
+        } else {
+          noteEl.textContent = '目前沿用主軌跡（可直接點上方「📥 匯入 GPX / KML」為本組獨立上傳）';
+        }
+      }
+    };
+
     const autoPlaceStationsByKm = (silent = false) => {
-      if (ed.points.length < 2) {
+      const refPts = getActivePoints().length >= 2 ? getActivePoints() : ed.masterPoints;
+      if (refPts.length < 2) {
         if (!silent) App.toast('請先匯入 GPX / KML 軌跡或載入示範軌跡', 'warn');
         return;
       }
-      const hydrated = Geo.hydratePoints(ed.points);
-      const sts = getEvStations();
+      const hydrated = Geo.hydratePoints(refPts);
+      const allSts = getEvStations();
+      const activeCat = getActiveCatObj();
+      const sts = (activeCat && ev.raceType !== 'lap_timed' && C.getCategoryStationRoute)
+        ? C.getCategoryStationRoute(activeCat, allSts, { includeCheckin: false })
+        : allSts;
       if (!sts.length) return;
       const maxStKm = Math.max(sts.reduce((m, s) => Math.max(m, Number(s.distanceKm || 0)), 0), hydrated.totalKm, 1);
       sts.forEach((st, idx) => {
@@ -2127,8 +2548,9 @@
           const nextKm = Math.max(0, Number(inp.value || 0));
           stObj.routeKm = Number(nextKm.toFixed(2));
           if (ev.raceType !== 'lap_timed') stObj.distanceKm = Number(nextKm.toFixed(2));
-          if (ed.points.length >= 2) {
-            const hydrated = Geo.hydratePoints(ed.points);
+          const refPts = getActivePoints().length >= 2 ? getActivePoints() : ed.masterPoints;
+          if (refPts.length >= 2) {
+            const hydrated = Geo.hydratePoints(refPts);
             const pt = Geo.pointAtKm(hydrated.points, nextKm);
             if (pt) { stObj.lat = pt.lat; stObj.lng = pt.lng; }
           }
@@ -2187,21 +2609,78 @@
     };
 
     const redrawMap = (shouldFit = false) => {
+      refreshTargetControls();
       if (!uMap || !uMap.map || destroyed) return;
-      const hydrated = Geo.hydratePoints(ed.points);
+      const activePts = getActivePoints();
+      const activeMeta = getActiveMeta();
+      const hydratedActive = Geo.hydratePoints(activePts);
+      const hydratedMaster = Geo.hydratePoints(ed.masterPoints);
       const statsEl = q('[data-am-stats]');
       if (statsEl) {
-        if (hydrated.points.length >= 2) {
-          const polyLen = Geo.encodePolyline(Geo.simplifyPoints(ed.points, 900)).length;
-          statsEl.textContent = `軌跡總長 ${hydrated.totalKm} km ｜ ${hydrated.points.length} 點（壓縮約 ${(polyLen / 1024).toFixed(1)} KB）｜ 輔助標示 ${ed.auxMarkers.length} 點`;
+        const customCnt = Object.values(ed.catRoutes).filter((x) => x && x.points && x.points.length >= 2).length;
+        if (hydratedActive.points.length >= 2) {
+          const polyLen = Geo.encodePolyline(Geo.simplifyPoints(activePts, isEditingMaster() ? 900 : 700)).length;
+          statsEl.textContent = `${isEditingMaster() ? '主軌跡' : (getActiveCatObj()?.name || '分組')} ${hydratedActive.totalKm} km ｜ ${hydratedActive.points.length} 點（約 ${(polyLen / 1024).toFixed(1)} KB）｜ 分組獨立線 ${customCnt} 條 ｜ 輔助標示 ${ed.auxMarkers.length} 點`;
+        } else if (!isEditingMaster() && hydratedMaster.points.length >= 2) {
+          statsEl.textContent = `沿用主軌跡（${hydratedMaster.totalKm} km）｜ 尚未上傳本組專屬 GPX`;
         } else {
           statsEl.textContent = '尚未載入賽道軌跡';
         }
       }
-      uMap.setRoute(hydrated.points, { color: ed.routeMeta.color || '#0284c7', dashed: ev.raceType === 'lap_timed', showMileTicks: true });
-      if (shouldFit && hydrated.points.length >= 2) uMap.fitPoints(hydrated.points);
 
-      const nfcItems = getEvStations()
+      const routesToDraw = [];
+      if (isEditingMaster()) {
+        // 先繪製已設定的分組專屬線作為淡色虛線參考，再繪製主軌跡於上層
+        Object.entries(ed.catRoutes).forEach(([cid, cr]) => {
+          if (!cr || !cr.points || cr.points.length < 2) return;
+          const h = Geo.hydratePoints(cr.points);
+          routesToDraw.push({
+            points: h.points,
+            color: cr.meta?.color || Geo.getCategoryRouteColor(cid, evCats),
+            dashed: true,
+            dimmed: true,
+            showMileTicks: false
+          });
+        });
+        if (hydratedMaster.points.length >= 2) {
+          routesToDraw.push({
+            points: hydratedMaster.points,
+            color: ed.masterMeta.color || '#0284c7',
+            dashed: ev.raceType === 'lap_timed',
+            showMileTicks: true
+          });
+        }
+      } else {
+        // 編輯單一組別：若主軌跡存在，先以淡虛線作為參考；再繪製本組專屬軌跡
+        if (hydratedMaster.points.length >= 2) {
+          routesToDraw.push({
+            points: hydratedMaster.points,
+            color: ed.masterMeta.color || '#64748b',
+            dashed: true,
+            dimmed: hydratedActive.points.length >= 2,
+            showMileTicks: hydratedActive.points.length < 2
+          });
+        }
+        if (hydratedActive.points.length >= 2) {
+          routesToDraw.push({
+            points: hydratedActive.points,
+            color: activeMeta.color || Geo.getCategoryRouteColor(ed.targetId, evCats),
+            dashed: ev.raceType === 'lap_timed',
+            showMileTicks: true
+          });
+        }
+      }
+
+      uMap.setRoutes(routesToDraw);
+      const fitSource = hydratedActive.points.length >= 2 ? hydratedActive.points : hydratedMaster.points;
+      if (shouldFit && fitSource.length >= 2) uMap.fitPoints(fitSource);
+
+      const allSts = getEvStations();
+      const activeCat = getActiveCatObj();
+      const visibleSts = (activeCat && ev.raceType !== 'lap_timed' && C.getCategoryStationRoute)
+        ? C.getCategoryStationRoute(activeCat, allSts, { includeCheckin: false })
+        : allSts;
+      const nfcItems = visibleSts
         .filter((s) => s.lat !== '' && s.lat !== undefined && isFinite(Number(s.lat)) && Number(s.lat) !== 0)
         .map((s) => ({
           ...s,
@@ -2211,8 +2690,9 @@
           kmLabel: `${Number(s.routeKm ?? s.distanceKm ?? 0)}K`,
           selected: s.stationId === ed.selectedStationId
         }));
-      const auxItems = (hydrated.points.length >= 2 ? ed.auxMarkers : []).map((am, idx) => {
-        const pt = Geo.pointAtKm(hydrated.points, Number(am.km || 0));
+      const auxBasePts = fitSource;
+      const auxItems = (auxBasePts.length >= 2 ? ed.auxMarkers : []).map((am, idx) => {
+        const pt = Geo.pointAtKm(auxBasePts, Number(am.km || 0));
         return pt ? {
           stationId: am.id || `AUX-${idx + 1}`,
           stationCode: 'AUX',
@@ -2234,18 +2714,63 @@
       });
     };
 
-    // 綁定檔案匯入（匯入即自動貼合所有起點、CP 站與終點）
+    if (q('[data-am-route-target]')) {
+      q('[data-am-route-target]').onchange = (e) => {
+        ed.targetId = e.target.value || '__MASTER__';
+        ed.drawMode = false;
+        q('[data-am-draw-bar]')?.classList.add('hidden');
+        redrawMap(true);
+      };
+    }
+    if (q('[data-am-color]')) {
+      q('[data-am-color]').oninput = (e) => {
+        const nextColor = e.target.value || '#0284c7';
+        if (isEditingMaster()) {
+          ed.masterMeta.color = nextColor;
+        } else if (ed.catRoutes[ed.targetId]) {
+          ed.catRoutes[ed.targetId].meta.color = nextColor;
+        } else {
+          setActiveDraft([], { color: nextColor });
+        }
+        ed.dirty = true;
+        redrawMap(false);
+      };
+    }
+    if (q('[data-am-revert-cat]')) {
+      q('[data-am-revert-cat]').onclick = () => {
+        if (isEditingMaster()) return;
+        const cName = getActiveCatObj()?.name || '本組';
+        if (!confirm(`確定移除「${cName}」的獨立專屬軌跡，改回沿用全場共用主軌跡嗎？（儲存後生效）`)) return;
+        delete ed.catRoutes[ed.targetId];
+        ed.dirty = true;
+        redrawMap(true);
+        App.toast(`↩️ 「${cName}」已改回沿用主軌跡`, 'info');
+      };
+    }
+
+    // 綁定檔案匯入（依目前編輯對象寫入主軌跡或分組專屬軌跡）
     q('[data-am-file]').onchange = async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
       try {
         const text = await f.text();
         const parsed = Geo.parseGpxOrKml(text, f.name);
-        ed.points = Geo.simplifyPoints(parsed.points, 900);
-        ed.routeMeta = { name: f.name.replace(/\.(gpx|kml|geojson|json)$/i, ''), source: parsed.format, color: '#0284c7' };
+        const maxPts = isEditingMaster() ? 900 : 700;
+        const simplified = Geo.simplifyPoints(parsed.points, maxPts);
+        const curColor = getActiveMeta().color || (isEditingMaster() ? '#0284c7' : Geo.getCategoryRouteColor(ed.targetId, evCats));
+        setActiveDraft(simplified, {
+          name: f.name.replace(/\.(gpx|kml|geojson|json)$/i, ''),
+          source: parsed.format,
+          color: curColor
+        });
         ed.dirty = true;
-        autoPlaceStationsByKm(true);
-        App.toast(`📥 已匯入 ${parsed.format} 軌跡並自動依里程貼合所有站點！`, 'success');
+        if (isEditingMaster()) {
+          autoPlaceStationsByKm(true);
+          App.toast(`📥 已匯入主軌跡（${parsed.format}）並自動依里程貼合所有站點！`, 'success');
+        } else {
+          redrawMap(true);
+          App.toast(`📥 已為「${getActiveCatObj()?.name || '本組'}」匯入專屬 ${parsed.format} 軌跡！記得點「💾 儲存」`, 'success');
+        }
       } catch (err) {
         App.toast(`軌跡匯入失敗：${err.message}`, 'error');
       } finally {
@@ -2273,17 +2798,25 @@
 
     q('[data-am-demo]').onclick = () => {
       const demoPts = Geo.getDemoRoutePoints(ev.raceType === 'lap_timed' ? 'lap' : 'distance');
-      ed.points = demoPts;
-      ed.routeMeta = { name: ev.raceType === 'lap_timed' ? '大佳河濱繞圈示範線' : '台北河濱示範賽道', source: 'demo', color: '#0284c7' };
+      const curColor = getActiveMeta().color || (isEditingMaster() ? '#0284c7' : Geo.getCategoryRouteColor(ed.targetId, evCats));
+      setActiveDraft(demoPts, {
+        name: ev.raceType === 'lap_timed' ? '大佳河濱繞圈示範線' : '台北河濱示範賽道',
+        source: 'demo',
+        color: curColor
+      });
       ed.dirty = true;
-      autoPlaceStationsByKm(true);
-      App.toast('🎯 已載入台灣示範軌跡並自動依里程貼合所有站點！', 'success');
+      if (isEditingMaster()) autoPlaceStationsByKm(true);
+      else redrawMap(true);
+      App.toast(`🎯 已載入台灣示範軌跡至「${isEditingMaster() ? '全場共用主軌跡' : (getActiveCatObj()?.name || '本組')}」！`, 'success');
     };
 
     q('[data-am-clear-route]').onclick = () => {
-      if (!ed.points.length) return;
-      if (!confirm('確定清除本活動的賽道軌跡線嗎？（儲存後生效）')) return;
-      ed.points = [];
+      const curPts = getActivePoints();
+      if (!curPts.length) return;
+      const targetName = isEditingMaster() ? '全場共用主軌跡' : `「${getActiveCatObj()?.name || '本組'}」專屬軌跡`;
+      if (!confirm(`確定清除 ${targetName} 嗎？（儲存後生效）`)) return;
+      if (isEditingMaster()) ed.masterPoints = [];
+      else delete ed.catRoutes[ed.targetId];
       ed.dirty = true;
       redrawMap(false);
     };
@@ -2292,17 +2825,25 @@
       ed.drawMode = !ed.drawMode;
       q('[data-am-draw-bar]')?.classList.toggle('hidden', !ed.drawMode);
       if (ed.drawMode && q('[data-am-hint]')) {
-        q('[data-am-hint]').textContent = '✏️ 繪製模式：依序點擊地圖畫出賽道，畫完點「✅ 完成繪製」。';
+        const targetLabel = isEditingMaster() ? '全場共用主軌跡' : `「${getActiveCatObj()?.name || '本組'}」專屬軌跡`;
+        q('[data-am-hint]').textContent = `✏️ 繪製模式（${targetLabel}）：依序點擊地圖畫出賽道，畫完點「✅ 完成繪製」。`;
       }
     };
     q('[data-am-undo]').onclick = () => {
-      if (ed.points.length) { ed.points.pop(); ed.dirty = true; redrawMap(false); }
+      const pts = getActivePoints();
+      if (pts.length) {
+        pts.pop();
+        ed.dirty = true;
+        redrawMap(false);
+      }
     };
     q('[data-am-draw-done]').onclick = () => {
       ed.drawMode = false;
       q('[data-am-draw-bar]')?.classList.add('hidden');
-      autoPlaceStationsByKm(true);
-      App.toast(`✅ 已完成路線繪製（共 ${ed.points.length} 個節點）並自動貼合站點`, 'success');
+      const cnt = getActivePoints().length;
+      if (isEditingMaster()) autoPlaceStationsByKm(true);
+      else redrawMap(true);
+      App.toast(`✅ 已完成路線繪製（共 ${cnt} 個節點）`, 'success');
     };
 
     q('[data-am-sync-km]').onchange = (e) => { ed.syncOfficialKm = Boolean(e.target.checked); };
@@ -2310,8 +2851,19 @@
 
     q('[data-am-save]').onclick = async () => {
       try {
-        if (ed.points.length >= 2) {
-          const cfgObj = Geo.buildEventRouteConfig(ed.points, { ...ed.routeMeta, auxMarkers: ed.auxMarkers });
+        const encodedCatRoutes = {};
+        Object.entries(ed.catRoutes).forEach(([cid, cr]) => {
+          if (cr && Array.isArray(cr.points) && cr.points.length >= 2) {
+            encodedCatRoutes[cid] = Geo.buildCategoryRouteEntry(cr.points, cr.meta || {});
+          }
+        });
+        const customCnt = Object.keys(encodedCatRoutes).length;
+        if (ed.masterPoints.length >= 2 || customCnt > 0) {
+          const cfgObj = Geo.buildEventRouteConfig(ed.masterPoints, {
+            ...ed.masterMeta,
+            auxMarkers: ed.auxMarkers,
+            categoryRoutes: encodedCatRoutes
+          });
           ev.routeConfigJson = JSON.stringify(cfgObj);
         } else {
           ev.routeConfigJson = '';
@@ -2325,7 +2877,7 @@
           await App.enqueueSync('saveStation', { station: st });
         }
         ed.dirty = false;
-        App.toast(`✅ 已儲存賽道軌跡、${sts.length} 個管制站與 ${ed.auxMarkers.length} 個輔助標示點！`, 'success');
+        App.toast(`✅ 已儲存賽道軌跡${customCnt ? `（含 ${customCnt} 組專屬路線）` : ''}、${sts.length} 個管制站與 ${ed.auxMarkers.length} 個輔助標示點！`, 'success');
         if (onSaved) onSaved();
       } catch (err) {
         App.toast(`儲存失敗：${err.message}`, 'error');
@@ -2355,15 +2907,18 @@
         await uMap.init(mapCfg.mapProvider || 'auto', mapCfg.googleMapsApiKey || '', initCenter, 13);
         uMap.onClick((lat, lng) => {
           if (ed.drawMode) {
-            ed.points.push({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
+            const curPts = getActivePoints();
+            const nextPts = [...curPts, { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) }];
+            setActiveDraft(nextPts);
             ed.dirty = true;
             redrawMap(false);
             return;
           }
           const stObj = App.State.stations.find((s) => s.stationId === ed.selectedStationId);
-          if (!stObj) return App.toast('請先在右側點選欲擺放的站點', 'warn');
-          if (ed.points.length >= 2) {
-            const hydrated = Geo.hydratePoints(ed.points);
+          if (!stObj) return App.toast('請先在下方點選欲擺放的站點', 'warn');
+          const snapPts = getActivePoints().length >= 2 ? getActivePoints() : ed.masterPoints;
+          if (snapPts.length >= 2) {
+            const hydrated = Geo.hydratePoints(snapPts);
             const snapped = Geo.snapToRoute(hydrated.points, lat, lng);
             stObj.lat = snapped.lat;
             stObj.lng = snapped.lng;

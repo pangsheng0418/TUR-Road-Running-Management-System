@@ -473,6 +473,15 @@
       const topCat = C.pickHighestCategory ? C.pickHighestCategory(ev, evCats) : evCats[0];
       S.liveCatFilter = topCat?.catId || evCats[0]?.catId || '';
     }
+    const activeCat = evCats.find((c) => c.catId === S.liveCatFilter) || null;
+    const catRaceSts = (activeCat && ev.raceType !== 'lap_timed' && C.getCategoryStationRoute)
+      ? C.getCategoryStationRoute(activeCat, evSts, { includeCheckin: false })
+      : evSts.filter((s) => String(s.stationCode).toUpperCase() !== 'CHECKIN');
+    const catStCodeSet = new Set(catRaceSts.map((s) => String(s.stationCode || '').toUpperCase()));
+    if (S.liveStationFilter !== 'all' && !catStCodeSet.has(String(S.liveStationFilter || '').toUpperCase())) {
+      S.liveStationFilter = 'all';
+    }
+    const hasCustomCatRoute = Boolean(activeCat && ev.raceType !== 'lap_timed' && C.parseCategoryStationRouteCodes && C.parseCategoryStationRouteCodes(activeCat).length > 0);
     const catParts = data.participants.filter((p) => p.eventId === ev.eventId && (!S.liveCatFilter || p.catId === S.liveCatFilter));
     const catA = C.computeEventProgressAnalytics({
       event: ev, categories: data.categories, stations: data.stations,
@@ -480,9 +489,10 @@
     });
     const sum = catA.summary;
     const baseDenom = Math.max(1, sum.activeTotal);
+    const visibleCatStations = catA.stations.filter((st) => catStCodeSet.has(String(st.stationCode || '').toUpperCase()));
     const funnelRows = [
       { code: 'CHECKIN', title: '起點現場報到檢錄', count: sum.checkedIn, pct: Math.round((sum.checkedIn / baseDenom) * 100), color: 'bg-indigo-400', sub: `已繳費 ${sum.paid} 人` },
-      ...catA.stations.map((st) => {
+      ...visibleCatStations.map((st) => {
         const isFin = String(st.stationCode).toUpperCase() === 'FINISH';
         return {
           code: st.stationCode,
@@ -510,7 +520,10 @@
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
         <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
           <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-            <h3 class="font-black text-sm text-amber-300">📍 本組各站點通過人數</h3>
+            <div>
+              <h3 class="font-black text-sm text-amber-300">📍 本組各站點通過人數</h3>
+              ${hasCustomCatRoute ? `<div class="text-[10px] text-sky-300 mt-0.5 mono">應經順序：${C.escapeHtml(catRaceSts.map((s) => s.stationCode).join(' → '))}</div>` : ''}
+            </div>
             <span class="text-slate-400">本組 ${sum.activeTotal} 人</span>
           </div>
           <div class="space-y-2.5">
@@ -532,8 +545,8 @@
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
             <h3 class="font-black text-sm text-amber-300">⏱️ 最新站點通過明細（${logs.length} 筆）</h3>
             <select id="scLiveStFilter" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-slate-200 font-bold">
-              <option value="all" ${S.liveStationFilter === 'all' ? 'selected' : ''}>全部賽道站點</option>
-              ${evSts.filter((s) => String(s.stationCode).toUpperCase() !== 'CHECKIN').map((s) => `<option value="${C.escapeHtml(String(s.stationCode).toUpperCase())}" ${S.liveStationFilter === String(s.stationCode).toUpperCase() ? 'selected' : ''}>${C.escapeHtml(s.stationCode)} ${C.escapeHtml(s.name)}</option>`).join('')}
+              <option value="all" ${S.liveStationFilter === 'all' ? 'selected' : ''}>全部本組站點 (${catRaceSts.length})</option>
+              ${catRaceSts.map((s) => `<option value="${C.escapeHtml(String(s.stationCode).toUpperCase())}" ${S.liveStationFilter === String(s.stationCode).toUpperCase() ? 'selected' : ''}>${C.escapeHtml(s.stationCode)} ${C.escapeHtml(s.name)}</option>`).join('')}
             </select>
           </div>
           <div class="overflow-x-auto max-h-[420px]">
@@ -658,6 +671,7 @@
               <div class="flex flex-wrap gap-1 mt-0.5">
                 ${r.isWarrior800 ? '<span class="inline-block px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-300 text-[10px] font-bold">🏅 八百壯士</span>' : ''}
                 ${r.isOvertime ? `<span class="inline-block px-1.5 py-0.5 rounded bg-orange-500/25 border border-orange-400/50 text-orange-200 text-[10px] font-bold" title="${r.cutoffStr ? `關門時間：${C.escapeHtml(r.cutoffStr)}` : '超過限時'}">⏰ ${ev.raceType === 'lap_timed' ? `含 ${r.overtimeCount || 0} 超時圈` : '逾關門時間'}</span>` : ''}
+                ${Array.isArray(r.missingStations) && r.missingStations.length ? `<span class="inline-block px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-bold" title="本組應經中繼站缺少感應紀錄，請賽務稽核">⚠️ 漏過 ${C.escapeHtml(r.missingStations.join('、'))}</span>` : ''}
                 ${dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded ${dg.excludeFromRank ? 'bg-purple-500/20 text-purple-200 border border-purple-400/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'} text-[10px] font-bold">⬇️ ${dg.excludeFromRank ? '降組' : '賽前降組'}（原 ${C.escapeHtml(dg.originalCategory || dg.fromCatName || '')}）</span>` : ''}
               </div>
             </td>

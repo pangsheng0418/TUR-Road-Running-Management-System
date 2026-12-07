@@ -42,7 +42,7 @@ const SHEET_SCHEMAS = {
   Categories: [
     'catId', 'eventId', 'name', 'distanceKm', 'timeLimitHours',
     'fee', 'bibPrefix', 'bibStartNum', 'quota', 'customRaceStart', 'isWarrior800', 'earlyBirdFee',
-    'routeDesc', 'routeUrl'
+    'routeDesc', 'routeUrl', 'stationRoute'
   ],
   Stations: [
     'stationId', 'eventId', 'stationCode', 'name', 'distanceKm', 'stationType', 'orderIndex',
