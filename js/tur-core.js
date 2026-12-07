@@ -3666,23 +3666,24 @@
   ];
 
   const HISTORY_IMPORT_SPEC = [
-    { order: 1, key: 'eventDate', label: '活動日期*', required: true, aliases: ['活動日期', '比賽日期', '日期', 'eventdate', 'date'], example: '2025-11-15', desc: 'YYYY-MM-DD（支援 Excel 日期自動轉換）' },
+    { order: 1, key: 'eventDate', label: '活動日期*', required: true, aliases: ['活動日期', '比賽日期', '日期', 'eventdate', 'date'], example: '2025-11-15', desc: 'YYYY-MM-DD（支援 Excel 日期與民國年自動轉換）' },
     { order: 2, key: 'eventName', label: '活動名稱*', required: true, aliases: ['活動名稱', '歷年活動名稱', '賽事名稱', '比賽名稱', '競賽名稱', '場次名稱', '活動全名', '活動主題', '賽事', 'eventname', 'racename'], exactAliases: ['活動', '場次', 'event'], example: '2025 台北超馬挑戰賽', desc: '該場歷史賽事完整名稱' },
-    { order: 3, key: 'categoryName', label: '組別*', required: true, aliases: ['組別', '組別名稱', '參賽組別', '分組', 'category', 'categoryname'], example: '100K組', desc: '參賽組別名稱' },
-    { order: 4, key: 'bibNumber', label: '參賽編號*', required: true, aliases: ['參賽編號', '號碼布', 'bib', 'bibnumber', '編號'], example: 'W001', desc: '選手號碼布編號' },
-    { order: 5, key: 'name', label: '姓名*', required: true, aliases: ['姓名', '選手姓名', '跑者姓名', 'fullname', 'name'], example: '陳大文', desc: '選手完整姓名' },
-    { order: 6, key: 'idCard', label: '身份證字號*', required: true, aliases: ['身份證字號', '身分證字號', '身分證', '身份證', '身分證護照', '護照號碼', 'idcard', 'passport'], example: 'A123456789', desc: '自動雜湊歸併，預覽與列表不顯示明碼' },
-    { order: 7, key: 'finishTime', label: '完賽時間*', required: true, aliases: ['完賽時間', '完賽成績', '成績', 'finishtime', 'time'], example: '09:48:12', desc: 'HH:mm:ss 格式（支援 Excel 時間自動轉換）' },
-    { order: 8, key: 'distanceKm', label: '完賽里程km', required: false, aliases: ['完賽里程km', '完賽里程', '完賽距離', '距離', '里程', 'distance', 'distancekm'], example: '100', desc: '支援至小數點後三位（如 42.195）' },
+    { order: 3, key: 'categoryName', label: '組別', required: false, aliases: ['組別', '組別名稱', '參賽組別', '分組', 'category', 'categoryname'], example: '100K組', desc: '參賽組別名稱（留空自動帶入工作表名或預設組別）' },
+    { order: 4, key: 'bibNumber', label: '參賽編號', required: false, aliases: ['參賽編號', '號碼布', 'bib', 'bibnumber', '編號'], example: 'W001', desc: '選手號碼布編號（留空寫入時自動配號）' },
+    { order: 5, key: 'name', label: '姓名*', required: true, aliases: ['姓名', '選手姓名', '跑者姓名', 'fullname', 'name'], example: '陳大文', desc: '選手完整姓名（支援相鄰「姓」「名」兩欄自動合併）' },
+    { order: 6, key: 'idCard', label: '身份證字號', required: false, aliases: ['身份證字號', '身分證字號', '身分證', '身份證', '身分證護照', '護照號碼', 'idcard', 'passport'], example: 'A123456789', desc: '自動雜湊歸併；留空將自動比對會員庫或略過直接匯入' },
+    { order: 7, key: 'finishTime', label: '完賽時間*', required: true, aliases: ['完賽時間', '完賽成績', '成績', 'finishtime', 'time'], example: '09:48:12', desc: 'HH:mm:ss 格式（完賽必填，支援超過 24 小時超馬時間）' },
+    { order: 8, key: 'distanceKm', label: '完賽里程km', required: false, aliases: ['完賽里程km', '完賽里程', '完賽距離', '距離', '里程', 'distance', 'distancekm'], example: '100', desc: '支援至小數點後三位（如 42.195；留空依組別推算）' },
     { order: 9, key: 'lapCount', label: '圈數', required: false, aliases: ['圈數', '有效圈數', 'lapcount', 'laps', 'lap'], example: '0', desc: '繞圈賽填圈數，一般距離賽可留空或填 0' },
-    { order: 10, key: 'overallRank', label: '總名次', required: false, aliases: ['總名次', '總排', '總排名', 'overallrank'], example: '1', desc: '總排名次（選填）' },
-    { order: 11, key: 'catRank', label: '組名次', required: false, aliases: ['組名次', '分組名次', '組排', 'catrank'], example: '1', desc: '分組名次（選填）' },
-    { order: 12, key: 'status', label: '完賽狀態*', required: true, aliases: ['完賽狀態', '狀態', 'status'], example: 'FINISH', desc: '填 FINISH 或 完賽 即點亮證書；DNF/DNS 不核發證書' },
-    { order: 13, key: 'remark', label: '備註', required: false, aliases: ['備註', '說明', 'remark', 'note', 'remarks'], example: '', desc: '選填備註（例如：八百壯士／Non-competitive）' },
-    { order: 14, key: 'gender', label: '性別 (選填・DUV)', required: false, aliases: ['性別', 'gender', 'sex'], example: 'M', desc: '選填 M/F 或 男/女，供 DUV 匯出使用' },
-    { order: 15, key: 'birthday', label: '出生日期 (選填・DUV)', required: false, aliases: ['出生日期', '出生年月日', '生日', 'dob', 'birthday'], example: '1985-05-15', desc: '選填 YYYY-MM-DD，供 DUV 匯出使用' },
-    { order: 16, key: 'city', label: '城市 (選填・DUV)', required: false, aliases: ['城市', '縣市', '住址', 'city'], example: 'Taipei', desc: '選填城市名，留空預設 Taipei' },
-    { order: 17, key: 'nationality', label: '國籍 (選填・DUV)', required: false, aliases: ['國籍', '國家', 'country', 'nationality', 'nat'], example: 'TWN', desc: '選填 TWN/Taiwan 等，留空預設 Taiwan' }
+    { order: 10, key: 'overallRank', label: '總名次', required: false, aliases: ['總名次', '總排', '總排名', 'overallrank'], example: '1', desc: '總排名次（選填，留空略過）' },
+    { order: 11, key: 'catRank', label: '組名次', required: false, aliases: ['組名次', '分組名次', '組排', 'catrank'], example: '1', desc: '分組名次（選填，留空略過）' },
+    { order: 12, key: 'status', label: '完賽狀態', required: false, aliases: ['完賽狀態', '狀態', 'status'], example: 'FINISH', desc: '填 FINISH / 完賽即點亮證書；留空依完賽時間自動判定' },
+    { order: 13, key: 'isWarrior800', label: '八百壯士', required: false, aliases: ['八百壯士', '800壯士', '八百壯士標註', '是否八百壯士', 'iswarrior800', 'warrior800'], example: '是', desc: '選填 是 / Y / 1 / 八百壯士 即標註；留空略過' },
+    { order: 14, key: 'remark', label: '備註', required: false, aliases: ['備註', '說明', 'remark', 'note', 'remarks'], example: '超馬達標', desc: '選填備註（例如：Non-competitive；留空略過）' },
+    { order: 15, key: 'gender', label: '性別', required: false, aliases: ['性別', 'gender', 'sex'], example: 'M', desc: '選填 M/F 或 男/女，供 DUV 匯出使用（留空略過）' },
+    { order: 16, key: 'birthday', label: '出生日期', required: false, aliases: ['出生日期', '出生年月日', '生日', 'dob', 'birthday', 'birthdate'], example: '1985-05-15', desc: '選填 YYYY-MM-DD，供 DUV 匯出使用（留空略過）' },
+    { order: 17, key: 'city', label: '城市', required: false, aliases: ['城市', '縣市', '住址', 'city'], example: 'Taipei', desc: '選填城市／縣市名，供 DUV 匯出使用（留空略過）' },
+    { order: 18, key: 'nationality', label: '國籍', required: false, aliases: ['國籍', '國家', 'country', 'nationality', 'nat'], example: 'TWN', desc: '選填三碼國籍如 TWN，留空預設 TWN（供 DUV 使用）' }
   ];
 
   function parseDelimitedTextToMatrix(rawText = '') {
@@ -3995,8 +3996,30 @@
     overallRank: { exact: ['總名次', '總排名', '總排', '全體名次', 'overallrank', 'overall', 'rank'], partial: ['總名', '總排', 'overall'] },
     catRank: { exact: ['組名次', '分組名次', '分組排名', '組排', '性別名次', 'catrank', 'categoryrank', 'divrank'], partial: ['組名', '分組名', '組排', 'catrank'] },
     status: { exact: ['完賽狀態', '狀態', '成績狀態', '完賽與否', 'status', 'racestatus', 'finishstatus'], partial: ['狀態', 'status'] },
-    remark: { exact: ['備註', '說明', '註記', '附註', '備註事項', 'remark', 'note', 'notes', 'memo'], partial: ['備註', '註記', 'remark', 'note'] }
+    isWarrior800: { exact: ['八百壯士', '800壯士', '八百壯士標註', '是否八百壯士', 'iswarrior800', 'warrior800', 'w800'], partial: ['八百壯士', '800壯士', 'warrior800'] },
+    remark: { exact: ['備註', '說明', '註記', '附註', '備註事項', 'remark', 'note', 'notes', 'memo'], partial: ['備註', '註記', 'remark', 'note'] },
+    gender: { exact: ['性別', '男女', 'gender', 'sex'], partial: ['性別', 'gender'] },
+    birthday: { exact: ['出生日期', '出生年月日', '生日', 'dob', 'birthday', 'birthdate', 'dateofbirth'], partial: ['出生', '生日', 'birthday', 'dob'] },
+    city: { exact: ['城市', '縣市', '居住城市', '住址', '地區', 'city', 'county'], partial: ['城市', '縣市', 'city'] },
+    nationality: { exact: ['國籍', '國家', 'nationality', 'country', 'nat'], partial: ['國籍', '國家', 'nationality', 'country'] }
   };
+
+  function parseHistoryWarrior800Flag(raw) {
+    if (typeof raw === 'boolean') return raw;
+    if (typeof raw === 'number') return raw === 1;
+    const s = String(raw ?? '').trim();
+    if (!s) return false;
+    return /^(是|y|yes|1|true|v|✓|✔|●|★|🏅|八百壯士|800壯士)$/i.test(s) || /八百壯士|800壯士/i.test(s);
+  }
+
+  function buildHistory18SampleRows() {
+    return [
+      ['活動日期*', '活動名稱*', '組別', '參賽編號', '姓名*', '身份證字號', '完賽時間*', '完賽里程km', '圈數', '總名次', '組名次', '完賽狀態', '八百壯士', '備註', '性別', '出生日期', '城市', '國籍'],
+      ['2025-11-15', '2025 超馬挑戰邀請賽', '100K組', 'W001', '陳大文', 'A123456789', '09:48:12', 100, 0, 1, 1, 'FINISH', '是', '超馬達標', 'M', '1985-05-15', 'Taipei', 'TWN'],
+      ['2025-11-15', '2025 超馬挑戰邀請賽', '42.195K全馬組', 'M012', '林小美', 'F223456786', '03:58:25', 42.195, 0, 3, 1, '完賽', '', '', 'F', '1990-08-20', 'Taichung', 'TWN'],
+      ['2025-11-15', '2025 超馬挑戰邀請賽', '6小時繞圈賽', 'L005', '王志強', 'B123456780', '05:54:10', 56.4, 28, 2, 2, 'FINISH', '', '', 'M', '1982-12-01', 'Kaohsiung', 'TWN']
+    ];
+  }
 
   const HISTORY_LAST_NAME_HEADERS = new Set([
     '姓', '姓氏', '中文姓', '英文姓', '選手姓', '跑者姓',
@@ -4323,7 +4346,14 @@
     item.overallRank = Math.max(0, Number(String(item.overallRank ?? '').replace(/[^\d]/g, '')) || 0);
     item.catRank = Math.max(0, Number(String(item.catRank ?? '').replace(/[^\d]/g, '')) || 0);
     item.status = normalizeHistoryStatusSmart(item.status, item.finishTime);
+    item.isWarrior800 = parseHistoryWarrior800Flag(item.isWarrior800);
     item.remark = String(item.remark || '').trim();
+    item.gender = normalizeGenderCode(item.gender) || '';
+    const rawDob = String(item.birthday ?? '').trim();
+    const normDob = rawDob ? normalizeExcelDate(rawDob) : '';
+    item.birthday = /^\d{4}-\d{2}-\d{2}$/.test(normDob) ? normDob : rawDob;
+    item.city = String(item.city || '').trim();
+    item.nationality = String(item.nationality || '').trim().toUpperCase();
 
     if (!item.eventDate || !/^\d{4}-\d{2}-\d{2}$/.test(item.eventDate)) {
       errors.push('活動日期須為 YYYY-MM-DD');
@@ -4334,8 +4364,11 @@
       errors.push('完賽時間格式異常（應為 HH:mm:ss）');
     }
 
-    if (!item.categoryName) warnings.push('未填組別');
+    if (!item.categoryName) warnings.push('未填組別（可略過）');
     if (!item.bibNumber) warnings.push('未填號碼布（寫入時自動編號）');
+    if (rawDob && !/^\d{4}-\d{2}-\d{2}$/.test(normDob)) {
+      warnings.push('出生日期格式異常（建議 YYYY-MM-DD，可略過）');
+    }
 
     // 缺失身分證字號之智慧補救與警告（絕不阻擋寫入）
     if (!item.idCard) {
@@ -4428,6 +4461,14 @@
       const rawDist = Number(String(getStr('distanceKm')).replace(/[^\d.]/g, '')) || 0;
       const distanceKm = rawDist > 0 ? Number(rawDist.toFixed(3)) : inferDistanceKmFromCategory(categoryName, defDist);
 
+      const rawW800 = getRaw('isWarrior800');
+      const remarkStr = getStr('remark');
+      const isW800Flag = parseHistoryWarrior800Flag(rawW800) ||
+        isEventNameWarrior800(eventName) ||
+        /八百壯士|800壯士/i.test(`${categoryName} ${remarkStr}`);
+      const rawDobVal = getRaw('birthday');
+      const normDobVal = String(rawDobVal ?? '').trim() ? (normalizeExcelDate(rawDobVal) || String(rawDobVal).trim()) : '';
+
       const item = {
         _uid: `WIZ-${Date.now()}-${idx}`,
         _srcRow: idx + 1,
@@ -4445,7 +4486,12 @@
         overallRank: Number(String(getStr('overallRank')).replace(/[^\d]/g, '')) || 0,
         catRank: Number(String(getStr('catRank')).replace(/[^\d]/g, '')) || 0,
         status: normalizeHistoryStatusSmart(getStr('status'), finishTime),
-        remark: getStr('remark')
+        isWarrior800: isW800Flag,
+        remark: remarkStr,
+        gender: normalizeGenderCode(getStr('gender')) || '',
+        birthday: normDobVal,
+        city: getStr('city'),
+        nationality: getStr('nationality').toUpperCase()
       };
 
       revalidateHistoryImportRow(item, { memberNameIndex: memberIdx, existingDupIndex: dupIdx });
@@ -4484,9 +4530,12 @@
       const bib = String(it.bibNumber || '').trim().toUpperCase() || `H${String(i + 1).padStart(3, '0')}`;
       const isWarrior800 = Boolean(
         markWarrior800 ||
+        parseHistoryWarrior800Flag(it.isWarrior800) ||
         isEventNameWarrior800(it.eventName) ||
         /八百壯士|800壯士/i.test(`${it.categoryName || ''} ${it.remark || ''}`)
       );
+      const normDob = normalizeExcelDate(it.birthday);
+      const birthdayOut = /^\d{4}-\d{2}-\d{2}$/.test(normDob) ? normDob : '';
       out.push({
         historyId: `HIS-${now}-${i}-${Math.floor(Math.random() * 900 + 100)}`,
         eventDate: normalizeExcelDate(it.eventDate) || String(it.eventDate || '').slice(0, 10),
@@ -4502,14 +4551,231 @@
         catRank: Number(it.catRank || 0) || 0,
         status: statusNorm,
         remark: String(it.remark || '').trim(),
-        gender: inferGenderFromId(idRaw) || '',
-        birthday: '',
-        city: '',
-        nationality: 'TWN',
+        gender: normalizeGenderCode(it.gender) || inferGenderFromId(idRaw) || '',
+        birthday: birthdayOut,
+        city: String(it.city || '').trim(),
+        nationality: String(it.nationality || '').trim().toUpperCase() || 'TWN',
         isWarrior800
       });
     }
     return out;
+  }
+
+  function filterHistoryResults(historyResults = [], filter = {}) {
+    const year = filter?.year ?? 'all';
+    const eventName = filter?.eventName ?? 'all';
+    const onlyW800 = Boolean(filter?.onlyW800);
+    const q = String(filter?.q || '').trim().toUpperCase();
+
+    return (historyResults || []).filter((h) => {
+      if (!h) return false;
+      const dStr = normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10);
+      const y = (dStr.match(/^(\d{4})/) || [])[1] || '';
+      if (year !== 'all' && y !== year) return false;
+      if (eventName !== 'all' && (h.eventName || '') !== eventName) return false;
+      if (onlyW800 && !resolveHistoryWarrior800(h)) return false;
+      if (q) {
+        const hay = `${h.name || ''} ${h.bibNumber || ''} ${h.categoryName || ''} ${h.eventName || ''} ${h.remark || ''}`.toUpperCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => {
+      const da = normalizeExcelDate(a.eventDate) || String(a.eventDate || '');
+      const db = normalizeExcelDate(b.eventDate) || String(b.eventDate || '');
+      if (db !== da) return db.localeCompare(da);
+      const ea = String(a.eventName || '');
+      const eb = String(b.eventName || '');
+      if (ea !== eb) return ea.localeCompare(eb);
+      const ca = String(a.categoryName || '');
+      const cb = String(b.categoryName || '');
+      if (ca !== cb) return ca.localeCompare(cb);
+      const ra = Number(a.overallRank || 0) || 999999;
+      const rb = Number(b.overallRank || 0) || 999999;
+      if (ra !== rb) return ra - rb;
+      return String(a.bibNumber || '').localeCompare(String(b.bibNumber || ''));
+    });
+  }
+
+  async function buildHistoryQueryExportData({ filteredRows = [], filter = {}, members = [], participants = [], exportDateStr = '' } = {}) {
+    const rows = Array.isArray(filteredRows) ? filteredRows : [];
+    const todayStr = exportDateStr || getTodayDateStr();
+    const compactDate = String(todayStr).replace(/[^\d]/g, '').slice(0, 8) || 'export';
+
+    // 1. 建立跨表反查索引：
+    //    - profileByIdHash：以 idCardHash 精準比對還原身分證與補齊個資（零誤配）
+    //    - uniqueProfileByName：僅針對唯一同名者補完非敏感 DUV 欄位（絕不猜測身分證）
+    const idProfileSource = new Map(); // idUpper -> profile
+    const nameProfiles = new Map(); // normName -> { count, profile }
+    const ingestRec = (rec) => {
+      if (!rec) return;
+      const idUpper = String(rec.idCard || '').trim().toUpperCase();
+      const gender = normalizeGenderCode(rec.gender) || inferGenderFromId(idUpper) || '';
+      const birthday = normalizeExcelDate(rec.birthday) || '';
+      const city = String(rec.city || '').trim();
+      const nationality = String(rec.nationality || '').trim().toUpperCase();
+
+      if (idUpper) {
+        const prev = idProfileSource.get(idUpper) || {};
+        idProfileSource.set(idUpper, {
+          idCard: idUpper,
+          gender: gender || prev.gender || '',
+          birthday: birthday || prev.birthday || '',
+          city: city || prev.city || '',
+          nationality: nationality || prev.nationality || ''
+        });
+      }
+      const nk = String(rec.name || '').trim().replace(/[\s\u3000]+/g, '').toUpperCase();
+      if (nk) {
+        const entry = nameProfiles.get(nk);
+        if (!entry) {
+          nameProfiles.set(nk, {
+            idSet: new Set(idUpper ? [idUpper] : []),
+            profile: { gender, birthday, city, nationality }
+          });
+        } else {
+          if (idUpper) entry.idSet.add(idUpper);
+          entry.profile = {
+            gender: gender || entry.profile.gender || '',
+            birthday: birthday || entry.profile.birthday || '',
+            city: city || entry.profile.city || '',
+            nationality: nationality || entry.profile.nationality || ''
+          };
+        }
+      }
+    };
+    (participants || []).forEach(ingestRec);
+    (members || []).forEach(ingestRec);
+
+    const profileByIdHash = new Map();
+    for (const [idUpper, prof] of idProfileSource.entries()) {
+      const hash = await sha256Hex(idUpper);
+      if (hash) profileByIdHash.set(hash, prof);
+    }
+
+    // 2. 建構 18 欄完整明細列（與標準 18 欄匯入範本完全同欄序）
+    let finishCnt = 0;
+    let warriorCnt = 0;
+    let totalDistanceKm = 0;
+    const eventStatsMap = new Map();
+
+    const detailRows = rows.map((h) => {
+      const dStr = normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10);
+      const evName = String(h.eventName || '').trim();
+      const catName = String(h.categoryName || '').trim();
+      const bib = String(h.bibNumber || '').trim();
+      const nm = String(h.name || '').trim();
+      const hash = String(h.idCardHash || '').trim().toLowerCase();
+      const hashProf = hash ? profileByIdHash.get(hash) : null;
+      const nk = nm.replace(/[\s\u3000]+/g, '').toUpperCase();
+      const nameEntry = nk ? nameProfiles.get(nk) : null;
+      const safeNameProf = (nameEntry && nameEntry.idSet.size <= 1) ? nameEntry.profile : null;
+
+      const idCard = hashProf ? hashProf.idCard : '';
+      const finishTime = normalizeFinishTime(h.finishTime) || String(h.finishTime || '').trim();
+      const distNum = Number(Number(h.distanceKm || 0).toFixed(3));
+      const lapNum = Number(h.lapCount || 0) || 0;
+      const ovRank = Number(h.overallRank || 0) || '';
+      const ctRank = Number(h.catRank || 0) || '';
+      const statusNorm = isFinishedStatus(h.status) ? 'FINISH' : String(h.status || 'DNF').trim().toUpperCase();
+      const isW800 = resolveHistoryWarrior800(h);
+      const gender = normalizeGenderCode(h.gender) || hashProf?.gender || safeNameProf?.gender || inferGenderFromId(idCard) || '';
+      const birthday = normalizeExcelDate(h.birthday) || hashProf?.birthday || safeNameProf?.birthday || '';
+      const city = String(h.city || '').trim() || hashProf?.city || safeNameProf?.city || '';
+      const nationality = String(h.nationality || '').trim().toUpperCase() || hashProf?.nationality || safeNameProf?.nationality || '';
+
+      if (isFinishedStatus(statusNorm)) {
+        finishCnt++;
+        if (isFinite(distNum) && distNum > 0) totalDistanceKm += distNum;
+      }
+      if (isW800) warriorCnt++;
+
+      const evKey = `${dStr || '-'}::${evName || '未命名活動'}`;
+      if (!eventStatsMap.has(evKey)) {
+        eventStatsMap.set(evKey, { eventDate: dStr || '-', eventName: evName || '未命名活動', total: 0, finishCnt: 0, warriorCnt: 0, totalKm: 0 });
+      }
+      const evStat = eventStatsMap.get(evKey);
+      evStat.total++;
+      if (isFinishedStatus(statusNorm)) {
+        evStat.finishCnt++;
+        if (isFinite(distNum) && distNum > 0) evStat.totalKm += distNum;
+      }
+      if (isW800) evStat.warriorCnt++;
+
+      return {
+        活動日期: dStr,
+        活動名稱: evName,
+        組別: catName,
+        參賽編號: bib,
+        姓名: nm,
+        身份證字號: idCard,
+        完賽時間: finishTime,
+        完賽里程km: isFinite(distNum) ? distNum : 0,
+        圈數: lapNum,
+        總名次: ovRank,
+        組名次: ctRank,
+        完賽狀態: statusNorm,
+        八百壯士: isW800 ? '是' : '',
+        備註: String(h.remark || '').trim(),
+        性別: gender,
+        出生日期: birthday,
+        城市: city,
+        國籍: nationality
+      };
+    });
+
+    // 3. 建構工作表 2：查詢條件與統計摘要
+    const yearLabel = (!filter?.year || filter.year === 'all') ? '全部年度' : `${filter.year} 年度`;
+    const eventLabel = (!filter?.eventName || filter.eventName === 'all') ? '全部活動名稱' : String(filter.eventName);
+    const w800Label = filter?.onlyW800 ? '是（僅顯示八百壯士）' : '否（全部紀錄）';
+    const qLabel = String(filter?.q || '').trim() || '（未輸入）';
+    const eventStats = [...eventStatsMap.values()].sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)));
+
+    const summaryRows = [
+      { 項目: '匯出時間', 數值: todayStr, 說明: '僅限最高權限管理員匯出（含完整 18 欄明細）' },
+      { 項目: '篩選年度', 數值: yearLabel, 說明: '' },
+      { 項目: '篩選活動名稱', 數值: eventLabel, 說明: '' },
+      { 項目: '僅顯示八百壯士', 數值: w800Label, 說明: '' },
+      { 項目: '搜尋關鍵字', 數值: qLabel, 說明: '' },
+      { 項目: '符合查詢總筆數', 數值: rows.length, 說明: `涵蓋 ${eventStats.length} 場歷年活動` },
+      { 項目: '完賽筆數 (FINISH)', 數值: finishCnt, 說明: `未完賽／其他：${rows.length - finishCnt} 筆` },
+      { 項目: '八百壯士筆數', 數值: warriorCnt, 說明: '' },
+      { 項目: '累計完賽總里程 (km)', 數值: Number(totalDistanceKm.toFixed(3)), 說明: '僅累計完賽狀態紀錄' },
+      { 項目: '', 數值: '', 說明: '' },
+      { 項目: '【分場次統計小計】', 數值: '總筆數 / 完賽 / 八百壯士', 說明: '累計完賽里程 (km)' },
+      ...eventStats.map((es) => ({
+        項目: `${es.eventDate} ${es.eventName}`,
+        數值: `${es.total} / ${es.finishCnt} / ${es.warriorCnt}`,
+        說明: Number(es.totalKm.toFixed(3))
+      }))
+    ];
+
+    // 4. 智慧檔名（自動移除檔名非法字元）
+    const sanitizeSeg = (s) => String(s || '').trim().replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+    const nameParts = [
+      'TUR_歷年成績查詢',
+      (!filter?.year || filter.year === 'all') ? '全部年度' : `${sanitizeSeg(filter.year)}年度`
+    ];
+    if (filter?.eventName && filter.eventName !== 'all') nameParts.push(sanitizeSeg(filter.eventName));
+    if (filter?.onlyW800) nameParts.push('八百壯士');
+    if (String(filter?.q || '').trim()) nameParts.push(`關鍵字_${sanitizeSeg(filter.q)}`);
+    nameParts.push(`${rows.length}筆`);
+    nameParts.push(compactDate);
+
+    const detailColWidths = [
+      { wch: 12 }, { wch: 28 }, { wch: 14 }, { wch: 11 }, { wch: 12 }, { wch: 14 },
+      { wch: 11 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 10 },
+      { wch: 10 }, { wch: 18 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 8 }
+    ];
+    const summaryColWidths = [{ wch: 36 }, { wch: 24 }, { wch: 38 }];
+
+    return {
+      detailRows,
+      summaryRows,
+      detailColWidths,
+      summaryColWidths,
+      fileBaseName: nameParts.filter(Boolean).join('_'),
+      stats: { total: rows.length, events: eventStats.length, finishCnt, warriorCnt, totalDistanceKm: Number(totalDistanceKm.toFixed(3)) }
+    };
   }
 
   function parseExternalRosterRows({ rawRows = [], event, categories = [], existingParticipants = [] }) {
@@ -7374,7 +7640,7 @@
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
-    extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, mergeHistoryNameCells, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows,
+    extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, parseHistoryWarrior800Flag, buildHistory18SampleRows, mergeHistoryNameCells, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows, filterHistoryResults, buildHistoryQueryExportData,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,
     buildGroupShareUrl, buildGroupLineInviteText, recalcDraftMemberAmount,

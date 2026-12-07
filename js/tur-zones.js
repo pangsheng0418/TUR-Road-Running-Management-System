@@ -8074,6 +8074,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     markWarrior800: false,
     onlyIssues: false,
     skipDuplicates: true,
+    skipErrors: true,
     page: 1,
     pageSize: 50,
     items: [],
@@ -8092,6 +8093,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     z4Wizard.markWarrior800 = false;
     z4Wizard.onlyIssues = false;
     z4Wizard.skipDuplicates = true;
+    z4Wizard.skipErrors = true;
     z4Wizard.page = 1;
     z4Wizard.items = [];
   }
@@ -8102,7 +8104,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
   function renderZone4(App) {
     const box = $('#view-zone4');
     if (App.State.currentUser?.role !== 'super_admin') {
-      box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：歷年活動成績匯入僅限管理員存取。</div>';
+      box.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-xl font-bold text-center">⛔ 權限不足：歷年活動成績匯入及匯出僅限最高權限管理員存取。</div>';
       return;
     }
     const isHisW800 = (h) => C.resolveHistoryWarrior800(h);
@@ -8133,15 +8135,15 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
           <div>
-            <h2 class="font-black text-base">📚 歷年活動成績匯入</h2>
-            <p class="text-[11px] text-slate-500 mt-0.5">上傳 13 欄標準 Excel（.xlsx / .xls）；完賽狀態為 FINISH / 完賽 即點亮前台證書。</p>
+            <h2 class="font-black text-base">📚 歷年活動成績匯入及匯出</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">採用統一 18 欄標準 Excel 格式（匯入範本與查詢匯出一致）；完賽狀態為 FINISH / 完賽即點亮前台證書；僅限最高權限管理員操作。</p>
           </div>
-          <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm">📥 13 欄 Excel 範本</button>
+          <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm">📥 18 欄標準 Excel 範本</button>
         </div>
 
         <details class="rounded-xl border border-amber-300 overflow-hidden">
           <summary class="px-3 py-2 bg-slate-900 text-white font-bold cursor-pointer flex items-center justify-between">
-            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-300">▶</span><span>📋 歷年成績 13 欄標準欄位順序說明</span></span>
+            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-300">▶</span><span>📋 歷年成績 18 欄標準欄位順序說明（匯入範本 & 查詢匯出共用）</span></span>
             <span class="text-[11px] text-amber-300">展開查看</span>
           </summary>
           <div class="overflow-x-auto">
@@ -8173,7 +8175,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="font-black text-sm text-indigo-950">🧙‍♂️ 智慧化外部 Excel 匯入與線上校對精靈（支援任意格式 .xlsx / .xls / .csv）</div>
-              <div class="text-[11px] text-slate-600 mt-0.5">100% 瀏覽器本機解析清洗 → 兩層式智慧欄位對應 → 紅黃綠燈線上即時校對 → 轉換標準 13 欄寫入資料庫。</div>
+              <div class="text-[11px] text-slate-600 mt-0.5">100% 瀏覽器本機解析清洗 → 兩層式智慧欄位對應 → 紅黃綠燈線上即時校對（空白缺漏可提示略過）→ 寫入標準 18 欄資料庫。</div>
             </div>
             ${z4Wizard.fileName ? '<button type="button" id="btnZ4WizReset" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold">✖ 清除重選</button>' : ''}
           </div>
@@ -8297,6 +8299,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           </label>
           <input id="z4FilterSearch" type="text" value="${C.escapeHtml(z4Filter.q)}" placeholder="🔎 搜尋姓名 / 編號 / 組別 / 活動" class="flex-1 min-w-[170px] px-2.5 py-1.5 border rounded-lg bg-white" />
           <button type="button" id="btnZ4ResetFilter" class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 font-bold text-slate-600">↺ 重設</button>
+          ${App.State.currentUser?.role === 'super_admin' ? '<button type="button" id="btnZ4ExportFilteredXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black shadow-sm" title="僅最高權限管理員可匯出完整 18 欄查詢結果（含統計摘要）">📊 匯出查詢 Excel (0 筆)</button>' : ''}
         </div>
         <div class="overflow-x-auto max-h-96">
           <table class="w-full text-left">
@@ -8309,30 +8312,19 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         <div id="z4HistoryPager" class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-600"></div>
       </div>`;
 
-    const buildHisSampleRows = () => [
-      ['活動日期*', '活動名稱*', '組別*', '參賽編號*', '姓名*', '身份證字號*', '完賽時間*', '完賽里程km', '圈數', '總名次', '組名次', '完賽狀態*', '備註'],
-      ['2025-11-15', '2025 超馬挑戰邀請賽', '100K組', 'W001', '陳大文', 'A123456789', '09:48:12', '100', '0', '1', '1', 'FINISH', '八百壯士'],
-      ['2025-11-15', '2025 超馬挑戰邀請賽', '42.195K全馬組', 'M012', '林小美', 'F223456786', '03:58:25', '42.195', '0', '3', '1', '完賽', ''],
-      ['2025-11-15', '2025 超馬挑戰邀請賽', '6小時繞圈賽', 'L005', '王志強', 'B123456780', '05:54:10', '56.400', '28', '2', '2', 'FINISH', '']
-    ];
+    const buildHisSampleRows = () => C.buildHistory18SampleRows();
 
     if (!z4Filter.page) z4Filter.page = 1;
     z4Filter.pageSize = 50;
 
     const renderZ4HistoryRows = () => {
-      const q = String(z4Filter.q || '').trim().toUpperCase();
-      const filtered = App.State.historyResults.filter((h) => {
-        const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10);
-        const y = (dStr.match(/^(\d{4})/) || [])[1] || '';
-        if (z4Filter.year !== 'all' && y !== z4Filter.year) return false;
-        if (z4Filter.eventName !== 'all' && (h.eventName || '') !== z4Filter.eventName) return false;
-        if (z4Filter.onlyW800 && !isHisW800(h)) return false;
-        if (q) {
-          const hay = `${h.name || ''} ${h.bibNumber || ''} ${h.categoryName || ''} ${h.eventName || ''} ${h.remark || ''}`.toUpperCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      }).sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || '')));
+      const filtered = C.filterHistoryResults(App.State.historyResults, z4Filter);
+
+      const expBtn = $('#btnZ4ExportFilteredXlsx');
+      if (expBtn) {
+        expBtn.textContent = `📊 匯出查詢 Excel (${filtered.length} 筆)`;
+        expBtn.disabled = filtered.length === 0;
+      }
 
       const pageSize = 50;
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -8413,14 +8405,54 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       renderZone4(App);
     };
 
+    if ($('#btnZ4ExportFilteredXlsx')) {
+      $('#btnZ4ExportFilteredXlsx').onclick = async () => {
+        if (App.State.currentUser?.role !== 'super_admin') {
+          return App.toast('⛔ 權限不足：匯出含個資之完整歷年成績僅限最高權限管理員執行', 'error');
+        }
+        const filtered = C.filterHistoryResults(App.State.historyResults, z4Filter);
+        if (!filtered.length) return App.toast('目前查詢條件下無資料可匯出', 'warn');
+        const exp = await C.buildHistoryQueryExportData({
+          filteredRows: filtered,
+          filter: z4Filter,
+          members: App.State.members || [],
+          participants: App.State.participants || [],
+          exportDateStr: C.getTodayDateStr()
+        });
+        await C.ensureExternalLib('xlsx');
+        if (global.XLSX) {
+          const wb = global.XLSX.utils.book_new();
+          const wsDetail = global.XLSX.utils.json_to_sheet(exp.detailRows);
+          wsDetail['!cols'] = exp.detailColWidths;
+          const wsSummary = global.XLSX.utils.json_to_sheet(exp.summaryRows);
+          wsSummary['!cols'] = exp.summaryColWidths;
+          global.XLSX.utils.book_append_sheet(wb, wsDetail, '歷年查詢成績明細');
+          global.XLSX.utils.book_append_sheet(wb, wsSummary, '查詢條件與統計摘要');
+          global.XLSX.writeFile(wb, `${exp.fileBaseName}.xlsx`);
+          App.toast(`📊 已匯出完整 18 欄查詢結果 Excel（共 ${exp.stats.total} 筆／涵蓋 ${exp.stats.events} 場）`, 'success');
+        } else {
+          const headers = Object.keys(exp.detailRows[0] || {});
+          const csv = '\uFEFF' + [headers.join(','), ...exp.detailRows.map((r) => headers.map((h) => csvCell(r[h])).join(','))].join('\r\n');
+          downloadText(`${exp.fileBaseName}.csv`, csv, 'text/csv;charset=utf-8');
+          App.toast(`📄 離線模式已改匯出 18 欄 CSV 查詢結果（共 ${exp.stats.total} 筆）`, 'info');
+        }
+      };
+    }
+
     $('#btnHisDlXlsx').onclick = async () => {
       const rows = buildHisSampleRows();
       await C.ensureExternalLib('xlsx');
       if (global.XLSX) {
         const wb = global.XLSX.utils.book_new();
-        global.XLSX.utils.book_append_sheet(wb, global.XLSX.utils.aoa_to_sheet(rows), '歷年成績13欄範本');
-        global.XLSX.writeFile(wb, 'TUR_歷年成績13欄標準範本.xlsx');
-        App.toast('📥 已下載 13 欄歷年成績 Excel 範本 (.xlsx)', 'success');
+        const ws = global.XLSX.utils.aoa_to_sheet(rows);
+        ws['!cols'] = [
+          { wch: 12 }, { wch: 24 }, { wch: 14 }, { wch: 11 }, { wch: 12 }, { wch: 14 },
+          { wch: 11 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 10 },
+          { wch: 10 }, { wch: 16 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 8 }
+        ];
+        global.XLSX.utils.book_append_sheet(wb, ws, '歷年成績18欄範本');
+        global.XLSX.writeFile(wb, 'TUR_歷年成績18欄標準範本.xlsx');
+        App.toast('📥 已下載 18 欄歷年成績標準 Excel 範本 (.xlsx)', 'success');
       } else {
         App.toast('Excel 元件載入失敗，請確認網路連線後重試', 'error');
       }
@@ -8489,7 +8521,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       mount.classList.remove('hidden');
       const summary = C.summarizeHistoryImportItems(z4Wizard.items);
       const writableCount = z4Wizard.items.filter((it) => it.level !== 'error' && !(z4Wizard.skipDuplicates && it.isDuplicate)).length;
-      const canCommit = summary.error === 0 && writableCount > 0;
+      const canCommit = (z4Wizard.skipErrors || summary.error === 0) && writableCount > 0;
       const colCount = Math.max(z4Wizard.headers.length, z4Wizard.samplesByCol.length);
 
       const filteredItems = z4Wizard.onlyIssues
@@ -8549,7 +8581,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           return `
         <details open class="bg-white rounded-xl border border-sky-200 overflow-hidden">
           <summary class="px-3 py-2 bg-sky-50 font-black text-sky-950 cursor-pointer flex flex-wrap items-center justify-between gap-2">
-            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-sky-600">▶</span><span>② 步驟 2｜智慧欄位自動對應（13 欄標準對應・可手動微調晶片／大會時間與姓＋名合併）</span></span>
+            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-sky-600">▶</span><span>② 步驟 2｜智慧欄位自動對應（18 欄標準格式・可手動微調晶片／大會時間與姓＋名合併）</span></span>
             <span class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-sky-700">
               ${hasNameMergeHdr ? `<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">✨ 已自動合併姓＋名（欄 ${colIndexToLetter(nmCol)}＋欄 ${colIndexToLetter(nmFirstCol)}）</span>` : ''}
               <span>共偵測 ${colCount} 欄來源欄位</span>
@@ -8623,11 +8655,11 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         <!-- 步驟 3-4：互動式總覽校對表格與防重複寫入 -->
         <div class="bg-white p-3 rounded-xl border border-emerald-200 space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="font-black text-slate-900">③ 步驟 3–4｜線上清洗校對總覽（點任一格可直接修改，紅燈錯誤歸零即解鎖寫入）</div>
+            <div class="font-black text-slate-900">③ 步驟 3–4｜線上清洗校對總覽（點任一格可直接修改；空白／缺漏將標示提醒，可補填或勾選略過直接匯入）</div>
             <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-black">
               <span id="z4WizCntOk" class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">🟢 正常 (${summary.ok})</span>
               <span id="z4WizCntWarn" class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">🟡 警告待確認 (${summary.warn})</span>
-              <span id="z4WizCntErr" class="px-2.5 py-1 rounded-full ${summary.error > 0 ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-500'}">🔴 錯誤需修正 (${summary.error})</span>
+              <span id="z4WizCntErr" class="px-2.5 py-1 rounded-full ${summary.error > 0 ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-500'}">🔴 缺漏／錯誤 (${summary.error})</span>
               ${summary.dup > 0 ? `<span id="z4WizCntDup" class="px-2.5 py-1 rounded-full bg-orange-100 text-orange-900">⚠️ 重複 (${summary.dup})</span>` : ''}
             </div>
           </div>
@@ -8641,6 +8673,10 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               <label class="inline-flex items-center gap-1.5 font-bold text-indigo-900 cursor-pointer">
                 <input type="checkbox" id="z4WizSkipDup" ${z4Wizard.skipDuplicates ? 'checked' : ''} class="accent-indigo-600" />
                 <span>🛡️ 自動跳過重複資料（已存在場次＋選手）</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 font-bold text-rose-800 cursor-pointer">
+                <input type="checkbox" id="z4WizSkipErr" ${z4Wizard.skipErrors ? 'checked' : ''} class="accent-rose-600" />
+                <span>⏭️ 略過異常／缺漏列（僅寫入正常與警告列）</span>
               </label>
             </div>
             <span class="text-slate-500">共 ${z4Wizard.items.length} 筆｜預計寫入 <b id="z4WizWritableCnt" class="text-emerald-700">${writableCount}</b> 筆</span>
@@ -8656,12 +8692,16 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                   <th class="p-1.5 whitespace-nowrap">組別</th>
                   <th class="p-1.5 whitespace-nowrap">編號</th>
                   <th class="p-1.5 whitespace-nowrap">姓名*</th>
-                  <th class="p-1.5 whitespace-nowrap">身分證字號（黃燈可留空）</th>
+                  <th class="p-1.5 whitespace-nowrap">身分證字號（空白可略過）</th>
                   <th class="p-1.5 whitespace-nowrap">完賽時間*</th>
                   <th class="p-1.5 whitespace-nowrap">里程km</th>
                   <th class="p-1.5 whitespace-nowrap">圈數</th>
                   <th class="p-1.5 whitespace-nowrap">總/組名</th>
-                  <th class="p-1.5 whitespace-nowrap">狀態*</th>
+                  <th class="p-1.5 whitespace-nowrap">狀態</th>
+                  <th class="p-1.5 whitespace-nowrap text-center">壯士</th>
+                  <th class="p-1.5 whitespace-nowrap">備註</th>
+                  <th class="p-1.5 whitespace-nowrap">性別/國籍</th>
+                  <th class="p-1.5 whitespace-nowrap">出生日期 / 城市</th>
                   <th class="p-1.5 whitespace-nowrap">刪</th>
                 </tr>
               </thead>
@@ -8673,7 +8713,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                   return `
                     <tr data-wiz-row="${C.escapeHtml(it._uid)}" class="${rowBg} align-top">
                       <td class="p-1.5 min-w-[135px]">
-                        <div class="font-black whitespace-nowrap">${light} ${it.level === 'error' ? '錯誤' : (it.level === 'warn' ? '警告' : '正常')}${it.isDuplicate ? ' <span class="text-orange-700">重複</span>' : ''}</div>
+                        <div class="font-black whitespace-nowrap">${light} ${it.level === 'error' ? (z4Wizard.skipErrors ? '缺漏(將略過)' : '錯誤') : (it.level === 'warn' ? '警告' : '正常')}${it.isDuplicate ? ' <span class="text-orange-700">重複</span>' : ''}</div>
                         ${diagMsgs.length ? `<div class="text-[10px] leading-tight mt-0.5 ${it.level === 'error' ? 'text-rose-700 font-bold' : 'text-amber-800'}">${C.escapeHtml(diagMsgs.join('；'))}</div>` : '<div class="text-[10px] text-emerald-700">欄位格式正確</div>'}
                       </td>
                       <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="eventDate" value="${C.escapeHtml(it.eventDate)}" class="w-[92px] px-1 py-0.5 border rounded mono bg-white" /></td>
@@ -8700,10 +8740,26 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                         </select>
                       </td>
                       <td class="p-1 text-center">
+                        <input type="checkbox" data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="isWarrior800" ${it.isWarrior800 ? 'checked' : ''} class="accent-rose-600 cursor-pointer" title="標註為八百壯士" />
+                      </td>
+                      <td class="p-1"><input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="remark" value="${C.escapeHtml(it.remark || '')}" placeholder="備註" class="w-[84px] px-1 py-0.5 border rounded bg-white" /></td>
+                      <td class="p-1 whitespace-nowrap">
+                        <select data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="gender" class="px-1 py-0.5 border rounded bg-white" title="性別">
+                          <option value="" ${!it.gender ? 'selected' : ''}>-</option>
+                          <option value="M" ${it.gender === 'M' ? 'selected' : ''}>M</option>
+                          <option value="F" ${it.gender === 'F' ? 'selected' : ''}>F</option>
+                        </select>
+                        <input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="nationality" value="${C.escapeHtml(it.nationality || '')}" placeholder="TWN" class="w-[44px] px-1 py-0.5 border rounded mono bg-white" title="國籍" />
+                      </td>
+                      <td class="p-1 whitespace-nowrap">
+                        <input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="birthday" value="${C.escapeHtml(it.birthday || '')}" placeholder="YYYY-MM-DD" class="w-[86px] px-1 py-0.5 border rounded mono bg-white" title="出生日期" />
+                        <input data-wiz-edit="${C.escapeHtml(it._uid)}" data-field="city" value="${C.escapeHtml(it.city || '')}" placeholder="城市" class="w-[66px] px-1 py-0.5 border rounded bg-white" title="城市" />
+                      </td>
+                      <td class="p-1 text-center">
                         <button type="button" data-wiz-del="${C.escapeHtml(it._uid)}" title="刪除此雜訊列" class="px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold">🗑️</button>
                       </td>
                     </tr>`;
-                }).join('') || '<tr><td colspan="13" class="p-6 text-center text-slate-400">目前篩選條件下無異常資料列</td></tr>'}
+                }).join('') || '<tr><td colspan="17" class="p-6 text-center text-slate-400">目前篩選條件下無異常資料列</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -8715,7 +8771,11 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               <button type="button" id="btnZ4WizNext" ${z4Wizard.page >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded border bg-white hover:bg-slate-100 font-bold disabled:opacity-40">下一頁 ▶</button>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              ${summary.error > 0 ? `<span class="text-[11px] font-black text-rose-700">⛔ 尚有 ${summary.error} 筆紅燈錯誤未修正（請點紅燈列修改或刪除雜訊列）</span>` : ''}
+              ${summary.error > 0
+                ? (z4Wizard.skipErrors
+                  ? `<span class="text-[11px] font-bold text-amber-800">⚠️ 共有 ${summary.error} 筆紅燈缺漏列將於寫入時自動略過（亦可點格補填）</span>`
+                  : `<span class="text-[11px] font-black text-rose-700">⛔ 尚有 ${summary.error} 筆紅燈錯誤未修正（請點紅燈列修改、刪除或勾選「略過異常／缺漏列」）</span>`)
+                : ''}
               <button type="button" id="btnZ4WizCommit" ${canCommit ? '' : 'disabled'} class="px-4 py-2 rounded-xl font-black shadow-sm transition ${canCommit ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}">✅ 確認寫入歷年成績資料庫（${writableCount} 筆）</button>
             </div>
           </div>
@@ -8789,6 +8849,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       }
       if ($('#z4WizOnlyIssues')) $('#z4WizOnlyIssues').onchange = (e) => { z4Wizard.onlyIssues = e.target.checked; z4Wizard.page = 1; renderZ4Wizard(); };
       if ($('#z4WizSkipDup')) $('#z4WizSkipDup').onchange = (e) => { z4Wizard.skipDuplicates = e.target.checked; renderZ4Wizard(); };
+      if ($('#z4WizSkipErr')) $('#z4WizSkipErr').onchange = (e) => { z4Wizard.skipErrors = e.target.checked; renderZ4Wizard(); };
       if ($('#btnZ4WizPrev')) $('#btnZ4WizPrev').onclick = () => { if (z4Wizard.page > 1) { z4Wizard.page--; renderZ4Wizard(); } };
       if ($('#btnZ4WizNext')) $('#btnZ4WizNext').onclick = () => { if (z4Wizard.page < totalPages) { z4Wizard.page++; renderZ4Wizard(); } };
 
@@ -8798,7 +8859,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           const field = el.dataset.field;
           const it = z4Wizard.items.find((x) => x._uid === uid);
           if (!it || !field) return;
-          it[field] = el.value;
+          it[field] = el.type === 'checkbox' ? el.checked : el.value;
           if (field === 'idCard') {
             it.idRecoveryState = String(el.value || '').trim() ? 'manual' : 'missing';
           }
@@ -8819,18 +8880,27 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
       if ($('#btnZ4WizCommit')) {
         $('#btnZ4WizCommit').onclick = async () => {
+          if (App.State.currentUser?.role !== 'super_admin') {
+            return App.toast('⛔ 權限不足：歷年成績寫入僅限最高權限管理員執行', 'error');
+          }
           const curSum = C.summarizeHistoryImportItems(z4Wizard.items);
-          if (curSum.error > 0) return App.toast(`⛔ 尚有 ${curSum.error} 筆紅燈錯誤，請修正後再寫入`, 'error');
+          if (!z4Wizard.skipErrors && curSum.error > 0) {
+            return App.toast(`⛔ 尚有 ${curSum.error} 筆紅燈錯誤，請修正後再寫入（或勾選「略過異常／缺漏列」）`, 'error');
+          }
           const rowsToSave = await C.finalizeHistoryImportRows(z4Wizard.items, {
             skipDuplicates: z4Wizard.skipDuplicates,
             markWarrior800: z4Wizard.markWarrior800
           });
-          if (!rowsToSave.length) return App.toast('無可寫入的資料列（可能皆為重複紀錄已跳過）', 'warn');
+          if (!rowsToSave.length) return App.toast('無可寫入的有效資料列（可能皆為重複紀錄或空白異常列已略過）', 'warn');
           const finCnt = rowsToSave.filter((r) => C.isFinishedStatus(r.status)).length;
           const evList = [...new Set(rowsToSave.map((r) => r.eventName).filter(Boolean))];
           const evPreview = evList.slice(0, 3).join('、') + (evList.length > 3 ? ` 等 ${evList.length} 場` : '');
-          const skippedDup = z4Wizard.skipDuplicates ? curSum.dup : 0;
-          if (!confirm(`確認寫入歷年成績資料庫？\n\n檔案：${z4Wizard.fileName}\n活動：${evPreview}\n預計寫入：${rowsToSave.length} 筆（完賽可印證書：${finCnt} 筆${skippedDup ? `；已自動跳過重複：${skippedDup} 筆` : ''}）`)) return;
+          const skippedDup = z4Wizard.skipDuplicates ? z4Wizard.items.filter((it) => it.level !== 'error' && it.isDuplicate).length : 0;
+          const skippedErr = curSum.error;
+          const skipNotes = [];
+          if (skippedErr > 0) skipNotes.push(`已略過缺漏／異常列：${skippedErr} 筆`);
+          if (skippedDup > 0) skipNotes.push(`已跳過重複：${skippedDup} 筆`);
+          if (!confirm(`確認寫入歷年成績資料庫？\n\n檔案：${z4Wizard.fileName}\n活動：${evPreview}\n預計寫入：${rowsToSave.length} 筆（完賽可印證書：${finCnt} 筆${skipNotes.length ? `；${skipNotes.join('；')}` : ''}）`)) return;
 
           App.State.historyResults.push(...rowsToSave);
           App.State._dataRev = (App.State._dataRev || 0) + 1;
