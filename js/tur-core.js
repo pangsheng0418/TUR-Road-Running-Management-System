@@ -209,6 +209,119 @@
     return event.raceStart || '';
   }
 
+  function calcCutoffFromStartAndHours(startStr, timeLimitHours) {
+    const dt = parseDateTime(startStr);
+    const hrs = Number(timeLimitHours || 0);
+    if (!dt || !isFinite(hrs) || hrs <= 0) return '';
+    return formatDateTime(new Date(dt.getTime() + Math.round(hrs * 3600000)));
+  }
+
+  function calcHoursBetweenStartAndCutoff(startStr, cutoffStr) {
+    const sDt = parseDateTime(startStr);
+    const cDt = parseDateTime(cutoffStr);
+    if (!sDt || !cDt) return null;
+    const diffHours = (cDt.getTime() - sDt.getTime()) / 3600000;
+    if (!isFinite(diffHours) || diffHours <= 0) return null;
+    return Number(diffHours.toFixed(2));
+  }
+
+  function getCategorySchedule(event, category) {
+    const evStart = String(event?.raceStart || '').trim();
+    const customStart = String(category?.customRaceStart || '').trim();
+    const startStr = customStart || evStart;
+    const startDt = startStr ? parseDateTime(startStr) : null;
+    const startMs = startDt ? startDt.getTime() : null;
+    const timeLimitHours = Number(category?.timeLimitHours || 0);
+    const cutoffMs = (startMs !== null && isFinite(timeLimitHours) && timeLimitHours > 0)
+      ? (startMs + Math.round(timeLimitHours * 3600000))
+      : null;
+    const cutoffStr = cutoffMs !== null ? formatDateTime(new Date(cutoffMs)) : '';
+    const startDate = startStr ? startStr.slice(0, 10) : '';
+    const cutoffDate = cutoffStr ? cutoffStr.slice(0, 10) : '';
+    return {
+      catId: category?.catId || '',
+      name: category?.name || '',
+      startStr,
+      startMs,
+      startDate,
+      timeLimitHours: isFinite(timeLimitHours) && timeLimitHours > 0 ? timeLimitHours : 0,
+      cutoffStr,
+      cutoffMs,
+      cutoffDate,
+      isCustomStart: Boolean(customStart && customStart !== evStart),
+      hasCustomField: Boolean(customStart),
+      isCrossDayCutoff: Boolean(startDate && cutoffDate && cutoffDate !== startDate)
+    };
+  }
+
+  function getEventScheduleSummary(event, categories = []) {
+    const evStart = String(event?.raceStart || '').trim();
+    const evCats = event
+      ? (categories || []).filter((c) => c && c.eventId === event.eventId)
+      : [];
+    const items = evCats.map((c) => getCategorySchedule(event, c));
+
+    let earliestStartMs = null;
+    let earliestStartStr = '';
+    let latestStartMs = null;
+    let latestStartStr = '';
+    let latestCutoffMs = null;
+    let latestCutoffStr = '';
+    const startTimeSet = new Set();
+    const startDateSet = new Set();
+
+    const considerStart = (sStr, sMs) => {
+      if (!sStr || sMs === null) return;
+      startTimeSet.add(sStr);
+      if (sStr.length >= 10) startDateSet.add(sStr.slice(0, 10));
+      if (earliestStartMs === null || sMs < earliestStartMs) {
+        earliestStartMs = sMs;
+        earliestStartStr = sStr;
+      }
+      if (latestStartMs === null || sMs > latestStartMs) {
+        latestStartMs = sMs;
+        latestStartStr = sStr;
+      }
+    };
+
+    if (items.length > 0) {
+      items.forEach((it) => {
+        considerStart(it.startStr, it.startMs);
+        if (it.cutoffMs !== null && (latestCutoffMs === null || it.cutoffMs > latestCutoffMs)) {
+          latestCutoffMs = it.cutoffMs;
+          latestCutoffStr = it.cutoffStr;
+        }
+      });
+    }
+    if (earliestStartMs === null && evStart) {
+      const dt = parseDateTime(evStart);
+      if (dt) considerStart(evStart, dt.getTime());
+    }
+
+    const distinctStartDates = [...startDateSet].sort((a, b) => a.localeCompare(b));
+    const distinctStartTimes = [...startTimeSet].sort((a, b) => a.localeCompare(b));
+    const isStaggered = distinctStartTimes.length > 1;
+    const isMultiDay = distinctStartDates.length > 1;
+    const dateRangeText = distinctStartDates.length > 1
+      ? `${distinctStartDates[0]} ～ ${distinctStartDates[distinctStartDates.length - 1]}`
+      : (distinctStartDates[0] || (evStart ? evStart.slice(0, 10) : ''));
+
+    return {
+      isStaggered,
+      isMultiDay,
+      earliestStartStr: earliestStartStr || evStart,
+      earliestStartMs,
+      latestStartStr: latestStartStr || evStart,
+      latestStartMs,
+      latestCutoffStr,
+      latestCutoffMs,
+      distinctStartDates,
+      distinctStartTimes,
+      dateRangeText,
+      items
+    };
+  }
+
   function isUserEnabled(userOrVal) {
     const raw = (userOrVal && typeof userOrVal === 'object') ? userOrVal.enabled : userOrVal;
     if (raw === undefined || raw === null || raw === '') return true; // 舊表補欄空白預設啟用，避免整表誤停用
@@ -1791,7 +1904,9 @@
     const chippedCount = paidBibbed.filter((p) => Boolean(p.chipUid)).length;
     const paidBibCount = paidBibbed.length;
 
-    const raceStartStr = String(ev?.raceStart || '').trim();
+    const categories = Array.isArray(opts.categories) ? opts.categories : [];
+    const sched = categories.length ? getEventScheduleSummary(ev, categories) : null;
+    const raceStartStr = String((sched && sched.earliestStartStr) || ev?.raceStart || '').trim();
     const startDt = raceStartStr ? parseDateTime(raceStartStr) : null;
     const hasRaceStart = Boolean(startDt);
     const raceStarted = Boolean(startDt && nowMs >= startDt.getTime());
@@ -1853,7 +1968,9 @@
     const categories = Array.isArray(opts.categories) ? opts.categories : [];
     const startTimeStr = participant
       ? (getEffectiveParticipantRaceStart(ev, participant, categories) || '')
-      : String(ev.raceStart || '').trim();
+      : (categories.length
+        ? (getEventScheduleSummary(ev, categories).earliestStartStr || String(ev.raceStart || '').trim())
+        : String(ev.raceStart || '').trim());
     const startDt = startTimeStr ? parseDateTime(startTimeStr) : null;
     if (!startDt) {
       return {
@@ -2620,9 +2737,11 @@
               ? 'finished'
               : (lapCount > 0 ? 'on_track' : (p.raceStatus === 'on_track' ? 'on_track' : 'dns'))));
 
+        const cutoffStr = (startDt && limitSec > 0) ? formatDateTime(new Date(startDt.getTime() + limitSec * 1000)) : '';
         return {
           event, participant: p, category: cat, raceType: 'lap_timed',
-          downgrade: dg, isUnranked, effectiveStartStr,
+          downgrade: dg, isUnranked, effectiveStartStr, cutoffStr,
+          isOvertime: overtimeCount > 0,
           checkedIn, checkInLog, checkInTime,
           lapCount, overtimeCount, totalDistanceKm, elapsedSec,
           bestLapSec, avgLapSec, lastLapTime: lastLap ? String(lastLap.sensedTime).slice(11) : '',
@@ -2677,6 +2796,9 @@
         const catDist = Number(cat.distanceKm || 0);
         const totalDistanceKm = finLog ? Number(catDist || maxKm) : maxKm;
         const status = p.raceStatus === 'dnf' ? 'dnf' : (finLog ? 'finished' : (trackLogs.length > 0 ? 'on_track' : p.raceStatus));
+        const limitSec = Number(cat.timeLimitHours || 0) * 3600;
+        const cutoffStr = (startDt && limitSec > 0) ? formatDateTime(new Date(startDt.getTime() + limitSec * 1000)) : '';
+        const isOvertime = Boolean(finLog && elapsedSec !== null && limitSec > 0 && elapsedSec > limitSec);
 
         // 預估完賽時間 (ETA)：在途且已過中途站
         let etaSec = null;
@@ -2688,7 +2810,7 @@
 
         return {
           event, participant: p, category: cat, raceType: 'distance',
-          downgrade: dg, isUnranked, effectiveStartStr,
+          downgrade: dg, isUnranked, effectiveStartStr, cutoffStr, isOvertime,
           checkedIn, checkInLog, checkInTime,
           lapCount: 0, overtimeCount: 0, totalDistanceKm, elapsedSec,
           bestLapSec: null, avgLapSec: null, lastLapTime: '',
@@ -5360,7 +5482,8 @@
 
       const footerItems = [];
       if (cfg.showDate) {
-        const dateStr = normalizeExcelDate(ev.raceStart) || (ev.raceStart || formatDateTime()).slice(0, 10);
+        const effDateSrc = row?.effectiveStartStr || ev.raceStart;
+        const dateStr = normalizeExcelDate(effDateSrc) || (effDateSrc || formatDateTime()).slice(0, 10);
         footerItems.push({ label: '比賽日期  DATE', value: dateStr, highlight: false });
       }
       footerItems.push({
@@ -5463,7 +5586,8 @@
         ? `${row?.lapCount || 0} 圈 (${finishStr})`
         : `完賽里程 ${formatDistanceKm(row?.totalDistanceKm ?? cat.distanceKm ?? 0)} KM`;
       const genderTxt = p.gender === 'M' ? '男 (M)' : (p.gender === 'F' ? '女 (F)' : (p.gender || '-'));
-      const dateVal = normalizeExcelDate(ev.raceStart) || (ev.raceStart || formatDateTime()).slice(0, 10);
+      const effDateSrc = row?.effectiveStartStr || ev.raceStart;
+      const dateVal = normalizeExcelDate(effDateSrc) || (effDateSrc || formatDateTime()).slice(0, 10);
       const certNoVal = row?.certNo || `TUR-${dateVal.slice(0, 4)}-${String(p.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`;
       const chipVal = row?.chipTimeText || finishStr;
       const gunVal = row?.gunTimeText || finishStr;
@@ -5672,7 +5796,8 @@
     }
 
     if (cfg.showCertNo) {
-      const certNoVal = row?.certNo || `TUR-${String(ev.raceStart || '').slice(0, 4) || '2026'}-${String(p.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`;
+      const certDateSrc = row?.effectiveStartStr || ev.raceStart;
+      const certNoVal = row?.certNo || `TUR-${String(certDateSrc || '').slice(0, 4) || '2026'}-${String(p.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`;
       ctx.save();
       ctx.textAlign = 'left';
       ctx.fillStyle = isPodium ? '#0f172a' : pal.sub;
@@ -7679,6 +7804,10 @@
     sanitizeCommentText,
     getEventPhotoAlbum,
     getEffectiveParticipantRaceStart,
+    calcCutoffFromStartAndHours,
+    calcHoursBetweenStartAndCutoff,
+    getCategorySchedule,
+    getEventScheduleSummary,
     isUserEnabled,
     normalizeUserRecord,
     isValidRunnerName,

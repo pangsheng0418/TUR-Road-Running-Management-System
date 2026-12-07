@@ -1544,6 +1544,21 @@
                     <span>🏅 八百壯士組</span>
                   </label>
                 </div>
+                <div class="col-span-2 sm:col-span-4 pt-1 border-t border-indigo-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div class="p-2 rounded-lg bg-indigo-50/70 border border-indigo-200">
+                    <div class="flex items-center justify-between gap-1">
+                      <label class="font-bold text-[11px] text-indigo-950">🏁 本組起跑時間（選填・留空跟隨統一基準）</label>
+                      <button type="button" id="btnZ1CatClrStart" class="text-[10px] font-bold text-indigo-700 hover:underline">改回跟隨統一</button>
+                    </div>
+                    <input id="z1CatCustomStart" type="datetime-local" step="1" value="" class="w-full px-2 py-1 border border-indigo-300 rounded-lg bg-white mt-0.5 mono text-xs" />
+                    <div class="text-[10px] text-indigo-700 mt-0.5">跨兩天舉辦或分批開跑時，可直接選不同日期與時刻</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-amber-50/70 border border-amber-200">
+                    <label class="font-bold text-[11px] text-amber-950 block">⏰ 本組關門時間（與限時小時雙向即時換算）</label>
+                    <input id="z1CatCutoffTime" type="datetime-local" step="1" value="" class="w-full px-2 py-1 border border-amber-300 rounded-lg bg-white mt-0.5 mono text-xs" />
+                    <div class="text-[10px] text-amber-800 mt-0.5">調整關門時刻將自動反算「限時 (小時)」</div>
+                  </div>
+                </div>
                 <div class="col-span-2 sm:col-span-4 pt-1 border-t border-sky-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label class="font-bold text-[11px] text-sky-950">🗺️ 活動路線說明（選填）</label>
@@ -1570,6 +1585,7 @@
                     : `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600 font-bold text-[10px]">🐤 早鳥價 NT$${c.earlyBirdFee}</span>`)
                   : '';
                 const safeRouteUrl = C.sanitizeSafeUrl(c.routeUrl);
+                const cs = C.getCategorySchedule(ev, c);
                 return `
                 <div class="p-2 rounded-lg ${isW800 ? 'bg-amber-50/80 border-amber-300' : 'bg-slate-50 border-slate-200'} border flex flex-wrap items-center justify-between gap-2">
                   <div class="min-w-0">
@@ -1578,6 +1594,10 @@
                       ${isW800 ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black text-[10px]">🏅 八百壯士</span>' : ''}
                       ${ebTag}
                       <span class="text-slate-600"> · ${c.distanceKm}km / ${c.timeLimitHours}H · 一般 NT$${c.fee} · 前綴 <code>${c.bibPrefix}${c.bibStartNum}</code> · 限額 ${c.quota}</span>
+                    </div>
+                    <div class="text-[11px] mt-0.5 flex flex-wrap items-center gap-2 mono">
+                      <span class="${cs.isCustomStart ? 'px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 font-bold' : 'text-slate-500'}">🏁 ${cs.isCustomStart ? '獨立起跑' : '起跑'}：${C.escapeHtml(cs.startStr ? cs.startStr.slice(0, 16) : '未設')}</span>
+                      ${cs.cutoffStr ? `<span class="text-amber-800 font-bold">⏰ 關門：${C.escapeHtml(cs.cutoffStr.slice(0, 16))}${cs.isCrossDayCutoff ? ' (跨日)' : ''}</span>` : ''}
                     </div>
                     ${(c.routeDesc || safeRouteUrl) ? `
                       <div class="text-[11px] text-sky-800 mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -1984,6 +2004,43 @@
         };
       }
     }
+    const toDtLocalVal = (s) => {
+      const t = String(s || '').trim();
+      return t ? t.replace(' ', 'T').slice(0, 19) : '';
+    };
+    const fromDtLocalVal = (s) => {
+      const t = String(s || '').trim();
+      return t ? (t.replace('T', ' ') + (t.length === 16 ? ':00' : '')) : '';
+    };
+    const syncZ1CatCutoffFromHrs = () => {
+      const effS = fromDtLocalVal($('#z1CatCustomStart')?.value) || String($('#z1RaceStart')?.value || ev.raceStart || '').trim();
+      const hrs = Number($('#z1CatHrs')?.value || 0);
+      const cut = C.calcCutoffFromStartAndHours(effS, hrs);
+      if ($('#z1CatCutoffTime')) $('#z1CatCutoffTime').value = toDtLocalVal(cut);
+    };
+    if ($('#z1CatHrs')) $('#z1CatHrs').oninput = syncZ1CatCutoffFromHrs;
+    if ($('#z1CatCustomStart')) $('#z1CatCustomStart').onchange = syncZ1CatCutoffFromHrs;
+    if ($('#btnZ1CatClrStart')) {
+      $('#btnZ1CatClrStart').onclick = () => {
+        if ($('#z1CatCustomStart')) $('#z1CatCustomStart').value = '';
+        syncZ1CatCutoffFromHrs();
+      };
+    }
+    if ($('#z1CatCutoffTime')) {
+      $('#z1CatCutoffTime').onchange = () => {
+        const effS = fromDtLocalVal($('#z1CatCustomStart')?.value) || String($('#z1RaceStart')?.value || ev.raceStart || '').trim();
+        const cutStr = fromDtLocalVal($('#z1CatCutoffTime').value);
+        if (!cutStr) return;
+        const hrs = C.calcHoursBetweenStartAndCutoff(effS, cutStr);
+        if (hrs !== null && hrs >= 0.5) {
+          if ($('#z1CatHrs')) $('#z1CatHrs').value = String(hrs);
+        } else {
+          App.toast('⏰ 關門時間須晚於該組起跑時間至少 0.5 小時', 'warn');
+          syncZ1CatCutoffFromHrs();
+        }
+      };
+    }
+
     const resetCatEditor = () => {
       $('#z1CatEditId').value = '';
       $('#z1CatName').value = '';
@@ -1997,6 +2054,8 @@
       $('#z1CatStartNum').value = '';
       $('#z1CatQuota').value = '';
       $('#z1CatW800').checked = false;
+      if ($('#z1CatCustomStart')) $('#z1CatCustomStart').value = '';
+      if ($('#z1CatCutoffTime')) $('#z1CatCutoffTime').value = '';
       if ($('#z1CatRouteDesc')) $('#z1CatRouteDesc').value = '';
       if ($('#z1CatRouteUrl')) $('#z1CatRouteUrl').value = '';
       $('#z1CatEditorTitle').textContent = '➕ 新增分組';
@@ -2037,6 +2096,8 @@
         $('#z1CatStartNum').value = cat.bibStartNum || '';
         $('#z1CatQuota').value = cat.quota !== undefined ? String(cat.quota) : '';
         $('#z1CatW800').checked = C.isCategoryWarrior800(cat);
+        if ($('#z1CatCustomStart')) $('#z1CatCustomStart').value = toDtLocalVal(cat.customRaceStart || '');
+        syncZ1CatCutoffFromHrs();
         if ($('#z1CatRouteDesc')) $('#z1CatRouteDesc').value = cat.routeDesc || '';
         if ($('#z1CatRouteUrl')) $('#z1CatRouteUrl').value = cat.routeUrl || '';
         $('#z1CatEditorTitle').textContent = `✏️ 修改分組：${cat.name}`;
@@ -2056,6 +2117,7 @@
       const startNum = $('#z1CatStartNum').value.trim() || '001';
       const quotaRaw = $('#z1CatQuota').value.trim();
       const isWarrior800 = Boolean($('#z1CatW800').checked);
+      const customRaceStart = fromDtLocalVal($('#z1CatCustomStart')?.value || '');
       const routeDesc = String($('#z1CatRouteDesc')?.value || '').trim();
       const rawRouteUrl = String($('#z1CatRouteUrl')?.value || '').trim();
       const routeUrl = rawRouteUrl ? C.sanitizeSafeUrl(rawRouteUrl) : '';
@@ -2075,6 +2137,26 @@
       }
       const quota = quotaRaw === '' ? 300 : Math.max(1, Number(quotaRaw));
       const distFinal = isLap ? 0 : Number(Number(distRaw).toFixed(3));
+      if (customRaceStart) {
+        const regEndStr = String(ev.regEnd || '').slice(0, 10);
+        const regStartStr = String(ev.regStart || '').slice(0, 10);
+        if (regStartStr && regEndStr) {
+          const chk = C.validateEventDateChain({ regStart: regStartStr, regEnd: regEndStr, raceStart: customRaceStart });
+          if (!chk.ok) return App.toast(`🔒 本組起跑時間防呆：${chk.reason}`, 'error');
+        }
+      }
+
+      const syncEarliestEventStartIfNeeded = async () => {
+        const sched = C.getEventScheduleSummary(ev, App.State.categories);
+        if (sched.earliestStartStr && sched.earliestStartStr !== ev.raceStart && sched.isStaggered) {
+          const curMs = C.parseDateTime(ev.raceStart)?.getTime();
+          if (!curMs || (sched.earliestStartMs !== null && sched.earliestStartMs < curMs)) {
+            ev.raceStart = sched.earliestStartStr;
+            await C.TurDB.put('events', ev);
+            await App.enqueueSync('saveEvent', { event: ev });
+          }
+        }
+      };
 
       if (editId) {
         const cat = App.State.categories.find((c) => c.catId === editId);
@@ -2091,14 +2173,16 @@
         cat.bibPrefix = prefix;
         cat.bibStartNum = startNum;
         cat.quota = quota;
+        cat.customRaceStart = customRaceStart;
         cat.isWarrior800 = isWarrior800;
         cat.routeDesc = routeDesc;
         cat.routeUrl = routeUrl;
         await C.TurDB.put('categories', cat);
         await App.enqueueSync('saveCategory', { category: cat });
+        await syncEarliestEventStartIfNeeded();
         resetCatEditor();
         renderZone1(App);
-        App.toast(`✅ 已更新分組「${name}」${earlyBirdFee ? `（🐤 早鳥 NT$${earlyBirdFee}）` : ''}`, 'success');
+        App.toast(`✅ 已更新分組「${name}」${customRaceStart ? `（🏁 起跑 ${customRaceStart.slice(0, 16)}）` : ''}${earlyBirdFee ? `（🐤 早鳥 NT$${earlyBirdFee}）` : ''}`, 'success');
       } else {
         const cat = {
           catId: `CAT-${Date.now().toString().slice(-5)}`,
@@ -2111,7 +2195,7 @@
           bibPrefix: prefix,
           bibStartNum: startNum,
           quota,
-          customRaceStart: '',
+          customRaceStart,
           isWarrior800,
           routeDesc,
           routeUrl
@@ -2119,9 +2203,10 @@
         App.State.categories.push(cat);
         await C.TurDB.put('categories', cat);
         await App.enqueueSync('saveCategory', { category: cat });
+        await syncEarliestEventStartIfNeeded();
         resetCatEditor();
         renderZone1(App);
-        App.toast(`✅ 已新增分組「${name}」${earlyBirdFee ? `（🐤 早鳥 NT$${earlyBirdFee}）` : ''}${isWarrior800 ? '（🏅 八百壯士）' : ''}`, 'success');
+        App.toast(`✅ 已新增分組「${name}」${customRaceStart ? `（🏁 起跑 ${customRaceStart.slice(0, 16)}）` : ''}${earlyBirdFee ? `（🐤 早鳥 NT$${earlyBirdFee}）` : ''}${isWarrior800 ? '（🏅 八百壯士）' : ''}`, 'success');
       }
     };
     $$('[data-toggle-cat-w800]').forEach((cb) => {
@@ -4310,36 +4395,44 @@
             </div>
           </div>
 
-          <!-- 分組個別起跑時間微調 -->
-          <details class="bg-white rounded-xl border shadow-sm overflow-hidden">
+          <!-- 分組獨立起跑與關門控制台（分時／跨日活動自動展開） -->
+          ${(() => {
+            const evSched = C.getEventScheduleSummary(ev, App.State.categories);
+            const nowMs = Date.now();
+            return `
+          <details ${evSched.isStaggered ? 'open' : ''} class="bg-white rounded-xl border ${evSched.isStaggered ? 'border-indigo-300' : ''} shadow-sm overflow-hidden">
             <summary class="px-4 py-3 cursor-pointer font-black text-slate-800 flex items-center justify-between">
-              <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>⏱️ 分組個別起跑時間微調（${cats.length} 組）</span></span>
-              <span class="text-[11px] text-sky-700">展開設定</span>
+              <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>⏱️ 分組獨立起跑與關門控制（${cats.length} 組${evSched.isMultiDay ? ' · 跨日賽程' : (evSched.isStaggered ? ' · 分時開跑' : '')}）</span></span>
+              <span class="text-[11px] ${evSched.isStaggered ? 'text-indigo-700 font-bold' : 'text-sky-700'}">${evSched.isStaggered ? '各組獨立開跑' : '展開微調'}</span>
             </summary>
             <div class="px-4 pb-4 pt-2 border-t space-y-2">
+              ${evSched.isStaggered ? `<div class="p-2 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900 font-bold">🔀 本活動含不同組別起跑時間（最早 ${C.escapeHtml(evSched.earliestStartStr)} ～ 最晚關門 ${C.escapeHtml(evSched.latestCutoffStr || '-')}）；請使用下方各組按鈕獨立發令，僅會切換該組選手為進行中，不影響隔日或其他未開跑組別。</div>` : ''}
               ${cats.map((c) => {
-                const eff = c.customRaceStart || ev.raceStart || '';
-                const effDt = C.parseDateTime(eff);
-                const cutoffStr = isLap && effDt && Number(c.timeLimitHours) > 0
-                  ? ` · 截止 ${C.formatDateTime(new Date(effDt.getTime() + Number(c.timeLimitHours) * 3600000))}`
-                  : '';
+                const cs = C.getCategorySchedule(ev, c);
+                const statusBadge = (cs.cutoffMs !== null && nowMs >= cs.cutoffMs)
+                  ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">🔒 已過關門</span>'
+                  : ((cs.startMs !== null && nowMs >= cs.startMs)
+                    ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">🟢 進行中</span>'
+                    : '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">⏳ 未開跑</span>');
+                const catPaidDns = App.State.participants.filter((p) => p.eventId === ev.eventId && p.catId === c.catId && String(p.payStatus).toUpperCase() === 'PAID' && p.raceStatus === 'dns').length;
                 return `
                   <div class="p-2.5 rounded-xl bg-slate-50 border space-y-1.5">
                     <div class="flex flex-wrap items-center justify-between gap-1">
-                      <span class="font-black text-slate-900">${C.escapeHtml(c.name)}</span>
-                      <span class="mono text-[11px] ${c.customRaceStart ? 'text-indigo-700 font-bold' : 'text-slate-500'}">
-                        ${c.customRaceStart ? `自訂：${c.customRaceStart}` : `跟隨統一基準 (${ev.raceStart || '未設'})`}${cutoffStr}
+                      <span class="font-black text-slate-900 flex items-center gap-1.5">${C.escapeHtml(c.name)} ${statusBadge}</span>
+                      <span class="mono text-[11px] ${cs.hasCustomField ? 'text-indigo-700 font-bold' : 'text-slate-500'}">
+                        ${cs.hasCustomField ? `獨立起跑：${cs.startStr}` : `跟隨統一 (${ev.raceStart || '未設'})`}${cs.cutoffStr ? ` · ⏰ 關門 ${cs.cutoffStr.slice(5, 16)}` : ''}
                       </span>
                     </div>
                     <div class="flex flex-wrap gap-1.5">
                       <input type="text" data-cat-gun-inp="${c.catId}" value="${C.escapeHtml(c.customRaceStart || ev.raceStart || '')}" placeholder="YYYY-MM-DD HH:mm:ss" class="flex-1 min-w-[155px] px-2 py-1 border rounded-lg bg-white mono" />
-                      <button type="button" data-cat-gun-set="${c.catId}" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">套用同步</button>
+                      <button type="button" data-cat-gun-set="${c.catId}" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">🏁 本組起跑同步${catPaidDns > 0 ? ` (${catPaidDns}人)` : ''}</button>
                       ${c.customRaceStart ? `<button type="button" data-cat-gun-clr="${c.catId}" class="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold">重設</button>` : ''}
                     </div>
                   </div>`;
               }).join('')}
             </div>
-          </details>
+          </details>`;
+          })()}
         </div>
 
         <div id="z1ChipStationsHost"></div>
@@ -4398,22 +4491,34 @@
       } else if (gate.gunWarnings.length) {
         if (!confirm(`⚠️ 尚有 ${gate.gunWarnings.length} 項整備提醒：\n- ${gate.gunWarnings.join('\n- ')}\n\n確定套用起跑時間 ${timeStr} 並同步全場站點？`)) return;
       }
+      const evSchedApply = C.getEventScheduleSummary(ev, App.State.categories);
+      const staggeredCatIds = new Set(
+        cats
+          .filter((c) => c.customRaceStart && c.customRaceStart !== timeStr)
+          .map((c) => c.catId)
+      );
+      if (evSchedApply.isStaggered && staggeredCatIds.size > 0) {
+        if (!confirm(`🔀 本活動含不同起跑時間之分組！\n\n套用統一基準 ${timeStr} 將只把「跟隨統一基準」之組別選手切為進行中；已有獨立起跑時間的組別請於下方個別按「🏁 本組起跑同步」。\n\n確定繼續嗎？`)) return;
+      }
       ev.raceStart = timeStr;
       if (ev.status === 'open' && confirm('套用起跑時間後，是否一併將本活動切換為「停止報名 (closed)」？')) {
         ev.status = 'closed';
       }
       await C.TurDB.put('events', ev);
       for (const p of App.State.participants) {
-        if (p.eventId === ev.eventId && String(p.payStatus).toUpperCase() === 'PAID' && p.raceStatus === 'dns') {
+        if (p.eventId === ev.eventId && String(p.payStatus).toUpperCase() === 'PAID' && p.raceStatus === 'dns' && !staggeredCatIds.has(p.catId)) {
           p.raceStatus = 'on_track';
           await C.TurDB.put('participants', p);
+          await App.enqueueSync('saveParticipant', { participant: p });
         }
       }
       await App.enqueueSync('saveEvent', { event: ev });
-      await App.enqueueSync('triggerGunStart', { eventId: ev.eventId, raceStart: timeStr });
+      if (!evSchedApply.isStaggered) {
+        await App.enqueueSync('triggerGunStart', { eventId: ev.eventId, raceStart: timeStr });
+      }
       C.NFC.sound.beepGun();
       App.renderAll();
-      App.toast(`✅ 已套用起跑基準時間並同步全場站點：${timeStr}`, 'success');
+      App.toast(`✅ 已套用起跑基準時間並同步站點：${timeStr}`, 'success');
     };
     $('#btnZ1ApplyGunTime').onclick = () => applyGun($('#z1CustomGunTime').value.trim());
 
@@ -4426,9 +4531,35 @@
       cat.customRaceStart = timeVal;
       await C.TurDB.put('categories', cat);
       await App.enqueueSync('saveCategory', { category: cat });
-      if (timeVal) C.NFC.sound.beepGun();
+
+      let transitioned = 0;
+      if (timeVal) {
+        // 僅將本組已繳費未起跑選手轉為 on_track，絕不誤觸發其他組別
+        for (const p of App.State.participants) {
+          if (p.eventId === ev.eventId && p.catId === cat.catId && String(p.payStatus).toUpperCase() === 'PAID' && p.raceStatus === 'dns') {
+            p.raceStatus = 'on_track';
+            transitioned++;
+            await C.TurDB.put('participants', p);
+            await App.enqueueSync('saveParticipant', { participant: p });
+          }
+        }
+        // 若本組成為全活動最早起跑組別，同步 ev.raceStart 讓開站防呆一致
+        const sched = C.getEventScheduleSummary(ev, App.State.categories);
+        const curMs = C.parseDateTime(ev.raceStart)?.getTime();
+        if (sched.earliestStartStr && (!curMs || (sched.earliestStartMs !== null && sched.earliestStartMs < curMs))) {
+          ev.raceStart = sched.earliestStartStr;
+          await C.TurDB.put('events', ev);
+          await App.enqueueSync('saveEvent', { event: ev });
+        }
+        C.NFC.sound.beepGun();
+      }
       renderZ1ChipControl(App, ev);
-      App.toast(timeVal ? `✅ 分組「${cat.name}」起跑時間已同步為 ${timeVal}` : `↩️ 分組「${cat.name}」已改回跟隨統一基準`, 'success');
+      App.toast(
+        timeVal
+          ? `✅ 分組「${cat.name}」起跑已同步為 ${timeVal}${transitioned ? `（已將本組 ${transitioned} 人轉為進行中）` : ''}`
+          : `↩️ 分組「${cat.name}」已改回跟隨統一基準`,
+        'success'
+      );
     };
     $$('[data-cat-gun-set]').forEach((b) => {
       b.onclick = () => {

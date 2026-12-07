@@ -258,7 +258,13 @@
                   return `<option value="${e.eventId}" ${e.eventId === ev.eventId ? 'selected' : ''}>[${tag}] ${C.escapeHtml(e.nameZh)} (${cnt}人)</option>`;
                 }).join('')}
               </select>
-              <span class="text-[11px] text-slate-400 mono">起跑：${C.escapeHtml(ev.raceStart || '尚未設定')}${S.liveLastUpdated ? ` ｜ 刷新 ${S.liveLastUpdated}` : ''}</span>
+              ${(() => {
+                const liveSched = C.getEventScheduleSummary(ev, data.categories);
+                const startTxt = liveSched.isMultiDay
+                  ? `${liveSched.dateRangeText}（跨日分組開跑）`
+                  : (liveSched.isStaggered ? `${liveSched.earliestStartStr} 起（分組開跑）` : (ev.raceStart || '尚未設定'));
+                return `<span class="text-[11px] text-slate-400 mono">起跑：${C.escapeHtml(startTxt)}${S.liveLastUpdated ? ` ｜ 刷新 ${S.liveLastUpdated}` : ''}</span>`;
+              })()}
             </div>
           </div>
           <div class="grid grid-cols-3 gap-2 text-right mono text-xs w-full sm:w-auto shrink-0">
@@ -385,9 +391,14 @@
             <tbody class="divide-y divide-slate-800 mono">
               ${A.byCategory.map((c) => {
                 const chkRate = c.paid > 0 ? Math.round((c.checkedIn / c.paid) * 100) : 0;
+                const catObj = data.categories.find((x) => x.catId === c.catId) || c;
+                const cs = C.getCategorySchedule(ev, catObj);
                 return `
                   <tr class="hover:bg-slate-800/40">
-                    <td class="p-2.5 font-sans font-bold text-white">${C.escapeHtml(c.name)}</td>
+                    <td class="p-2.5 font-sans font-bold text-white">
+                      <div>${C.escapeHtml(c.name)}</div>
+                      ${cs.startStr ? `<div class="text-[10px] font-normal mono text-slate-400 mt-0.5">🏁 ${C.escapeHtml(cs.startStr.slice(5, 16))}${cs.cutoffStr ? ` ～ ⏰ ${C.escapeHtml(cs.cutoffStr.slice(5, 16))}` : ''}</div>` : ''}
+                    </td>
                     <td class="p-2.5 text-right">${c.active}</td>
                     <td class="p-2.5 text-right text-amber-300">${c.paid}</td>
                     <td class="p-2.5 text-right text-indigo-300">${c.checkedIn} <span class="text-[10px] opacity-75">(${chkRate}%)</span></td>
@@ -617,6 +628,7 @@
               <div class="text-[11px] text-slate-400 leading-tight mt-0.5">${C.escapeHtml(r.category.name)}</div>
               <div class="flex flex-wrap gap-1 mt-0.5">
                 ${r.isWarrior800 ? '<span class="inline-block px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-300 text-[10px] font-bold">🏅 八百壯士</span>' : ''}
+                ${r.isOvertime ? `<span class="inline-block px-1.5 py-0.5 rounded bg-orange-500/25 border border-orange-400/50 text-orange-200 text-[10px] font-bold" title="${r.cutoffStr ? `關門時間：${C.escapeHtml(r.cutoffStr)}` : '超過限時'}">⏰ ${ev.raceType === 'lap_timed' ? `含 ${r.overtimeCount || 0} 超時圈` : '逾關門時間'}</span>` : ''}
                 ${dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded ${dg.excludeFromRank ? 'bg-purple-500/20 text-purple-200 border border-purple-400/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'} text-[10px] font-bold">⬇️ ${dg.excludeFromRank ? '降組' : '賽前降組'}（原 ${C.escapeHtml(dg.originalCategory || dg.fromCatName || '')}）</span>` : ''}
               </div>
             </td>

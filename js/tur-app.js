@@ -1090,7 +1090,7 @@
   function getChipReadyEvents() {
     const now = new Date();
     return State.events
-      .map((e) => ({ ev: e, st: C.evaluateChipEventStatus(e, { participants: State.participants, now }) }))
+      .map((e) => ({ ev: e, st: C.evaluateChipEventStatus(e, { participants: State.participants, categories: State.categories, now }) }))
       .filter((x) => x.st.eligibleForCheckin)
       .sort((a, b) => {
         if (a.st.raceStarted !== b.st.raceStarted) return a.st.raceStarted ? -1 : 1;
@@ -1995,7 +1995,13 @@
                 </tr>
                 <tr>
                   <th class="p-2.5 bg-slate-50 font-bold">比賽日期與起跑 *</th>
-                  <td class="p-2"><input id="hcRaceStart" type="datetime-local" step="1" required value="${defaultStart}" class="w-full px-2.5 py-1.5 border border-amber-400 bg-amber-50/40 rounded-lg mono font-bold" /></td>
+                  <td class="p-2 space-y-1.5">
+                    <input id="hcRaceStart" type="datetime-local" step="1" required value="${defaultStart}" class="w-full px-2.5 py-1.5 border border-amber-400 bg-amber-50/40 rounded-lg mono font-bold" />
+                    <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-900 cursor-pointer">
+                      <input id="hcStaggeredStart" type="checkbox" class="accent-indigo-600" />
+                      <span>🔀 各組起跑時間不同／跨兩天舉辦（於下方各組分別律定起跑與關門時間）</span>
+                    </label>
+                  </td>
                   <th class="p-2.5 bg-slate-50 font-bold">賽制類型 *</th>
                   <td class="p-2">
                     <select id="hcRaceType" class="w-full px-2.5 py-1.5 border rounded-lg font-bold bg-white">
@@ -2061,7 +2067,9 @@
                 <tr>
                   <th class="p-2">組別名稱 *</th>
                   <th class="p-2 w-24 hc-dist-col">距離(km, 3位小數)</th>
-                  <th class="p-2 w-24">比賽時長(小時)</th>
+                  <th class="p-2 w-40 hc-stagger-col hidden">分組起跑日期時間 *</th>
+                  <th class="p-2 w-24">限時(小時)</th>
+                  <th class="p-2 w-40 hc-stagger-col hidden">關門時間 (雙向連動)</th>
                   <th class="p-2 w-24">一般費(NT$)</th>
                   <th class="p-2 w-24 hc-eb-col hidden">早鳥費(NT$)*</th>
                   <th class="p-2 w-16">字首</th>
@@ -2119,32 +2127,70 @@
         </div>
       </form>`;
 
+    const toLocalInputVal = (str) => {
+      const s = String(str || '').trim();
+      if (!s) return '';
+      return s.replace(' ', 'T').slice(0, 19);
+    };
+    const fromLocalInputVal = (str) => {
+      const s = String(str || '').trim();
+      if (!s) return '';
+      return s.replace('T', ' ') + (s.length === 16 ? ':00' : '');
+    };
     const drawCatRows = () => {
       const tb = $('#hcCatRows');
       if (!tb) return;
       const isLap = $('#hcRaceType')?.value === 'lap_timed';
       const ebOn = Boolean($('#hcEarlyBird')?.checked);
+      const stagOn = Boolean($('#hcStaggeredStart')?.checked);
+      const baseStart = fromLocalInputVal($('#hcRaceStart')?.value || '');
       $$('.hc-dist-col').forEach((el) => el.classList.toggle('hidden', isLap));
       $$('.hc-eb-col').forEach((el) => el.classList.toggle('hidden', !ebOn));
-      tb.innerHTML = hostCreateCats.map((c, idx) => `
+      $$('.hc-stagger-col').forEach((el) => el.classList.toggle('hidden', !stagOn));
+      tb.innerHTML = hostCreateCats.map((c, idx) => {
+        const effStart = (stagOn && c.customRaceStart) ? c.customRaceStart : baseStart;
+        const cutoffStr = C.calcCutoffFromStartAndHours(effStart, c.timeLimitHours);
+        return `
         <tr>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="name" value="${C.escapeHtml(c.name)}" required class="w-full px-2 py-1 border rounded font-bold" /></td>
           <td class="p-1.5 ${isLap ? 'hidden' : ''}"><input data-hc-cat="${idx}" data-hc-f="distanceKm" type="number" step="0.001" min="0.001" value="${c.distanceKm}" class="w-full px-2 py-1 border rounded mono" /></td>
-          <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="timeLimitHours" type="number" step="0.5" min="0.5" value="${c.timeLimitHours}" class="w-full px-2 py-1 border rounded mono" /></td>
+          <td class="p-1.5 ${stagOn ? '' : 'hidden'}"><input data-hc-cat="${idx}" data-hc-f="customRaceStart" type="datetime-local" step="1" ${stagOn ? '' : 'disabled'} value="${C.escapeHtml(toLocalInputVal(effStart))}" class="w-full px-1.5 py-1 border border-indigo-300 rounded mono text-[11px]" /></td>
+          <td class="p-1.5">
+            <input data-hc-cat="${idx}" data-hc-f="timeLimitHours" type="number" step="0.5" min="0.5" value="${c.timeLimitHours}" class="w-full px-2 py-1 border rounded mono" />
+            ${(!stagOn && cutoffStr) ? `<div class="text-[10px] text-slate-500 mono mt-0.5">關門 ${C.escapeHtml(cutoffStr.slice(5, 16))}</div>` : ''}
+          </td>
+          <td class="p-1.5 ${stagOn ? '' : 'hidden'}"><input data-hc-cat="${idx}" data-hc-f="cutoffTime" type="datetime-local" step="1" ${stagOn ? '' : 'disabled'} value="${C.escapeHtml(toLocalInputVal(cutoffStr))}" class="w-full px-1.5 py-1 border border-amber-300 rounded mono text-[11px]" /></td>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="fee" type="number" min="0" value="${c.fee}" class="w-full px-2 py-1 border rounded mono" /></td>
           <td class="p-1.5 ${ebOn ? '' : 'hidden'}"><input data-hc-cat="${idx}" data-hc-f="earlyBirdFee" type="number" min="1" ${ebOn ? '' : 'disabled'} value="${ebOn ? (c.earlyBirdFee || '') : ''}" placeholder="必填" class="w-full px-2 py-1 border border-emerald-400 rounded mono" /></td>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="bibPrefix" value="${C.escapeHtml(c.bibPrefix)}" maxlength="3" class="w-full px-2 py-1 border rounded mono uppercase" /></td>
           <td class="p-1.5"><input data-hc-cat="${idx}" data-hc-f="quota" type="number" min="1" value="${c.quota}" class="w-full px-2 py-1 border rounded mono" /></td>
           <td class="p-1.5 text-center"><input data-hc-cat="${idx}" data-hc-f="isWarrior800" type="checkbox" ${c.isWarrior800 ? 'checked' : ''} class="accent-rose-600" /></td>
           <td class="p-1.5 text-center">${hostCreateCats.length > 1 ? `<button type="button" data-hc-del-cat="${idx}" class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">✕</button>` : '-'}</td>
-        </tr>`).join('');
+        </tr>`;
+      }).join('');
       $$('[data-hc-cat]').forEach((inp) => {
         inp.onchange = () => {
           const i = Number(inp.dataset.hcCat);
           const f = inp.dataset.hcF;
           if (!hostCreateCats[i]) return;
           if (f === 'isWarrior800') hostCreateCats[i][f] = inp.checked;
-          else if (['distanceKm', 'timeLimitHours', 'fee', 'earlyBirdFee', 'quota'].includes(f)) hostCreateCats[i][f] = Number(inp.value || 0);
+          else if (f === 'customRaceStart') {
+            hostCreateCats[i].customRaceStart = fromLocalInputVal(inp.value);
+            drawCatRows();
+          } else if (f === 'cutoffTime') {
+            const effS = hostCreateCats[i].customRaceStart || fromLocalInputVal($('#hcRaceStart')?.value || '');
+            const hrs = C.calcHoursBetweenStartAndCutoff(effS, fromLocalInputVal(inp.value));
+            if (hrs !== null && hrs >= 0.5) {
+              hostCreateCats[i].timeLimitHours = hrs;
+              drawCatRows();
+            } else {
+              toast('⏰ 關門時間須晚於該組起跑時間至少 0.5 小時', 'warn');
+              drawCatRows();
+            }
+          } else if (f === 'timeLimitHours') {
+            hostCreateCats[i][f] = Number(inp.value || 0);
+            drawCatRows();
+          } else if (['distanceKm', 'fee', 'earlyBirdFee', 'quota'].includes(f)) hostCreateCats[i][f] = Number(inp.value || 0);
           else hostCreateCats[i][f] = inp.value.trim();
         };
       });
@@ -2158,6 +2204,16 @@
       $('#hcEarlyBirdEnd').disabled = !on;
       drawCatRows();
     };
+    if ($('#hcStaggeredStart')) {
+      $('#hcStaggeredStart').onchange = () => {
+        const baseS = fromLocalInputVal($('#hcRaceStart')?.value || '');
+        if ($('#hcStaggeredStart').checked && baseS) {
+          hostCreateCats.forEach((c) => { if (!c.customRaceStart) c.customRaceStart = baseS; });
+        }
+        drawCatRows();
+      };
+    }
+    if ($('#hcRaceStart')) $('#hcRaceStart').onchange = drawCatRows;
     $('#hcRaceType').onchange = drawCatRows;
     drawCatRows();
 
@@ -2205,7 +2261,26 @@
         }
       }
 
-      const raceStartNorm = rawStart.replace('T', ' ') + (rawStart.length === 16 ? ':00' : '');
+      const stagOn = Boolean($('#hcStaggeredStart')?.checked);
+      let raceStartNorm = rawStart.replace('T', ' ') + (rawStart.length === 16 ? ':00' : '');
+      if (stagOn) {
+        const validStarts = [];
+        for (const c of hostCreateCats) {
+          const cs = String(c.customRaceStart || '').trim() || raceStartNorm;
+          const cChain = C.validateEventDateChain({
+            regStart: rawRegStart, regEnd: rawRegEnd, raceStart: cs,
+            earlyBirdEnabled: ebOn, earlyBirdEnd: rawEbEnd
+          });
+          if (!cChain.ok) {
+            return toast(`🔒 組別「${c.name}」起跑時間防呆：${cChain.reason}`, 'error');
+          }
+          validStarts.push(cs);
+        }
+        if (validStarts.length) {
+          validStarts.sort((a, b) => (C.parseDateTime(a)?.getTime() || 0) - (C.parseDateTime(b)?.getTime() || 0));
+          raceStartNorm = validStarts[0];
+        }
+      }
       const raceType = $('#hcRaceType').value === 'lap_timed' ? 'lap_timed' : 'distance';
       const isLap = raceType === 'lap_timed';
       const status = $('#hcStatus').value === 'draft' ? 'draft' : 'open';
@@ -2266,7 +2341,7 @@
           bibPrefix: String(c.bibPrefix || String.fromCharCode(65 + idx)).toUpperCase(),
           bibStartNum: '001',
           quota: Math.max(1, Number(c.quota || 200)),
-          customRaceStart: '',
+          customRaceStart: stagOn ? (String(c.customRaceStart || '').trim() || raceStartNorm) : '',
           isWarrior800: Boolean(c.isWarrior800 || C.isEventNameWarrior800(nameZh))
         };
       });
@@ -2732,6 +2807,11 @@
                 ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black">報名中</span>'
                 : `<span class="px-2 py-0.5 rounded-full bg-rose-500 text-white font-black">${C.escapeHtml(winSt.code === 'not_started' ? '尚未開放' : '🔒 報名已截止')}</span>`);
             const raceDateInfo = formatRaceDateDisplay(ev.raceStart);
+            const evSched = C.getEventScheduleSummary(ev, State.categories);
+            const cardDateLabel = evSched.isMultiDay
+              ? `${evSched.dateRangeText}（跨日）`
+              : (evSched.isStaggered ? `${raceDateInfo.fullLabel}（分時起跑）` : raceDateInfo.fullLabel);
+            const cardShortBadge = evSched.isMultiDay ? evSched.dateRangeText : raceDateInfo.shortBadge;
             const regPeriodTxt = (winSt.regStart || winSt.regEnd) ? `${winSt.regStart || '-'} ~ ${winSt.regEnd || '-'}` : '依公告';
             const album = C.getEventPhotoAlbum(ev);
             const cmtCnt = getVisibleCommentsForEvent(ev.eventId).length;
@@ -2749,7 +2829,7 @@
                   </div>
                   <div class="space-y-1">
                     <div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/75 border border-amber-300/60 text-amber-300 font-black text-[11px] mono shadow-sm">
-                      <span>🏁</span><span>${C.escapeHtml(raceDateInfo.shortBadge)}</span>
+                      <span>🏁</span><span>${C.escapeHtml(cardShortBadge)}</span>
                     </div>
                     <div class="font-black text-base leading-snug drop-shadow">${C.escapeHtml(ev.nameZh)}</div>
                     <div class="text-[11px] opacity-90">${C.escapeHtml(ev.location || '')}</div>
@@ -2760,7 +2840,7 @@
                     ${isFinishedTab ? `
                       <div class="flex justify-between items-center px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
                         <span class="font-bold">🏁 活動日期</span>
-                        <b class="mono font-black text-indigo-900">${C.escapeHtml(raceDateInfo.hasDate ? raceDateInfo.fullLabel : '已結案')}</b>
+                        <b class="mono font-black text-indigo-900">${C.escapeHtml(raceDateInfo.hasDate ? cardDateLabel : '已結案')}</b>
                       </div>
                       <div class="flex justify-between text-slate-600"><span>🏢 主辦單位</span><b class="text-slate-800">${C.escapeHtml(ev.organizerZh || 'TUR 台灣超級跑者')}</b></div>
                       <div class="flex justify-between text-slate-600"><span>👥 參賽人數</span><b class="mono text-slate-900">${paidCnt} 人</b></div>
@@ -2768,7 +2848,7 @@
                     ` : `
                       <div class="flex justify-between items-center px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
                         <span class="font-bold">🏁 活動日期</span>
-                        <b class="mono font-black text-indigo-900">${C.escapeHtml(raceDateInfo.fullLabel)}</b>
+                        <b class="mono font-black text-indigo-900">${C.escapeHtml(cardDateLabel)}</b>
                       </div>
                       <div class="flex justify-between text-slate-500 text-[11px]"><span>📅 報名期間</span><span class="mono font-semibold text-slate-600">${C.escapeHtml(regPeriodTxt)}</span></div>
                       <div class="flex justify-between items-center text-slate-600"><span>繳費方式</span>${payBadge}</div>
@@ -2778,13 +2858,17 @@
                       ${!isFinishedTab && C.isEarlyBirdActive(ev) ? `<span class="w-full px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-black text-[11px]">🐤 早鳥優惠至 ${C.getEventEarlyBirdConfig(ev).endTime.slice(0, 10)}</span>` : ''}
                       ${cats.map((c) => {
                         const pr = C.getEffectiveCategoryPrice(ev, c);
+                        const cs = C.getCategorySchedule(ev, c);
                         const specTxt = ev.raceType === 'lap_timed' ? `${c.timeLimitHours || 12}H` : `${C.formatDistanceKm(c.distanceKm)}km`;
+                        const stTag = evSched.isStaggered && cs.startStr
+                          ? ` · ${evSched.isMultiDay ? cs.startStr.slice(5, 16) : cs.startStr.slice(11, 16)}`
+                          : '';
                         if (isFinishedTab) {
-                          return `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt})</span>`;
+                          return `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}${stTag})</span>`;
                         }
                         return pr.isEarlyBird
-                          ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">${C.escapeHtml(c.name)}(${specTxt}) <b>$${pr.fee}</b> <span class="line-through text-slate-400 font-normal">$${pr.regularFee}</span></span>`
-                          : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}) $${pr.fee}</span>`;
+                          ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">${C.escapeHtml(c.name)}(${specTxt}${stTag}) <b>$${pr.fee}</b> <span class="line-through text-slate-400 font-normal">$${pr.regularFee}</span></span>`
+                          : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}${stTag}) $${pr.fee}</span>`;
                       }).join('')}
                     </div>
                   </div>
@@ -2822,12 +2906,38 @@
       if (!ev || !modal) return;
       $('#brochureModalTitle').textContent = ev.nameZh || '活動簡章';
       const winSt = C.getEventRegistrationWindowStatus(ev);
+      const bSched = C.getEventScheduleSummary(ev, State.categories);
+      const bStartTxt = bSched.isMultiDay
+        ? `${bSched.dateRangeText}（跨日分組開跑）`
+        : (bSched.isStaggered ? `${bSched.earliestStartStr} 起（分組開跑）` : (ev.raceStart || '待公告'));
       $('#brochureModalMeta').innerHTML = `
-        <span>🏁 起跑：<b>${C.escapeHtml(ev.raceStart || '待公告')}</b></span>
+        <span>🏁 起跑：<b>${C.escapeHtml(bStartTxt)}</b></span>
         <span>📍 地點：<b>${C.escapeHtml(ev.location || '依簡章公告')}</b></span>
         <span>🏢 主辦：<b>${C.escapeHtml(ev.organizerZh || 'TUR')}</b></span>`;
       const html = C.renderBrochureHtml(ev.brochureText);
       const evCats = State.categories.filter((c) => c.eventId === ev.eventId);
+      const schedTableHtml = evCats.length ? `
+        <div class="mt-4 pt-3.5 border-t border-slate-200 space-y-2">
+          <div class="font-black text-slate-900 text-sm flex items-center gap-1.5"><span>⏱️</span><span>各組別起跑與關門時間表</span></div>
+          <div class="overflow-x-auto border rounded-xl">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-700">
+                <tr><th class="p-2">組別</th><th class="p-2">起跑時間</th><th class="p-2">限時</th><th class="p-2">關門時間</th></tr>
+              </thead>
+              <tbody class="divide-y bg-white">
+                ${evCats.map((c) => {
+                  const cs = C.getCategorySchedule(ev, c);
+                  return `<tr>
+                    <td class="p-2 font-bold text-slate-900">${C.escapeHtml(c.name)}</td>
+                    <td class="p-2 mono font-semibold text-indigo-800">${C.escapeHtml(cs.startStr ? cs.startStr.slice(0, 16) : '待公告')}</td>
+                    <td class="p-2 mono">${cs.timeLimitHours ? `${cs.timeLimitHours} 小時` : '-'}</td>
+                    <td class="p-2 mono font-semibold text-amber-800">${C.escapeHtml(cs.cutoffStr ? cs.cutoffStr.slice(0, 16) : '-')}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>` : '';
       const routeCats = evCats.filter((c) => String(c.routeDesc || '').trim() || C.sanitizeSafeUrl(c.routeUrl));
       const routeSectionHtml = routeCats.length ? `
         <div class="mt-4 pt-3.5 border-t border-slate-200 space-y-2">
@@ -2854,7 +2964,7 @@
           <div>• <b>🟡 逾期降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天內至賽前結案前）</b>：改至較短組別，仍紀錄完賽時間並可領取完賽證書，但不列入名次排名。</div>
           <div class="text-[11px] text-purple-800">• 降組一律不退報名費差額、保留原號碼布、不可自行升回原組；請由首頁進入「<b>🏃 選手作業區 → ⬇️ 申請降組</b>」辦理。</div>
         </div>` : '';
-      $('#brochureModalBody').innerHTML = (html || '<div class="py-6 text-center text-slate-400">主辦單位尚未編輯詳細簡章內容，請洽主辦單位或參閱場次資訊。</div>') + routeSectionHtml + dgNoticeHtml;
+      $('#brochureModalBody').innerHTML = (html || '<div class="py-6 text-center text-slate-400">主辦單位尚未編輯詳細簡章內容，請洽主辦單位或參閱場次資訊。</div>') + schedTableHtml + routeSectionHtml + dgNoticeHtml;
       const goBtn = $('#btnBrochureGoReg');
       const goGrpBtn = $('#btnBrochureGoGroup');
       const openFromBrochure = (mode) => {
@@ -3183,7 +3293,11 @@
     if (!ev) return;
     $('#regBannerHero').setAttribute('style', C.getBannerStyle(ev.bannerUrl));
     $('#regEventTitle').textContent = ev.nameZh;
-    $('#regEventMeta').textContent = [`🏁 ${ev.raceStart ? ev.raceStart.slice(0, 16) : '待公告'}`, ev.organizerZh || 'TUR'].filter(Boolean).join(' · ');
+    const regSched = C.getEventScheduleSummary(ev, State.categories);
+    const regStartLabel = regSched.isMultiDay
+      ? `🏁 ${regSched.dateRangeText}（跨日分組開跑）`
+      : (regSched.isStaggered ? `🏁 ${regSched.earliestStartStr.slice(0, 16)} 起（分組開跑）` : `🏁 ${ev.raceStart ? ev.raceStart.slice(0, 16) : '待公告'}`);
+    $('#regEventMeta').textContent = [regStartLabel, ev.organizerZh || 'TUR'].filter(Boolean).join(' · ');
     const brochureHtml = C.renderBrochureHtml(ev.brochureText);
     if ($('#regBrochureBox')) $('#regBrochureBox').classList.toggle('hidden', !brochureHtml);
     $('#regBrochureContent').innerHTML = brochureHtml;
@@ -3205,8 +3319,12 @@
     $('#regCatId').innerHTML = cats.map((c) => {
       const used = State.participants.filter((p) => p.eventId === ev.eventId && p.catId === c.catId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
       const pr = C.getEffectiveCategoryPrice(ev, c);
+      const cs = C.getCategorySchedule(ev, c);
+      const timeNote = regSched.isStaggered && cs.startStr
+        ? ` · ${regSched.isMultiDay ? cs.startStr.slice(5, 16) : cs.startStr.slice(11, 16)}起跑`
+        : '';
       const priceTxt = pr.isEarlyBird ? `🐤 早鳥 NT$${pr.fee}（原$${pr.regularFee}）` : `NT$${pr.fee}`;
-      return `<option value="${c.catId}">${C.escapeHtml(c.name)} — ${priceTxt} (剩 ${Math.max(0, Number(c.quota) - used)}/${c.quota})</option>`;
+      return `<option value="${c.catId}">${C.escapeHtml(c.name)}${timeNote} — ${priceTxt} (剩 ${Math.max(0, Number(c.quota) - used)}/${c.quota})</option>`;
     }).join('');
     if (cats.some((c) => c.catId === prevCat)) $('#regCatId').value = prevCat;
     renderSelectedCatRoute();
@@ -3336,20 +3454,23 @@
   function renderSelectedCatRoute() {
     const box = $('#regSelectedCatRoute');
     if (!box) return;
+    const ev = State.events.find((e) => e.eventId === State.regEventId);
     const catId = $('#regCatId')?.value;
     const cat = State.categories.find((c) => c.catId === catId);
     const desc = String(cat?.routeDesc || '').trim();
     const url = C.sanitizeSafeUrl(cat?.routeUrl);
-    if (!desc && !url) {
+    const cs = (ev && cat) ? C.getCategorySchedule(ev, cat) : null;
+    const hasSched = Boolean(cs && (cs.startStr || cs.cutoffStr));
+    if (!desc && !url && !hasSched) {
       box.classList.add('hidden');
       box.innerHTML = '';
       return;
     }
     box.classList.remove('hidden');
     box.innerHTML = `
-      <div class="min-w-0">
-        <span class="font-black text-sky-900">🗺️ 本組活動路線：</span>
-        <span>${C.escapeHtml(desc || '請點擊右側按鈕開啟軌跡圖')}</span>
+      <div class="min-w-0 space-y-0.5">
+        ${hasSched ? `<div class="text-[11px] font-bold text-indigo-900 mono">🏁 本組起跑：${C.escapeHtml(cs.startStr ? cs.startStr.slice(0, 16) : '待公告')}${cs.cutoffStr ? ` ｜ ⏰ 關門：${C.escapeHtml(cs.cutoffStr.slice(0, 16))}（限時 ${cs.timeLimitHours}H）` : ''}</div>` : ''}
+        ${(desc || url) ? `<div><span class="font-black text-sky-900">🗺️ 本組活動路線：</span><span>${C.escapeHtml(desc || '請點擊右側按鈕開啟軌跡圖')}</span></div>` : ''}
       </div>
       ${url ? `<a href="${C.escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shrink-0">🔗 開啟軌跡圖</a>` : ''}`;
   }
@@ -7383,12 +7504,15 @@
       const selEv = $('#writerEventSelect');
       if (selEv) {
         selEv.innerHTML = listEvs.map((e) => {
-          const stInfo = C.evaluateChipEventStatus(e, { participants: State.participants });
+          const stInfo = C.evaluateChipEventStatus(e, { participants: State.participants, categories: State.categories });
           return `<option value="${e.eventId}" ${e.eventId === ev.eventId ? 'selected' : ''}>${C.escapeHtml(C.formatChipEventOptionLabel(e, stInfo))}</option>`;
         }).join('');
       }
       if ($('#writerRaceStartBadge')) {
-        $('#writerRaceStartBadge').textContent = `🏁 起跑：${ev.raceStart || '尚未設定'}`;
+        const wSched = C.getEventScheduleSummary(ev, State.categories);
+        $('#writerRaceStartBadge').textContent = wSched.isStaggered
+          ? `🏁 起跑：${wSched.earliestStartStr || '尚未設定'} 起（分組開跑）`
+          : `🏁 起跑：${ev.raceStart || '尚未設定'}`;
       }
       const chippedCnt = paid.filter((p) => Boolean(p.chipUid)).length;
       const checkedCnt = paid.filter((p) => p.checkinStatus === 'checked_in').length;
@@ -9298,6 +9422,7 @@
       bibStartNum: '001',
       quota: '300',
       isWarrior800: false,
+      customRaceStart: '',
       routeDesc: '',
       routeUrl: ''
     });
@@ -9375,6 +9500,10 @@
       const box = $('#newEvCatList');
       if (!box) return;
       const isLap = $('#newEvRaceType').value === 'lap_timed';
+      const stagOn = Boolean($('#newEvStaggeredStart')?.checked);
+      const baseStartRaw = ($('#newEvRaceStart')?.value || '').trim();
+      const baseStartNorm = baseStartRaw ? (baseStartRaw.replace('T', ' ') + (baseStartRaw.length === 16 ? ':00' : '')) : '';
+      if ($('#newEvStaggeredHint')) $('#newEvStaggeredHint').classList.toggle('hidden', !stagOn);
       const sec = $('#newEvCategoriesSection');
       if (sec) {
         sec.className = isLap
@@ -9386,10 +9515,15 @@
           ? '繞圈賽：距離免填，每組必填名稱、比賽時長 (小時)、一般價格與配號前綴'
           : '距離賽：每組必填名稱、距離 (km，至小數 3 位)、限時 (小時)、一般價格與配號前綴';
       }
-      box.innerHTML = newEvDraftCats.map((cat, idx) => `
+      box.innerHTML = newEvDraftCats.map((cat, idx) => {
+        const effStart = (stagOn && cat.customRaceStart) ? cat.customRaceStart : baseStartNorm;
+        const cutoffStr = C.calcCutoffFromStartAndHours(effStart, cat.timeLimitHours);
+        const effStartInp = effStart ? effStart.replace(' ', 'T').slice(0, 19) : '';
+        const cutoffInp = cutoffStr ? cutoffStr.replace(' ', 'T').slice(0, 19) : '';
+        return `
         <div data-new-cat-uid="${cat.uid}" class="p-3 rounded-xl bg-white border ${isLap ? 'border-indigo-200' : 'border-sky-200'} space-y-2 shadow-xs">
           <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
-            <span class="font-black text-slate-800">分組 #${idx + 1}</span>
+            <span class="font-black text-slate-800">分組 #${idx + 1}${(!stagOn && cutoffStr) ? ` <span class="text-[11px] font-bold text-amber-700 mono">· 預計關門 ${C.escapeHtml(cutoffStr.slice(5, 16))}</span>` : ''}</span>
             <div class="flex items-center gap-2">
               <label class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-950 cursor-pointer">
                 <input type="checkbox" data-cat-field="isWarrior800" data-uid="${cat.uid}" ${cat.isWarrior800 ? 'checked' : ''} class="accent-amber-600" />
@@ -9414,6 +9548,15 @@
               <label class="font-bold text-[11px] text-slate-700">${isLap ? '比賽時長 (小時)' : '限時 (時)'} <span class="text-rose-600">*</span></label>
               <input type="number" step="0.5" min="0.5" data-cat-field="timeLimitHours" data-uid="${cat.uid}" value="${C.escapeHtml(cat.timeLimitHours)}" placeholder="${isLap ? '例：12' : '例：8'}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
             </div>
+            ${stagOn ? `
+              <div class="col-span-2 sm:col-span-3 p-2 rounded-lg bg-indigo-50/70 border border-indigo-200">
+                <label class="font-bold text-[11px] text-indigo-950">🏁 本組起跑日期時間（可選跨日）*</label>
+                <input type="datetime-local" step="1" data-cat-field="customRaceStart" data-uid="${cat.uid}" value="${C.escapeHtml(effStartInp)}" class="w-full px-2 py-1 border border-indigo-300 rounded-lg bg-white mt-0.5 mono text-xs" />
+              </div>
+              <div class="col-span-2 sm:col-span-3 p-2 rounded-lg bg-amber-50/70 border border-amber-200">
+                <label class="font-bold text-[11px] text-amber-950">⏰ 本組關門時間（改此欄自動反算限時）</label>
+                <input type="datetime-local" step="1" data-cat-field="cutoffTime" data-uid="${cat.uid}" value="${C.escapeHtml(cutoffInp)}" class="w-full px-2 py-1 border border-amber-300 rounded-lg bg-white mt-0.5 mono text-xs" />
+              </div>` : ''}
             <div class="col-span-2 sm:col-span-2">
               <label class="font-bold text-[11px] text-slate-900">一般價格 (NT$) <span class="text-rose-600">*</span></label>
               <input type="number" min="0" step="1" data-cat-field="fee" data-uid="${cat.uid}" value="${C.escapeHtml(cat.fee)}" placeholder="請輸入一般報名費" class="w-full px-2.5 py-1.5 border border-sky-400 rounded-lg bg-white mt-0.5 mono font-bold" />
@@ -9439,8 +9582,8 @@
               <input type="url" data-cat-field="routeUrl" data-uid="${cat.uid}" value="${C.escapeHtml(cat.routeUrl || '')}" placeholder="https://..." class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono" />
             </div>
           </div>
-        </div>
-      `).join('');
+        </div>`;
+      }).join('');
 
       box.querySelectorAll('[data-cat-field]').forEach((el) => {
         const uid = Number(el.dataset.uid);
@@ -9457,12 +9600,41 @@
             target.bibPrefixManual = true;
             return;
           }
+          if (field === 'customRaceStart') {
+            const v = String(el.value || '').trim();
+            target.customRaceStart = v ? (v.replace('T', ' ') + (v.length === 16 ? ':00' : '')) : '';
+            renderNewEvCategories();
+            return;
+          }
+          if (field === 'cutoffTime') {
+            const v = String(el.value || '').trim();
+            const cutoffNorm = v ? (v.replace('T', ' ') + (v.length === 16 ? ':00' : '')) : '';
+            const baseRaw = ($('#newEvRaceStart')?.value || '').trim();
+            const baseNorm = baseRaw ? (baseRaw.replace('T', ' ') + (baseRaw.length === 16 ? ':00' : '')) : '';
+            const effS = target.customRaceStart || baseNorm;
+            const hrs = C.calcHoursBetweenStartAndCutoff(effS, cutoffNorm);
+            if (hrs !== null && hrs >= 0.5) {
+              target.timeLimitHours = String(hrs);
+            } else if (cutoffNorm) {
+              toast('⏰ 關門時間須晚於該組起跑時間至少 0.5 小時', 'warn');
+            }
+            renderNewEvCategories();
+            return;
+          }
           target[field] = el.value;
+          if (field === 'timeLimitHours') {
+            const baseRaw = ($('#newEvRaceStart')?.value || '').trim();
+            const baseNorm = baseRaw ? (baseRaw.replace('T', ' ') + (baseRaw.length === 16 ? ':00' : '')) : '';
+            const effS = ($('#newEvStaggeredStart')?.checked && target.customRaceStart) ? target.customRaceStart : baseNorm;
+            const nextCut = C.calcCutoffFromStartAndHours(effS, target.timeLimitHours);
+            const cutInp = document.querySelector(`[data-new-cat-uid="${uid}"] [data-cat-field="cutoffTime"]`);
+            if (cutInp && nextCut) cutInp.value = nextCut.replace(' ', 'T').slice(0, 19);
+          }
           if (field === 'name' || field === 'fee') {
             updateNewEvEarlyBirdRowSummary(target);
           }
         };
-        if (el.type === 'checkbox') el.onchange = handler;
+        if (el.type === 'checkbox' || el.type === 'datetime-local') el.onchange = handler;
         else el.oninput = handler;
       });
       box.querySelectorAll('[data-del-new-cat]').forEach((btn) => {
@@ -9524,11 +9696,23 @@
       setNewEventPayMode('ONLINE_PAYUNi');
     };
     $('#newEvEarlyBird').onchange = (e) => syncNewEvEarlyBirdUI(e.target.checked);
+    if ($('#newEvStaggeredStart')) {
+      $('#newEvStaggeredStart').onchange = () => {
+        const baseRaw = ($('#newEvRaceStart')?.value || '').trim();
+        const baseNorm = baseRaw ? (baseRaw.replace('T', ' ') + (baseRaw.length === 16 ? ':00' : '')) : '';
+        if ($('#newEvStaggeredStart').checked && baseNorm) {
+          newEvDraftCats.forEach((c) => { if (!c.customRaceStart) c.customRaceStart = baseNorm; });
+        }
+        renderNewEvCategories();
+      };
+    }
+    if ($('#newEvRaceStart')) $('#newEvRaceStart').onchange = () => renderNewEvCategories();
     $('#btnCloseNewEvent').onclick = () => $('#newEventModal').classList.add('hidden');
     $('#btnCancelNewEvent').onclick = () => $('#newEventModal').classList.add('hidden');
     $('#btnZ1NewEvent').onclick = () => {
       $('#newEvNameZh').value = '';
       $('#newEvEarlyBird').checked = false;
+      if ($('#newEvStaggeredStart')) $('#newEvStaggeredStart').checked = false;
       newEvCatSeq = 0;
       newEvDraftCats = [createEmptyNewEvCat(0, false)];
       // 承辦人銀行收款四欄預設皆為空白（絕不預填假資料以免誤填）
@@ -9589,6 +9773,8 @@
       }
 
       const isLap = raceType === 'lap_timed';
+      const stagOn = Boolean($('#newEvStaggeredStart')?.checked);
+      const baseRaceStartNorm = rawStart.replace('T', ' ') + (rawStart.length === 16 ? ':00' : '');
       if (!newEvDraftCats.length) return toast('請至少設定 1 個活動分組', 'error');
 
       // 逐組驗證分組設定與一般價格，再檢核早鳥價
@@ -9646,6 +9832,17 @@
           focusField('routeUrl');
           return toast(`🔗 「${catName}」軌跡圖連結須為 https:// 或 http:// 開頭之有效網址`, 'error');
         }
+        const catCustomStart = stagOn ? (String(draft.customRaceStart || '').trim() || baseRaceStartNorm) : '';
+        if (stagOn) {
+          const cChain = C.validateEventDateChain({
+            regStart: rawRegStart, regEnd: rawRegEnd, raceStart: catCustomStart,
+            earlyBirdEnabled: ebOn, earlyBirdEnd: rawEbEnd
+          });
+          if (!cChain.ok) {
+            focusField('customRaceStart');
+            return toast(`🔒 分組「${catName}」起跑時間防呆：${cChain.reason}`, 'error');
+          }
+        }
         validatedCats.push({
           name: catName,
           distanceKm: isLap ? 0 : Number(Number(distRaw).toFixed(3)),
@@ -9655,6 +9852,7 @@
           bibPrefix: prefix,
           bibStartNum: startNum,
           quota: quotaNum,
+          customRaceStart: catCustomStart,
           isWarrior800: Boolean(draft.isWarrior800 || C.isEventNameWarrior800(nameZh)),
           routeDesc: String(draft.routeDesc || '').trim(),
           routeUrl: safeRouteUrl
@@ -9664,7 +9862,14 @@
         return toast('🐤 目前所有分組一般價格皆為 NT$0，無須啟用早鳥價', 'warn');
       }
 
-      const raceStartNorm = rawStart.replace('T', ' ') + (rawStart.length === 16 ? ':00' : '');
+      let raceStartNorm = baseRaceStartNorm;
+      if (stagOn && validatedCats.length) {
+        const sortedStarts = validatedCats
+          .map((c) => c.customRaceStart)
+          .filter(Boolean)
+          .sort((a, b) => (C.parseDateTime(a)?.getTime() || 0) - (C.parseDateTime(b)?.getTime() || 0));
+        if (sortedStarts.length) raceStartNorm = sortedStarts[0];
+      }
       const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd(rawEbEnd) : '';
       const newSchema = C.defaultFormSchema(payMode);
       newSchema.earlyBirdEnabled = ebOn;
@@ -9704,7 +9909,7 @@
         bibPrefix: c.bibPrefix,
         bibStartNum: c.bibStartNum,
         quota: c.quota,
-        customRaceStart: '',
+        customRaceStart: c.customRaceStart || '',
         isWarrior800: c.isWarrior800,
         routeDesc: c.routeDesc || '',
         routeUrl: c.routeUrl || ''
