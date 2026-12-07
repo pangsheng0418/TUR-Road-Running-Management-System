@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.10';
-  const APP_UPDATED_AT = '2026-12-07 17:32';
-  const APP_ASSET_TAG = '8.0.10-20261207';
+  const APP_VERSION = 'v8.0.11';
+  const APP_UPDATED_AT = '2026-12-07 20:38';
+  const APP_ASSET_TAG = '8.0.11-20261207';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -5271,13 +5271,86 @@
     return { width: W, height: H, isCustomBg: Boolean(userOpts.customBgImg) };
   }
 
+  function resolveRunnerPhotoBox(W, H, isPortrait, userOpts = {}) {
+    const frameStyle = ['rounded', 'circle', 'polaroid'].includes(userOpts.photoFrame) ? userOpts.photoFrame : 'rounded';
+    const rawAspect = ['3:4', '1:1', '4:3'].includes(userOpts.photoBoxAspect)
+      ? userOpts.photoBoxAspect
+      : (isPortrait ? '1:1' : '3:4');
+    const aspect = frameStyle === 'circle' ? '1:1' : rawAspect;
+    const scale = Math.max(0.55, Math.min(1.55, Number(userOpts.photoBoxScale || 1)));
+    const baseDims = isPortrait
+      ? ({ '3:4': [330, 440], '1:1': [370, 370], '4:3': [440, 330] }[aspect])
+      : ({ '3:4': [420, 560], '1:1': [450, 450], '4:3': [520, 390] }[aspect]);
+    let w = Math.round(baseDims[0] * scale);
+    let h = Math.round(baseDims[1] * scale);
+    const maxW = W - 64;
+    const maxH = H - (frameStyle === 'polaroid' ? 140 : 90);
+    if (w > maxW || h > maxH) {
+      const k = Math.min(maxW / w, maxH / h);
+      w = Math.max(120, Math.round(w * k));
+      h = Math.max(120, Math.round(h * k));
+    }
+    const defNormX = isPortrait ? 0.50 : 0.80;
+    const defNormY = isPortrait ? 0.28 : 0.46;
+    const rawNormX = (userOpts.photoBoxX !== undefined && userOpts.photoBoxX !== null && isFinite(Number(userOpts.photoBoxX)))
+      ? Number(userOpts.photoBoxX)
+      : defNormX;
+    const rawNormY = (userOpts.photoBoxY !== undefined && userOpts.photoBoxY !== null && isFinite(Number(userOpts.photoBoxY)))
+      ? Number(userOpts.photoBoxY)
+      : defNormY;
+    const padX = frameStyle === 'polaroid' ? 32 : 24;
+    const padTop = frameStyle === 'polaroid' ? 32 : 24;
+    const padBot = frameStyle === 'polaroid' ? 88 : 24;
+    let x = Math.round(W * rawNormX - w / 2);
+    let y = Math.round(H * rawNormY - h / 2);
+    x = Math.max(padX, Math.min(W - w - padX, x));
+    y = Math.max(padTop, Math.min(H - h - padBot, y));
+    return {
+      x,
+      y,
+      w,
+      h,
+      cx: x + w / 2,
+      cy: y + h / 2,
+      normX: Number(((x + w / 2) / W).toFixed(4)),
+      normY: Number(((y + h / 2) / H).toFixed(4)),
+      scale,
+      aspect
+    };
+  }
+
+  function drawRotatedCoverPhoto(ctx, img, box, zoom = 1, offsetX = 0, offsetY = 0, rotateDeg = 0) {
+    if (!img || !img.width || !img.height) return;
+    const rot = (((Number(rotateDeg) || 0) % 360) + 360) % 360;
+    const iw = img.width;
+    const ih = img.height;
+    const swapped = (rot === 90 || rot === 270);
+    const effW = swapped ? ih : iw;
+    const effH = swapped ? iw : ih;
+    const z = Math.max(0.5, Math.min(3.5, Number(zoom || 1)));
+    const scale = Math.max(box.w / effW, box.h / effH) * z;
+    const dw = iw * scale;
+    const dh = ih * scale;
+    ctx.save();
+    ctx.translate(box.x + box.w / 2 + (Number(offsetX) || 0), box.y + box.h / 2 + (Number(offsetY) || 0));
+    if (rot) ctx.rotate((rot * Math.PI) / 180);
+    ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+    ctx.restore();
+  }
+
   function drawRunnerPhotoFrame(ctx, photoBox, pal, userOpts) {
-    const frameStyle = userOpts.photoFrame || 'rounded';
+    const frameStyle = ['rounded', 'circle', 'polaroid'].includes(userOpts.photoFrame) ? userOpts.photoFrame : 'rounded';
+    const fontDef = CERT_FONTS.find((f) => f.id === userOpts._fontId) || CERT_FONTS[0];
     ctx.save();
     if (frameStyle === 'polaroid') {
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.42)';
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 8;
       ctx.fillStyle = '#ffffff';
-      roundRectPath(ctx, photoBox.x - 16, photoBox.y - 16, photoBox.w + 32, photoBox.h + 72, 10);
+      roundRectPath(ctx, photoBox.x - 16, photoBox.y - 16, photoBox.w + 32, photoBox.h + 76, 10);
       ctx.fill();
+      ctx.restore();
     }
     if (frameStyle === 'circle') {
       const rad = Math.min(photoBox.w, photoBox.h) / 2;
@@ -5290,26 +5363,44 @@
     }
 
     if (userOpts.photoImg) {
-      const iw = userOpts.photoImg.width, ih = userOpts.photoImg.height;
-      const scale = Math.max(photoBox.w / iw, photoBox.h / ih) * (userOpts.photoZoom || 1);
-      const dw = iw * scale, dh = ih * scale;
-      const dx = photoBox.x + (photoBox.w - dw) / 2 + (userOpts.photoOffsetX || 0);
-      const dy = photoBox.y + (photoBox.h - dh) / 2 + (userOpts.photoOffsetY || 0);
-      ctx.drawImage(userOpts.photoImg, dx, dy, dw, dh);
+      drawRotatedCoverPhoto(
+        ctx,
+        userOpts.photoImg,
+        photoBox,
+        userOpts.photoZoom || 1,
+        userOpts.photoOffsetX || 0,
+        userOpts.photoOffsetY || 0,
+        userOpts.photoRotate || 0
+      );
     } else {
-      ctx.fillStyle = 'rgba(255,255,255,0.10)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
       ctx.fillRect(photoBox.x, photoBox.y, photoBox.w, photoBox.h);
-      ctx.fillStyle = pal.sub;
-      ctx.font = 'bold 26px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `bold ${Math.max(18, Math.min(26, Math.round(photoBox.w * 0.062)))}px "Noto Sans TC", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('選手個人完賽照片區', photoBox.x + photoBox.w / 2, photoBox.y + photoBox.h / 2 - 8);
-      ctx.font = '18px "Noto Sans TC", sans-serif';
-      ctx.fillText('（支援 3 款相框 / 拖曳縮放）', photoBox.x + photoBox.w / 2, photoBox.y + photoBox.h / 2 + 28);
+      ctx.textBaseline = 'middle';
+      ctx.fillText('📸 個人完賽照片區', photoBox.x + photoBox.w / 2, photoBox.y + photoBox.h / 2 - 14, photoBox.w - 24);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = `600 ${Math.max(14, Math.min(18, Math.round(photoBox.w * 0.044)))}px "Noto Sans TC", sans-serif`;
+      ctx.fillText('支援拖曳位置・縮放・旋轉', photoBox.x + photoBox.w / 2, photoBox.y + photoBox.h / 2 + 20, photoBox.w - 24);
     }
     ctx.restore();
 
-    if (frameStyle !== 'polaroid') {
-      ctx.strokeStyle = pal.accent; ctx.lineWidth = 4;
+    if (frameStyle === 'polaroid') {
+      const cap = String(userOpts.polaroidCaption || '').trim();
+      if (cap) {
+        ctx.save();
+        ctx.fillStyle = '#1e293b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `italic 700 ${Math.max(15, Math.min(22, Math.round(photoBox.w * 0.048)))}px ${fontDef.family}`;
+        ctx.fillText(cap, photoBox.x + photoBox.w / 2, photoBox.y + photoBox.h + 30, photoBox.w + 8);
+        ctx.restore();
+      }
+    } else {
+      ctx.save();
+      ctx.strokeStyle = pal.accent;
+      ctx.lineWidth = 4;
       if (frameStyle === 'circle') {
         ctx.beginPath();
         ctx.arc(photoBox.x + photoBox.w / 2, photoBox.y + photoBox.h / 2, Math.min(photoBox.w, photoBox.h) / 2, 0, Math.PI * 2);
@@ -5318,6 +5409,37 @@
         roundRectPath(ctx, photoBox.x, photoBox.y, photoBox.w, photoBox.h, 22);
         ctx.stroke();
       }
+      ctx.restore();
+    }
+
+    // 編輯預覽輔助框（僅預覽顯示；匯出 PNG / PDF 時 showPhotoGuide=false 自動隱藏）
+    if (userOpts.showPhotoGuide) {
+      const isBoxDrag = userOpts.photoDragTarget === 'box';
+      ctx.save();
+      ctx.strokeStyle = isBoxDrag ? '#38bdf8' : '#fbbf24';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 6]);
+      const gx = frameStyle === 'polaroid' ? photoBox.x - 18 : photoBox.x - 4;
+      const gy = frameStyle === 'polaroid' ? photoBox.y - 18 : photoBox.y - 4;
+      const gw = frameStyle === 'polaroid' ? photoBox.w + 36 : photoBox.w + 8;
+      const gh = frameStyle === 'polaroid' ? photoBox.h + 80 : photoBox.h + 8;
+      ctx.strokeRect(gx, gy, gw, gh);
+      ctx.setLineDash([]);
+      const badgeTxt = isBoxDrag
+        ? `✋ 拖曳相框位置 (${Math.round((photoBox.x + photoBox.w / 2) / (userOpts._canvasW || 1600) * 100)}%, ${Math.round((photoBox.y + photoBox.h / 2) / (userOpts._canvasH || 1131) * 100)}%)`
+        : '🔍 拖曳調整框內照片';
+      ctx.font = '700 17px "Noto Sans TC", sans-serif';
+      const bw = ctx.measureText(badgeTxt).width + 20;
+      const bx = Math.max(8, Math.min((userOpts._canvasW || 1600) - bw - 8, gx));
+      const by = Math.max(8, gy - 32);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      roundRectPath(ctx, bx, by, bw, 26, 6);
+      ctx.fill();
+      ctx.fillStyle = isBoxDrag ? '#38bdf8' : '#fde047';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeTxt, bx + 10, by + 13);
+      ctx.restore();
     }
   }
 
@@ -5645,6 +5767,307 @@
     };
 
     ctx.clearRect(0, 0, W, H);
+    canvas._runnerPhotoBox = null;
+
+    const runnerPhotoMode = isCustomRunner
+      ? (['frame', 'split', 'fullbg'].includes(userOpts.photoMode)
+        ? userOpts.photoMode
+        : (Boolean(userOpts.customBgImg || cfg.useFreeLayout) ? 'frame' : 'split'))
+      : 'off';
+    const quoteFontPx = ({ sm: 22, md: 28, lg: 35 }[userOpts.quoteSize] || 28);
+
+    // 0. 選手「🌅 全版照片底圖」模式：照片鋪滿全畫布 ＋ 漸層遮罩保護 ＋ 4 區文字避讓排版
+    if (isCustomRunner && runnerPhotoMode === 'fullbg') {
+      canvas._customHitBoxes = [];
+      const textPos = ['bottom', 'left', 'right', 'center'].includes(userOpts.fullBgTextPos) ? userOpts.fullBgTextPos : 'bottom';
+      const themeKey = ['light', 'gold', 'dark'].includes(userOpts.fullBgTheme) ? userOpts.fullBgTheme : 'light';
+      const ov = Math.max(0, Math.min(0.75, userOpts.fullBgOverlay !== undefined ? Number(userOpts.fullBgOverlay) : 0.36));
+      const useCard = userOpts.fullBgCard !== false;
+
+      // 0A. 底層全版個人照片（支援縮放、拖曳、90° 旋轉）
+      if (userOpts.photoImg) {
+        drawRotatedCoverPhoto(
+          ctx,
+          userOpts.photoImg,
+          { x: 0, y: 0, w: W, h: H },
+          userOpts.photoZoom || 1,
+          userOpts.photoOffsetX || 0,
+          userOpts.photoOffsetY || 0,
+          userOpts.photoRotate || 0
+        );
+      } else {
+        const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+        bgGrad.addColorStop(0, '#0f172a');
+        bgGrad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,255,255,0.68)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `900 ${isPortrait ? 34 : 40}px ${FF}`;
+        const phY = textPos === 'bottom' ? H * 0.30 : (textPos === 'center' ? H * 0.16 : H * 0.50);
+        const phX = textPos === 'left' ? W * 0.72 : (textPos === 'right' ? W * 0.28 : cx);
+        ctx.fillText('🌅 全版個人照片底圖區', phX, phY - 18, W * 0.6);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = `600 ${isPortrait ? 22 : 24}px ${FF}`;
+        ctx.fillText('請上傳完賽照片，可拖曳構圖、縮放並調整文字避讓區', phX, phY + 26, W * 0.68);
+        ctx.restore();
+      }
+
+      // 0B. 方向性漸層遮罩（保護文字清晰同時不壓暗人像主體）
+      const veilRgb = themeKey === 'dark' ? '255,255,255' : '15,23,42';
+      if (ov > 0.01) {
+        ctx.save();
+        let grad;
+        if (textPos === 'bottom') {
+          grad = ctx.createLinearGradient(0, 0, 0, H);
+          grad.addColorStop(0, `rgba(${veilRgb}, ${(ov * 0.32).toFixed(3)})`);
+          grad.addColorStop(0.46, `rgba(${veilRgb}, ${(ov * 0.18).toFixed(3)})`);
+          grad.addColorStop(0.68, `rgba(${veilRgb}, ${Math.min(0.86, ov + 0.18).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${veilRgb}, ${Math.min(0.92, ov + 0.30).toFixed(3)})`);
+        } else if (textPos === 'left') {
+          grad = ctx.createLinearGradient(0, 0, W, 0);
+          grad.addColorStop(0, `rgba(${veilRgb}, ${Math.min(0.90, ov + 0.26).toFixed(3)})`);
+          grad.addColorStop(0.46, `rgba(${veilRgb}, ${Math.min(0.82, ov + 0.14).toFixed(3)})`);
+          grad.addColorStop(0.68, `rgba(${veilRgb}, ${(ov * 0.15).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${veilRgb}, 0)`);
+        } else if (textPos === 'right') {
+          grad = ctx.createLinearGradient(W, 0, 0, 0);
+          grad.addColorStop(0, `rgba(${veilRgb}, ${Math.min(0.90, ov + 0.26).toFixed(3)})`);
+          grad.addColorStop(0.46, `rgba(${veilRgb}, ${Math.min(0.82, ov + 0.14).toFixed(3)})`);
+          grad.addColorStop(0.68, `rgba(${veilRgb}, ${(ov * 0.15).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${veilRgb}, 0)`);
+        } else {
+          grad = ctx.createLinearGradient(0, 0, W, H);
+          grad.addColorStop(0, `rgba(${veilRgb}, ${ov.toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${veilRgb}, ${Math.min(0.85, ov + 0.12).toFixed(3)})`);
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+
+      const th = themeKey === 'dark'
+        ? { text: '#0f172a', accent: '#b45309', sub: '#334155', cardBg: 'rgba(255,255,255,0.80)', cardBorder: 'rgba(15,23,42,0.18)', innerCard: 'rgba(15,23,42,0.06)', shadow: 'rgba(255,255,255,0.65)', lightBg: true }
+        : (themeKey === 'gold'
+          ? { text: '#fef9c3', accent: '#f59e0b', sub: '#fde68a', cardBg: 'rgba(2,6,23,0.64)', cardBorder: 'rgba(250,204,21,0.48)', innerCard: 'rgba(250,204,21,0.12)', shadow: 'rgba(0,0,0,0.80)', lightBg: false }
+          : { text: '#ffffff', accent: '#fbbf24', sub: '#e2e8f0', cardBg: 'rgba(15,23,42,0.56)', cardBorder: 'rgba(255,255,255,0.28)', innerCard: 'rgba(255,255,255,0.11)', shadow: 'rgba(0,0,0,0.72)', lightBg: false });
+
+      const finishStrF = row?.finishTimeText || formatDuration(row?.elapsedSec);
+      const dgF = row?.downgrade || getParticipantDowngrade(p);
+      const isUnrankedF = Boolean(row?.isUnranked || row?.overallRank === '不計' || row?.catRank === '不計');
+      const effDateF = row?.effectiveStartStr || ev.raceStart;
+      const dateStrF = normalizeExcelDate(effDateF) || (effDateF || formatDateTime()).slice(0, 10);
+      const certNoF = row?.certNo || `TUR-${dateStrF.slice(0, 4)}-${String(p.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`;
+      const metaF = [];
+      if (cfg.showBib) metaF.push(`BIB ${p.bibNumber || '---'}`);
+      if (cfg.showGender) metaF.push(p.gender === 'M' ? '男 (M)' : (p.gender === 'F' ? '女 (F)' : (p.gender || '-')));
+      if (cfg.showCategory) metaF.push(cat.name);
+      if (dgF.isDowngraded && dgF.fromCatName) metaF.push(`原 ${dgF.fromCatName} 降組`);
+      if (cfg.enableWarrior800 && row?.isWarrior800) metaF.push('★ 八百壯士');
+
+      const cardsF = [];
+      if (cfg.showPrimaryResult) {
+        cardsF.push(ev.raceType === 'lap_timed'
+          ? { label: 'TOTAL DISTANCE 有效里程', val: `${formatDistanceKm(row?.totalDistanceKm || 0)} KM` }
+          : { label: 'OFFICIAL TIME 完賽時間', val: finishStrF });
+      }
+      if (cfg.showSecondaryResult) {
+        cardsF.push(ev.raceType === 'lap_timed'
+          ? { label: 'LAPS / TIME 有效圈數', val: `${row?.lapCount || 0} 圈` }
+          : { label: 'DISTANCE 完賽里程', val: `${formatDistanceKm(row?.totalDistanceKm ?? cat.distanceKm ?? 0)} KM` });
+      }
+      if (cfg.showOverallRank || cfg.showCatRank) {
+        if (isUnrankedF) cardsF.push({ label: 'RANKING 名次', val: '—' });
+        else {
+          const rp = [];
+          if (cfg.showOverallRank) rp.push(`總 #${row?.overallRank ?? '-'}`);
+          if (cfg.showCatRank) rp.push(`組 #${row?.catRank ?? '-'}`);
+          cardsF.push({ label: 'RANKING 名次', val: rp.join(' / ') });
+        }
+      }
+      if (cfg.showPace) cardsF.push({ label: 'AVG PACE 均速', val: row?.avgPace || '--:--' });
+      const quoteF = String(userOpts.quote || '').trim().slice(0, 40);
+      const showQuoteF = Boolean(cfg.allowPublicPhotoQuote && quoteF);
+      const footerLineF = [
+        cfg.showDate ? `日期 ${dateStrF}` : '',
+        `主辦 ${ev.organizerZh || ev.organizerEn || 'TUR 台灣超級跑者'}`,
+        (cfg.showRaceDirector !== false && directorName) ? `總監 ${directorName}` : ''
+      ].filter(Boolean).join('  ｜  ');
+
+      // 依 textPos 決定面板邊界
+      const panel = textPos === 'left'
+        ? { x: 40, y: 40, w: Math.round(W * (isPortrait ? 0.56 : 0.44)), h: H - 80 }
+        : (textPos === 'right'
+          ? { x: W - Math.round(W * (isPortrait ? 0.56 : 0.44)) - 40, y: 40, w: Math.round(W * (isPortrait ? 0.56 : 0.44)), h: H - 80 }
+          : (textPos === 'center'
+            ? { x: Math.round(W * 0.08), y: Math.round(H * 0.09), w: Math.round(W * 0.84), h: Math.round(H * 0.82) }
+            : { x: 44, y: Math.round(H * (isPortrait ? 0.56 : 0.52)), w: W - 88, h: Math.round(H * (isPortrait ? 0.41 : 0.44)) }));
+
+      // 靠下橫幅模式：頂端顯示精簡賽事名稱條（不擋中段臉部）
+      if (textPos === 'bottom') {
+        ctx.save();
+        ctx.shadowColor = th.shadow;
+        ctx.shadowBlur = 12;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = th.accent;
+        ctx.font = `900 ${isPortrait ? 20 : 22}px ${FF}`;
+        ctx.fillText('PERSONAL FINISHER CERTIFICATE · 個人客製化完賽證明', 48, 54, W - 260);
+        if (cfg.showEventName) {
+          ctx.fillStyle = th.text;
+          ctx.font = `900 ${isPortrait ? 38 : 44}px ${FF}`;
+          ctx.fillText(ev.nameZh || '', 48, isPortrait ? 102 : 104, W - 280);
+        }
+        if (cfg.showCertNo) {
+          ctx.textAlign = 'right';
+          ctx.fillStyle = th.sub;
+          ctx.font = `700 18px ${NF}`;
+          ctx.fillText(`證書字號：${certNoF}`, W - 48, 54);
+        }
+        ctx.restore();
+      }
+
+      // 繪製面板底卡（可切換開/關）
+      if (useCard) {
+        ctx.save();
+        ctx.fillStyle = th.cardBg;
+        roundRectPath(ctx, panel.x, panel.y, panel.w, panel.h, 24);
+        ctx.fill();
+        ctx.strokeStyle = th.cardBorder;
+        ctx.lineWidth = 2;
+        roundRectPath(ctx, panel.x, panel.y, panel.w, panel.h, 24);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const pPad = isPortrait ? 28 : 34;
+      const pCx = panel.x + panel.w / 2;
+      const pInnerW = panel.w - pPad * 2;
+      ctx.save();
+      ctx.shadowColor = th.shadow;
+      ctx.shadowBlur = useCard ? 4 : 14;
+      ctx.textAlign = 'center';
+
+      let cyPos = panel.y + pPad;
+      if (textPos !== 'bottom') {
+        ctx.fillStyle = th.accent;
+        ctx.font = `900 ${isPortrait ? 20 : 22}px ${FF}`;
+        cyPos += 22;
+        ctx.fillText('FINISHER CERTIFICATE · 完賽證明', pCx, cyPos, pInnerW);
+        if (cfg.showEventName) {
+          cyPos += isPortrait ? 48 : 50;
+          ctx.fillStyle = th.text;
+          ctx.font = `900 ${textPos === 'center' ? (isPortrait ? 46 : 52) : (isPortrait ? 32 : 36)}px ${FF}`;
+          ctx.fillText(ev.nameZh || '', pCx, cyPos, pInnerW);
+        }
+        if (cfg.showCertNo) {
+          cyPos += 30;
+          ctx.fillStyle = th.sub;
+          ctx.font = `700 16px ${NF}`;
+          ctx.fillText(`證書字號：${certNoF}`, pCx, cyPos, pInnerW);
+        }
+        cyPos += 22;
+      }
+
+      if (cfg.showRunnerName) {
+        const nameFs = textPos === 'bottom'
+          ? (isPortrait ? 64 : 74)
+          : (textPos === 'center' ? (isPortrait ? 86 : 96) : (isPortrait ? 56 : 64));
+        cyPos += Math.round(nameFs * 0.85);
+        ctx.fillStyle = th.text;
+        ctx.font = `900 ${nameFs}px ${FF}`;
+        ctx.fillText(p.name || '-', pCx, cyPos, pInnerW);
+      }
+
+      if (metaF.length) {
+        cyPos += textPos === 'bottom' ? 40 : 44;
+        ctx.fillStyle = th.accent;
+        ctx.font = `800 ${textPos === 'bottom' ? 24 : 22}px ${NF}`;
+        ctx.fillText(metaF.join('  ·  '), pCx, cyPos, pInnerW);
+      }
+
+      if (cardsF.length) {
+        cyPos += textPos === 'bottom' ? 22 : 28;
+        const cCols = (textPos === 'bottom' || textPos === 'center') ? Math.min(4, cardsF.length) : Math.min(2, cardsF.length);
+        const cGap = 14;
+        const cW = (pInnerW - cGap * (cCols - 1)) / cCols;
+        const cRows = Math.ceil(cardsF.length / cCols);
+        const cH = textPos === 'bottom' ? (isPortrait ? 96 : 104) : (isPortrait ? 108 : 114);
+        cardsF.forEach((c, idx) => {
+          const col = idx % cCols;
+          const r = Math.floor(idx / cCols);
+          const x = panel.x + pPad + col * (cW + cGap);
+          const y = cyPos + r * (cH + 12);
+          ctx.save();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = th.innerCard;
+          roundRectPath(ctx, x, y, cW, cH, 14);
+          ctx.fill();
+          ctx.strokeStyle = th.cardBorder;
+          ctx.lineWidth = 1.5;
+          roundRectPath(ctx, x, y, cW, cH, 14);
+          ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = th.sub;
+          ctx.font = `700 ${cCols >= 3 ? 17 : 18}px ${FF}`;
+          ctx.fillText(c.label, x + cW / 2, y + Math.round(cH * 0.30), cW - 14);
+          ctx.fillStyle = th.accent;
+          ctx.font = `900 ${cCols >= 3 ? 34 : 36}px ${NF}`;
+          ctx.fillText(c.val, x + cW / 2, y + Math.round(cH * 0.74), cW - 14);
+        });
+        cyPos += cRows * cH + (cRows - 1) * 12;
+      }
+
+      if (showQuoteF) {
+        cyPos += 36;
+        ctx.fillStyle = th.text;
+        ctx.font = `italic 700 ${Math.min(30, quoteFontPx)}px ${FF}`;
+        ctx.fillText(`「${quoteF}」`, pCx, cyPos, pInnerW);
+      }
+
+      // 面板底部：官方 LOGO + 日期／主辦／總監
+      const footBottomY = panel.y + panel.h - 24;
+      if (cfg.showOfficialStamp) {
+        const lgH = textPos === 'bottom' ? 54 : 68;
+        const lgW = Math.round(lgH * 3.02);
+        const lgY = Math.max(cyPos + 14, footBottomY - lgH - 34);
+        if (lgY + lgH < footBottomY - 12) {
+          drawTurLogoBadge(ctx, Math.round(pCx - lgW / 2), lgY, lgW, lgH, th.accent, { lightBg: th.lightBg });
+        }
+      }
+      ctx.fillStyle = th.sub;
+      ctx.font = `700 ${textPos === 'left' || textPos === 'right' ? 16 : 19}px ${FF}`;
+      ctx.fillText(footerLineF, pCx, footBottomY, pInnerW);
+      ctx.restore();
+
+      // 官方認證章置於安全角落（不與文字衝突）
+      const sealCornerX = textPos === 'right' ? 112 : (W - 112);
+      const sealCornerY = textPos === 'bottom' ? 128 : (H - 118);
+      drawOfficialSealLayer({
+        cxPx: sealCornerX,
+        cyPx: sealCornerY,
+        scale: Math.min(1, Number(sealCfg.scale || 0.9)),
+        opacity: sealCfg.opacity,
+        radiusBase: 64
+      });
+
+      if (userOpts.showPhotoGuide) {
+        ctx.save();
+        const gTxt = '🔍 拖曳畫布調整全版背景照片構圖（下載時自動隱藏提示）';
+        ctx.font = '700 17px "Noto Sans TC", sans-serif';
+        const gw = ctx.measureText(gTxt).width + 24;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        roundRectPath(ctx, Math.round((W - gw) / 2), 14, gw, 30, 8);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(gTxt, cx, 29);
+        ctx.restore();
+      }
+      return [];
+    }
 
     // 1. 自由拖曳排版 / 自訂上傳底圖模式（完整 15 項標準欄位 ＋ LOGO/主辦/總監，皆可開關並於畫布直接點選拖曳）
     const useDraggableEngine = Boolean(userOpts.customBgImg || cfg.useFreeLayout);
@@ -5664,11 +6087,10 @@
       const elems = getMergedCustomBgElements(cfg);
       const hitBoxes = [];
 
-      if (isCustomRunner && (userOpts.photoImg || userOpts.showPhotoPlaceholder)) {
-        const photoBox = isPortrait
-          ? { x: Math.round(cx - 165), y: 200, w: 330, h: 360 }
-          : { x: 1030, y: 210, w: 480, h: 580 };
-        drawRunnerPhotoFrame(ctx, photoBox, pal, userOpts);
+      const showRunnerCustomPhoto = isCustomRunner && (userOpts.photoImg || userOpts.showPhotoPlaceholder);
+      const customRunnerPhotoBox = showRunnerCustomPhoto ? resolveRunnerPhotoBox(W, H, isPortrait, userOpts) : null;
+      if (customRunnerPhotoBox) {
+        canvas._runnerPhotoBox = customRunnerPhotoBox;
       }
 
       const finishStr = row?.finishTimeText || formatDuration(row?.elapsedSec);
@@ -5805,14 +6227,25 @@
         ctx.restore();
       });
 
-      if (isCustomRunner && cfg.allowPublicPhotoQuote && String(userOpts.quote || '').trim()) {
+      if (customRunnerPhotoBox) {
+        const quoteTrim = String(userOpts.quote || '').trim().slice(0, 40);
+        drawRunnerPhotoFrame(ctx, customRunnerPhotoBox, pal, {
+          ...userOpts,
+          _fontId: cfg.fontId,
+          _canvasW: W,
+          _canvasH: H,
+          polaroidCaption: (userOpts.photoFrame === 'polaroid' && cfg.allowPublicPhotoQuote && quoteTrim) ? `「${quoteTrim}」` : ''
+        });
+      }
+
+      if (isCustomRunner && cfg.allowPublicPhotoQuote && String(userOpts.quote || '').trim() && userOpts.photoFrame !== 'polaroid') {
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#fde68a';
         ctx.shadowColor = 'rgba(0,0,0,0.55)';
         ctx.shadowBlur = 8;
-        ctx.font = `italic 700 28px ${FF}`;
+        ctx.font = `italic 700 ${quoteFontPx}px ${FF}`;
         ctx.fillText(`「${String(userOpts.quote).trim().slice(0, 40)}」`, cx, H * 0.74, W - 120);
         ctx.restore();
       }
@@ -5907,20 +6340,54 @@
 
     // 5. 選手個人照片框：僅「選手客製化證書」顯示，官方證書絕對不加入個人照片
     const showPhoto = isCustomRunner && (userOpts.photoImg || userOpts.showPhotoPlaceholder);
-    const photoHLand = Math.min(540, Math.max(380, zoneH - 36));
-    const photoBox = isPortrait
-      ? { x: Math.round(cx - 175), y: zoneTop + 10, w: 350, h: 350 }
-      : { x: 1040, y: Math.round(zoneTop + (zoneH - photoHLand) / 2), w: 465, h: photoHLand };
+    const isFreeFrameBuiltin = showPhoto && runnerPhotoMode === 'frame';
+    const splitPos = ['right', 'left', 'top'].includes(userOpts.photoSplitPos)
+      ? userOpts.photoSplitPos
+      : (isPortrait ? 'top' : 'right');
+    const isSplitSide = showPhoto && !isFreeFrameBuiltin && (splitPos === 'right' || splitPos === 'left') && !isPortrait;
+    const isSplitTop = showPhoto && !isFreeFrameBuiltin && (splitPos === 'top' || isPortrait);
 
+    let photoBox = null;
     if (showPhoto) {
-      drawRunnerPhotoFrame(ctx, photoBox, pal, userOpts);
+      if (isFreeFrameBuiltin) {
+        photoBox = resolveRunnerPhotoBox(W, H, isPortrait, userOpts);
+      } else if (isSplitTop) {
+        const aspect = (userOpts.photoFrame === 'circle') ? '1:1' : (['3:4', '1:1', '4:3'].includes(userOpts.photoBoxAspect) ? userOpts.photoBoxAspect : (isPortrait ? '1:1' : '4:3'));
+        const pScale = Math.max(0.65, Math.min(1.25, Number(userOpts.photoBoxScale || 1)));
+        const baseH = isPortrait ? 330 : 250;
+        const h = Math.round(baseH * pScale);
+        const w = aspect === '3:4' ? Math.round(h * 0.75) : (aspect === '4:3' ? Math.round(h * 1.33) : h);
+        photoBox = { x: Math.round(cx - w / 2), y: zoneTop + 8, w, h };
+      } else {
+        const photoHLand = Math.min(540, Math.max(380, zoneH - 36));
+        const pW = 465;
+        const pX = splitPos === 'left' ? 92 : 1040;
+        photoBox = { x: pX, y: Math.round(zoneTop + (zoneH - photoHLand) / 2), w: pW, h: photoHLand };
+      }
+      canvas._runnerPhotoBox = photoBox;
+    }
+
+    if (showPhoto && !isFreeFrameBuiltin && photoBox) {
+      const qCap = String(userOpts.quote || '').trim().slice(0, 40);
+      drawRunnerPhotoFrame(ctx, photoBox, pal, {
+        ...userOpts,
+        _fontId: cfg.fontId,
+        _canvasW: W,
+        _canvasH: H,
+        photoDragTarget: 'photo',
+        polaroidCaption: (userOpts.photoFrame === 'polaroid' && cfg.allowPublicPhotoQuote && qCap) ? `「${qCap}」` : ''
+      });
     }
 
     // 6. 準備主內容區資料（選手姓名、基本資訊列、成績卡片、晶片分段、備註與感言）
-    const contentLeft = isPortrait ? 80 : 92;
-    const contentW = (showPhoto && !isPortrait) ? 900 : (W - contentLeft * 2);
+    const contentLeft = isSplitSide
+      ? (splitPos === 'left' ? (photoBox.x + photoBox.w + 48) : 92)
+      : (isPortrait ? 80 : 92);
+    const contentW = isSplitSide
+      ? (splitPos === 'left' ? (W - contentLeft - 92) : 900)
+      : (W - contentLeft * 2);
     const contentCx = contentLeft + contentW / 2;
-    const bodyZoneTop = (showPhoto && isPortrait) ? (photoBox.y + photoBox.h + 24) : zoneTop;
+    const bodyZoneTop = (isSplitTop && photoBox) ? (photoBox.y + photoBox.h + (userOpts.photoFrame === 'polaroid' ? 76 : 24)) : zoneTop;
     const bodyZoneH = Math.max(220, footerGuardY - bodyZoneTop);
 
     const dgStd = row?.downgrade || getParticipantDowngrade(p);
@@ -5965,7 +6432,7 @@
       cards.push({ label: 'GUN TIME 大會時間', val: row?.gunTimeText || finishStrB });
     }
 
-    const cols = (!showPhoto && !isPortrait && cards.length === 4) ? 4 : Math.min(2, Math.max(1, cards.length));
+    const cols = (!isSplitSide && !isPortrait && cards.length === 4) ? 4 : Math.min(2, Math.max(1, cards.length));
     const gap = 22;
     const cardW = (contentW - gap * (cols - 1)) / cols;
     const cardsRows = cards.length ? Math.ceil(cards.length / cols) : 0;
@@ -5994,15 +6461,15 @@
     const hasQuote = Boolean(isCustomRunner && cfg.allowPublicPhotoQuote && quote);
 
     // 7. 動態量測主內容區塊總高度，自動垂直置中於 [bodyZoneTop, footerGuardY]
-    let nameSize = (showPhoto && !isPortrait) ? 104 : (isPortrait ? 118 : 132);
-    let metaSize = (showPhoto && !isPortrait) ? 31 : (isPortrait ? 36 : 38);
-    let cardH = (showPhoto && !isPortrait) ? 132 : (isPortrait ? 156 : 160);
+    let nameSize = isSplitSide ? 104 : (isPortrait ? 118 : 132);
+    let metaSize = isSplitSide ? 31 : (isPortrait ? 36 : 38);
+    let cardH = isSplitSide ? 132 : (isPortrait ? 156 : 160);
     let cardGapY = 20;
     let nameGap = isPortrait ? 70 : 72;
     let metaGap = isPortrait ? 48 : 50;
     let splitsGap = autoFlowSplits ? 22 : 0;
     let cardLabelFs = cols === 4 ? 23 : 24;
-    let cardValFs = (showPhoto && !isPortrait) ? 46 : (cols === 4 ? 56 : 58);
+    let cardValFs = isSplitSide ? 46 : (cols === 4 ? 56 : 58);
 
     const calcBlockH = () => {
       const nameAscent = cfg.showRunnerName ? Math.round(nameSize * 0.78) : 0;
@@ -6103,15 +6570,27 @@
       ctx.fillText(`備註：${certRemark}`, contentCx, curY + 26, contentW - 30);
       curY += 38;
     }
-    if (hasQuote && curY + 38 < footerGuardY) {
+    if (hasQuote && userOpts.photoFrame !== 'polaroid' && curY + 38 < footerGuardY) {
       ctx.textAlign = 'center';
       ctx.fillStyle = pal.text;
-      ctx.font = `italic 700 28px ${FF}`;
+      ctx.font = `italic 700 ${quoteFontPx}px ${FF}`;
       ctx.fillText(`「${quote}」`, contentCx, curY + 32, contentW - 30);
     }
 
     // 10. 下方官方 TUR LOGO ＋ 鋼印 ＋ 最下列（比賽日期 / 主辦單位 / 賽事總監姓名）平均置中
     drawBottomLogoAndFooter(false);
+
+    // 11. 自由相框模式：相框疊於圖層最上方，方便選手自由拖曳與縮放避開文字
+    if (isFreeFrameBuiltin && photoBox) {
+      const qCap = String(userOpts.quote || '').trim().slice(0, 40);
+      drawRunnerPhotoFrame(ctx, photoBox, pal, {
+        ...userOpts,
+        _fontId: cfg.fontId,
+        _canvasW: W,
+        _canvasH: H,
+        polaroidCaption: (userOpts.photoFrame === 'polaroid' && cfg.allowPublicPhotoQuote && qCap) ? `「${qCap}」` : ''
+      });
+    }
   }
 
   function drawOfficialStamp(ctx, cx, cy, color, radius = 56) {
@@ -7931,7 +8410,7 @@
     buildGroupShareUrl, buildGroupLineInviteText, recalcDraftMemberAmount,
     FONT_SCALE_MODES, applyFontScale, getSavedFontScale, getRaceTypeWorkflow, getStationSopInfo,
     bindFastInput, ensureExternalLib, ensureAppModule, ensureCertFonts,
-    CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, CHIP_SPLIT_FORMATS, defaultChipSplitsConfig, defaultOfficialSealConfig, getMergedChipSplitsConfig, getMergedOfficialSealConfig, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, renderCertificateCanvas, renderCertificateBackgroundOnlyCanvas,
+    CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, CHIP_SPLIT_FORMATS, defaultChipSplitsConfig, defaultOfficialSealConfig, getMergedChipSplitsConfig, getMergedOfficialSealConfig, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, resolveRunnerPhotoBox, renderCertificateCanvas, renderCertificateBackgroundOnlyCanvas,
     buildFull5EventsSeed, buildCleanBaseUsers,
     TEST_SUITE_PREFIX, isTestSuiteId, isTestSuiteRecord, isTestSuiteSyncQueueItem, countTestSuiteStats, buildTestSuite6Stages, buildTestSuite10Scenarios, mergeTestSuiteIntoState, stripTestSuiteFromState
   };

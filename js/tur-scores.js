@@ -42,10 +42,23 @@
     photoImg: null,
     photoObjectUrl: '',
     customBgImg: null,
+    photoMode: '',          // '' (auto) | 'frame' | 'split' | 'fullbg'
+    photoDragTarget: 'box', // 'box' | 'photo'
+    photoSplitPos: 'right', // 'right' | 'left' | 'top'
+    photoBoxX: null,
+    photoBoxY: null,
+    photoBoxScale: 1,
+    photoBoxAspect: '3:4',
+    photoRotate: 0,
     photoFrame: 'rounded',
     photoZoom: 1,
     photoOffsetX: 0,
     photoOffsetY: 0,
+    fullBgTextPos: 'bottom',
+    fullBgOverlay: 0.36,
+    fullBgTheme: 'light',
+    fullBgCard: true,
+    quoteSize: 'md',
     quote: '突破極限，感謝每一站熱情的志工！',
     certMode: 'official',
     overrideOrient: '',
@@ -109,6 +122,12 @@
     S.overrideLayout = cfg.layoutId;
     S.overridePalette = cfg.paletteId;
     S.overrideFont = cfg.fontId || 'sans-modern';
+    S.photoMode = '';
+    S.photoBoxX = null;
+    S.photoBoxY = null;
+    S.photoBoxScale = 1;
+    S.photoBoxAspect = S.overrideOrient === 'portrait' ? '1:1' : '3:4';
+    S.photoSplitPos = S.overrideOrient === 'portrait' ? 'top' : 'right';
     S.customBgImg = null;
     if (cfg.customBgDataUrl) {
       const im = new Image();
@@ -1408,7 +1427,37 @@
   /* --------------------------------------------------------------------------
    * （四）完賽證書：獨立自助領證 ＋ 從成績列直達領證
    * -------------------------------------------------------------------------- */
-  function drawCertNow(ev) {
+  function getEffectivePhotoMode(evCfg) {
+    const hasCustomLock = Boolean(evCfg?.customBgDataUrl || evCfg?.useFreeLayout || S.customBgImg);
+    if (S.photoMode === 'fullbg') return 'fullbg';
+    if (S.photoMode === 'frame') return 'frame';
+    if (S.photoMode === 'split' && !hasCustomLock) return 'split';
+    return hasCustomLock ? 'frame' : 'split';
+  }
+
+  function resetRunnerPhotoOpts(evCfg) {
+    const isPort = (S.overrideOrient || evCfg?.orientation) === 'portrait';
+    const hasCustomLock = Boolean(evCfg?.customBgDataUrl || evCfg?.useFreeLayout || S.customBgImg);
+    S.photoMode = hasCustomLock ? 'frame' : 'split';
+    S.photoDragTarget = 'box';
+    S.photoSplitPos = isPort ? 'top' : 'right';
+    S.photoBoxX = null;
+    S.photoBoxY = null;
+    S.photoBoxScale = 1;
+    S.photoBoxAspect = isPort ? '1:1' : '3:4';
+    S.photoFrame = 'rounded';
+    S.photoZoom = 1;
+    S.photoOffsetX = 0;
+    S.photoOffsetY = 0;
+    S.photoRotate = 0;
+    S.fullBgTextPos = 'bottom';
+    S.fullBgOverlay = 0.36;
+    S.fullBgTheme = 'light';
+    S.fullBgCard = true;
+    S.quoteSize = 'md';
+  }
+
+  function drawCertNow(ev, opts = {}) {
     const cv = $('#scCertCanvas');
     if (!cv || !ev) return;
     const baseCfg = C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig());
@@ -1421,6 +1470,7 @@
       paletteId: S.overridePalette || baseCfg.paletteId,
       fontId: S.overrideFont || baseCfg.fontId
     };
+    const effPhotoMode = getEffectivePhotoMode(cfg);
     const targetEv = S.selectedRow?.event || ev;
     const elig = C.isCertEligible(targetEv, S.selectedRow);
     const canPrint = elig.ok;
@@ -1429,8 +1479,9 @@
     if ($('#btnScDlPdf')) $('#btnScDlPdf').disabled = !canPrint;
     if ($('#scPhotoControls')) $('#scPhotoControls').classList.toggle('hidden', !(canPrint && isCustom && cfg.allowPublicPhotoQuote));
     if ($('#scCertHint')) {
+      const modeLabel = effPhotoMode === 'fullbg' ? '全版照片底圖' : (effPhotoMode === 'frame' ? '自由相框' : '圖文並排');
       $('#scCertHint').textContent = canPrint
-        ? `${isCustom ? '📸 客製化證書' : '🏛️ 官方證書'} · ${cfg.orientation === 'portrait' ? 'A4 直式' : 'A4 橫式'} · ${S.selectedRow?.participant?.name || ''}`
+        ? `${isCustom ? `📸 客製化證書（${modeLabel}）` : '🏛️ 官方證書'} · ${cfg.orientation === 'portrait' ? 'A4 直式' : 'A4 橫式'} · ${S.selectedRow?.participant?.name || ''}`
         : `🔒 ${elig.reason}`;
     }
 
@@ -1446,15 +1497,30 @@
       return;
     }
 
+    const showGuide = Boolean(!opts.forExport && isCustom && cfg.allowPublicPhotoQuote && (effPhotoMode === 'frame' || (effPhotoMode === 'fullbg' && S.photoImg)));
     C.renderCertificateCanvas(cv, S.selectedRow, cfg, {
       certMode: S.certMode,
       customBgImg: S.customBgImg,
       photoImg: isCustom ? S.photoImg : null,
       showPhotoPlaceholder: isCustom && cfg.allowPublicPhotoQuote,
+      photoMode: effPhotoMode,
+      photoDragTarget: S.photoDragTarget,
+      photoSplitPos: S.photoSplitPos,
+      photoBoxX: S.photoBoxX,
+      photoBoxY: S.photoBoxY,
+      photoBoxScale: S.photoBoxScale,
+      photoBoxAspect: S.photoBoxAspect,
+      photoRotate: S.photoRotate,
       photoFrame: S.photoFrame,
       photoZoom: S.photoZoom,
       photoOffsetX: S.photoOffsetX,
       photoOffsetY: S.photoOffsetY,
+      fullBgTextPos: S.fullBgTextPos,
+      fullBgOverlay: S.fullBgOverlay,
+      fullBgTheme: S.fullBgTheme,
+      fullBgCard: S.fullBgCard,
+      quoteSize: S.quoteSize,
+      showPhotoGuide: showGuide,
       quote: isCustom ? S.quote : ''
     });
   }
@@ -1542,6 +1608,14 @@
     const lockStylePreset = Boolean(evCertCfg.customBgDataUrl) || Boolean(evCertCfg.useFreeLayout);
 
     const isCustom = S.certMode === 'custom_runner';
+    const effPhotoMode = getEffectivePhotoMode(evCertCfg);
+    const isPortNow = (S.overrideOrient || evCertCfg.orientation) === 'portrait';
+    const pillCls = (act) => act
+      ? 'px-2.5 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-black border border-amber-300 shadow-sm'
+      : 'px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold border border-slate-700';
+    const subPillCls = (act) => act
+      ? 'px-2 py-1 rounded-md bg-sky-500 text-slate-950 font-black'
+      : 'px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold';
 
     box.innerHTML = `
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 shadow-lg border border-slate-800 text-xs">
@@ -1586,7 +1660,7 @@
           </div>
 
           <div class="bg-slate-950 p-2 rounded-xl border border-slate-800 flex items-center justify-center">
-            <canvas id="scCertCanvas" class="max-w-full max-h-[480px] w-auto h-auto rounded-lg shadow-xl cursor-grab"></canvas>
+            <canvas id="scCertCanvas" style="touch-action:none;" class="max-w-full max-h-[480px] w-auto h-auto rounded-lg shadow-xl cursor-grab"></canvas>
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-950/70 p-3 rounded-xl border border-slate-800">
@@ -1605,23 +1679,158 @@
             </select>
           </div>
 
-          <div id="scPhotoControls" class="hidden grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-950/70 p-3 rounded-xl border border-amber-500/40">
-            <div class="space-y-2">
-              <div class="font-bold text-amber-300">📸 個人照片（可於畫布拖曳位置）</div>
-              <div class="flex items-center gap-2">
-                <input id="scPhotoFile" type="file" accept="image/*" class="text-[11px] flex-1" />
-                <button type="button" id="btnScClrPhoto" class="px-2 py-1 rounded bg-slate-800">移除</button>
+          <div id="scPhotoControls" class="hidden space-y-3 bg-slate-950/80 p-3.5 rounded-xl border border-amber-500/40">
+            <!-- 1. 呈現模式切換 + 重設 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-amber-300 font-black mr-1">🎨 照片呈現：</span>
+                <button type="button" data-sc-pmode="frame" class="${pillCls(effPhotoMode === 'frame')}">🖼️ 自由相框</button>
+                ${!lockStylePreset ? `<button type="button" data-sc-pmode="split" class="${pillCls(effPhotoMode === 'split')}">📐 圖文並排</button>` : ''}
+                <button type="button" data-sc-pmode="fullbg" class="${pillCls(effPhotoMode === 'fullbg')}">🌅 全版照片底圖</button>
               </div>
-              <div class="flex items-center gap-2">
-                <span class="text-slate-400">縮放</span>
-                <input id="scZoom" type="range" min="0.5" max="2.8" step="0.05" value="${S.photoZoom}" class="flex-1 accent-amber-400" />
-                <span id="scZoomTxt" class="mono text-amber-300 w-10 text-right">${S.photoZoom.toFixed(1)}x</span>
+              <button type="button" id="btnScResetPhoto" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px]">↺ 一鍵重設排版</button>
+            </div>
+
+            <!-- 2. 上傳照片 + 縮放 + 旋轉 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-amber-300">📸 個人照片</span>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" id="btnScRotPhoto" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold">↻ 旋轉 90° (${S.photoRotate}°)</button>
+                    <button type="button" id="btnScClrPhoto" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-900/70 text-rose-300 font-bold">移除</button>
+                  </div>
+                </div>
+                <input id="scPhotoFile" type="file" accept="image/*" class="text-[11px] w-full text-slate-300" />
+                <div class="flex items-center gap-2">
+                  <span class="text-slate-400 shrink-0">照片縮放</span>
+                  <input id="scZoom" type="range" min="0.5" max="3.0" step="0.05" value="${S.photoZoom}" class="flex-1 accent-amber-400" />
+                  <span id="scZoomTxt" class="mono text-amber-300 w-10 text-right">${S.photoZoom.toFixed(1)}x</span>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-amber-300">💬 完賽感言（限 40 字）</span>
+                  <div class="flex items-center gap-1 text-[10px]">
+                    <span class="text-slate-400">字級</span>
+                    <button type="button" data-sc-qsize="sm" class="${subPillCls(S.quoteSize === 'sm')}">小</button>
+                    <button type="button" data-sc-qsize="md" class="${subPillCls(S.quoteSize === 'md')}">中</button>
+                    <button type="button" data-sc-qsize="lg" class="${subPillCls(S.quoteSize === 'lg')}">大</button>
+                  </div>
+                </div>
+                <input id="scQuote" type="text" maxlength="40" value="${C.escapeHtml(S.quote)}" placeholder="寫下完賽心情（拍立得框會印於下方白邊）" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-white" />
+                <div class="text-[10px] text-slate-400">
+                  ${effPhotoMode === 'frame'
+                    ? '💡 可切換下方「移動相框 / 調整框內照片」，直接在畫布拖曳避開主辦文字'
+                    : (effPhotoMode === 'fullbg'
+                      ? '💡 可於畫布直接拖曳滿版背景照片，並調整文字擺放區閃開人像臉部'
+                      : '💡 系統已自動重算文字寬度避免重疊，於畫布拖曳可微調框內照片')}
+                </div>
               </div>
             </div>
-            <div class="space-y-2">
-              <div class="font-bold text-amber-300">💬 完賽感言（限 40 字）</div>
-              <input id="scQuote" type="text" maxlength="40" value="${C.escapeHtml(S.quote)}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white" />
-            </div>
+
+            <!-- 3. 依模式顯示專屬圖文排版微調區 -->
+            ${effPhotoMode === 'frame' ? `
+              <div class="p-2.5 rounded-xl bg-slate-900/90 border border-sky-500/35 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-sky-300 font-bold">🖱️ 畫布拖曳模式：</span>
+                    <button type="button" data-sc-drag="box" class="${subPillCls(S.photoDragTarget === 'box')}">✋ 移動相框位置</button>
+                    <button type="button" data-sc-drag="photo" class="${subPillCls(S.photoDragTarget === 'photo')}">🔍 調整框內照片</button>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <span class="text-slate-400">快速定位：</span>
+                    <button type="button" data-sc-pos="tl" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">左上</button>
+                    <button type="button" data-sc-pos="tc" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">中上</button>
+                    <button type="button" data-sc-pos="tr" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">右上</button>
+                    <button type="button" data-sc-pos="bl" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">左下</button>
+                    <button type="button" data-sc-pos="br" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">右下</button>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-slate-400 shrink-0">相框樣式</span>
+                    <button type="button" data-sc-frame="rounded" class="${subPillCls(S.photoFrame === 'rounded')}">圓角</button>
+                    <button type="button" data-sc-frame="circle" class="${subPillCls(S.photoFrame === 'circle')}">圓形</button>
+                    <button type="button" data-sc-frame="polaroid" class="${subPillCls(S.photoFrame === 'polaroid')}">拍立得</button>
+                  </div>
+                  <div class="flex items-center gap-1.5 ${S.photoFrame === 'circle' ? 'opacity-45 pointer-events-none' : ''}">
+                    <span class="text-slate-400 shrink-0">相框比例</span>
+                    <button type="button" data-sc-aspect="3:4" class="${subPillCls(S.photoBoxAspect === '3:4')}">3:4直</button>
+                    <button type="button" data-sc-aspect="1:1" class="${subPillCls(S.photoBoxAspect === '1:1')}">1:1方</button>
+                    <button type="button" data-sc-aspect="4:3" class="${subPillCls(S.photoBoxAspect === '4:3')}">4:3橫</button>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-slate-400 shrink-0">相框大小</span>
+                    <input id="scBoxScale" type="range" min="0.55" max="1.50" step="0.05" value="${S.photoBoxScale}" class="flex-1 accent-sky-400" />
+                    <span id="scBoxScaleTxt" class="mono text-sky-300 w-10 text-right">${Math.round(S.photoBoxScale * 100)}%</span>
+                  </div>
+                </div>
+              </div>
+            ` : (effPhotoMode === 'split' ? `
+              <div class="p-2.5 rounded-xl bg-slate-900/90 border border-emerald-500/35 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-emerald-300 font-bold">📐 圖文並排位置：</span>
+                    ${!isPortNow ? `
+                      <button type="button" data-sc-split="right" class="${subPillCls(S.photoSplitPos === 'right')}">左文右圖</button>
+                      <button type="button" data-sc-split="left" class="${subPillCls(S.photoSplitPos === 'left')}">左圖右文</button>
+                    ` : ''}
+                    <button type="button" data-sc-split="top" class="${subPillCls(isPortNow || S.photoSplitPos === 'top')}">上圖下文</button>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-slate-400">相框樣式</span>
+                    <button type="button" data-sc-frame="rounded" class="${subPillCls(S.photoFrame === 'rounded')}">圓角</button>
+                    <button type="button" data-sc-frame="circle" class="${subPillCls(S.photoFrame === 'circle')}">圓形</button>
+                    <button type="button" data-sc-frame="polaroid" class="${subPillCls(S.photoFrame === 'polaroid')}">拍立得</button>
+                  </div>
+                </div>
+                ${(isPortNow || S.photoSplitPos === 'top') ? `
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center pt-1">
+                    <div class="flex items-center gap-1.5 ${S.photoFrame === 'circle' ? 'opacity-45 pointer-events-none' : ''}">
+                      <span class="text-slate-400 shrink-0">相框比例</span>
+                      <button type="button" data-sc-aspect="3:4" class="${subPillCls(S.photoBoxAspect === '3:4')}">3:4直</button>
+                      <button type="button" data-sc-aspect="1:1" class="${subPillCls(S.photoBoxAspect === '1:1')}">1:1方</button>
+                      <button type="button" data-sc-aspect="4:3" class="${subPillCls(S.photoBoxAspect === '4:3')}">4:3橫</button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <span class="text-slate-400 shrink-0">相框大小</span>
+                      <input id="scBoxScale" type="range" min="0.65" max="1.25" step="0.05" value="${Math.min(1.25, Math.max(0.65, S.photoBoxScale))}" class="flex-1 accent-emerald-400" />
+                      <span id="scBoxScaleTxt" class="mono text-emerald-300 w-10 text-right">${Math.round(Math.min(1.25, Math.max(0.65, S.photoBoxScale)) * 100)}%</span>
+                    </div>
+                  </div>` : ''}
+              </div>
+            ` : `
+              <div class="p-2.5 rounded-xl bg-slate-900/90 border border-amber-400/40 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-amber-300 font-bold">📍 文字避讓區：</span>
+                    <button type="button" data-sc-tpos="bottom" class="${subPillCls(S.fullBgTextPos === 'bottom')}">⬇️ 靠下橫幅</button>
+                    <button type="button" data-sc-tpos="left" class="${subPillCls(S.fullBgTextPos === 'left')}">⬅️ 靠左直欄</button>
+                    <button type="button" data-sc-tpos="right" class="${subPillCls(S.fullBgTextPos === 'right')}">➡️ 靠右直欄</button>
+                    <button type="button" data-sc-tpos="center" class="${subPillCls(S.fullBgTextPos === 'center')}">🎯 中央經典</button>
+                  </div>
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-200 font-bold">
+                    <input id="scFullBgCard" type="checkbox" ${S.fullBgCard ? 'checked' : ''} class="accent-amber-400" />
+                    <span>半透明文字底卡</span>
+                  </label>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-slate-400 shrink-0">文字配色</span>
+                    <button type="button" data-sc-theme="light" class="${subPillCls(S.fullBgTheme === 'light')}">⚪ 亮白字</button>
+                    <button type="button" data-sc-theme="gold" class="${subPillCls(S.fullBgTheme === 'gold')}">✨ 黑底金字</button>
+                    <button type="button" data-sc-theme="dark" class="${subPillCls(S.fullBgTheme === 'dark')}">⚫ 深墨字</button>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-slate-400 shrink-0">底圖遮罩</span>
+                    <input id="scFullBgOverlay" type="range" min="0" max="0.75" step="0.05" value="${S.fullBgOverlay}" class="flex-1 accent-amber-400" />
+                    <span id="scFullBgOverlayTxt" class="mono text-amber-300 w-10 text-right">${Math.round(S.fullBgOverlay * 100)}%</span>
+                  </div>
+                </div>
+              </div>
+            `)}
           </div>
         </div>
       </div>`;
@@ -1710,7 +1919,13 @@
     drawCertRunnerList();
     $('#btnScModeOff').onclick = () => { S.certMode = 'official'; renderCertTab(App, box, data, unifiedHistory); };
     $('#btnScModeCus').onclick = () => { S.certMode = 'custom_runner'; renderCertTab(App, box, data, unifiedHistory); };
-    $('#scOrient').onchange = (e) => { S.overrideOrient = e.target.value; drawCertNow(ev); };
+    $('#scOrient').onchange = (e) => {
+      S.overrideOrient = e.target.value;
+      S.photoBoxX = null;
+      S.photoBoxY = null;
+      S.photoSplitPos = S.overrideOrient === 'portrait' ? 'top' : 'right';
+      renderCertTab(App, box, data, unifiedHistory);
+    };
     $('#scLayout').onchange = (e) => { S.overrideLayout = e.target.value; drawCertNow(ev); };
     $('#scPalette').onchange = (e) => { S.overridePalette = e.target.value; drawCertNow(ev); };
     $('#scFont').onchange = (e) => {
@@ -1723,6 +1938,101 @@
         }).catch(() => {});
       }
     };
+    $$('[data-sc-pmode]').forEach((btn) => {
+      btn.onclick = () => {
+        S.photoMode = btn.dataset.scPmode;
+        if (S.photoMode === 'frame') S.photoDragTarget = 'box';
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    });
+    $$('[data-sc-drag]').forEach((btn) => {
+      btn.onclick = () => {
+        S.photoDragTarget = btn.dataset.scDrag;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    });
+    $$('[data-sc-frame]').forEach((btn) => {
+      btn.onclick = () => {
+        S.photoFrame = btn.dataset.scFrame;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    });
+    $$('[data-sc-aspect]').forEach((btn) => {
+      btn.onclick = () => {
+        S.photoBoxAspect = btn.dataset.scAspect;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    });
+    $$('[data-sc-split]').forEach((btn) => {
+      btn.onclick = () => {
+        S.photoSplitPos = btn.dataset.scSplit;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    });
+    $$('[data-sc-pos]').forEach((btn) => {
+      btn.onclick = () => {
+        const presets = {
+          tl: [0.19, 0.30],
+          tc: [0.50, 0.27],
+          tr: [0.81, 0.30],
+          bl: [0.19, 0.72],
+          br: [0.81, 0.72]
+        };
+        const pt = presets[btn.dataset.scPos];
+        if (pt) { S.photoBoxX = pt[0]; S.photoBoxY = pt[1]; drawCertNow(ev); }
+      };
+    });
+    $$('[data-sc-tpos]').forEach((btn) => {
+      btn.onclick = () => {
+        S.fullBgTextPos = btn.dataset.scTpos;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    });
+    $$('[data-sc-theme]').forEach((btn) => {
+      btn.onclick = () => {
+        S.fullBgTheme = btn.dataset.scTheme;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    });
+    $$('[data-sc-qsize]').forEach((btn) => {
+      btn.onclick = () => {
+        S.quoteSize = btn.dataset.scQsize;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    });
+    if ($('#scBoxScale')) {
+      $('#scBoxScale').oninput = (e) => {
+        S.photoBoxScale = Number(e.target.value);
+        if ($('#scBoxScaleTxt')) $('#scBoxScaleTxt').textContent = `${Math.round(S.photoBoxScale * 100)}%`;
+        drawCertNow(ev);
+      };
+    }
+    if ($('#scFullBgOverlay')) {
+      $('#scFullBgOverlay').oninput = (e) => {
+        S.fullBgOverlay = Number(e.target.value);
+        if ($('#scFullBgOverlayTxt')) $('#scFullBgOverlayTxt').textContent = `${Math.round(S.fullBgOverlay * 100)}%`;
+        drawCertNow(ev);
+      };
+    }
+    if ($('#scFullBgCard')) {
+      $('#scFullBgCard').onchange = (e) => {
+        S.fullBgCard = Boolean(e.target.checked);
+        drawCertNow(ev);
+      };
+    }
+    if ($('#btnScRotPhoto')) {
+      $('#btnScRotPhoto').onclick = () => {
+        S.photoRotate = (S.photoRotate + 90) % 360;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    }
+    if ($('#btnScResetPhoto')) {
+      $('#btnScResetPhoto').onclick = () => {
+        resetRunnerPhotoOpts(evCertCfg);
+        renderCertTab(App, box, data, unifiedHistory);
+        App.toast('↺ 已重設照片排版為預設值', 'info');
+      };
+    }
     $('#scPhotoFile').onchange = (e) => {
       const f = e.target.files?.[0]; if (!f) return;
       if (S.photoObjectUrl) {
@@ -1731,7 +2041,7 @@
       const nextUrl = URL.createObjectURL(f);
       S.photoObjectUrl = nextUrl;
       const im = new Image();
-      im.onload = () => { S.photoImg = im; S.photoOffsetX = 0; S.photoOffsetY = 0; drawCertNow(ev); };
+      im.onload = () => { S.photoImg = im; S.photoOffsetX = 0; S.photoOffsetY = 0; S.photoRotate = 0; drawCertNow(ev); };
       im.src = nextUrl;
     };
     $('#btnScClrPhoto').onclick = () => {
@@ -1740,6 +2050,7 @@
         S.photoObjectUrl = '';
       }
       S.photoImg = null;
+      S.photoRotate = 0;
       $('#scPhotoFile').value = '';
       drawCertNow(ev);
     };
@@ -1747,28 +2058,68 @@
     C.bindFastInput($('#scQuote'), (e) => { S.quote = e.target.value.slice(0, 40); drawCertNow(ev); }, 120);
 
     const cv = $('#scCertCanvas');
-    cv.onpointerdown = (e) => { if (!S.photoImg) return; S.dragging = true; S.dx0 = e.clientX; S.dy0 = e.clientY; cv.setPointerCapture(e.pointerId); };
+    cv.onpointerdown = (e) => {
+      if (S.certMode !== 'custom_runner') return;
+      const modeNow = getEffectivePhotoMode(evCertCfg);
+      const isBoxMove = modeNow === 'frame' && S.photoDragTarget === 'box';
+      if (!isBoxMove && !S.photoImg) return;
+      S.dragging = true;
+      S.dx0 = e.clientX;
+      S.dy0 = e.clientY;
+      cv.classList.add('cursor-grabbing');
+      try { cv.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+    };
     cv.onpointermove = (e) => {
       if (!S.dragging) return;
       const rect = cv.getBoundingClientRect();
-      const sc = cv.width / rect.width;
-      S.photoOffsetX += (e.clientX - S.dx0) * sc;
-      S.photoOffsetY += (e.clientY - S.dy0) * sc;
-      S.dx0 = e.clientX; S.dy0 = e.clientY;
+      if (!rect.width || !rect.height) return;
+      const scX = cv.width / rect.width;
+      const scY = cv.height / rect.height;
+      const dPxX = (e.clientX - S.dx0) * scX;
+      const dPxY = (e.clientY - S.dy0) * scY;
+      S.dx0 = e.clientX;
+      S.dy0 = e.clientY;
+      const modeNow = getEffectivePhotoMode(evCertCfg);
+      if (modeNow === 'frame' && S.photoDragTarget === 'box') {
+        const curBox = cv._runnerPhotoBox || C.resolveRunnerPhotoBox(cv.width, cv.height, cv.height > cv.width, {
+          photoFrame: S.photoFrame,
+          photoBoxAspect: S.photoBoxAspect,
+          photoBoxScale: S.photoBoxScale,
+          photoBoxX: S.photoBoxX,
+          photoBoxY: S.photoBoxY
+        });
+        const nextBox = C.resolveRunnerPhotoBox(cv.width, cv.height, cv.height > cv.width, {
+          photoFrame: S.photoFrame,
+          photoBoxAspect: S.photoBoxAspect,
+          photoBoxScale: S.photoBoxScale,
+          photoBoxX: (curBox.cx + dPxX) / cv.width,
+          photoBoxY: (curBox.cy + dPxY) / cv.height
+        });
+        S.photoBoxX = nextBox.normX;
+        S.photoBoxY = nextBox.normY;
+      } else {
+        S.photoOffsetX += dPxX;
+        S.photoOffsetY += dPxY;
+      }
       drawCertNow(ev);
     };
-    cv.onpointerup = () => { S.dragging = false; };
+    const stopDrag = () => { S.dragging = false; cv.classList.remove('cursor-grabbing'); };
+    cv.onpointerup = stopDrag;
+    cv.onpointercancel = stopDrag;
 
     $('#btnScDlPng').onclick = () => {
       const chk = C.isCertEligible(S.selectedRow?.event || ev, S.selectedRow);
       if (!chk.ok) return App.toast(`🔒 ${chk.reason}`, 'warn');
       try {
+        drawCertNow(ev, { forExport: true });
         const dataUrl = cv.toDataURL('image/png', 1.0);
+        drawCertNow(ev);
         const a = document.createElement('a');
         a.download = `TUR_Cert_${S.selectedRow?.participant?.bibNumber || S.selectedRow?.participant?.name || 'FINISHER'}.png`;
         a.href = dataUrl;
         a.click();
       } catch (err) {
+        drawCertNow(ev);
         App.toast('⚠️ 無法直接匯出 PNG（自訂底圖可能受跨網域 CORS 限制），請聯絡主辦上傳本機底圖或改用列印', 'error');
       }
     };
@@ -1779,11 +2130,14 @@
       const orient = cv.height > cv.width ? 'portrait' : 'landscape';
       if (global.jspdf?.jsPDF) {
         try {
+          drawCertNow(ev, { forExport: true });
           const imgData = cv.toDataURL('image/jpeg', 0.94);
+          drawCertNow(ev);
           const pdf = new global.jspdf.jsPDF({ orientation: orient, unit: 'mm', format: 'a4' });
           pdf.addImage(imgData, 'JPEG', 0, 0, orient === 'portrait' ? 210 : 297, orient === 'portrait' ? 297 : 210);
           pdf.save(`TUR_Cert_${S.selectedRow?.participant?.bibNumber || S.selectedRow?.participant?.name || 'FINISHER'}.pdf`);
         } catch (err) {
+          drawCertNow(ev);
           App.toast('⚠️ 無法直接匯出 PDF（自訂底圖可能受跨網域 CORS 限制），請聯絡主辦上傳本機底圖或改用列印', 'error');
         }
       } else {
