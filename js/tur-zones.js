@@ -681,28 +681,32 @@
     const managed = getManagedEvents(App, false);
     const ev = managed.find((e) => e.eventId === App.State.z1EventId);
     if (!ev) return;
-    if (tabName === 'gun') { tabName = 'chip'; App.State.z1ChipSub = 'start'; }
+    if (tabName === 'gun' || tabName === 'ops') { tabName = 'chip'; App.State.z1ChipSub = 'start'; }
     if (tabName !== 'chip' && C.NFC?.isScanning) C.NFC.stopScanning();
     if (!force && z1RenderedEventId === ev.eventId && !z1DirtyTabs.has(tabName)) return;
     if (tabName === 'setup') renderZ1Setup(App, ev);
     else if (tabName === 'recon') renderZ1Recon(App, ev);
     else if (tabName === 'chip') renderZ1ChipControl(App, ev);
     else if (tabName === 'score') renderZ1Score(App, ev);
-    else if (tabName === 'ops') renderZ1Ops(App, ev);
     z1RenderedEventId = ev.eventId;
     z1DirtyTabs.delete(tabName);
   }
 
   function selectZ1TabUi(tabName) {
-    $$('[data-z1tab]').forEach((x) => x.classList.toggle('active', x.dataset.z1tab === tabName));
+    const mapped = (tabName === 'ops' || tabName === 'gun') ? 'chip' : tabName;
+    $$('[data-z1tab]').forEach((x) => x.classList.toggle('active', x.dataset.z1tab === mapped));
     $$('.z1-panel').forEach((p) => p.classList.add('hidden'));
-    const panel = $(`#z1-${tabName}`);
+    const panel = $(`#z1-${mapped}`);
     if (panel) panel.classList.remove('hidden');
   }
 
   function enterZ1EventDetail(App, eventId, tabName = 'setup') {
     App.State.z1EventId = eventId;
     App.State.z1ViewMode = 'detail';
+    if (tabName === 'ops' || tabName === 'gun' || tabName === 'chip') {
+      tabName = 'chip';
+      App.State.z1ChipSub = 'start';
+    }
     selectZ1TabUi(tabName);
     renderZone1(App);
   }
@@ -746,11 +750,6 @@
                 進行中 ${visibleActive.length} 場${finishedAll.length ? ` · 已結案 ${finishedAll.length} 場` : ''}
               </span>
             </div>
-            <p class="text-[11px] text-slate-500">
-              ${isSuper
-                ? '管理員可檢視全平台所有活動，點入任一活動可檢視並修訂全部細部資料。'
-                : `承辦人（${C.escapeHtml(u.displayName || u.username)}）僅顯示本人名下活動；點入即可自訂管制點配置／名稱與晶片作業員帳密。`}
-            </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             ${isSuper ? `
@@ -803,8 +802,8 @@
                           <div class="font-black text-sky-900">${evSts.length} 站</div>
                         </div>
                         <div class="p-1.5 rounded-lg bg-indigo-50 border border-indigo-200">
-                          <div class="text-[10px] text-indigo-700 font-sans">晶片作業員</div>
-                          <div class="font-black text-indigo-900">${opCnt} 人</div>
+                          <div class="text-[10px] text-indigo-700 font-sans">站點密碼</div>
+                          <div class="font-black text-indigo-900">${evSts.filter((s) => Boolean(String(s.passcode || '').trim() || s.hasPasscode)).length}/${evSts.length} 站</div>
                         </div>
                       </div>
                       <div class="flex flex-wrap gap-1">
@@ -813,7 +812,7 @@
                     </div>
                     <div class="grid grid-cols-2 gap-2 pt-2 border-t">
                       <button type="button" data-lobby-enter="${ev.eventId}" data-lobby-tab="setup" class="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">⚙️ 進入細部管理 →</button>
-                      <button type="button" data-lobby-enter="${ev.eventId}" data-lobby-tab="ops" class="py-2 px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">🔑 作業員帳號設定</button>
+                      <button type="button" data-lobby-enter="${ev.eventId}" data-lobby-tab="chip" class="py-2 px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">🏁 起跑與站點設定</button>
                     </div>
                     ${(() => {
                       const cc = getCommentCountsForEvent(App, ev.eventId);
@@ -1250,93 +1249,33 @@
   }
 
   function renderZ1StageGateBar(App, ev) {
+    // 賽事作業區瘦身：省略佔版面之「🛡️ 賽事進度（階段 X / 5）」看板，僅於頂部工具列更新留言管理按鈕
     const bar = $('#z1StageGateBar');
-    if (!bar || !ev) return;
-    const g = C.evaluateEventStageGates({
-      event: ev, categories: App.State.categories, stations: App.State.stations,
-      participants: App.State.participants, timingLogs: App.State.timingLogs,
-      users: App.State.users,
-      syncQueue: App.State.syncQueue, hasCloudGas: Boolean(App.State.gasUrl)
-    });
-    const stStyles = {
-      pass: { box: 'bg-emerald-50 border-emerald-300 text-emerald-900', tag: 'bg-emerald-600 text-white', txt: '通過 ✓' },
-      active: { box: 'bg-sky-50 border-sky-400 text-sky-950 ring-1 ring-sky-300', tag: 'bg-sky-600 text-white', txt: '進行中' },
-      ready: { box: 'bg-indigo-50 border-indigo-300 text-indigo-950', tag: 'bg-indigo-600 text-white', txt: '就緒' },
-      warn: { box: 'bg-amber-50 border-amber-300 text-amber-950', tag: 'bg-amber-500 text-slate-950', txt: '待確認' },
-      block: { box: 'bg-rose-50 border-rose-300 text-rose-950', tag: 'bg-rose-600 text-white', txt: '管制攔截' },
-      locked: { box: 'bg-slate-100 border-slate-200 text-slate-500', tag: 'bg-slate-400 text-white', txt: '待前階段' }
-    };
-    const ccDetail = getCommentCountsForEvent(App, ev.eventId);
-    bar.innerHTML = `
-      <div class="bg-white px-3.5 py-2.5 rounded-xl border shadow-sm space-y-2 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="font-black text-slate-800">🛡️ 賽事進度（階段 ${g.currentStage} / 5）</div>
-          <button type="button" id="btnZ1DetailComments" class="px-3 py-1 rounded-lg ${ccDetail.pending > 0 ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900'} font-black text-[11px]">
-            ${ccDetail.pending > 0 ? `💬 留言 (${ccDetail.pending} 待回)` : `💬 留言管理 (${ccDetail.total})`}
-          </button>
-        </div>
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          ${g.stages.map((s) => {
-            const st = stStyles[s.status] || stStyles.locked;
-            return `
-              <button type="button" data-jump-z1tab="${s.tab}" data-jump-z1sub="${s.subTab || ''}" class="text-left px-2.5 py-2 rounded-xl border transition hover:shadow ${st.box}">
-                <div class="flex items-center justify-between gap-1">
-                  <span class="font-black text-xs">${s.title}</span>
-                  <span class="px-1.5 py-0.5 rounded-full text-[10px] font-black ${st.tag}">${st.txt}</span>
-                </div>
-                <div class="text-[11px] opacity-85 mt-0.5 mono truncate">${C.escapeHtml(s.detail)}</div>
-              </button>`;
-          }).join('')}
-        </div>
-      </div>`;
-    if ($('#btnZ1DetailComments')) {
-      $('#btnZ1DetailComments').onclick = () => openAdminCommentModal(App, ev);
+    if (bar) {
+      bar.innerHTML = '';
+      bar.classList.add('hidden');
     }
-    $$('[data-jump-z1tab]').forEach((b) => {
-      b.onclick = () => {
-        if (b.dataset.jumpZ1sub) App.State.z1ChipSub = b.dataset.jumpZ1sub;
-        const targetBtn = document.querySelector(`[data-z1tab="${b.dataset.jumpZ1tab}"]`);
-        if (targetBtn) {
-          targetBtn.click();
-          if (b.dataset.jumpZ1tab === 'chip') renderZone1Tab(App, 'chip', true);
-        }
-      };
-    });
+    if (!ev) return;
+    const cmtBtn = $('#btnZ1DetailComments');
+    if (cmtBtn) {
+      const ccDetail = getCommentCountsForEvent(App, ev.eventId);
+      cmtBtn.className = `px-2.5 py-1.5 rounded-lg font-black text-xs transition ${ccDetail.pending > 0 ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow' : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900'}`;
+      cmtBtn.textContent = ccDetail.pending > 0 ? `💬 留言 (${ccDetail.pending} 待回)` : `💬 留言 (${ccDetail.total})`;
+      cmtBtn.onclick = () => openAdminCommentModal(App, ev);
+    }
   }
 
   function renderZ1Setup(App, ev) {
     const cats = App.State.categories.filter((c) => c.eventId === ev.eventId);
     const schema = C.parseJsonSafe(ev.formSchemaJson, C.defaultFormSchema());
-    const wf = C.getRaceTypeWorkflow(ev, App.State.stations, App.State.categories);
     const isLap = ev.raceType === 'lap_timed';
     const payMode = C.getEventPaymentMode(ev);
     const activeRegCount = App.State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
     const payLocked = activeRegCount > 0 || ev.status === 'closed' || ev.status === 'finished';
     const box = $('#z1-setup');
 
+    // 點選「活動明細」直接進入基本設定表單作業，不再顯示上方進度條與流程說明
     box.innerHTML = `
-      <!-- 🧭 依賽制類型專屬作業流程檢視（預設收合，點一下展開，畫面清爽） -->
-      <details id="z1RaceWorkflowGuide" class="rounded-xl border text-xs shadow-sm ${isLap ? 'bg-indigo-50/70 border-indigo-200' : 'bg-sky-50/70 border-sky-200'}">
-        <summary class="px-4 py-2.5 cursor-pointer flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="acc-arrow inline-block text-slate-500">▶</span>
-            <span class="px-2.5 py-0.5 rounded-full font-black ${isLap ? 'bg-indigo-700 text-white' : 'bg-sky-700 text-white'}">${wf.badge}</span>
-            <span class="font-bold text-slate-800">檢視 5 步賽制流程</span>
-          </div>
-          <span class="text-xs font-semibold ${isLap ? 'text-indigo-900' : 'text-sky-900'}">${C.escapeHtml(wf.shortRule)}</span>
-        </summary>
-        <div class="px-4 pb-3.5 pt-1 grid grid-cols-1 sm:grid-cols-5 gap-2 border-t border-black/5">
-          ${wf.steps.map((st) => `
-            <div class="p-2.5 rounded-lg bg-white border ${st.ok ? 'border-emerald-300' : 'border-amber-300'}">
-              <div class="flex items-center justify-between font-black text-xs">
-                <span>${st.no}. ${C.escapeHtml(st.title)}</span>
-                <span class="${st.ok ? 'text-emerald-600' : 'text-amber-600'}">${st.ok ? '✓' : '!'}</span>
-              </div>
-              <div class="text-[11px] text-slate-600 mt-1 leading-relaxed">${C.escapeHtml(st.desc)}</div>
-            </div>`).join('')}
-        </div>
-      </details>
-
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <!-- 活動基本設定 -->
         <div class="bg-white p-4 rounded-xl border shadow-sm space-y-3 text-xs">
@@ -1457,7 +1396,7 @@
                   <div class="flex flex-wrap items-center justify-between gap-1">
                     <label class="inline-flex items-center gap-1.5 font-black text-purple-950 cursor-pointer">
                       <input id="z1AllowDowngradeAfterPaid" type="checkbox" ${dgCfg.allowDowngradeAfterPaid ? 'checked' : ''} class="accent-purple-600" />
-                      <span>⬇️ 允許已繳費鎖定後之選手於「選手作業區」自助申請降組</span>
+                      <span>⬇️ 允許已繳費鎖定後之選手於「選手專區」自助申請降組</span>
                     </label>
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${dgCfg.allowDowngradeAfterPaid ? 'bg-purple-700 text-white' : 'bg-slate-200 text-slate-600'}">${dgCfg.allowDowngradeAfterPaid ? '🟢 已開放自助降組' : '未開放'}</span>
                   </div>
@@ -3875,7 +3814,7 @@
     const box = $('#z1-chip');
     if (!box || !ev) return;
 
-    const sub = ['write', 'checkin', 'start', 'track'].includes(App.State.z1ChipSub) ? App.State.z1ChipSub : 'write';
+    const sub = ['start', 'write', 'checkin', 'track'].includes(App.State.z1ChipSub) ? App.State.z1ChipSub : 'start';
     App.State.z1ChipSub = sub;
 
     const paid = App.State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() === 'PAID');
@@ -3888,11 +3827,12 @@
     const isLap = ev.raceType === 'lap_timed';
     const finishedCnt = lbRows.filter((r) => r.status === 'finished').length;
     const totalLapsAll = lbRows.reduce((s, r) => s + Number(r.lapCount || 0), 0);
+    const evStCnt = App.State.stations.filter((s) => s.eventId === ev.eventId).length;
 
     const subMeta = [
+      { id: 'start', icon: '🏁', title: '起跑與站點設定', badge: `${evStCnt} 站` },
       { id: 'write', icon: '✍️', title: '寫卡讀取', badge: `${chippedCnt}/${paid.length}` },
       { id: 'checkin', icon: '📋', title: '報到管制', badge: `${checkedCnt}/${paid.length}` },
-      { id: 'start', icon: '🏁', title: '起跑與站點', badge: ev.raceStart ? '已設定' : '待設定' },
       { id: 'track', icon: '📡', title: '賽道管制', badge: isLap ? `${totalLapsAll} 圈` : `${finishedCnt} 完賽` }
     ];
 
@@ -4436,44 +4376,6 @@
     const allStBound = Boolean(gate.metrics?.allStationsBound);
 
     body.innerHTML = `
-      <!-- 晶片整備卡關卡防呆看板：各計時站點須綁定並建立現場作業人員帳號始亮綠燈通過 -->
-      <div class="p-4 rounded-2xl border-2 ${allStBound && !gate.gunWarnings.length ? 'bg-emerald-50 border-emerald-400' : 'bg-amber-50 border-amber-300'} text-xs space-y-3 shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="font-black text-sm ${allStBound && !gate.gunWarnings.length ? 'text-emerald-950' : 'text-amber-950'}">
-              ${allStBound && !gate.gunWarnings.length
-                ? `🟢 晶片整備完成／通過（${stReadyList.length}/${stReadyList.length} 站皆已綁定作業人員帳號）`
-                : `⚠️ 晶片整備關卡檢核（已綁定帳號 ${gate.metrics?.readyStations || 0} / ${stReadyList.length} 站）`}
-            </span>
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            ${!allStBound ? '<button type="button" id="btnZ1JumpToOpsAccount" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">🔑 前往作業員帳號設定</button>' : ''}
-            ${gate.metrics.paidNoBibCount > 0 ? '<button type="button" id="btnZ1GunFixBib" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold">🏷️ 補配號碼布</button>' : ''}
-          </div>
-        </div>
-
-        <!-- 各計時站點整備狀態卡 -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-          ${stReadyList.map((st) => `
-            <div class="p-2.5 rounded-xl border-2 flex flex-col justify-between gap-1.5 ${st.ready ? 'bg-emerald-50/90 border-emerald-400 text-emerald-950' : 'bg-rose-50/90 border-rose-300 text-rose-950'}">
-              <div class="flex items-center justify-between gap-1">
-                <span class="font-black mono text-xs">${C.escapeHtml(st.stationCode)} · ${C.escapeHtml(st.name)}</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${st.ready ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">
-                  ${st.ready ? '🟢 整備完成' : '🔴 缺作業帳號'}
-                </span>
-              </div>
-              <div class="flex items-center justify-between gap-1 text-[11px]">
-                <span class="${st.ready ? 'text-emerald-800 font-bold' : 'text-rose-700 font-bold'} truncate">
-                  ${st.ready ? `帳號：${st.boundOperators.map((o) => C.escapeHtml(o.username)).join(', ')}` : '須建立並綁定現場作業人員帳號'}
-                </span>
-                ${!st.ready ? `<button type="button" data-quick-bind-op="${C.escapeHtml(st.stationCode)}" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-[10px] shrink-0">+ 建立帳號</button>` : ''}
-              </div>
-            </div>`).join('') || '<div class="col-span-full p-3 rounded-xl bg-white border border-dashed text-center text-slate-400">尚未建立任何計時站點，請於右側新增站點並綁定作業人員帳號。</div>'}
-        </div>
-
-        ${gate.gunWarnings.length ? `<ul class="list-disc list-inside text-amber-900 space-y-0.5 pt-1 border-t border-amber-200/80">${gate.gunWarnings.map((w) => `<li>${C.escapeHtml(w)}</li>`).join('')}</ul>` : ''}
-      </div>
-
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
         <div class="space-y-3">
           <div class="bg-slate-900 text-white p-5 rounded-2xl space-y-3 shadow">
@@ -4595,7 +4497,7 @@
       }
       if (!allStBound) {
         const missingTxt = stReadyList.filter((s) => !s.ready).map((s) => `${s.stationCode}(${s.name})`).join('、');
-        if (!confirm(`⚠️ 晶片整備提醒：尚有站點未綁定現場作業人員帳號（${missingTxt}）。\n\n建議先至「作業員帳號設定」完成綁定。確定仍要套用起跑時間 ${timeStr} 並同步全場站點嗎？`)) return;
+        if (!confirm(`⚠️ 提醒：尚有站點未設定站點密碼（${missingTxt}，預設將使用 1234）。\n\n確定套用起跑時間 ${timeStr} 並同步全場站點嗎？`)) return;
       } else if (ev.raceStart && ev.raceStart !== timeStr) {
         if (!confirm(`⚠️ 確定將起跑基準時間微調更新為 ${timeStr} 並同步至全場站點嗎？`)) return;
       } else if (gate.gunWarnings.length) {
@@ -4701,13 +4603,9 @@
     $$('[data-cat-gun-clr]').forEach((b) => { b.onclick = () => saveCatStart(b.dataset.catGunClr, ''); });
 
     renderEventStationsManager(App, ev, $('#z1ChipStationsHost'), () => {
-      z1DirtyTabs.add('ops');
       z1DirtyTabs.add('setup');
       renderZ1StageGateBar(App, ev);
       renderZ1ChipControl(App, ev);
-    }, {
-      onAssignOp: (stCode) => jumpToOpsForStation(stCode),
-      onEditOp: (username) => jumpToOpsForStation('', username)
     });
 
     if ($('#btnZ1ToggleRouteMapEditor')) {
@@ -4733,13 +4631,9 @@
           global.TurMap.mountAdminRouteEditor(App, ev, host, () => {
             z1DirtyTabs.add('setup');
             renderEventStationsManager(App, ev, $('#z1ChipStationsHost'), () => {
-              z1DirtyTabs.add('ops');
               z1DirtyTabs.add('setup');
               renderZ1StageGateBar(App, ev);
               renderZ1ChipControl(App, ev);
-            }, {
-              onAssignOp: (stCode) => jumpToOpsForStation(stCode),
-              onEditOp: (username) => jumpToOpsForStation('', username)
             });
           });
         }
@@ -5323,17 +5217,12 @@
       .filter((s) => s.eventId === ev.eventId)
       .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
     const stTypeMeta = {
+      writer: { label: '發卡寫入站', badge: 'bg-violet-100 text-violet-800' },
       checkin: { label: '報到檢錄', badge: 'bg-emerald-100 text-emerald-800' },
       checkpoint: { label: '中繼管制點', badge: 'bg-sky-100 text-sky-800' },
       finish: { label: '終點衝線', badge: 'bg-rose-100 text-rose-800' },
       lap: { label: '繞圈主拱門', badge: 'bg-indigo-100 text-indigo-800' }
     };
-    const evOps = App.State.users.filter((x) => {
-      if (x.role !== 'operator' || !C.isUserEnabled(x)) return false;
-      const opEv = String(x.allowedEventId || 'ALL');
-      if (opEv === ev.eventId) return true;
-      return opEv === 'ALL' && (!x.parentOrganizer || x.parentOrganizer === (ev.ownerUsername || ''));
-    });
     const evCats = App.State.categories
       .filter((c) => c.eventId === ev.eventId)
       .sort((a, b) => Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0));
@@ -5341,87 +5230,50 @@
     const hasCustomCatRoutes = evCats.some((c) => C.parseCategoryStationRouteCodes && C.parseCategoryStationRouteCodes(c).length > 0);
     const allStCodesOrdered = sts.map((s) => String(s.stationCode || '').toUpperCase());
 
-    const opCountByCode = new Map();
-    const opsByCode = new Map();
-    evOps.forEach((op) => {
-      const c = String(op.allowedStation || '').toUpperCase();
-      opCountByCode.set(c, (opCountByCode.get(c) || 0) + 1);
-      if (!opsByCode.has(c)) opsByCode.set(c, []);
-      opsByCode.get(c).push(op);
-    });
-    const missingOpsStations = sts.filter((s) => !(opsByCode.get(String(s.stationCode || '').toUpperCase()) || []).length);
-
-    const createAutoOpForStation = async (stObj) => {
-      const buildFn = C.buildAutoStationOperatorUser || (({ event, station, users, fallbackOwner }) => ({
-        username: C.getNextOperatorUsername(users),
-        passwordHash: '1234',
-        displayName: `${station.stationCode} ${station.name || '作業員'}`.trim(),
-        role: 'operator',
-        parentOrganizer: event.ownerUsername || fallbackOwner || '',
-        allowedEventId: event.eventId,
-        allowedStation: String(station.stationCode || '').toUpperCase(),
-        enabled: 1
-      }));
-      const op = buildFn({
-        event: ev,
-        station: stObj,
-        users: App.State.users,
-        fallbackOwner: App.State.currentUser?.username || '',
-        defaultPassword: '1234'
-      });
-      if (!op) return null;
-      App.State.users.push(op);
-      await C.TurDB.put('users', op);
-      await App.enqueueSync('saveUser', { user: op });
-      return op;
-    };
-
     hostEl.innerHTML = `
       <div class="bg-white p-4 rounded-xl border shadow-sm space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
           <div class="flex items-center gap-2">
-            <h3 class="font-black text-sm">📍 管制點與站點配置</h3>
+            <h3 class="font-black text-sm">📍 站點與專屬密碼設定</h3>
             <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold mono">${sts.length} 站</span>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            ${missingOpsStations.length > 0 ? `<button type="button" data-st-auto-fill-all class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow-xs">⚡ 一鍵補齊缺帳 (${missingOpsStations.length}站・密1234)</button>` : ''}
-            <button type="button" data-st-open-add class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">+ 新增站點</button>
-          </div>
+          <button type="button" data-st-open-add class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">+ 新增站點</button>
         </div>
 
         <div data-st-editor class="hidden p-3 rounded-xl bg-sky-50/80 border-2 border-sky-300 space-y-2.5">
           <div class="flex items-center justify-between border-b border-sky-200 pb-1.5">
-            <div data-st-ed-title class="font-black text-sky-950">➕ 新增管制站點</div>
+            <div data-st-ed-title class="font-black text-sky-950">➕ 新增站點</div>
             <button type="button" data-st-cancel class="text-slate-500 hover:text-slate-800 font-bold">✕ 關閉</button>
           </div>
           <input type="hidden" data-st-field="stationId" value="" />
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
             <div>
               <label class="font-bold text-[11px]">站點代碼 *</label>
               <input data-st-field="stationCode" type="text" placeholder="CP1 / FINISH / LAP" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono uppercase font-bold" />
             </div>
             <div>
-              <label class="font-bold text-[11px]">自訂站點名稱 *</label>
+              <label class="font-bold text-[11px]">站名 *</label>
               <input data-st-field="name" type="text" placeholder="例：水庫折返站" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5" />
             </div>
             <div>
-              <label class="font-bold text-[11px]">站點類型</label>
+              <label class="font-bold text-[11px]">類型</label>
               <select data-st-field="stationType" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 font-bold">
-                <option value="checkin">報到檢錄 (checkin)</option>
-                <option value="checkpoint">中繼管制點 (checkpoint)</option>
-                <option value="finish">終點衝線 (finish)</option>
-                <option value="lap">繞圈主拱門 (lap)</option>
+                <option value="checkin">報到檢錄</option>
+                <option value="checkpoint">中繼管制點</option>
+                <option value="finish">終點衝線</option>
+                <option value="lap">繞圈主拱門</option>
+                <option value="writer">發卡寫入站</option>
               </select>
             </div>
             <div>
-              <label class="font-bold text-[11px]">累計距離 (km)</label>
-              <input data-st-field="distanceKm" type="text" inputmode="decimal" autocomplete="off" value="" placeholder="例：10、25 或 42.195" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono font-bold" />
+              <label class="font-bold text-[11px]">里程 (km)</label>
+              <input data-st-field="distanceKm" type="text" inputmode="decimal" autocomplete="off" value="" placeholder="例：10 / 42.195" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono font-bold" />
+            </div>
+            <div class="col-span-2 sm:col-span-1">
+              <label class="font-bold text-[11px] text-emerald-900">🔑 站點密碼 *</label>
+              <input data-st-field="passcode" type="text" autocomplete="off" value="1234" placeholder="預設 1234" class="w-full px-2.5 py-1.5 border-2 border-emerald-400 rounded-lg bg-white mt-0.5 mono font-black" />
             </div>
           </div>
-          <label data-st-auto-op-wrap class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 font-bold text-[11px] cursor-pointer">
-            <input type="checkbox" data-st-auto-op checked class="accent-emerald-600" />
-            <span>⚡ 建站時自動分配作業員帳號（自動順編 <code class="mono">opXXX</code>・預設密碼 <code class="mono">1234</code>，如需改密碼再修改即可）</span>
-          </label>
           <div data-st-lock-hint class="hidden text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"></div>
           <div class="flex justify-end gap-2">
             <button type="button" data-st-cancel class="px-3 py-1.5 rounded-lg bg-white border font-bold text-slate-600">取消</button>
@@ -5432,20 +5284,12 @@
         <div class="space-y-1.5">
           ${sts.map((s, idx) => {
             const tm = stTypeMeta[s.stationType] || stTypeMeta.checkpoint;
-            const stOps = opsByCode.get(String(s.stationCode || '').toUpperCase()) || [];
-            const firstOp = stOps[0] || null;
-            const opBadgeHtml = firstOp
-              ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-900 mono" title="預設密碼 1234，點右側「改密碼」即可變更">🟢 ${C.escapeHtml(firstOp.username)}｜密 ${C.escapeHtml(firstOp.passwordHash || '1234')}${stOps.length > 1 ? ` (+${stOps.length - 1})` : ''}</span>`
-              : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">🔴 尚未綁定帳號</span>';
+            const passTxt = String(s.passcode || '').trim() || '1234';
             const expInfo = (!isLapEvent && evCats.length > 1 && C.getExpectedCategoriesForStation)
               ? C.getExpectedCategoriesForStation(s.stationCode, evCats, sts)
               : null;
-            const catScopeBadge = expInfo
-              ? (expInfo.isAllCategories
-                ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200/80 text-slate-700">適用：全組</span>'
-                : (expInfo.expectedCats.length
-                  ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-indigo-100 text-indigo-900">🎯 ${C.escapeHtml(expInfo.expectedCats.map((c) => c.name).join('、'))}</span>`
-                  : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">⚠️ 尚未指派分組</span>'))
+            const catScopeBadge = expInfo && !expInfo.isAllCategories && expInfo.expectedCats.length
+              ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-indigo-100 text-indigo-900">🎯 ${C.escapeHtml(expInfo.expectedCats.map((c) => c.name).join('、'))}</span>`
               : '';
             return `
               <div class="p-2 rounded-lg bg-slate-50 border flex flex-wrap items-center justify-between gap-2">
@@ -5455,14 +5299,11 @@
                   <b class="text-slate-900">${C.escapeHtml(s.name)}</b>
                   <span class="px-1.5 py-0.5 rounded font-bold text-[10px] ${tm.badge}">${tm.label}</span>
                   <span class="text-slate-500 mono">${Number(s.distanceKm || 0)} km</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-100 text-emerald-900 mono">🔑 ${C.escapeHtml(passTxt)}</span>
                   ${catScopeBadge}
-                  ${opBadgeHtml}
                 </div>
                 <div class="flex flex-wrap items-center gap-1 shrink-0">
-                  ${firstOp
-                    ? (opts.onEditOp ? `<button type="button" data-st-edit-op="${C.escapeHtml(firstOp.username)}" class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-[11px]">🔑 改密碼</button>` : '')
-                    : `<button type="button" data-st-quick-auto-op="${s.stationId}" class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]">⚡ 自動配帳</button>`}
-                  ${opts.onAssignOp ? `<button type="button" data-assign-op-st="${C.escapeHtml(s.stationCode)}" class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 font-bold text-[11px]">${firstOp ? '+ 加派' : '+ 手動設'}</button>` : ''}
+                  <button type="button" data-st-quick-pass="${s.stationId}" class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-[11px]">🔑 改密碼</button>
                   <button type="button" data-move-st="${s.stationId}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-white border hover:bg-slate-100 disabled:opacity-35" title="上移">↑</button>
                   <button type="button" data-move-st="${s.stationId}" data-dir="1" ${idx === sts.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-white border hover:bg-slate-100 disabled:opacity-35" title="下移">↓</button>
                   <button type="button" data-edit-st="${s.stationId}" class="px-2 py-0.5 rounded bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 font-bold text-[11px]">✏️ 修改</button>
@@ -5525,8 +5366,7 @@
     const fName = q('[data-st-field="name"]');
     const fType = q('[data-st-field="stationType"]');
     const fKm = q('[data-st-field="distanceKm"]');
-    const fAutoOp = q('[data-st-auto-op]');
-    const fAutoOpWrap = q('[data-st-auto-op-wrap]');
+    const fPass = q('[data-st-field="passcode"]');
     const lockHint = q('[data-st-lock-hint]');
     const edTitle = q('[data-st-ed-title]');
 
@@ -5548,11 +5388,10 @@
       fName.value = '';
       fType.value = ev.raceType === 'lap_timed' ? 'lap' : 'checkpoint';
       fKm.value = '';
-      if (fAutoOp) fAutoOp.checked = true;
-      if (fAutoOpWrap) fAutoOpWrap.classList.remove('hidden');
+      if (fPass) fPass.value = '1234';
       lockHint.classList.add('hidden');
       lockHint.textContent = '';
-      edTitle.textContent = '➕ 新增管制站點';
+      edTitle.textContent = '➕ 新增站點';
       edBox.classList.add('hidden');
     };
 
@@ -5567,6 +5406,7 @@
       if (c === 'CHECKIN') fType.value = 'checkin';
       else if (c === 'FINISH') fType.value = 'finish';
       else if (c === 'LAP') fType.value = 'lap';
+      else if (c === 'WRITER') fType.value = 'writer';
       else if (c.startsWith('CP')) fType.value = 'checkpoint';
     };
 
@@ -5576,6 +5416,7 @@
       fCode.value = ev.raceType === 'lap_timed' && !sts.some((s) => s.stationCode === 'LAP') ? 'LAP' : `CP${nextCp}`;
       fName.value = fCode.value === 'LAP' ? '主會場繞圈拱門' : `CP${nextCp} 檢查站`;
       fType.value = fCode.value === 'LAP' ? 'lap' : 'checkpoint';
+      if (fPass) fPass.value = '1234';
       edBox.classList.remove('hidden');
       fName.focus();
     };
@@ -5592,9 +5433,9 @@
         fName.value = stObj.name || '';
         fType.value = stObj.stationType || 'checkpoint';
         fKm.value = String(Number(stObj.distanceKm || 0));
-        if (fAutoOpWrap) fAutoOpWrap.classList.add('hidden');
+        if (fPass) fPass.value = String(stObj.passcode || '').trim() || '1234';
         if (logCnt > 0) {
-          lockHint.textContent = `🔒 本站已有 ${logCnt} 筆感應紀錄，站點代碼鎖定不可改（仍可自由修改站名、類型與距離）`;
+          lockHint.textContent = `🔒 本站已有 ${logCnt} 筆感應紀錄，站點代碼鎖定不可改（仍可自由修改站名、類型、里程與密碼）`;
           lockHint.classList.remove('hidden');
         } else {
           lockHint.classList.add('hidden');
@@ -5610,6 +5451,7 @@
       const code = fCode.value.trim().toUpperCase().replace(/\s+/g, '');
       const name = fName.value.trim();
       const stationType = fType.value;
+      const passcode = String(fPass?.value || '').trim() || '1234';
       const kmRaw = normalizeKmInput(fKm.value).trim();
       const kmParsed = kmRaw === '' ? 0 : Number(kmRaw);
       if (isNaN(kmParsed) || kmParsed < 0) {
@@ -5618,7 +5460,6 @@
       }
       const distanceKm = Number(kmParsed.toFixed(3));
       if (!code) return App.toast('請填寫站點代碼（例：CP1、FINISH、LAP）', 'error');
-      if (code === 'WRITER') return App.toast('WRITER 為系統保留之發卡站代碼，請使用其他代碼', 'error');
       if (!name) return App.toast('請填寫站點名稱', 'error');
 
       const dup = sts.find((s) => String(s.stationCode).toUpperCase() === code && s.stationId !== editId);
@@ -5627,22 +5468,14 @@
       if (editId) {
         const stObj = App.State.stations.find((s) => s.stationId === editId);
         if (!stObj) return;
-        const oldCode = stObj.stationCode;
         stObj.stationCode = code;
         stObj.name = name;
         stObj.stationType = stationType;
         stObj.distanceKm = distanceKm;
+        stObj.passcode = passcode;
         await C.TurDB.put('stations', stObj);
         await App.enqueueSync('saveStation', { station: stObj });
-        if (oldCode !== code) {
-          const affectedOps = App.State.users.filter((x) => x.role === 'operator' && x.allowedEventId === ev.eventId && x.allowedStation === oldCode);
-          for (const op of affectedOps) {
-            op.allowedStation = code;
-            await C.TurDB.put('users', op);
-            await App.enqueueSync('saveUser', { user: op });
-          }
-        }
-        App.toast(`✅ 已更新站點「${code} ${name}」`, 'success');
+        App.toast(`✅ 已更新站點「${code} ${name}」（密碼：${passcode}）`, 'success');
       } else {
         const st = {
           stationId: `ST-${Date.now().toString().slice(-6)}`,
@@ -5651,51 +5484,31 @@
           name,
           distanceKm,
           stationType,
-          orderIndex: sts.length
+          orderIndex: sts.length,
+          passcode
         };
         App.State.stations.push(st);
         await C.TurDB.put('stations', st);
         await App.enqueueSync('saveStation', { station: st });
-        const wantAutoOp = fAutoOp ? Boolean(fAutoOp.checked) : true;
-        const alreadyHasOp = (opsByCode.get(code) || []).length > 0;
-        if (wantAutoOp && !alreadyHasOp) {
-          const newOp = await createAutoOpForStation(st);
-          App.toast(`✅ 已新增站點「${code} ${name}」並自動配發帳號 ${newOp.username}（預設密碼 1234）`, 'success');
-        } else {
-          App.toast(`✅ 已新增站點「${code} ${name}」`, 'success');
-        }
+        App.toast(`✅ 已新增站點「${code} ${name}」（站點密碼：${passcode}）`, 'success');
       }
       if (onChanged) onChanged();
     };
 
-    if (q('[data-st-auto-fill-all]')) {
-      q('[data-st-auto-fill-all]').onclick = async () => {
-        if (!missingOpsStations.length) return;
-        const created = [];
-        for (const stObj of missingOpsStations) {
-          const op = await createAutoOpForStation(stObj);
-          if (op) created.push(`${stObj.stationCode}:${op.username}`);
-        }
-        App.toast(`⚡ 已為 ${created.length} 個站點自動配發帳號（預設密碼 1234）：${created.join('、')}`, 'success');
-        if (onChanged) onChanged();
-      };
-    }
-
-    qAll('[data-st-quick-auto-op]').forEach((b) => {
+    qAll('[data-st-quick-pass]').forEach((b) => {
       b.onclick = async () => {
-        const stObj = sts.find((x) => x.stationId === b.dataset.stQuickAutoOp);
+        const stObj = App.State.stations.find((x) => x.stationId === b.dataset.stQuickPass);
         if (!stObj) return;
-        const op = await createAutoOpForStation(stObj);
-        if (op) {
-          App.toast(`⚡ 已為站點「${stObj.stationCode}」自動配發帳號 ${op.username}（預設密碼 1234）`, 'success');
-          if (onChanged) onChanged();
-        }
-      };
-    });
-
-    qAll('[data-st-edit-op]').forEach((b) => {
-      b.onclick = () => {
-        if (opts.onEditOp) opts.onEditOp(b.dataset.stEditOp);
+        const curPw = String(stObj.passcode || '').trim() || '1234';
+        const nextPw = prompt(`🔑 設定「${stObj.stationCode} ${stObj.name}」站點密碼：\n（志工於首頁「站點執勤」點選本站卡片後輸入此密碼即可進站）`, curPw);
+        if (nextPw === null) return;
+        const cleaned = String(nextPw).trim();
+        if (!cleaned) return App.toast('站點密碼不可空白', 'warn');
+        stObj.passcode = cleaned;
+        await C.TurDB.put('stations', stObj);
+        await App.enqueueSync('saveStation', { station: stObj });
+        App.toast(`✅ 已更新「${stObj.stationCode} ${stObj.name}」站點密碼為 ${cleaned}`, 'success');
+        if (onChanged) onChanged();
       };
     });
 
@@ -5766,12 +5579,6 @@
       };
     });
 
-    qAll('[data-assign-op-st]').forEach((b) => {
-      b.onclick = () => {
-        if (opts.onAssignOp) opts.onAssignOp(b.dataset.assignOpSt);
-      };
-    });
-
     qAll('[data-del-st]').forEach((b) => {
       b.onclick = async () => {
         const sid = b.dataset.delSt;
@@ -5781,9 +5588,7 @@
         if (logCnt > 0) {
           return App.toast(`🔒 防呆攔截：站點「${stObj.stationCode}」已有 ${logCnt} 筆感應紀錄，禁止刪除！`, 'error');
         }
-        const boundOps = opCountByCode.get(String(stObj.stationCode).toUpperCase()) || 0;
-        const warnOp = boundOps > 0 ? `\n⚠️ 目前有 ${boundOps} 個作業員帳號鎖定此站點，刪除後請記得調整該作業員站點。` : '';
-        if (!confirm(`確定刪除站點「${stObj.stationCode} ${stObj.name}」嗎？${warnOp}`)) return;
+        if (!confirm(`確定刪除站點「${stObj.stationCode} ${stObj.name}」嗎？`)) return;
         App.State.stations = App.State.stations.filter((s) => s.stationId !== sid);
         await C.TurDB.remove('stations', sid);
         await App.enqueueSync('deleteStation', { stationId: sid });
@@ -6118,7 +5923,7 @@
       <div class="bg-white p-4 rounded-xl border shadow-sm space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
           <div class="flex items-center gap-2">
-            <h3 class="font-black text-sm">🔑 作業員帳號設定</h3>
+            <h3 class="font-black text-sm">🔑 舊版站點作業員帳號（相容備援）</h3>
             <span id="z1OpsCount" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold mono">${scopedUsers.length} 筆</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -9983,13 +9788,72 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       return true;
     };
 
+    // 承辦人（organizer）專屬精簡單一面板：移除離線模式與零散統計方格，專注「本人活動單場備份／還原／刪除」與雲端同步
+    if (isOrg && !isSuper) {
+      box.innerHTML = `
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border-2 border-sky-200 shadow-sm space-y-4 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="font-black text-base text-slate-900">🗄️ 承辦人活動資料庫</h2>
+              <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 font-black text-[11px]">
+                ${hasCloudUrl ? (navigator.onLine ? '🟢 雲端連線中' : '⚠️ 網路暫時中斷') : '🟡 尚未設定雲端位址'}
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" id="btnZ5Pull" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black shadow-sm">🔄 立即同步</button>
+            </div>
+          </div>
+
+          <!-- 單場活動操作區：備份 / 還原 / 刪除（嚴格限本人名下活動） -->
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div class="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+              <select id="z5SingleEventSel" class="flex-1 min-w-[220px] px-3 py-2 border-2 border-slate-300 rounded-xl bg-white font-bold text-xs sm:text-sm">
+                ${singleBackupEvents.length
+                  ? singleBackupEvents.map((e) => `<option value="${C.escapeHtml(e.eventId)}">${e.status === 'finished' ? '[已結案] ' : '[進行中] '}${C.escapeHtml(e.nameZh)} (${C.escapeHtml(e.eventId)})</option>`).join('')
+                  : '<option value="">（目前名下尚無活動）</option>'}
+              </select>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="btnZ5BackupSingleEvent" ${singleBackupEvents.length ? '' : 'disabled'} class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-black shadow-sm">📥 單場備份</button>
+                <label class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-sm cursor-pointer inline-flex items-center gap-1">
+                  <span>📤 單場還原</span><input id="z5RestoreSingleEvent" type="file" accept=".json" class="hidden" />
+                </label>
+                <button type="button" id="btnZ5DeleteSingleEvent" ${singleBackupEvents.length ? '' : 'disabled'} class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-black shadow-sm">🗑️ 單場刪除</button>
+              </div>
+            </div>
+            <div class="text-[11px] text-slate-600">
+              🛡️ 權限隔離保護：僅限操作您本人名下之活動；單場還原與單場刪除絕不影響會員資料庫及其他承辦人活動。
+            </div>
+          </div>
+
+          ${singleBackupEvents.length ? `
+            <div class="divide-y border rounded-xl overflow-hidden bg-white">
+              ${singleBackupEvents.map((evItem) => {
+                const pCnt = App.State.participants.filter((p) => p.eventId === evItem.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+                return `
+                  <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-black ${evItem.status === 'finished' ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-800'}">${evItem.status === 'finished' ? '已結案' : '進行中'}</span>
+                        <span class="font-black text-slate-900 truncate">${C.escapeHtml(evItem.nameZh)}</span>
+                      </div>
+                      <div class="text-[10px] text-slate-500 mono mt-0.5">${C.escapeHtml(evItem.eventId)} · ${C.escapeHtml(String(evItem.raceStart || '').slice(0, 10) || '未設日期')} · 報名 ${pCnt} 人</div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button type="button" data-z5-row-backup="${C.escapeHtml(evItem.eventId)}" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">📥 備份</button>
+                      <button type="button" data-z5-row-delete="${C.escapeHtml(evItem.eventId)}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700 font-black">🗑️ 刪除</button>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>` : ''}
+        </div>`;
+    } else {
     box.innerHTML = `
-      <!-- 雲端資料庫同步 ＋ 單機離線 ⇄ 雲端連線 -->
+      <!-- 雲端資料庫同步 ＋ 單機離線 ⇄ 雲端連線（最高管理員完整版） -->
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
           <div>
-            <h2 class="font-black text-base">${isSuper ? '🗄️ 資料庫專區 — 雲端同步與分層備份' : '🗄️ 資料庫同步'}</h2>
-            <p class="text-[11px] text-slate-500 mt-0.5">目前連線狀態：<b class="${isOfflineMode ? 'text-slate-700' : (hasCloudUrl ? 'text-emerald-700' : 'text-amber-700')}">${friendlyCloudStatusText}</b>${isSuper ? (isOfflineMode ? '（只存本機，不自動上傳）' : '（多機即時共用 Google 試算表）') : ''}</p>
+            <h2 class="font-black text-base">🗄️ 資料庫專區 — 雲端同步與分層備份</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">目前連線狀態：<b class="${isOfflineMode ? 'text-slate-700' : (hasCloudUrl ? 'text-emerald-700' : 'text-amber-700')}">${friendlyCloudStatusText}</b>${isOfflineMode ? '（只存本機，不自動上傳）' : '（多機即時共用 Google 試算表）'}</p>
           </div>
           <div class="flex items-center gap-1.5">
             <button type="button" id="btnZ5ModeOffline" class="px-3 py-1.5 rounded-lg font-black border ${isOfflineMode ? 'bg-amber-400 border-amber-500 text-slate-950' : 'bg-slate-50 border-slate-300 text-slate-700'}">📴 單機離線</button>
@@ -10005,7 +9869,6 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">待同步：<b>${App.State.syncQueue.length}</b> 筆</div>
         </div>
 
-        ${isSuper ? `
         <div class="flex flex-wrap gap-2 items-end pt-1">
           <div class="flex-1 min-w-[260px]">
             <label class="font-bold block mb-1">雲端資料來源網址（Google Apps Script 尾端為 /exec）</label>
@@ -10042,17 +9905,6 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <button type="button" id="btnZ5CopyConfigJs" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">📋 複製 config.js</button>
           </div>
         </div>
-        ` : `
-        <!-- 承辦人精簡同步介面（隱藏 GAS 網址、config.js、強制覆寫與 JSON 還原） -->
-        <div class="p-3 rounded-xl border ${isOfflineMode ? 'bg-slate-50 border-slate-200' : 'bg-emerald-50/70 border-emerald-200'} flex flex-wrap items-center justify-between gap-2">
-          <div class="font-black text-sm ${isOfflineMode ? 'text-slate-700' : 'text-emerald-900'}">${friendlyCloudStatusText}</div>
-          <div class="flex flex-wrap gap-2 items-center">
-            <button type="button" id="btnZ5TestGas" class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black">🧪 測試連線</button>
-            <button type="button" id="btnZ5Pull" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🔄 雙向同步</button>
-            <button type="button" id="btnZ5PullOnly" class="px-3.5 py-2 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-950 font-black">⬇️ 僅拉取雲端</button>
-          </div>
-        </div>
-        `}
       </div>
 
       ${isSuper ? (() => {
@@ -10235,6 +10087,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           </div>
         </details>
       ` : ``}`;
+    }
 
     if ($('#btnZ5ModeOffline')) $('#btnZ5ModeOffline').onclick = () => App.setSyncMode('offline');
     if ($('#btnZ5ModeCloud')) $('#btnZ5ModeCloud').onclick = () => App.setSyncMode('cloud');
@@ -10315,11 +10168,11 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           '三、報名資料查詢與修改方式',
           '開啟上方網站 → 點選「活動報名」→「查詢與修改」→ 輸入身分證字號與報名序號即可線上修改聯絡資料、飲食（葷/素）或補填匯款末五碼（修改完成將自動重寄最新確認信）。',
           '',
-          '四、賽前／當日自助報到、晶片作業與賽道戰情查詢指南（首頁「🏃 選手作業區」）',
-          '1. ✍️ 自助寫卡與報到：首頁「🏃 選手作業區」→ 選擇場次 → 自助寫卡/報到（Android Chrome 開啟 NFC 貼空卡秒速完成；iPhone 請至現場櫃檯協助）。',
-          '2. 🔍 自助查詢晶片：於「🏃 選手作業區」貼卡即刻核對姓名、組別與報到狀態。',
-          '3. ⚡ 賽道戰情室：於「🏃 選手作業區」選擇場次後點「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），掌握即時名次、各站通過時間，結案後直接下載完賽證書。',
-          '4. 🛑 賽道棄賽回報（DNF）：賽途中不適退賽請至首頁「🏃 選手作業區 → 🛑 棄賽回報」感應晶片或請志工代辦，確保安全與接駁。'
+          '四、賽前／當日自助報到、晶片作業與賽道戰情查詢指南（首頁「🏃 選手專區」）',
+          '1. ✍️ 自助寫卡與報到：首頁「🏃 選手專區」→ 選擇場次 → 自助寫卡/報到（Android Chrome 開啟 NFC 貼空卡秒速完成；iPhone 請至現場櫃檯協助）。',
+          '2. 🔍 自助查詢晶片：於「🏃 選手專區」貼卡即刻核對姓名、組別與報到狀態。',
+          '3. ⚡ 賽道戰情室：於「🏃 選手專區」選擇場次後點「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），掌握即時名次、各站通過時間，結案後直接下載完賽證書。',
+          '4. 🛑 賽道棄賽回報（DNF）：賽途中不適退賽請至首頁「🏃 選手專區 → 🛑 棄賽回報」感應晶片或請志工代辦，確保安全與接駁。'
         ].join('\n');
         boxEl.classList.toggle('hidden');
       };
@@ -10375,7 +10228,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       };
     }
 
-    // 單一活動隔離備份／還原（承辦人 ＋ 最高管理員）
+    // 單一活動隔離備份／還原／刪除（承辦人限本人活動 ＋ 最高管理員全平台）
     if ($('#btnZ5BackupSingleEvent')) {
       $('#btnZ5BackupSingleEvent').onclick = () => {
         const evId = $('#z5SingleEventSel')?.value;
@@ -10384,6 +10237,26 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         downloadSingleEventBackup(App, ev);
       };
     }
+    if ($('#btnZ5DeleteSingleEvent')) {
+      $('#btnZ5DeleteSingleEvent').onclick = () => {
+        const evId = $('#z5SingleEventSel')?.value;
+        const ev = singleBackupEvents.find((e) => e.eventId === evId);
+        if (!ev) return App.toast('請先選擇要刪除的活動', 'warn');
+        openDeleteEventModal(App, ev);
+      };
+    }
+    $$('[data-z5-row-backup]').forEach((b) => {
+      b.onclick = () => {
+        const ev = singleBackupEvents.find((e) => e.eventId === b.dataset.z5RowBackup);
+        if (ev) downloadSingleEventBackup(App, ev);
+      };
+    });
+    $$('[data-z5-row-delete]').forEach((b) => {
+      b.onclick = () => {
+        const ev = singleBackupEvents.find((e) => e.eventId === b.dataset.z5RowDelete);
+        if (ev) openDeleteEventModal(App, ev);
+      };
+    });
 
     if ($('#z5RestoreSingleEvent')) {
       $('#z5RestoreSingleEvent').onchange = async (e) => {
@@ -10393,21 +10266,45 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         try {
           const data = JSON.parse(await file.text());
           if (data.backupScope !== 'single_event' || !data.event || !data.event.eventId) {
-            return App.toast('❌ 格式不符：請選擇「單一活動隔離備份 (.json)」檔案（禁止在此匯入全站備份）', 'error');
+            return App.toast('❌ 格式不符：請選擇「單場活動備份 (.json)」檔案（禁止匯入全站備份）', 'error');
           }
           const evId = String(data.event.eventId).trim();
+          const curUnLower = String(curUser?.username || '').trim().toLowerCase();
+          const backupOwnerLower = String(data.event.ownerUsername || '').trim().toLowerCase();
           const existingEv = App.State.events.find((x) => x.eventId === evId);
-          if (!isSuper && existingEv && existingEv.ownerUsername && existingEv.ownerUsername !== curUser.username) {
-            return App.toast('⛔ 權限隔離：此活動編號屬於其他承辦人，禁止覆寫！', 'error');
+          const existingOwnerLower = String(existingEv?.ownerUsername || '').trim().toLowerCase();
+          if (!isSuper) {
+            if (backupOwnerLower && backupOwnerLower !== curUnLower) {
+              return App.toast('⛔ 權限隔離：此備份檔屬於其他承辦人，禁止還原匯入！', 'error');
+            }
+            if (existingEv && existingOwnerLower && existingOwnerLower !== curUnLower) {
+              return App.toast('⛔ 權限隔離：此活動編號屬於其他承辦人，禁止覆寫！', 'error');
+            }
           }
           const cats = Array.isArray(data.categories) ? data.categories.filter((c) => c.eventId === evId) : [];
           const sts = Array.isArray(data.stations) ? data.stations.filter((s) => s.eventId === evId) : [];
           const parts = Array.isArray(data.participants) ? data.participants.filter((p) => p.eventId === evId) : [];
           const logs = Array.isArray(data.timingLogs) ? data.timingLogs.filter((l) => l.eventId === evId) : [];
-          if (!confirm(`確定還原單一活動「${data.event.nameZh || evId}」？\n\n將還原該活動：組別 ${cats.length} / 站點 ${sts.length} / 選手 ${parts.length} / 計時 ${logs.length}\n\n🛡️ 隔離保護：會員資料庫、其他場次活動與歷年成績完全不受影響。`)) return;
+          if (!confirm(`確定還原單場活動「${data.event.nameZh || evId}」？\n\n將還原該場活動：組別 ${cats.length} / 站點 ${sts.length} / 選手 ${parts.length} / 計時 ${logs.length}\n\n🛡️ 隔離保護：會員資料庫、其他場次活動與歷年成績完全不受影響。`)) return;
 
           const restoredEv = { ...data.event };
           if (!isSuper) restoredEv.ownerUsername = curUser.username;
+
+          // 若目前為雲端連線，同步寫回 Google 試算表並做伺服器端歸屬權限校驗
+          const isCloudOnline = App.State.syncMode === 'cloud' && C.isValidGasUrl(App.State.gasUrl) && navigator.onLine;
+          if (isCloudOnline) {
+            const res = await C.gasPost(App.State.gasUrl, {
+              action: 'restoreSingleEvent',
+              event: restoredEv,
+              categories: cats,
+              stations: sts,
+              participants: parts,
+              timingLogs: logs
+            }, { timeoutMs: 25000 });
+            if (res && !res.ok && !/Unknown POST action/i.test(String(res.error || ''))) {
+              return App.toast(`🔒 雲端拒絕還原：${res.error || '權限驗證失敗'}`, 'error');
+            }
+          }
 
           App.State.events = [...App.State.events.filter((x) => x.eventId !== evId), restoredEv];
           App.State.categories = [...App.State.categories.filter((x) => x.eventId !== evId), ...cats];
@@ -10424,9 +10321,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           invalidateZ1Cache();
           App.rebuildIndices();
           App.renderAll();
-          App.toast(`✅ 已完成單一活動「${restoredEv.nameZh}」隔離還原（會員與其他場次均完整保留）`, 'success');
+          App.toast(`✅ 已完成單場活動「${restoredEv.nameZh}」隔離還原（會員與其他場次均完整保留）`, 'success');
         } catch (err) {
-          App.toast(`單一活動還原失敗：${err.message}`, 'error');
+          App.toast(`單場活動還原失敗：${err.message}`, 'error');
         }
       };
     }
@@ -10820,13 +10717,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
     box.innerHTML = `
       <div class="bg-white p-4 sm:p-5 rounded-2xl border shadow-sm space-y-4 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-          <div>
-            <h2 class="font-black text-base text-slate-900">📢 最新消息管理（首頁公告發布與明細）</h2>
-            <p class="text-[11px] text-slate-500 mt-0.5">
-              發布於此之消息將於「發布日期～顯示截止日期」期間自動呈現於首頁；<b>超過顯示期限即自動隱藏</b>，後台仍保留明細供延長或刪除。
-            </p>
-          </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+          <h2 class="font-black text-base text-slate-900">📢 最新消息管理</h2>
           <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
             <span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-black">🟢 顯示中 ${counts.active}</span>
             <span class="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 font-black">⏳ 排程 ${counts.scheduled}</span>
@@ -10882,7 +10774,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
           <!-- 與活動簡章同款富文本編輯器 ＋ 插入超連結按鈕 -->
           <div class="space-y-1">
-            <label class="font-bold block text-slate-700">訊息內容（支援文字排版、超連結按鈕，或直接貼上 https:// 網址自動變連結）</label>
+            <label class="font-bold block text-slate-700">訊息內容</label>
             <div class="rounded-xl border border-slate-300 overflow-hidden bg-white">
               <div id="znToolbar" class="flex flex-wrap items-center gap-1 p-1.5 bg-slate-100 border-b border-slate-200 text-[11px]">
                 <select id="znRtSize" title="字級大小" class="px-1.5 py-1 border rounded bg-white font-bold text-slate-700">
@@ -10911,8 +10803,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <span class="text-[11px] text-slate-500">💡 過期後首頁自動隱藏；如需再次顯示，於下方明細點「✏️ 編輯」延長截止日即可。</span>
+          <div class="flex justify-end pt-1">
             <button type="submit" id="btnZnSave" class="px-5 py-2 rounded-xl ${editingItem ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-sky-600 hover:bg-sky-500 text-white'} font-black shadow">
               ${editingItem ? '💾 儲存修改並同步' : '🚀 立即發布至首頁'}
             </button>

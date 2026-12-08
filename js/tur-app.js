@@ -542,7 +542,9 @@
     const b = $('#netBadge');
     if (b) { b.textContent = label; b.className = `${showSync ? '' : 'hidden '}whitespace-nowrap text-[11px] px-2 py-0.5 rounded-full font-bold ${badgeCls}`; }
     const sw = $('#syncModeSwitcher');
-    if (sw) sw.classList.toggle('hidden', !showSync);
+    // 承辦人端移除單機／離線模式切換開關，直接維持雲端連線作業
+    const showOfflineSwitch = showSync && State.currentUser?.role !== 'organizer';
+    if (sw) sw.classList.toggle('hidden', !showOfflineSwitch);
 
     const dutyB = $('#opDutySyncBadge');
     if (dutyB) {
@@ -1208,6 +1210,7 @@
    * -------------------------------------------------------------------------- */
   function getPillarForView(viewId) {
     if (viewId === 'portal-home') return 'portal';
+    if (viewId === 'guide') return 'guide';
     if (['public-home', 'public-register', 'reg-confirm', 'public-multi', 'public-lookup', 'public-group-hub', 'host-ops'].includes(viewId)) return 'register';
     if (viewId === 'scores') return 'scores';
     if (viewId === 'runner-zone') return 'runner';
@@ -1338,12 +1341,11 @@
             </div>
           </div>
 
-          <!-- 底部輪播情境標籤、系統功能介紹入口與指示點 -->
+          <!-- 底部輪播情境標籤與指示點（已精簡移除首頁功能介紹入口） -->
           <div class="relative z-10 mt-1 sm:mt-1.5 pt-1 border-t border-sky-400/20 flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px]">
             <div class="flex items-center gap-1.5 min-w-0">
               <span id="heroSlideTag" class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shrink-0">${C.escapeHtml(activeSlide.tag || '')}</span>
               <span id="heroSlideTitle" class="hidden sm:inline text-sky-100/85 font-semibold truncate">${C.escapeHtml(activeSlide.title || '')}</span>
-              <a id="btnOpenSysIntro" href="./tur_v8_0_2.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-slate-950/70 hover:bg-sky-900/90 border border-sky-300/60 text-sky-100 hover:text-amber-300 font-bold whitespace-nowrap transition cursor-pointer inline-flex items-center gap-0.5">📖 系統功能介紹 ↗</a>
             </div>
             <div class="flex items-center gap-1 shrink-0">
               <button type="button" id="btnHeroPrev" aria-label="上一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
@@ -1437,7 +1439,7 @@
             <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
-          <!-- 🏃 選手作業區（獨立入口：自助寫卡報到、查晶片、棄賽回報、申請降組） -->
+          <!-- 🏃 選手專區（獨立入口：自助寫卡報到、查晶片、棄賽回報、申請降組） -->
           <button type="button" data-enter-pillar="runner" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#22c55e;box-shadow:0 0 12px #22c55e;"></div>
@@ -1448,7 +1450,7 @@
             <div class="relative z-10 flex items-center gap-2 sm:gap-3.5 min-w-0">
               <div class="w-9 h-8 sm:w-14 sm:h-12 shrink-0 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-xl sm:text-3xl">🏃</div>
               <div class="min-w-0">
-                <div class="text-sm sm:text-lg font-black text-white group-hover:text-emerald-200 leading-tight tracking-wide transition truncate">選手作業區</div>
+                <div class="text-sm sm:text-lg font-black text-white group-hover:text-emerald-200 leading-tight tracking-wide transition truncate">選手專區</div>
                 <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">自助報到・棄賽・降組</div>
               </div>
             </div>
@@ -1495,7 +1497,7 @@
             <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
-          <!-- 賽事管理（與操作手冊並排，桌機 3×2、手機 2×3 完美對稱） -->
+          <!-- 賽事管理（與操作須知並排，桌機 3×2、手機 2×3 完美對稱） -->
           <button type="button" data-enter-pillar="admin" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#a855f7;box-shadow:0 0 12px #a855f7;"></div>
@@ -1543,32 +1545,23 @@
             <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
           </button>
 
-          <!-- 📚 操作手冊（第 6 格：內嵌「選手與團長指南」與「承辦人與作業員手冊」新分頁直達按鈕） -->
-          <div class="portal-card rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-4 sm:py-3 flex flex-col justify-center gap-1.5 sm:gap-2 text-left">
+          <!-- 📖 操作須知（第 6 格：點擊進入三層導覽：系統功能介紹 / 選手與團長指南 / 承辦人作業手冊） -->
+          <button type="button" data-enter-pillar="guide" class="portal-card group rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-5 sm:py-3.5 flex items-center justify-between gap-1.5 sm:gap-3 text-left cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#f59e0b;box-shadow:0 0 12px #f59e0b;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#f59e0b" stroke-opacity="0.82" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center justify-between gap-1.5">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="text-sm sm:text-base shrink-0">📚</span>
-                <span class="text-xs sm:text-base font-black text-white leading-tight tracking-wide truncate">操作手冊</span>
+            <div class="relative z-10 flex items-center gap-2 sm:gap-3.5 min-w-0">
+              <div class="icon-motion w-9 h-8 sm:w-14 sm:h-12 shrink-0 rounded-xl bg-amber-400/20 border border-amber-400/55 flex items-center justify-center text-xl sm:text-3xl">📖</div>
+              <div class="min-w-0">
+                <div class="text-sm sm:text-lg font-black text-white group-hover:text-amber-200 leading-tight tracking-wide transition truncate">操作須知</div>
+                <div class="text-[10px] sm:text-xs text-sky-200/80 mt-0.5 font-medium truncate">系統・選手・承辦指南</div>
               </div>
-              <span class="hidden sm:inline text-[10px] text-amber-300/90 font-bold whitespace-nowrap">新分頁開啟 ↗</span>
             </div>
-            <div class="relative z-10 grid grid-cols-2 gap-1 sm:gap-1.5">
-              <a href="./manual-runner.html" target="_blank" rel="noopener noreferrer" title="開啟選手與跑團團長使用指南（新分頁）" class="px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/65 text-emerald-200 hover:text-white font-black text-[10px] sm:text-xs text-center whitespace-nowrap transition truncate">
-                <span class="sm:hidden">📘 選手指南</span>
-                <span class="hidden sm:inline">📘 選手與團長</span>
-              </a>
-              <a href="./manual-organizer.html" target="_blank" rel="noopener noreferrer" title="開啟承辦人與現場作業員操作手冊（新分頁）" class="px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/65 text-amber-200 hover:text-white font-black text-[10px] sm:text-xs text-center whitespace-nowrap transition truncate">
-                <span class="sm:hidden">📙 承辦手冊</span>
-                <span class="hidden sm:inline">📙 承辦與作業員</span>
-              </a>
-            </div>
-          </div>
+            <span class="relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base sm:text-lg shrink-0 transition">›</span>
+          </button>
         </div>
 
         <!-- 首頁最新公告（置頂固定於最上方、每頁最多 20 條自動分頁、手機一屏可見前 5 條） -->
@@ -1704,14 +1697,11 @@
           `}
         </div>
 
-        <!-- 常態系統版本與更新時間（含功能介紹與雙操作手冊捷徑） -->
+        <!-- 精簡系統版本標記（首頁不堆疊冗長功能介紹連結） -->
         <div class="pt-0.5 text-center text-[11px] sm:text-xs text-slate-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span class="font-bold">跑管家｜TUR 台灣超級跑者</span>
           <span>·</span>
-          <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-bold mono">${C.escapeHtml(C.APP_VERSION_LABEL || C.APP_VERSION || 'v7.8')}</span>
-          <a id="btnOpenSysIntroFooter" href="./tur_v8_0_2.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold transition">📖 系統功能介紹 ↗</a>
-          <a href="./manual-runner.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold transition">📘 選手與團長指南 ↗</a>
-          <a href="./manual-organizer.html" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold transition">📙 承辦與作業員手冊 ↗</a>
+          <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-bold mono">${C.escapeHtml(C.APP_VERSION_LABEL || C.APP_VERSION || 'v8.0')}</span>
         </div>
       </div>`;
 
@@ -1778,6 +1768,10 @@
         else if (p === 'scores') switchView('scores');
         else if (p === 'runner') switchView('runner-zone');
         else if (p === 'timing') switchView('operator-station');
+        else if (p === 'guide') {
+          State.guideSection = '';
+          switchView('guide');
+        }
         else if (p === 'admin') {
           if (isAdminOrOrg) {
             State.z1ViewMode = 'lobby';
@@ -1786,6 +1780,221 @@
             openLoginModal('organizer');
           }
         }
+      };
+    });
+  }
+
+  /* --------------------------------------------------------------------------
+   * 📖 操作須知（三層導覽：系統功能介紹 / 選手與團長指南 / 承辦人作業手冊）
+   * ⚠️ 維護規範：未來每次系統功能更新時，須同步更新這三份操作須知之對應內容，
+   *    並同步維護獨立網頁檔（tur_v8_0_2.html、manual-runner.html、manual-organizer.html）。
+   * -------------------------------------------------------------------------- */
+  function renderGuideView() {
+    const box = $('#view-guide');
+    if (!box) return;
+    const sec = State.guideSection || '';
+
+    const GUIDE_SECTIONS = {
+      system: {
+        id: 'system',
+        icon: '🧭',
+        accent: '#38bdf8',
+        badge: '系統概覽',
+        title: '系統功能介紹',
+        summary: '跑管家定位、五大核心模組、雲端架構與最新特色一覽',
+        extHref: './tur_v8_0_2.html',
+        extLabel: '開啟完整系統介紹頁 ↗',
+        blocks: [
+          {
+            heading: '🎯 系統定位與特色',
+            items: [
+              '專為超馬、距離賽與定時繞圈賽打造的一站式雲端賽事管理平台（免安裝、支援手機 PWA 捷徑與戶外高對比模式）。',
+              '整合「線上報名 → 核帳配號 → NFC 感應計時 → 即時戰情地圖 → 完賽證書與 DUV 匯出」全流程。',
+              '採本機快取優先架構：登入、進站與感應皆即時回應，背景自動與雲端試算表雙向同步。'
+            ]
+          },
+          {
+            heading: '🧩 五大核心入口模組',
+            items: [
+              '📝 活動報名：切換「🏁 開放報名」與「📦 已結案」；支援個人、單機團報、協作線上團報、多場聯報及報名查詢修改。',
+              '🏆 成績查詢：整合「即時成績（分組進度／站點通過／即時地圖／成績排名）」、「歷年成績」、「八百壯士」與「完賽證書」。',
+              '🏃 選手專區：提供參賽選手自助寫卡報到、查晶片、棄賽回報（DNF）與自助申請降組。',
+              '📡 站點執勤：採「選場次 → 選站點 → 輸入站點密碼」免帳號直入設計，單頁完成 NFC 感應與點擊補登。',
+              '⚙️ 賽事管理：供承辦人與管理員設定活動、對帳配號、起跑與站點設定、成績結案、最新消息與活動資料庫管理。'
+            ]
+          },
+          {
+            heading: '🛡️ 安全與權限分級',
+            items: [
+              '民眾與跑者會員：免登入瀏覽成績與證書；登入跑者會員即可一鍵帶入個資報名與留言。',
+              '現場站點志工：依單一活動＋單一站點專屬密碼鎖定執勤，無須另建作業員帳號。',
+              '活動承辦人：僅管理本人名下活動、最新消息與單場備份／還原／刪除，維持雲端即時連線。',
+              '系統管理員：全平台總覽、帳號與會員管理、歷屆成績匯入與全域系統參數設定。'
+            ]
+          }
+        ]
+      },
+      runner: {
+        id: 'runner',
+        icon: '🏃',
+        accent: '#10b981',
+        badge: '跑者 / 團長',
+        title: '選手與團長指南',
+        summary: '會員註冊登入、個人／團體／聯合報名、選手專區自助報到與領證流程',
+        extHref: './manual-runner.html',
+        extLabel: '開啟完整選手指南 ↗',
+        blocks: [
+          {
+            heading: '1️⃣ 會員登入與線上報名',
+            items: [
+              '點右上角「👤 會員」註冊或登入（身分證字號＋密碼），進入報名表即自動帶入個資免重複填寫。',
+              '活動報名頁可切換「🏁 開放報名」報名賽事，或切換「📦 已結案」瀏覽剪影相簿與留言板。',
+              '支援「個人報名」、「團體報名（單機批次／協作線上開團）」與「🛒 聯合報名」，送出後 45 分鐘內可至「查詢與修改」調整資料與補填匯款末 5 碼。'
+            ]
+          },
+          {
+            heading: '2️⃣ 選手專區（賽前與賽中自助服務）',
+            items: [
+              '✍️ 自助寫卡／報到：於首頁進入「🏃 選手專區」→ 選場次 → 輸入姓名與身分證字號 → Android Chrome 開啟 NFC 靠卡秒速完成報到（iPhone 請至現場櫃檯協助）。',
+              '🔍 自助查詢晶片：貼卡即刻核對姓名、組別、號碼布與報到狀態。',
+              '🛑 棄賽回報（DNF）：賽途中不適退賽請即時回報位置與原因，系統立即同步通知承辦人與各站志工。',
+              '⬇️ 申請降組：若活動開放自助降組，可於期限內改跑較短距離／時數組別（不退差額、保留原號碼布）。'
+            ]
+          },
+          {
+            heading: '3️⃣ 成績查詢與完賽證書下載',
+            items: [
+              '📊 即時成績：開賽後可查看「分組進度（人數／報到／報到率）」、「站點通過」、「即時地圖」與「成績排名」。',
+              '🏆 完賽證書：先選擇「年度」與已結案活動，點選自己姓名即可預覽「官方證書」或上傳個人照片製作「客製化證書」，自由切換內建底圖樣式並下載高解析 PNG / PDF。'
+            ]
+          }
+        ]
+      },
+      organizer: {
+        id: 'organizer',
+        icon: '⚙️',
+        accent: '#f59e0b',
+        badge: '承辦人 / 志工',
+        title: '承辦人作業手冊',
+        summary: '活動建置、對帳配號、起跑與站點密碼設定、現場執勤與活動資料庫操作',
+        extHref: './manual-organizer.html',
+        extLabel: '開啟完整承辦人手冊 ↗',
+        blocks: [
+          {
+            heading: '1️⃣ 建立活動、名單對帳與配號',
+            items: [
+              '登入「⚙️ 賽事管理」進入賽事作業區，點「+ 建立新活動」設定賽制（距離賽／繞圈賽）、分組、早鳥價與匯款帳號。',
+              '進入活動「活動明細」可直接維護基本設定、簡章與分組；至「名單（手動匯入／對帳）」核對匯款入帳、批次配號，完成後點「✅ 確認完成最終配號」解鎖選手專區與即時成績。'
+            ]
+          },
+          {
+            heading: '2️⃣ 🏁 起跑與站點設定（站點專屬密碼制）',
+            items: [
+              '原「起跑與站點」與「作業員帳號設定」已整合為單一「🏁 起跑與站點設定」分頁。',
+              '新增或修改站點時，只需填寫站點代碼、站名、類型、里程與「🔑 站點密碼」，免再另建作業員帳號。',
+              '套用統一或分組獨立起跑時間後，現場志工開啟首頁「📡 站點執勤」→ 選場次 → 點站點卡片 → 輸入站點密碼即可鎖站執勤。',
+              '現場感應與補登：開啟 NFC 感應靠卡即寫入；若遇無卡／漏感應，直接於右側名單上方輸入號碼布或姓名篩選「⏳ 未過」名單，點選列即可完成補登。'
+            ]
+          },
+          {
+            heading: '3️⃣ 成績結案、最新消息與承辦人活動資料庫',
+            items: [
+              '成績結案：確認完賽成績並鎖定結案後，活動將移入「📦 已結案區」，可設定官方／自訂證書底圖、匯出 Excel 與 DUV 國際認證報表。',
+              '📢 最新消息：承辦人可發布或編輯首頁公告，設定顯示起訖日期並可置頂。',
+              '🗄️ 活動資料庫（承辦人專區 5）：全程維持雲端即時連線，可針對本人名下活動執行「📥 單場備份 (.json)」、「📤 單場還原 (.json，嚴格驗證歸屬不影響他人)」與「🗑️ 單場刪除（含雙重防呆確認）」。'
+            ]
+          }
+        ]
+      }
+    };
+
+    if (!sec || !GUIDE_SECTIONS[sec]) {
+      const cards = [GUIDE_SECTIONS.system, GUIDE_SECTIONS.runner, GUIDE_SECTIONS.organizer];
+      box.innerHTML = `
+        <div class="max-w-4xl mx-auto space-y-4">
+          <div class="hud-banner rounded-2xl p-5 sm:p-6 text-white border border-sky-400/35 shadow-xl relative overflow-hidden">
+            <div class="hud-grid absolute inset-0 opacity-30 pointer-events-none"></div>
+            <div class="relative z-10 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-black text-amber-300 tracking-wider">TUR 台灣超級跑者 · 跑管家 ${C.escapeHtml(C.APP_VERSION || '')}</div>
+                <h1 class="text-xl sm:text-2xl font-black mt-1">📖 操作須知</h1>
+                <p class="text-xs sm:text-sm text-sky-100/85 mt-1">請依您的使用身分點選下方對應指南，快速掌握最新操作重點。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            ${cards.map((c, idx) => `
+              <button type="button" data-guide-open="${c.id}" class="portal-card group rounded-2xl p-5 text-left flex flex-col justify-between gap-4 cursor-pointer min-h-[168px]">
+                <div class="hud-grid absolute inset-0 opacity-35 pointer-events-none"></div>
+                <div class="absolute inset-y-0 left-0 w-1.5 pointer-events-none" style="background:${c.accent};box-shadow:0 0 12px ${c.accent};"></div>
+                <div class="relative z-10 space-y-2.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="w-11 h-11 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-2xl icon-motion">${c.icon}</span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/20 text-[11px] font-black text-amber-300">${idx + 1}. ${C.escapeHtml(c.badge)}</span>
+                  </div>
+                  <div class="text-lg font-black text-white group-hover:text-amber-200 transition">${C.escapeHtml(c.title)}</div>
+                  <p class="text-xs text-sky-100/80 leading-relaxed">${C.escapeHtml(c.summary)}</p>
+                </div>
+                <div class="relative z-10 flex items-center justify-between text-xs font-black text-amber-300 pt-2 border-t border-sky-400/20">
+                  <span>點擊查看重點</span>
+                  <span class="group-hover:translate-x-1 transition">進入 →</span>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+        </div>`;
+      $$('[data-guide-open]').forEach((b) => {
+        b.onclick = () => {
+          State.guideSection = b.dataset.guideOpen;
+          renderGuideView();
+        };
+      });
+      return;
+    }
+
+    const active = GUIDE_SECTIONS[sec];
+    box.innerHTML = `
+      <div class="max-w-4xl mx-auto space-y-4">
+        <div class="hud-banner rounded-2xl p-4 sm:p-5 text-white border border-sky-400/35 shadow-lg flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <button type="button" id="btnGuideBackHub" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0 shadow">← 返回須知總覽</button>
+            <div class="min-w-0">
+              <div class="text-[11px] text-amber-300 font-bold">${C.escapeHtml(active.badge)}</div>
+              <h1 class="text-lg sm:text-xl font-black truncate">${active.icon} ${C.escapeHtml(active.title)}</h1>
+            </div>
+          </div>
+          <a href="${C.escapeHtml(active.extHref)}" target="_blank" rel="noopener noreferrer" class="btn-tactile px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-sky-300/50 text-sky-100 font-bold text-xs whitespace-nowrap">${C.escapeHtml(active.extLabel)}</a>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          ${Object.values(GUIDE_SECTIONS).map((g) => `
+            <button type="button" data-guide-tab="${g.id}" class="px-3 py-1.5 rounded-xl text-xs font-black border transition ${g.id === sec ? 'bg-slate-900 text-amber-300 border-slate-900 shadow' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">${g.icon} ${C.escapeHtml(g.title)}</button>
+          `).join('')}
+        </div>
+
+        <div class="space-y-3">
+          ${active.blocks.map((blk) => `
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-2.5">
+              <h2 class="font-black text-sm sm:text-base text-slate-900 border-b border-slate-100 pb-2">${C.escapeHtml(blk.heading)}</h2>
+              <ul class="space-y-2 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                ${blk.items.map((it) => `<li class="flex items-start gap-2"><span class="text-sky-600 font-black shrink-0 mt-0.5">•</span><span>${C.escapeHtml(it)}</span></li>`).join('')}
+              </ul>
+            </div>
+          `).join('')}
+        </div>
+      </div>`;
+
+    if ($('#btnGuideBackHub')) {
+      $('#btnGuideBackHub').onclick = () => {
+        State.guideSection = '';
+        renderGuideView();
+      };
+    }
+    $$('[data-guide-tab]').forEach((b) => {
+      b.onclick = () => {
+        State.guideSection = b.dataset.guideTab;
+        renderGuideView();
       };
     });
   }
@@ -1823,8 +2032,9 @@
     const pillarTitles = {
       register: '📝 活動報名',
       scores: '🏆 成績查詢',
-      runner: '🏃 選手作業區',
+      runner: '🏃 選手專區',
       timing: '📡 站點執勤',
+      guide: '📖 操作須知',
       admin: '⚙️ 賽事管理'
     };
 
@@ -1853,8 +2063,8 @@
         ['scores:warriors', '🏅 八百壯士'],
         ['scores:cert', '🏆 完賽證書']
       ];
-    } else if (pillar === 'timing' || pillar === 'runner') {
-      pills = []; // 選手作業區與站點執勤採單頁專注，無需次級頁籤
+    } else if (pillar === 'timing' || pillar === 'runner' || pillar === 'guide') {
+      pills = []; // 選手專區、站點執勤與操作須知採單頁專注，無需次級頁籤
     } else if (pillar === 'admin') {
       if (u.role === 'super_admin') {
         pills = [
@@ -1870,7 +2080,7 @@
           ['zone1', '🏟️ 賽事作業區'],
           ['zone2', '📦 已結案區'],
           ['zone-news', '📢 最新消息'],
-          ['zone5', '🗄️ 資料庫同步']
+          ['zone5', '🗄️ 活動資料庫']
         ];
       }
     }
@@ -1882,7 +2092,7 @@
       : ((State.activeView === 'public-register' || State.activeView === 'reg-confirm') ? 'public-home' : State.activeView);
 
     nav.innerHTML = pills.map(([key, label]) => `
-      <button type="button" data-nav-view="${key}" class="nav-pill ${activeKey === key ? 'active' : 'hover:bg-slate-100'} px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition">${label}</button>
+      <button type="button" data-nav-view="${key}" class="nav-pill ${activeKey === key ? 'active' : 'hover:bg-slate-100'} px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition">${label}</button>
     `).join('');
 
     $$('[data-nav-view]').forEach((b) => {
@@ -1932,7 +2142,7 @@
       State.nfcScanning = false;
       const scanBtn = $('#btnToggleNfcScan');
       if (scanBtn) {
-        scanBtn.textContent = '👆 請先按此鈕啟動感應';
+        scanBtn.textContent = '👆 啟動感應';
         scanBtn.classList.remove('nfc-btn-active');
       }
     }
@@ -1948,6 +2158,7 @@
   function renderCurrentView() {
     const v = State.activeView;
     if (v === 'portal-home') renderPortalHome();
+    else if (v === 'guide') renderGuideView();
     else if (v === 'public-home') renderPublicHome();
     else if (v === 'public-register') renderPublicRegister();
     else if (v === 'reg-confirm') renderRegConfirmPage();
@@ -2874,7 +3085,7 @@
       .sort((a, b) => compareEventByRaceDate(a, b, true));
 
     if ($('#publicHomeTitle')) {
-      $('#publicHomeTitle').textContent = isFinishedTab ? '📦 已結案活動回顧' : '🏁 開放報名賽事';
+      $('#publicHomeTitle').textContent = isFinishedTab ? '📦 已結案' : '🏁 開放報名賽事';
     }
     if ($('#btnPubTabOpen')) {
       $('#btnPubTabOpen').textContent = `🏁 開放報名 (${openEvents.length})`;
@@ -2882,7 +3093,7 @@
       $('#btnPubTabOpen').onclick = () => { State.publicHomeTab = 'open'; renderPublicHome(); };
     }
     if ($('#btnPubTabFinished')) {
-      $('#btnPubTabFinished').textContent = `📦 已結案活動回顧 (${finishedEvents.length})`;
+      $('#btnPubTabFinished').textContent = `📦 已結案 (${finishedEvents.length})`;
       $('#btnPubTabFinished').className = `px-3 py-1 rounded-lg transition ${isFinishedTab ? 'bg-amber-400 text-slate-950 font-black shadow' : 'text-sky-100 hover:bg-white/10 font-bold'}`;
       $('#btnPubTabFinished').onclick = () => { State.publicHomeTab = 'finished'; renderPublicHome(); };
     }
@@ -3090,7 +3301,7 @@
           <div class="font-black text-sm">⬇️ 本活動開放「已繳費後自助申請降組」</div>
           <div>• <b>🟢 賽前降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天含以上）</b>：改至較短組別，列入目標組別總名次與分組名次計算。</div>
           <div>• <b>🟡 逾期降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天內至賽前結案前）</b>：改至較短組別，仍紀錄完賽時間並可領取完賽證書，但不列入名次排名。</div>
-          <div class="text-[11px] text-purple-800">• 降組一律不退報名費差額、保留原號碼布、不可自行升回原組；請由首頁進入「<b>🏃 選手作業區 → ⬇️ 申請降組</b>」辦理。</div>
+          <div class="text-[11px] text-purple-800">• 降組一律不退報名費差額、保留原號碼布、不可自行升回原組；請由首頁進入「<b>🏃 選手專區 → ⬇️ 申請降組</b>」辦理。</div>
         </div>` : '';
       $('#brochureModalBody').innerHTML = (html || '<div class="py-6 text-center text-slate-400">主辦單位尚未編輯詳細簡章內容，請洽主辦單位或參閱場次資訊。</div>') + schedTableHtml + routeSectionHtml + dgNoticeHtml;
       const goBtn = $('#btnBrochureGoReg');
@@ -6588,14 +6799,14 @@
               </div>
             </div>
 
-            <!-- 賽前／當日自助指南（首頁「🏃 選手作業區」） -->
+            <!-- 賽前／當日自助指南（首頁「🏃 選手專區」） -->
             <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
               <div class="font-black text-slate-900">📡 賽前／當日自助報到與賽道作業指南</div>
               <ol class="list-decimal pl-5 space-y-1 text-slate-700 leading-relaxed">
-                <li><b>✍️ 自助寫卡與報到</b>：請於首頁進入「<b>🏃 選手作業區</b>」→ 選擇本場次 →「自助寫卡/報到」，Android Chrome 開啟 NFC 貼靠空白晶片卡即可秒速完成（iPhone 請至現場櫃檯協助）。</li>
-                <li><b>🔍 自助查詢晶片</b>：於首頁「<b>🏃 選手作業區</b>」貼卡即可核對姓名、組別與報到狀態。</li>
-                <li><b>⚡ 賽道戰情室與完賽證書</b>：於首頁「<b>🏃 選手作業區</b>」或「成績查詢」即時追蹤名次與各站進度，結案後直接下載完賽證書。</li>
-                <li><b>🛑 賽道棄賽回報（DNF）</b>：賽途中若須退賽，請至首頁「<b>🏃 選手作業區 → 🛑 棄賽回報</b>」感應晶片或請志工代辦，確保安全接駁。</li>
+                <li><b>✍️ 自助寫卡與報到</b>：請於首頁進入「<b>🏃 選手專區</b>」→ 選擇本場次 →「自助寫卡/報到」，Android Chrome 開啟 NFC 貼靠空白晶片卡即可秒速完成（iPhone 請至現場櫃檯協助）。</li>
+                <li><b>🔍 自助查詢晶片</b>：於首頁「<b>🏃 選手專區</b>」貼卡即可核對姓名、組別與報到狀態。</li>
+                <li><b>⚡ 賽道戰情室與完賽證書</b>：於首頁「<b>🏃 選手專區</b>」或「成績查詢」即時追蹤名次與各站進度，結案後直接下載完賽證書。</li>
+                <li><b>🛑 賽道棄賽回報（DNF）</b>：賽途中若須退賽，請至首頁「<b>🏃 選手專區 → 🛑 棄賽回報</b>」感應晶片或請志工代辦，確保安全接駁。</li>
               </ol>
             </div>
 
@@ -7054,7 +7265,7 @@
   }
 
   /* --------------------------------------------------------------------------
-   * View C4: 🏃 選手作業區（自助寫卡報到 / 查詢晶片 / 棄賽回報 DNF / 申請降組）
+   * View C4: 🏃 選手專區（自助寫卡報到 / 查詢晶片 / 棄賽回報 DNF / 申請降組）
    * -------------------------------------------------------------------------- */
   function setTimingEntryMode(mode) {
     State.timingEntryMode = 'staff';
@@ -7608,50 +7819,44 @@
     const grid = $('#opInlineStationGrid');
     if (!evSel || !grid) return;
     const evId = evSel.value;
-    const evObj = State.events.find((e) => e.eventId === evId);
-    const evOwner = evObj ? String(evObj.ownerUsername || '') : '';
-    const stNameMap = new Map(
-      State.stations.filter((s) => s.eventId === evId).map((s) => [String(s.stationCode || '').toUpperCase(), s.name])
-    );
-    const opPoolMap = new Map();
-    [...(State.operatorHints || []), ...(State.users || [])].forEach((u) => {
-      if (!u || String(u.role || '').trim().toLowerCase() !== 'operator' || !C.isUserEnabled(u)) return;
-      opPoolMap.set(String(u.username || '').trim().toLowerCase(), u);
-    });
-    const ops = [...opPoolMap.values()].filter((u) => {
-      if (u.allowedEventId === evId) return true;
-      if (u.allowedEventId === 'ALL') return !u.parentOrganizer || u.parentOrganizer === evOwner;
-      return false;
-    });
-    if (State.pickedOpUser && !ops.some((x) => x.username === State.pickedOpUser.username)) {
-      State.pickedOpUser = null;
-      if ($('#opInlineUser')) $('#opInlineUser').value = '';
-      if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = '請選擇站點';
+    const evStations = State.stations
+      .filter((s) => s.eventId === evId)
+      .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
+
+    // 以本活動站點清單直接建立執勤卡片（含發卡寫入站 WRITER，免另設作業員帳號）
+    const hasExplicitWriter = evStations.some((s) => String(s.stationCode || '').toUpperCase() === 'WRITER');
+    const cardList = [
+      ...(!hasExplicitWriter && evId
+        ? [{ stationId: `WRITER::${evId}`, eventId: evId, stationCode: 'WRITER', name: '發卡寫入站', stationType: 'writer', distanceKm: 0, passcode: '' }]
+        : []),
+      ...evStations
+    ];
+
+    if (State.pickedStation && !cardList.some((x) => x.stationId === State.pickedStation.stationId)) {
+      State.pickedStation = null;
+      if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = '請點選站點';
     }
-    if (!ops.length) {
-      grid.innerHTML = '<div class="col-span-full p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center">本活動尚未設定站點作業帳號</div>';
+    if (!evId || !cardList.length) {
+      grid.innerHTML = '<div class="col-span-full p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold text-center">本活動尚未設定執勤站點</div>';
       return;
     }
-    grid.innerHTML = ops.map((op) => {
-      const stCode = String(op.allowedStation || '').toUpperCase();
-      const customStName = stCode === 'WRITER' ? '發卡寫入站' : (stNameMap.get(stCode) || '');
-      const stationTitle = customStName || stCode;
-      const showSubCode = Boolean(customStName && stCode && customStName.toUpperCase() !== stCode);
-      const picked = State.pickedOpUser?.username === op.username;
+    grid.innerHTML = cardList.map((st) => {
+      const stCode = String(st.stationCode || '').toUpperCase();
+      const stationTitle = st.name || (stCode === 'WRITER' ? '發卡寫入站' : stCode);
+      const showSubCode = Boolean(stationTitle && stCode && stationTitle.toUpperCase() !== stCode);
+      const picked = State.pickedStation?.stationId === st.stationId;
       return `
-        <button type="button" data-inline-pick-op="${C.escapeHtml(op.username)}" class="px-3 py-2.5 rounded-xl border-2 text-center transition ${picked ? 'border-emerald-600 bg-emerald-50 shadow-sm' : 'border-slate-200 hover:border-indigo-400 bg-white'}">
+        <button type="button" data-inline-pick-st="${C.escapeHtml(st.stationId)}" class="px-3 py-2.5 rounded-xl border-2 text-center transition cursor-pointer ${picked ? 'border-emerald-600 bg-emerald-50 shadow-sm ring-2 ring-emerald-300' : 'border-slate-200 hover:border-indigo-400 bg-white'}">
           <div class="font-black text-sm text-slate-900 truncate">${C.escapeHtml(stationTitle)}</div>
-          ${showSubCode ? `<div class="text-[11px] font-bold mono text-slate-500 mt-0.5">${C.escapeHtml(stCode)}</div>` : ''}
+          ${showSubCode ? `<div class="text-[11px] font-bold mono text-slate-500 mt-0.5">${C.escapeHtml(stCode)}${Number(st.distanceKm || 0) > 0 ? ` · ${Number(st.distanceKm)}km` : ''}</div>` : ''}
         </button>`;
     }).join('');
-    $$('[data-inline-pick-op]').forEach((b) => {
+    $$('[data-inline-pick-st]').forEach((b) => {
       b.onclick = () => {
-        State.pickedOpUser = ops.find((x) => x.username === b.dataset.inlinePickOp) || null;
-        if (State.pickedOpUser) {
-          const stCode = String(State.pickedOpUser.allowedStation || '').toUpperCase();
-          const stNm = stCode === 'WRITER' ? '發卡寫入站' : (stNameMap.get(stCode) || '');
-          const label = stNm || stCode;
-          if ($('#opInlineUser')) $('#opInlineUser').value = State.pickedOpUser.username;
+        State.pickedStation = cardList.find((x) => x.stationId === b.dataset.inlinePickSt) || null;
+        if (State.pickedStation) {
+          const stCode = String(State.pickedStation.stationCode || '').toUpperCase();
+          const label = State.pickedStation.name || stCode;
           if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = `已選：${label}`;
           if ($('#opInlinePass')) $('#opInlinePass').focus();
         }
@@ -7815,35 +8020,10 @@
     if (!ev) return;
     const stCode = State.opLockedStation;
     const snap = snapInput || buildOpStationSnapshot(ev, stCode);
-    const isWriter = stCode === 'WRITER';
-    const capPending = $('#opCapsulePending');
-    const capPassed = $('#opCapsulePassed');
-    if (capPending) {
-      capPending.classList.toggle('hidden', isWriter);
-      capPending.textContent = stCode === 'LAP'
-        ? `⏳ 未過首圈 ${snap.pending.length} 人`
-        : `⏳ 未過本站 ${snap.pending.length} 人`;
-    }
-    if (capPassed) {
-      capPassed.classList.toggle('hidden', isWriter);
-      capPassed.textContent = stCode === 'LAP'
-        ? `✅ 已計圈 ${snap.passed.length} 人`
-        : `✅ 已過本站 ${snap.passed.length} 人`;
-    }
-    if ($('#opCapsuleCheckedIn')) {
-      $('#opCapsuleCheckedIn').textContent = `📋 已報到 ${snap.checkedInCount} 人`;
-    }
-    if ($('#btnOpOpenDnfModal')) {
-      $('#btnOpOpenDnfModal').textContent = `🛑 棄賽通報 ${snap.dnf.length} 人 ▾`;
-      $('#btnOpOpenDnfModal').className = snap.dnf.length > 0
-        ? 'px-2.5 py-0.5 rounded-full bg-rose-600 hover:bg-rose-500 border border-rose-700 text-white font-black transition cursor-pointer shadow-sm'
-        : 'px-2.5 py-0.5 rounded-full bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-900 font-black transition cursor-pointer';
-    }
-    const barWrap = $('#opProgressBarWrap');
-    if (barWrap) {
-      barWrap.classList.toggle('hidden', isWriter || snap.totalTrackable === 0);
-      if ($('#opProgressBarFill')) $('#opProgressBarFill').style.width = `${snap.pct}%`;
-      if ($('#opProgressBarText')) $('#opProgressBarText').textContent = `${snap.passedCount}/${snap.totalTrackable} (${snap.pct}%)`;
+    const dnfBtn = $('#btnOpOpenDnfModal');
+    if (dnfBtn) {
+      dnfBtn.classList.toggle('hidden', snap.dnf.length === 0);
+      dnfBtn.textContent = `🛑 棄賽 ${snap.dnf.length}`;
     }
     // 初次進入本場執勤時建立既有 DNF 快照，避免舊資料誤跳警示
     if (State.opSeenDnfEventId !== ev.eventId) {
@@ -7930,47 +8110,25 @@
     const needsGun = stCode !== 'WRITER' && stCode !== 'CHECKIN' && !stationTimeGuard.allowed;
 
     const scopeNote = (!snap.isAllCategories && snap.expectedCatNames.length && ev.raceType !== 'lap_timed' && stCode !== 'WRITER')
-      ? ` · 🎯 本站應經：${snap.expectedCatNames.join('、')}`
+      ? ` · 本站組別：${snap.expectedCatNames.join('、')}`
       : '';
     $('#opStationTitle').textContent = stCode === 'WRITER' ? '📡 發卡寫入站 (WRITER)' : `⏱️ ${stCode} ${sop.stationName}`;
-    $('#opEventSubtitle').textContent = `${sop.raceTypeLabel} · ${ev.nameZh} · ${State.currentUser.username}${scopeNote}`;
+    $('#opEventSubtitle').textContent = `${ev.nameZh}${scopeNote}`;
     renderOpLiveStatusBar(ev, snap);
 
-    // 管制點進度與 SOP（極簡 1 行預設收合，確保第一螢幕免捲動即可看見感應結果與選手姓名）
+    // 僅於「未達開賽」或「已結案鎖定」時顯示精簡警示條，平時隱藏讓執勤畫面一頁免捲動
     const sopBox = $('#opStationSopBanner');
     if (sopBox) {
-      sopBox.className = `rounded-xl border text-[11px] shadow-sm outdoor-card overflow-hidden ${needsGun ? 'bg-amber-50 border-amber-400' : (ev.status === 'finished' ? 'bg-rose-50 border-rose-400' : 'bg-white border-indigo-200')}`;
-      const statusPill = ev.status === 'finished'
-        ? '<span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-black">🔒 已結案</span>'
-        : (needsGun
-          ? `<span class="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black">🔒 未達開賽</span>`
-          : (stCode === 'CHECKIN' || stCode === 'WRITER'
-            ? '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 開放中</span>'
-            : '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">🟢 執勤中</span>'));
-      sopBox.innerHTML = `
-        <details>
-          <summary class="px-3 py-1.5 cursor-pointer flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span class="acc-arrow inline-block text-slate-400">▶</span>
-              <span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-400 font-black mono">${sop.code}</span>
-              <span class="font-black text-slate-900 truncate">${C.escapeHtml(sop.roleLabel)}</span>
-              ${statusPill}
-            </div>
-            <div class="mono font-bold text-slate-700 shrink-0">${passedCount}/${paid.length} (${pct}%)</div>
-          </summary>
-          ${needsGun ? `<div class="px-3 py-1.5 bg-amber-100/90 border-t border-amber-300 text-amber-950 font-black">🔒 開賽前時間防呆：${C.escapeHtml(stationTimeGuard.reason)}</div>` : ''}
-          <div class="px-3 pb-2.5 pt-1.5 border-t space-y-1.5">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-1.5">
-              <div class="p-1.5 rounded-lg bg-slate-50 border"><b>📡 作業：</b>${C.escapeHtml(sop.action)}</div>
-              <div class="p-1.5 rounded-lg bg-amber-50/70 border border-amber-200"><b>🛡️ 防呆：</b>${C.escapeHtml(sop.guard)}</div>
-              <div class="p-1.5 rounded-lg bg-sky-50/70 border border-sky-200"><b>🛠️ 補登：</b>${C.escapeHtml(sop.fallback)}</div>
-            </div>
-            <div class="flex flex-wrap items-center gap-1 text-[10px]">
-              <span class="font-bold text-slate-500">賽道：</span>
-              ${sop.routeNodes.map((n, i) => `${i > 0 ? '<span class="text-slate-400">→</span>' : ''}<span class="px-1.5 py-0.5 rounded mono font-bold ${n === stCode ? 'bg-amber-400 text-slate-950 ring-1 ring-amber-500' : 'bg-slate-100 text-slate-600'}">${n}</span>`).join('')}
-            </div>
-          </div>
-        </details>`;
+      if (ev.status === 'finished') {
+        sopBox.className = 'rounded-xl border px-3 py-1.5 text-[11px] font-black bg-rose-50 border-rose-400 text-rose-900';
+        sopBox.textContent = '🔒 本活動已結案鎖定，禁止寫入站點感應';
+      } else if (needsGun) {
+        sopBox.className = 'rounded-xl border px-3 py-1.5 text-[11px] font-black bg-amber-50 border-amber-400 text-amber-950';
+        sopBox.textContent = `🔒 未達開賽時間：${stationTimeGuard.reason}`;
+      } else {
+        sopBox.className = 'hidden';
+        sopBox.innerHTML = '';
+      }
     }
 
     const isWriter = stCode === 'WRITER';
@@ -8382,11 +8540,14 @@
     });
 
     const catSel = $('#opRosterCatFilter');
-    if (catSel && catSel.dataset.evId !== ev.eventId) {
-      catSel.dataset.evId = ev.eventId;
-      catSel.innerHTML = `<option value="all">全部組別</option>` + snap.evCats.map((c) => `<option value="${C.escapeHtml(c.catId)}">${C.escapeHtml(c.name)}</option>`).join('');
-      if (State.opRosterCat !== 'all' && !snap.evCats.some((c) => c.catId === State.opRosterCat)) State.opRosterCat = 'all';
-      catSel.value = State.opRosterCat;
+    if (catSel) {
+      catSel.classList.toggle('hidden', snap.evCats.length <= 1);
+      if (catSel.dataset.evId !== ev.eventId) {
+        catSel.dataset.evId = ev.eventId;
+        catSel.innerHTML = `<option value="all">全部組別</option>` + snap.evCats.map((c) => `<option value="${C.escapeHtml(c.catId)}">${C.escapeHtml(c.name)}</option>`).join('');
+        if (State.opRosterCat !== 'all' && !snap.evCats.some((c) => c.catId === State.opRosterCat)) State.opRosterCat = 'all';
+        catSel.value = State.opRosterCat;
+      }
     }
 
     const q = ($('#opRosterSearch')?.value || '').trim().toUpperCase();
@@ -8405,7 +8566,7 @@
         const isChk = String(p.checkinStatus || '').toLowerCase() === 'checked_in';
         const cName = snap.catMap.get(p.catId) || '';
         return `
-          <div class="py-1.5 flex items-center justify-between gap-1.5">
+          <button type="button" data-op-quick-pass="${C.escapeHtml(p.bibNumber)}" data-op-quick-name="${C.escapeHtml(p.name)}" class="w-full text-left py-2 px-2 rounded-lg hover:bg-sky-50 active:bg-sky-100 flex items-center justify-between gap-1.5 transition cursor-pointer">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1">
                 <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-black mono">${C.escapeHtml(p.bibNumber)}</span>
@@ -8417,11 +8578,11 @@
                   ? '<span class="text-amber-700 font-bold">⏳ 尚未報到</span>'
                   : (isChk
                     ? '<span class="text-emerald-700 font-bold">🟢 已報到（在途）</span>'
-                    : '<span class="text-slate-400 font-semibold">⚪ 尚未報到（可能 DNS）</span>')}
+                    : '<span class="text-slate-400 font-semibold">⚪ 尚未報到</span>')}
               </div>
             </div>
-            <button type="button" data-op-quick-pass="${C.escapeHtml(p.bibNumber)}" data-op-quick-name="${C.escapeHtml(p.name)}" class="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-[11px] shrink-0 shadow-xs">⚡ 補登</button>
-          </div>`;
+            <span class="px-2 py-1 rounded-lg bg-sky-600 text-white font-black text-[11px] shrink-0 shadow-xs">點選補登</span>
+          </button>`;
       }).join('');
       const moreBtn = pool.length > slice.length
         ? `<div class="pt-2 text-center"><button type="button" id="btnOpRosterMore" class="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px]">顯示更多（尚餘 ${pool.length - slice.length} 人）</button></div>`
@@ -8788,6 +8949,8 @@
       setTimingEntryMode('staff');
       return;
     }
+    // 預載後台模組（tur-zones.js），使用者輸入帳密期間即完成載入，登入後 0ms 秒進賽事管理
+    if (!getZ()) { ensureZonesLoaded().catch(() => {}); }
     // 強制清空所有帳密欄位（零紀錄安全防護）
     if ($('#loginUser')) $('#loginUser').value = '';
     if ($('#loginPass')) $('#loginPass').value = '';
@@ -8799,6 +8962,11 @@
   function applySessionLogin(user, opEventId = '', authToken = '') {
     State.currentUser = user;
     if (authToken) State.authToken = authToken;
+    // 承辦人端移除單機／離線模式，一律維持雲端連線
+    if (user.role === 'organizer' && State.syncMode === 'offline') {
+      State.syncMode = 'cloud';
+      try { localStorage.setItem('TUR_SYNC_MODE', 'cloud'); } catch (_) {}
+    }
     sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify({
       username: user.username,
       opEventId,
@@ -8828,7 +8996,7 @@
     }
     toast(`✅ 歡迎登入：${user.displayName}`, 'success');
     if (authToken && isCloudSyncEnabled()) {
-      syncBidirectional(true);
+      setTimeout(() => { syncBidirectional(true); }, 150);
     }
   }
 
@@ -9062,60 +9230,106 @@
         if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
         if (!pw) return toast('請輸入會員密碼', 'warn');
 
-        let found = null;
-        if (isCloudSyncEnabled()) {
-          try {
-            const res = await C.gasPost(State.gasUrl, { action: 'memberLogin', idCard, password: pw }, { timeoutMs: 18000 });
-            if (res && res.ok && res.member) {
-              found = res.member;
-              const mIdx = State.members.findIndex((m) => m.memberId === found.memberId);
-              if (mIdx >= 0) State.members[mIdx] = found;
-              else State.members.push(found);
-              C.TurDB.put('members', found).catch(() => {});
-              if (Array.isArray(res.myParticipants) && res.myParticipants.length) {
-                mergeVerifiedParticipants(res.myParticipants, true);
-              }
-            } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
-              return toast(res.error, 'error');
-            }
-          } catch (_) {}
-        }
+        const submitBtn = $('#btnMemberLoginSubmit') || $('#memberLoginForm button[type="submit"]');
+        const origHtml = submitBtn ? submitBtn.innerHTML : '✅ 登入會員';
+        const setBusy = (busy) => {
+          if (!submitBtn) return;
+          submitBtn.disabled = busy;
+          submitBtn.innerHTML = busy ? '<span class="tur-spin">🔄</span> 登入中，請稍候...' : origHtml;
+        };
 
-        if (!found) {
-          const pwHash = await C.sha256Hex(pw);
-          found = (State.members || []).find((m) =>
-            String(m.idCard || '').trim().toUpperCase() === idCard &&
-            (String(m.passwordHash) === pw || String(m.passwordHash) === pwHash)
-          );
-          if (!found) return toast('身分證字號或會員密碼錯誤', 'error');
-          if (/^[0-9a-f]{64}$/i.test(String(found.passwordHash || '').trim()) && pw && pw.length < 64) {
-            const upgraded = { ...found, passwordHash: pw, updatedAt: C.formatDateTime() };
-            const mIdx = State.members.findIndex((m) => m.memberId === found.memberId);
-            if (mIdx >= 0) State.members[mIdx] = upgraded;
-            C.TurDB.put('members', upgraded).catch(() => {});
-            enqueueSync('saveMember', { member: upgraded, isNew: false, sendWelcomeEmail: false, sendPasswordResetEmail: false }).catch(() => {});
-            found = upgraded;
-          }
-        }
-        State.currentMember = found;
-        if (State._memberCloudSyncedKeys) State._memberCloudSyncedKeys.clear();
-        try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: found.memberId, member: found })); } catch (_) {}
-        $('#memberModal').classList.add('hidden');
-        renderNavAndHeader();
-        renderMemberRegBars();
-        if (State.pendingMemberAction) {
-          resumePendingMemberAction();
-        } else if (State.activeView === 'public-register') syncMemberAutoFillForRegForm(true);
-        else if (State.activeView === 'public-multi') applyMemberToRegForm(found, 'm');
-        else if (State.activeView === 'public-home') renderPublicHome();
-        // 背景補齊會員本人所有雲端報名明細（相容舊版尚未回傳 myParticipants 之 GAS，並讓大廳與報名頁秒顯示已報名標記）
-        ensureMemberRegistrationsFromCloud().then((updated) => {
-          if (!updated) return;
-          if (State.activeView === 'public-register') validateRegForm();
+        const finishMemberLogin = (memberObj, { alreadyHasCloudParts = false, runBgCloudVerify = false } = {}) => {
+          State.currentMember = memberObj;
+          if (State._memberCloudSyncedKeys) State._memberCloudSyncedKeys.clear();
+          try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: memberObj.memberId, member: memberObj })); } catch (_) {}
+          $('#memberModal').classList.add('hidden');
+          renderNavAndHeader();
+          renderMemberRegBars();
+          if (State.pendingMemberAction) {
+            resumePendingMemberAction();
+          } else if (State.activeView === 'public-register') syncMemberAutoFillForRegForm(true);
+          else if (State.activeView === 'public-multi') applyMemberToRegForm(memberObj, 'm');
           else if (State.activeView === 'public-home') renderPublicHome();
-          else if (State.activeView === 'public-multi') renderMultiSummaryAndValidate();
-        }).catch(() => {});
-        toast(`✅ 歡迎回來，${found.name}！已自動帶入會員基本資料`, 'success');
+          toast(`✅ 歡迎回來，${memberObj.name}！已自動帶入會員基本資料`, 'success');
+
+          if (runBgCloudVerify && isCloudSyncEnabled()) {
+            C.gasPost(State.gasUrl, { action: 'memberLogin', idCard, password: pw }, { timeoutMs: 18000 })
+              .then((res) => {
+                if (res && res.ok && res.member) {
+                  State.currentMember = res.member;
+                  const mIdx = State.members.findIndex((m) => m.memberId === res.member.memberId);
+                  if (mIdx >= 0) State.members[mIdx] = res.member;
+                  else State.members.push(res.member);
+                  C.TurDB.put('members', res.member).catch(() => {});
+                  try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: res.member.memberId, member: res.member })); } catch (_) {}
+                  if (Array.isArray(res.myParticipants) && res.myParticipants.length) {
+                    mergeVerifiedParticipants(res.myParticipants, true);
+                    if (State.activeView === 'public-register') validateRegForm();
+                    else if (State.activeView === 'public-home') renderPublicHome();
+                    else if (State.activeView === 'public-multi') renderMultiSummaryAndValidate();
+                  }
+                } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
+                  toast(`🔒 雲端驗證異常：${res.error}`, 'error');
+                  logoutMember();
+                }
+              })
+              .catch(() => {});
+          } else if (!alreadyHasCloudParts) {
+            ensureMemberRegistrationsFromCloud().then((updated) => {
+              if (!updated) return;
+              if (State.activeView === 'public-register') validateRegForm();
+              else if (State.activeView === 'public-home') renderPublicHome();
+              else if (State.activeView === 'public-multi') renderMultiSummaryAndValidate();
+            }).catch(() => {});
+          }
+        };
+
+        setBusy(true);
+        try {
+          // 加速路徑 1：優先比對本機快取會員，0ms 即時完成登入，背景再靜默同步雲端最新明細
+          const cachedMember = (State.members || []).find((m) => String(m.idCard || '').trim().toUpperCase() === idCard);
+          if (cachedMember) {
+            const stored = String(cachedMember.passwordHash || '').trim();
+            const pwHash = stored && stored !== pw ? await C.sha256Hex(pw) : '';
+            if (stored && (stored === pw || stored.toLowerCase() === pwHash.toLowerCase())) {
+              let finalMem = cachedMember;
+              if (/^[0-9a-f]{64}$/i.test(stored) && pw.length < 64) {
+                finalMem = { ...cachedMember, passwordHash: pw, updatedAt: C.formatDateTime() };
+                const mIdx = State.members.findIndex((m) => m.memberId === cachedMember.memberId);
+                if (mIdx >= 0) State.members[mIdx] = finalMem;
+                C.TurDB.put('members', finalMem).catch(() => {});
+                enqueueSync('saveMember', { member: finalMem, isNew: false, sendWelcomeEmail: false, sendPasswordResetEmail: false }).catch(() => {});
+              }
+              finishMemberLogin(finalMem, { alreadyHasCloudParts: false, runBgCloudVerify: true });
+              return;
+            }
+          }
+
+          // 加速路徑 2：本機尚無快取時，發送輕量雲端 memberLogin 驗證（全程顯示「🔄 登入中，請稍候...」）
+          if (isCloudSyncEnabled()) {
+            try {
+              const res = await C.gasPost(State.gasUrl, { action: 'memberLogin', idCard, password: pw }, { timeoutMs: 18000 });
+              if (res && res.ok && res.member) {
+                const found = res.member;
+                const mIdx = State.members.findIndex((m) => m.memberId === found.memberId);
+                if (mIdx >= 0) State.members[mIdx] = found;
+                else State.members.push(found);
+                C.TurDB.put('members', found).catch(() => {});
+                const gotParts = Array.isArray(res.myParticipants) && res.myParticipants.length > 0;
+                if (gotParts) mergeVerifiedParticipants(res.myParticipants, true);
+                finishMemberLogin(found, { alreadyHasCloudParts: gotParts, runBgCloudVerify: false });
+                return;
+              }
+              if (res && res.error && !/Unknown POST action/i.test(res.error)) {
+                return toast(res.error, 'error');
+              }
+            } catch (_) {}
+          }
+
+          toast('身分證字號或會員密碼錯誤', 'error');
+        } finally {
+          setBusy(false);
+        }
       };
     }
 
@@ -9240,7 +9454,7 @@
       };
     }
 
-    // 選手作業區 ＋ 站點執勤（作業員）事件綁定
+    // 選手專區 ＋ 站點執勤（作業員）事件綁定
     $$('[data-self-tab]').forEach((b) => { b.onclick = () => setSelfServiceTab(b.dataset.selfTab); });
     if ($('#runnerZoneEventSelect')) $('#runnerZoneEventSelect').onchange = () => {
       State.opEventId = $('#runnerZoneEventSelect').value || '';
@@ -9308,58 +9522,70 @@
       $('#opInlineLoginForm').onsubmit = async (e) => {
         e.preventDefault();
         const selEvId = $('#opInlineEventSelect')?.value || '';
-        if (!selEvId) return toast('請先選擇作業活動', 'warn');
-        const typedUn = ($('#opInlineUser')?.value || '').trim();
+        if (!selEvId) return toast('請先選擇執勤活動', 'warn');
+        const pickedSt = State.pickedStation;
+        if (!pickedSt) return toast('請先點選執勤站點卡片', 'warn');
         const pw = ($('#opInlinePass')?.value || '').trim();
-        const opKey = String(typedUn || State.pickedOpUser?.username || '').trim();
-        if (!opKey || !pw) return toast('請選擇站點並輸入登錄密碼', 'warn');
+        if (!pw) return toast('請輸入站點密碼', 'warn');
 
-        const submitBtn = $('#opInlineLoginForm button[type="submit"]');
-        const origBtnTxt = submitBtn ? submitBtn.textContent : '';
+        const stCode = String(pickedSt.stationCode || '').trim().toUpperCase();
+        const stName = pickedSt.name || (stCode === 'WRITER' ? '發卡寫入站' : stCode);
+        const submitBtn = $('#btnOpInlineSubmit') || $('#opInlineLoginForm button[type="submit"]');
+        const origBtnHtml = submitBtn ? submitBtn.innerHTML : '📡 進入站點執勤';
         const setBusy = (busy) => {
           if (!submitBtn) return;
           submitBtn.disabled = busy;
-          submitBtn.textContent = busy ? '⏳ 驗證進站中…' : origBtnTxt;
+          submitBtn.innerHTML = busy ? '<span class="tur-spin">🔄</span> 登入中，請稍候...' : origBtnHtml;
         };
 
-        // 加速優化：若本機已有同作業員快取且密碼吻合，0ms 秒進站點執勤畫面，雲端 Token 於背景非同步換發驗證
-        const rawOp = State.users.find((x) => String(x.username || '').trim().toLowerCase() === opKey.toLowerCase());
-        if (rawOp && String(rawOp.role || '').trim().toLowerCase() === 'operator' && C.isUserEnabled(rawOp)) {
-          const evMatch = rawOp.allowedEventId === 'ALL' || rawOp.allowedEventId === selEvId;
-          const storedPw = String(rawOp.passwordHash ?? '').trim();
-          const pwHash = storedPw && storedPw !== pw ? await C.sha256Hex(pw) : '';
-          if (evMatch && storedPw && (storedPw === pw || storedPw.toLowerCase() === pwHash.toLowerCase())) {
-            $('#opInlinePass').value = '';
-            applySessionLogin(rawOp, selEvId);
-            if (isCloudSyncEnabled()) {
-              C.gasPost(State.gasUrl, { action: 'authLogin', username: opKey, password: pw, eventId: selEvId }, { timeoutMs: 18000 })
-                .then((res) => {
-                  if (res && res.ok && res.token) {
-                    State.authToken = res.token;
-                    try {
-                      const ss = JSON.parse(sessionStorage.getItem('TUR_V3_SESSION') || '{}');
-                      ss.authToken = res.token;
-                      sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify(ss));
-                    } catch (_) {}
-                    syncBidirectional(true);
-                  } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
-                    toast(`🔒 雲端驗證異常：${res.error}`, 'error');
-                    logoutZeroTrace();
-                  }
-                })
-                .catch(() => {});
-            }
-            return;
+        const buildVirtualOpUser = () => ({
+          username: `ST-${stCode}`,
+          displayName: stName,
+          role: 'operator',
+          parentOrganizer: '',
+          allowedEventId: selEvId,
+          allowedStation: stCode,
+          enabled: 1
+        });
+
+        // 加速路徑 1：若本機站點快取已有明確 passcode 且吻合，0ms 秒進站點，背景換發雲端 Token
+        const localPass = String(pickedSt.passcode || '').trim();
+        if (localPass && localPass === pw) {
+          $('#opInlinePass').value = '';
+          applySessionLogin(buildVirtualOpUser(), selEvId);
+          if (isCloudSyncEnabled()) {
+            C.gasPost(State.gasUrl, { action: 'stationLogin', eventId: selEvId, stationId: pickedSt.stationId, stationCode: stCode, passcode: pw }, { timeoutMs: 18000 })
+              .then((res) => {
+                if (res && res.ok && res.token) {
+                  State.authToken = res.token;
+                  try {
+                    const ss = JSON.parse(sessionStorage.getItem('TUR_V3_SESSION') || '{}');
+                    ss.authToken = res.token;
+                    sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify(ss));
+                  } catch (_) {}
+                  setTimeout(() => syncBidirectional(true), 120);
+                } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
+                  toast(`🔒 雲端站點驗證異常：${res.error}`, 'error');
+                  logoutZeroTrace();
+                }
+              })
+              .catch(() => {});
           }
+          return;
         }
 
         setBusy(true);
         try {
           if (isCloudSyncEnabled()) {
             try {
-              const res = await C.gasPost(State.gasUrl, { action: 'authLogin', username: opKey, password: pw, eventId: selEvId }, { timeoutMs: 18000 });
+              const res = await C.gasPost(State.gasUrl, {
+                action: 'stationLogin',
+                eventId: selEvId,
+                stationId: pickedSt.stationId,
+                stationCode: stCode,
+                passcode: pw
+              }, { timeoutMs: 18000 });
               if (res && res.ok && res.user) {
-                if (res.user.role !== 'operator') return toast('此帳號非現場作業員帳號，請由「🔐 登入」進入後台', 'warn');
                 $('#opInlinePass').value = '';
                 applySessionLogin(res.user, selEvId, res.token || '');
                 return;
@@ -9370,12 +9596,28 @@
             } catch (_) {}
           }
 
-          if (!rawOp || String(rawOp.role || '').trim().toLowerCase() !== 'operator') return toast('請選擇本活動作業組別或輸入正確作業員帳號', 'error');
-          if (!C.isUserEnabled(rawOp)) return toast('🔒 此作業員帳號已停用，請洽承辦人或管理員啟用', 'error');
-          if (rawOp.allowedEventId !== 'ALL' && rawOp.allowedEventId !== selEvId) {
-            return toast('🔒 此作業員帳號不屬於目前選擇的活動', 'error');
+          // 本機／離線向下相容：比對該站舊作業員帳號密碼或無設密碼時預設 1234
+          const legacyOp = (State.users || []).find((x) => {
+            if (String(x.role || '').toLowerCase() !== 'operator' || !C.isUserEnabled(x)) return false;
+            const evOk = x.allowedEventId === 'ALL' || x.allowedEventId === selEvId;
+            const stOk = String(x.allowedStation || '').toUpperCase() === stCode || String(x.allowedStation || '').toUpperCase() === 'ALL';
+            return evOk && stOk;
+          });
+          if (legacyOp) {
+            const sp = String(legacyOp.passwordHash || '').trim();
+            const pwHash = sp && sp !== pw ? await C.sha256Hex(pw) : '';
+            if (sp === pw || sp.toLowerCase() === pwHash.toLowerCase()) {
+              $('#opInlinePass').value = '';
+              applySessionLogin(buildVirtualOpUser(), selEvId);
+              return;
+            }
           }
-          return toast('密碼錯誤，請重新輸入', 'error');
+          if (!localPass && !pickedSt.hasPasscode && pw === '1234') {
+            $('#opInlinePass').value = '';
+            applySessionLogin(buildVirtualOpUser(), selEvId);
+            return;
+          }
+          return toast('站點密碼錯誤，請重新輸入', 'error');
         } finally {
           setBusy(false);
         }
@@ -9398,7 +9640,7 @@
           submitBtn.textContent = '🛡️ 登入管理員後台';
         } else {
           hint.className = 'p-2.5 rounded-xl bg-sky-50 border border-sky-300 text-sky-950 font-bold';
-          hint.textContent = '👤 承辦人：管理名下活動、管制點站名與作業人員帳號';
+          hint.textContent = '👤 承辦人：管理名下活動、站點密碼與活動資料庫';
           submitBtn.className = 'w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm';
           submitBtn.textContent = '👤 登入承辦人活動專區';
         }
@@ -9414,50 +9656,88 @@
       const pw = $('#loginPass').value.trim();
       if (!un || !pw) return toast('請輸入帳號與密碼', 'warn');
 
-      if (isCloudSyncEnabled()) {
-        try {
-          const res = await C.gasPost(State.gasUrl, { action: 'authLogin', username: un, password: pw }, { timeoutMs: 18000 });
-          if (res && res.ok && res.user) {
-            const r = String(res.user.role || '').trim().toLowerCase();
-            if (r === 'operator') return toast('此帳號為「📡 站點執勤」作業員，請由首頁「站點執勤」登入', 'warn');
-            if (r !== 'super_admin' && r !== 'organizer') return toast('此帳號無後台登入權限', 'error');
-            if (r !== State.loginAdminTab) setLoginTab(r);
-            applySessionLogin(res.user, '', res.token || '');
-            if (res.isDefaultWeakPassword && r === 'super_admin') {
-              setTimeout(() => toast('⚠️ 提醒：您目前仍使用預設密碼，建議儘速至「專區 3：帳號管理」修改強密碼！', 'warn'), 1200);
-            }
-            return;
-          }
-          if (res && res.error && !/Unknown POST action/i.test(res.error)) {
-            return toast(res.error, 'error');
-          }
-        } catch (_) {}
-      }
+      const submitBtn = $('#btnAdminLoginSubmit');
+      const origHtml = submitBtn ? submitBtn.innerHTML : '🛡️ 登入後台';
+      const setBusy = (busy) => {
+        if (!submitBtn) return;
+        submitBtn.disabled = busy;
+        submitBtn.innerHTML = busy ? '<span class="tur-spin">🔄</span> 登入中，請稍候...' : origHtml;
+      };
 
-      const unLower = un.toLowerCase();
-      const matched = State.users.find((x) => String(x.username || '').trim().toLowerCase() === unLower);
-      if (!matched) return toast('查無此帳號，請確認帳號拼字是否正確', 'error');
-      const role = String(matched.role || '').trim().toLowerCase();
-      if (role === 'operator') {
-        return toast('此帳號為「📡 站點執勤」作業員，請由首頁「站點執勤」登入', 'warn');
-      }
-      if (role !== 'super_admin' && role !== 'organizer') {
-        return toast('此帳號無後台登入權限', 'error');
-      }
-      const pwHash = await C.sha256Hex(pw);
-      const storedPw = String(matched.passwordHash ?? '').trim();
-      if (storedPw !== pw && storedPw.toLowerCase() !== pwHash.toLowerCase()) {
+      setBusy(true);
+      try {
+        // 加速路徑 1：若本機已有該後台帳號快取且密碼吻合，0ms 秒進後台，背景換發雲端 Token
+        const unLower = un.toLowerCase();
+        const localMatched = State.users.find((x) => String(x.username || '').trim().toLowerCase() === unLower);
+        if (localMatched && C.isUserEnabled(localMatched)) {
+          const r = String(localMatched.role || '').trim().toLowerCase();
+          if (r === 'super_admin' || r === 'organizer') {
+            const storedPw = String(localMatched.passwordHash ?? '').trim();
+            const pwHash = storedPw && storedPw !== pw ? await C.sha256Hex(pw) : '';
+            if (storedPw && (storedPw === pw || storedPw.toLowerCase() === pwHash.toLowerCase())) {
+              if (r !== State.loginAdminTab) setLoginTab(r);
+              applySessionLogin(localMatched);
+              if (r === 'super_admin' && (pw === '1234' || pw === 'Tur@2026')) {
+                setTimeout(() => toast('⚠️ 提醒：您目前仍使用預設密碼，建議儘速至「專區 3：帳號管理」修改強密碼！', 'warn'), 1200);
+              }
+              if (isCloudSyncEnabled()) {
+                C.gasPost(State.gasUrl, { action: 'authLogin', username: un, password: pw }, { timeoutMs: 18000 })
+                  .then((res) => {
+                    if (res && res.ok && res.token) {
+                      State.authToken = res.token;
+                      try {
+                        const ss = JSON.parse(sessionStorage.getItem('TUR_V3_SESSION') || '{}');
+                        ss.authToken = res.token;
+                        sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify(ss));
+                      } catch (_) {}
+                      setTimeout(() => syncBidirectional(true), 120);
+                    } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
+                      toast(`🔒 雲端驗證異常：${res.error}`, 'error');
+                      logoutZeroTrace();
+                    }
+                  })
+                  .catch(() => {});
+              }
+              return;
+            }
+          }
+        }
+
+        // 加速路徑 2：雲端輕量驗證（全程顯示「🔄 登入中，請稍候...」）
+        if (isCloudSyncEnabled()) {
+          try {
+            const res = await C.gasPost(State.gasUrl, { action: 'authLogin', username: un, password: pw }, { timeoutMs: 18000 });
+            if (res && res.ok && res.user) {
+              const r = String(res.user.role || '').trim().toLowerCase();
+              if (r === 'operator') return toast('此帳號為「📡 站點執勤」作業員，請由首頁「站點執勤」登入', 'warn');
+              if (r !== 'super_admin' && r !== 'organizer') return toast('此帳號無後台登入權限', 'error');
+              if (r !== State.loginAdminTab) setLoginTab(r);
+              applySessionLogin(res.user, '', res.token || '');
+              if (res.isDefaultWeakPassword && r === 'super_admin') {
+                setTimeout(() => toast('⚠️ 提醒：您目前仍使用預設密碼，建議儘速至「專區 3：帳號管理」修改強密碼！', 'warn'), 1200);
+              }
+              return;
+            }
+            if (res && res.error && !/Unknown POST action/i.test(res.error)) {
+              return toast(res.error, 'error');
+            }
+          } catch (_) {}
+        }
+
+        if (!localMatched) return toast('查無此帳號，請確認帳號拼字是否正確', 'error');
+        const role = String(localMatched.role || '').trim().toLowerCase();
+        if (role === 'operator') {
+          return toast('此帳號為「📡 站點執勤」作業員，請由首頁「站點執勤」登入', 'warn');
+        }
+        if (role !== 'super_admin' && role !== 'organizer') {
+          return toast('此帳號無後台登入權限', 'error');
+        }
+        if (!C.isUserEnabled(localMatched)) {
+          return toast('🔒 此帳號目前已停用，請洽管理員於「帳號管理」重新啟用', 'error');
+        }
         return toast('密碼錯誤，請重新輸入', 'error');
-      }
-      if (!C.isUserEnabled(matched)) {
-        return toast('🔒 此帳號目前已停用，請洽管理員於「帳號管理」重新啟用', 'error');
-      }
-      if (role !== State.loginAdminTab) {
-        setLoginTab(role);
-      }
-      applySessionLogin(matched);
-      if (role === 'super_admin' && (pw === '1234' || pw === 'Tur@2026')) {
-        setTimeout(() => toast('⚠️ 提醒：您目前仍使用預設密碼，建議儘速至「專區 3：帳號管理」修改強密碼！', 'warn'), 1200);
+      } finally {
+        setBusy(false);
       }
     };
 
@@ -10093,6 +10373,7 @@
     $$('[data-z1tab]').forEach((b) => {
       b.onclick = () => {
         State.z1ActiveTab = b.dataset.z1tab;
+        if (b.dataset.z1tab === 'chip' && !State.z1ChipSub) State.z1ChipSub = 'start';
         saveNavState();
         $$('[data-z1tab]').forEach((x) => x.classList.remove('active'));
         b.classList.add('active');
@@ -10620,40 +10901,24 @@
       const maxDistKm = Math.max(...cats.map((c) => Number(c.distanceKm || 0)), 42.195);
       const sts = isLap
         ? [
-          { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'LAP', name: '主會場繞圈拱門', distanceKm: lapDist, stationType: 'lap', orderIndex: 1 }
+          { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0, passcode: '1234' },
+          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'LAP', name: '主會場繞圈拱門', distanceKm: lapDist, stationType: 'lap', orderIndex: 1, passcode: '1234' }
         ]
         : [
-          { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((maxDistKm / 2).toFixed(3)), stationType: 'checkpoint', orderIndex: 1 },
-          { stationId: `ST-${evId}-2`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: maxDistKm, stationType: 'finish', orderIndex: 2 }
+          { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0, passcode: '1234' },
+          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((maxDistKm / 2).toFixed(3)), stationType: 'checkpoint', orderIndex: 1, passcode: '1234' },
+          { stationId: `ST-${evId}-2`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: maxDistKm, stationType: 'finish', orderIndex: 2, passcode: '1234' }
         ];
-      const autoOps = [];
-      for (const st of sts) {
-        const op = C.buildAutoStationOperatorUser({
-          event: ev,
-          station: st,
-          users: State.users,
-          fallbackOwner: State.currentUser?.username || '',
-          defaultPassword: '1234'
-        });
-        if (op) {
-          State.users.push(op);
-          autoOps.push(op);
-        }
-      }
       State.events.push(ev); State.categories.push(...cats); State.stations.push(...sts);
       await C.TurDB.put('events', ev); await C.TurDB.bulkPut('categories', cats); await C.TurDB.bulkPut('stations', sts);
-      if (autoOps.length) await C.TurDB.bulkPut('users', autoOps);
       await enqueueSync('saveEvent', { event: ev });
       for (const c of cats) await enqueueSync('saveCategory', { category: c });
       for (const st of sts) await enqueueSync('saveStation', { station: st });
-      for (const op of autoOps) await enqueueSync('saveUser', { user: op });
       State.z1EventId = evId;
       State.z1ViewMode = 'detail';
       $('#newEventModal').classList.add('hidden');
       renderAll();
-      toast(`✅ 已建立【${isLap ? '計時繞圈賽' : '一般距離賽'}】「${nameZh}」（${cats.length} 組・${sts.length} 站已自動配帳，預設密碼 1234）！`, 'success');
+      toast(`✅ 已建立【${isLap ? '計時繞圈賽' : '一般距離賽'}】「${nameZh}」（${cats.length} 組・${sts.length} 站已設預設密碼 1234）！`, 'success');
     };
 
     // Operator Workspace Controls
@@ -10688,16 +10953,20 @@
     if ($('#btnSimBindUid')) $('#btnSimBindUid').onclick = () => runChipWrite('uid', true);
     if ($('#btnSimInvalidCard')) $('#btnSimInvalidCard').onclick = () => { Feedback.error(); showChipInspectResult(null, 'INVALID-CARD', 'UNKNOWN'); appendWriterLog('🔴 [模擬異常卡] 非本場晶片已攔截！'); };
 
-    $('#manualScanForm').onsubmit = async (e) => {
-      e.preventDefault();
-      const inp = $('#manualScanInput');
-      if (inp.value.trim()) { await handleOperatorSense(inp.value.trim(), 'manual'); inp.value = ''; inp.focus(); }
-    };
-    C.bindFastInput($('#opManualPickerSearch'), () => {
-      const ev = State.events.find((e) => e.eventId === State.opEventId);
-      if (!ev) return;
-      renderOpFallbackPicker(ev, State.opLockedStation);
-    }, 100);
+    if ($('#manualScanForm')) {
+      $('#manualScanForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const inp = $('#manualScanInput');
+        if (inp && inp.value.trim()) { await handleOperatorSense(inp.value.trim(), 'manual'); inp.value = ''; inp.focus(); }
+      };
+    }
+    if ($('#opManualPickerSearch')) {
+      C.bindFastInput($('#opManualPickerSearch'), () => {
+        const ev = State.events.find((e) => e.eventId === State.opEventId);
+        if (!ev) return;
+        renderOpFallbackPicker(ev, State.opLockedStation);
+      }, 100);
+    }
     if ($('#opManualFallbackBox')) {
       $('#opManualFallbackBox').ontoggle = () => {
         if (!$('#opManualFallbackBox').open) return;
@@ -10751,14 +11020,16 @@
         }
       };
     }
-    $('#btnOpManualFallback').onclick = async () => {
-      const bib = $('#opManualRunnerSelect').value;
-      if (!bib) return toast('請先選擇本活動之已配號選手', 'warn');
-      const reason = $('#opManualReason').value;
-      const customTime = $('#opManualTime').value.trim();
-      await handleOperatorSense(bib, 'manual_fallback', { reason, customTime });
-      $('#opManualTime').value = '';
-    };
+    if ($('#btnOpManualFallback')) {
+      $('#btnOpManualFallback').onclick = async () => {
+        const bib = $('#opManualRunnerSelect')?.value;
+        if (!bib) return toast('請先選擇本活動之已配號選手', 'warn');
+        const reason = $('#opManualReason')?.value || '現場目視通過人工補登';
+        const customTime = ($('#opManualTime')?.value || '').trim();
+        await handleOperatorSense(bib, 'manual_fallback', { reason, customTime });
+        if ($('#opManualTime')) $('#opManualTime').value = '';
+      };
+    }
     $('#quickRunnerButtons').onclick = (e) => { if (e.target.dataset.opScan) handleOperatorSense(e.target.dataset.opScan, 'sim'); };
     $('#btnSimUnknownScan').onclick = () => handleOperatorSense('INVALID-999', 'sim');
     $('#btnToggleNfcScan').onclick = async () => {
@@ -10767,11 +11038,11 @@
       if (C.NFC.isScanning || State.nfcScanning) {
         C.NFC.stopScanning();
         State.nfcScanning = false;
-        btn.textContent = '👆 請先按此鈕啟動感應';
+        btn.textContent = '👆 啟動感應';
         btn.classList.remove('nfc-btn-active');
         if (banner) {
-          banner.className = 'p-5 rounded-xl bg-slate-100 border-2 border-slate-300 text-center';
-          banner.innerHTML = '<div class="text-xs font-bold text-slate-600">👆 請先點右上方「請先按此鈕啟動感應」（變綠框黑大字並顯示「請感應晶片」後再靠卡），或直接輸入號碼布</div><div class="text-2xl sm:text-3xl font-black text-slate-700 mt-1">待命（尚未啟動感應）</div>';
+          banner.className = 'p-3 sm:p-4 rounded-xl bg-slate-100 border-2 border-slate-300 text-center';
+          banner.innerHTML = '<div class="text-xl sm:text-2xl font-black text-slate-700">待命</div>';
         }
         return;
       }
@@ -10784,13 +11055,13 @@
         btn.textContent = '📡 請感應晶片（點擊停止）';
         btn.classList.add('nfc-btn-active');
         if (banner) {
-          banner.className = 'p-5 rounded-xl bg-emerald-200 border-4 border-emerald-600 text-center text-black shadow-lg';
-          banner.innerHTML = '<div class="text-xs font-black text-emerald-950">📡 NFC 感應已啟動</div><div class="text-3xl sm:text-4xl font-black text-black mt-1">請感應晶片</div>';
+          banner.className = 'p-4 rounded-xl bg-emerald-200 border-4 border-emerald-600 text-center text-black shadow-lg';
+          banner.innerHTML = '<div class="text-2xl sm:text-3xl font-black text-black">📡 請感應晶片</div>';
         }
         toast('📡 已啟動 NFC 感應，請感應晶片', 'success');
       } catch (err) {
         State.nfcScanning = false;
-        btn.textContent = '👆 請先按此鈕啟動感應';
+        btn.textContent = '👆 啟動感應';
         btn.classList.remove('nfc-btn-active');
         toast(err.message, 'warn');
       }
@@ -11265,8 +11536,9 @@
     if (State.activeView === 'public-group-hub' && State.groupHub.code) {
       loadGroupDraftPublic(State.groupHub.code, true);
     }
-    // 若還原至專區 1 細部管理之指定子頁籤，自動切換至原編輯頁籤
+    // 若還原至專區 1 細部管理之指定子頁籤，自動切換至原編輯頁籤（舊版 ops 自動導向已整併之 chip）
     if (State.activeView === 'zone1' && State.z1ViewMode === 'detail' && State.z1ActiveTab) {
+      if (State.z1ActiveTab === 'ops') State.z1ActiveTab = 'chip';
       const tabBtn = $(`[data-z1tab="${State.z1ActiveTab}"]`);
       if (tabBtn) tabBtn.click();
     }

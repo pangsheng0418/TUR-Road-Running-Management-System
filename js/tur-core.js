@@ -7,9 +7,9 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.19';
-  const APP_UPDATED_AT = '2026-12-07 23:16';
-  const APP_ASSET_TAG = '8.0.19-20261207';
+  const APP_VERSION = 'v8.0.20';
+  const APP_UPDATED_AT = '2026-12-08 19:50';
+  const APP_ASSET_TAG = '8.0.20-20261208';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
@@ -552,7 +552,7 @@
 
   function loadTurLogoImageNow() {
     if (typeof Image === 'undefined' || turLogoReady) return;
-    const src = global.TUR_LOGO_DATA_URI || 'assets/tur-logo.jpg';
+    const src = global.TUR_LOGO_DATA_URI || 'assets/tur-logo-official.png';
     const img = new Image();
     img.onload = () => {
       turLogoImg = img;
@@ -1526,7 +1526,7 @@
       `<h3>五、賽道介紹與活動路線</h3>`,
       `<p>${isLap ? '本賽事採標準繞圈計時賽制，依限時內完成之有效總里程判定名次。' : '本賽事採固定距離計時賽制，依晶片完賽時間判定名次。'}【請填寫起終點動線、折返點、爬升高度、交通管制與路線注意事項；各組專屬路線與軌跡圖連結請於右側「分組設定」填寫】</p>`,
       `<h3>六、補給站、晶片計時與完賽獎勵</h3>`,
-      `<ul><li>補給配置：【請填寫每隔幾公里設補給站、提供飲水與熱食內容，響應環保建議自備環保杯】</li><li>計時方式：採 TUR 跑管家 NFC 晶片感應計時，請於賽前至首頁「🏃 選手作業區」辦理自助寫卡報到或現場領卡。</li><li>完賽禮遇：於限時內完賽者可獲得電子完賽證書（支援官方／客製化照片下載）及【請填寫完賽獎牌／毛巾／餐盒等】。</li></ul>`,
+      `<ul><li>補給配置：【請填寫每隔幾公里設補給站、提供飲水與熱食內容，響應環保建議自備環保杯】</li><li>計時方式：採 TUR 跑管家 NFC 晶片感應計時，請於賽前至首頁「🏃 選手專區」辦理自助寫卡報到或現場領卡。</li><li>完賽禮遇：於限時內完賽者可獲得電子完賽證書（支援官方／客製化照片下載）及【請填寫完賽獎牌／毛巾／餐盒等】。</li></ul>`,
       `<h3>七、報名須知、退費與保險說明</h3>`,
       `<ul><li>本活動已投保公共意外責任險，請跑者衡量自身體能狀況參賽，切勿勉強。</li><li>退費辦法：【請填寫報名截止前／後退費比例與手續費規定】</li><li>如遇天災或不可抗力因素延期／停辦，大會將於「跑管家」首頁最新公告發布通知。</li></ul>`
     ].join('');
@@ -3444,7 +3444,7 @@
     const hasGunStart = Boolean(event.raceStart && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(event.raceStart).trim()));
     const pendingSyncCount = Array.isArray(syncQueue) ? syncQueue.length : 0;
 
-    // 站點作業人員帳號綁定檢核（晶片整備卡防呆核心）
+    // 站點專屬密碼整備檢核（同時向下相容舊資料之作業員帳號）
     const evOps = (users || []).filter((x) => {
       if (String(x.role || '').trim().toLowerCase() !== 'operator' || !isUserEnabled(x)) return false;
       const opEv = String(x.allowedEventId || 'ALL');
@@ -3455,19 +3455,22 @@
       .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex))
       .map((st) => {
         const code = String(st.stationCode || '').toUpperCase();
+        const passcode = String(st.passcode || '').trim();
         const boundOperators = evOps.filter((op) => {
           const opSt = String(op.allowedStation || '').toUpperCase();
           return opSt === code || opSt === 'ALL';
         });
+        const hasPass = Boolean(passcode || st.hasPasscode || boundOperators.length > 0);
         return {
           stationId: st.stationId,
           stationCode: st.stationCode,
           name: st.name,
           stationType: st.stationType,
           distanceKm: Number(st.distanceKm || 0),
+          passcode,
           boundOperators,
           boundCount: boundOperators.length,
-          ready: boundOperators.length > 0
+          ready: hasPass
         };
       });
     const missingOpStations = stationReadiness.filter((s) => !s.ready);
@@ -3496,7 +3499,7 @@
     if (stationReadiness.length === 0) {
       gunWarnings.push('尚未建立任何計時站點');
     } else if (missingOpStations.length > 0) {
-      gunWarnings.push(`尚有 ${missingOpStations.length} 個站點未綁定現場作業人員帳號：${missingOpStations.map((s) => `${s.stationCode}(${s.name})`).join('、')}`);
+      gunWarnings.push(`尚有 ${missingOpStations.length} 個站點尚未設定站點密碼：${missingOpStations.map((s) => `${s.stationCode}(${s.name})`).join('、')}`);
     }
     if (paidParts.length === 0) gunWarnings.push('尚無任何已繳費 (PAID) 選手');
     if (paidNoBib.length > 0) gunWarnings.push(`仍有 ${paidNoBib.length} 位已繳費選手尚未配發號碼布`);
@@ -3652,7 +3655,7 @@
       stages: [
         { step: 1, key: 'setup', tab: 'setup', subTab: '', title: '活動設定', status: s1Status, detail: `${evCats.length} 組｜${activeParts.length} 人` },
         { step: 2, key: 'recon', tab: 'recon', subTab: '', title: '對帳配號', status: s2Status, detail: `已繳 ${paidParts.length}｜待繳 ${unpaidParts.length}` },
-        { step: 3, key: 'gun', tab: 'chip', subTab: 'start', title: '晶片整備', status: s3Status, detail: !allStationsBound ? `缺帳號 ${missingOpStations.length}/${stationReadiness.length} 站` : (hasGunStart ? `已整備 ${stationReadiness.length} 站｜${String(event.raceStart).slice(11)}` : `全站已綁定｜待套用起跑`) },
+        { step: 3, key: 'gun', tab: 'chip', subTab: 'start', title: '起跑與站點', status: s3Status, detail: !allStationsBound ? `缺密碼 ${missingOpStations.length}/${stationReadiness.length} 站` : (hasGunStart ? `已整備 ${stationReadiness.length} 站｜${String(event.raceStart).slice(11)}` : `全站就緒｜待套用起跑`) },
         { step: 4, key: 'inrace', tab: 'chip', subTab: 'track', title: '賽道管制', status: s4Status, detail: `報到 ${checkedInParts.length}｜在途 ${effectiveOnTrackParts.length}｜完賽 ${effectiveFinishedParts.length}` },
         { step: 5, key: 'closure', tab: 'score', subTab: '', title: '結案鎖定', status: s5Status, detail: event.status === 'finished' ? '已歸檔' : (closureBlockers.length ? `阻塞 ${closureBlockers.length}` : (closureWarnings.length ? `提醒 ${closureWarnings.length}` : '可結案')) }
       ]

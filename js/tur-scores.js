@@ -35,8 +35,10 @@
     warHallYear: '',
     warSearch: '',
     // Certificate state
+    certYear: '',
     certSearch: '',
     certSourceKey: '',
+    useBuiltinStyleOverride: false,
     selectedRow: null,
     selectedIsExternalCert: false,
     photoImg: null,
@@ -120,9 +122,10 @@
     const cfg = C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig());
     S.certMode = cfg.certMode || 'official';
     S.overrideOrient = cfg.orientation || 'landscape';
-    S.overrideLayout = cfg.layoutId;
-    S.overridePalette = cfg.paletteId;
-    S.overrideFont = cfg.fontId || 'sans-modern';
+    S.overrideLayout = C.CERT_LAYOUTS.some((l) => l.id === cfg.layoutId) ? cfg.layoutId : 'classic';
+    S.overridePalette = C.CERT_PALETTES.some((p) => p.id === cfg.paletteId) ? cfg.paletteId : 'tur-gold';
+    S.overrideFont = C.CERT_FONTS.some((f) => f.id === cfg.fontId) ? cfg.fontId : 'sans-modern';
+    S.useBuiltinStyleOverride = false;
     S.photoMode = '';
     S.photoBoxX = null;
     S.photoBoxY = null;
@@ -147,6 +150,10 @@
     }
     S.selectedRow = certRow;
     S.selectedIsExternalCert = true;
+    const evDateStr = String(certRow.event?.raceStart || certRow.event?.eventDate || '').trim();
+    const yrMatch = evDateStr.match(/^(\d{4})/);
+    if (yrMatch) S.certYear = yrMatch[1];
+    else S.certYear = 'ALL';
     if (sourceKey) {
       S.certSourceKey = sourceKey;
     } else if (String(certRow.event?.eventId || '').startsWith('HIS-EV-')) {
@@ -277,7 +284,7 @@
               ${statusBadge}
               <span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px] font-bold whitespace-nowrap">${ev.raceType === 'lap_timed' ? `🔁 繞圈計時賽` : '🏃 距離賽'}</span>
               ${liveAlbum.url ? `<a href="${C.escapeHtml(liveAlbum.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(liveAlbum.label || '開啟活動剪影相簿')}" class="px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/50 text-pink-200 font-black text-xs whitespace-nowrap">📸 活動剪影</a>` : ''}
-              ${S.fromTimingWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs whitespace-nowrap">← 返回${App.State.currentUser?.role === 'operator' ? '站點執勤' : '選手作業區'}</button>` : ''}
+              ${S.fromTimingWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs whitespace-nowrap">← 返回${App.State.currentUser?.role === 'operator' ? '站點執勤' : '選手專區'}</button>` : ''}
               <button type="button" id="btnScLiveRefresh" class="ml-auto sm:ml-1 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1 whitespace-nowrap">🔄 即時更新</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
@@ -312,12 +319,12 @@
           </div>
         </div>
 
-        <!-- 視角切換：分組進度 / 站點通過 / 即時地圖（可開關） / 成績排名 -->
-        <div class="grid ${mapEnabled ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm">
-          <button type="button" data-sc-livesub="groups" class="py-2 px-3 rounded-lg font-black transition ${S.liveSub === 'groups' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📊 分組進度</button>
-          <button type="button" data-sc-livesub="stations" class="py-2 px-3 rounded-lg font-black transition ${S.liveSub === 'stations' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📍 站點通過</button>
-          ${mapEnabled ? `<button type="button" data-sc-livesub="map" class="py-2 px-3 rounded-lg font-black transition ${S.liveSub === 'map' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🗺️ 即時地圖</button>` : ''}
-          <button type="button" data-sc-livesub="ranking" class="py-2 px-3 rounded-lg font-black transition ${S.liveSub === 'ranking' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🏆 成績排名</button>
+        <!-- 視角切換：分組進度 / 站點通過 / 即時地圖（可開關） / 成績排名（全裝置同頁完整顯示） -->
+        <div class="grid ${mapEnabled ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-1.5 sm:gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm">
+          <button type="button" data-sc-livesub="groups" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'groups' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📊 分組進度</button>
+          <button type="button" data-sc-livesub="stations" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'stations' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📍 站點通過</button>
+          ${mapEnabled ? `<button type="button" data-sc-livesub="map" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'map' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🗺️ 即時地圖</button>` : ''}
+          <button type="button" data-sc-livesub="ranking" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'ranking' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🏆 成績排名</button>
         </div>
 
         <div id="scLiveSubBody" class="space-y-4"></div>
@@ -394,9 +401,7 @@
   }
 
   function renderLiveGroupsSub(subBox, ev, A, evCats = []) {
-    const gTotal = Math.max(1, A.byGender.M + A.byGender.F + A.byGender.other);
-    const mPct = Math.round((A.byGender.M / gTotal) * 100);
-    const fPct = Math.round((A.byGender.F / gTotal) * 100);
+    // 精簡版各組別即時進度明細：隱藏起訖時間、移除性別及國籍分佈，僅統計已繳費有效名單（人數／報到／報到率）
     subBox.innerHTML = `
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 text-xs">
         <div class="flex items-center justify-between border-b border-slate-800 pb-2">
@@ -408,62 +413,33 @@
             <thead class="bg-slate-800/80 text-slate-300">
               <tr>
                 <th class="p-2.5">組別</th>
-                <th class="p-2.5 text-right">有效報名</th>
-                <th class="p-2.5 text-right">已繳費</th>
-                <th class="p-2.5 text-right">已報到(率)</th>
-                <th class="p-2.5 text-right text-sky-300">進行中</th>
-                <th class="p-2.5 text-right text-emerald-400">已完賽</th>
-                <th class="p-2.5 text-right text-orange-300">DNF</th>
-                <th class="p-2.5 w-40">完賽進度</th>
+                <th class="p-2.5 text-right whitespace-nowrap">人數</th>
+                <th class="p-2.5 text-right whitespace-nowrap">報到</th>
+                <th class="p-2.5 text-right w-36 sm:w-44 whitespace-nowrap">報到率</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800 mono">
               ${A.byCategory.map((c) => {
-                const chkRate = c.paid > 0 ? Math.round((c.checkedIn / c.paid) * 100) : 0;
-                const catObj = (evCats || []).find((x) => x.catId === c.catId) || c;
-                const cs = (ev && C.getCategorySchedule) ? C.getCategorySchedule(ev, catObj) : { startStr: '', cutoffStr: '' };
+                const paidCnt = Number(c.paid || 0);
+                const chkCnt = Number(c.checkedIn || 0);
+                const chkRate = paidCnt > 0 ? Math.round((chkCnt / paidCnt) * 100) : 0;
                 return `
                   <tr class="hover:bg-slate-800/40">
-                    <td class="p-2.5 font-sans font-bold text-white">
-                      <div>${C.escapeHtml(c.name)}</div>
-                      ${cs.startStr ? `<div class="text-[10px] font-normal mono text-slate-400 mt-0.5">🏁 ${C.escapeHtml(cs.startStr.slice(5, 16))}${cs.cutoffStr ? ` ～ ⏰ ${C.escapeHtml(cs.cutoffStr.slice(5, 16))}` : ''}</div>` : ''}
-                    </td>
-                    <td class="p-2.5 text-right">${c.active}</td>
-                    <td class="p-2.5 text-right text-amber-300">${c.paid}</td>
-                    <td class="p-2.5 text-right text-indigo-300">${c.checkedIn} <span class="text-[10px] opacity-75">(${chkRate}%)</span></td>
-                    <td class="p-2.5 text-right text-sky-300 font-bold">${c.onTrack}</td>
-                    <td class="p-2.5 text-right text-emerald-400 font-black">${c.finished}</td>
-                    <td class="p-2.5 text-right text-orange-300">${c.dnf}</td>
+                    <td class="p-2.5 font-sans font-bold text-white">${C.escapeHtml(c.name)}</td>
+                    <td class="p-2.5 text-right text-amber-300 font-bold">${paidCnt}</td>
+                    <td class="p-2.5 text-right text-indigo-300 font-bold">${chkCnt}</td>
                     <td class="p-2.5">
-                      <div class="flex items-center gap-2">
-                        <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
-                          <div class="h-full bg-emerald-400 rounded-full" style="width:${Math.min(100, c.finishRate)}%"></div>
+                      <div class="flex items-center justify-end gap-2">
+                        <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden max-w-[96px]">
+                          <div class="h-full bg-emerald-400 rounded-full" style="width:${Math.min(100, chkRate)}%"></div>
                         </div>
-                        <span class="w-9 text-right font-bold text-emerald-300">${c.finishRate}%</span>
+                        <span class="w-9 text-right font-black text-emerald-300">${chkRate}%</span>
                       </div>
                     </td>
                   </tr>`;
               }).join('')}
             </tbody>
           </table>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-800">
-          <div class="space-y-1.5">
-            <div class="flex justify-between">
-              <span class="font-bold text-slate-300">性別分佈</span>
-              <span class="mono text-slate-300">♂ 男 ${A.byGender.M} (${mPct}%) ｜ ♀ 女 ${A.byGender.F} (${fPct}%)</span>
-            </div>
-            <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden flex">
-              <div class="bg-sky-500 h-full" style="width:${mPct}%"></div>
-              <div class="bg-pink-500 h-full" style="width:${fPct}%"></div>
-            </div>
-          </div>
-          <div class="space-y-1.5">
-            <div class="font-bold text-slate-300">🌍 參賽國籍分佈</div>
-            <div class="flex flex-wrap gap-1.5">
-              ${A.byNationality.map((n) => `<span class="px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-700 mono"><b class="text-amber-300">${C.escapeHtml(n.code)}</b> ${n.count}人 (${n.pct}%)</span>`).join('') || '<span class="text-slate-500">-</span>'}
-            </div>
-          </div>
         </div>
       </div>`;
   }
@@ -1486,15 +1462,17 @@
     if (!cv || !ev) return;
     const baseCfg = C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig());
     const isCustom = S.certMode === 'custom_runner';
+    const useBuiltinOverride = Boolean(S.useBuiltinStyleOverride);
     const cfg = {
       ...baseCfg,
       certMode: S.certMode,
-      orientation: S.overrideOrient || baseCfg.orientation,
-      layoutId: S.overrideLayout || baseCfg.layoutId,
-      paletteId: S.overridePalette || baseCfg.paletteId,
-      fontId: S.overrideFont || baseCfg.fontId
+      orientation: S.overrideOrient || baseCfg.orientation || 'landscape',
+      layoutId: S.overrideLayout || baseCfg.layoutId || 'classic',
+      paletteId: S.overridePalette || baseCfg.paletteId || 'tur-gold',
+      fontId: S.overrideFont || baseCfg.fontId || 'sans-modern',
+      useFreeLayout: useBuiltinOverride ? false : Boolean(baseCfg.useFreeLayout)
     };
-    const effPhotoMode = getEffectivePhotoMode(cfg);
+    const effPhotoMode = getEffectivePhotoMode(useBuiltinOverride ? { ...cfg, customBgDataUrl: '', useFreeLayout: false } : cfg);
     const targetEv = S.selectedRow?.event || ev;
     const elig = C.isCertEligible(targetEv, S.selectedRow);
     const canPrint = elig.ok;
@@ -1524,7 +1502,7 @@
     const showGuide = Boolean(!opts.forExport && isCustom && cfg.allowPublicPhotoQuote && (effPhotoMode === 'frame' || (effPhotoMode === 'fullbg' && S.photoImg)));
     C.renderCertificateCanvas(cv, S.selectedRow, cfg, {
       certMode: S.certMode,
-      customBgImg: S.customBgImg,
+      customBgImg: useBuiltinOverride ? null : S.customBgImg,
       photoImg: isCustom ? S.photoImg : null,
       showPhotoPlaceholder: isCustom && cfg.allowPublicPhotoQuote,
       photoMode: effPhotoMode,
@@ -1552,23 +1530,40 @@
   function renderCertTab(App, box, data, unifiedHistory = []) {
     C.ensureCertFonts();
 
-    // 彙整所有可印證書來源：1. 系統內活動（已結案優先） 2. 歷年匯入完賽場次
+    const extractYear = (dateStr, evName = '') => {
+      const m1 = String(dateStr || '').trim().match(/((?:19|20)\d{2})/);
+      if (m1) return m1[1];
+      const m2 = String(evName || '').match(/((?:19|20)\d{2})/);
+      return m2 ? m2[1] : '其他';
+    };
+
+    // 僅列出「當年度已結案」與「歷年已結案」活動，嚴格過濾隱藏進行中／未結案活動
     const liveSources = [...(data.events || [])]
-      .sort((a, b) => (a.status === 'finished' ? -1 : 1) - (b.status === 'finished' ? -1 : 1))
-      .map((e) => ({
-        key: `EV::${e.eventId}`,
-        kind: 'live',
-        event: e,
-        label: `[${e.status === 'finished' ? '已結案' : '進行中'}] ${e.nameZh}`
-      }));
+      .filter((e) => e && String(e.status || '').toLowerCase() === 'finished')
+      .sort((a, b) => String(b.raceStart || b.eventDate || '').localeCompare(String(a.raceStart || a.eventDate || '')))
+      .map((e) => {
+        const dStr = String(e.raceStart || e.eventDate || '').slice(0, 10);
+        const year = extractYear(dStr, e.nameZh);
+        return {
+          key: `EV::${e.eventId}`,
+          kind: 'live',
+          year,
+          dateStr: dStr,
+          event: e,
+          label: `[已結案] ${e.nameZh}`
+        };
+      });
 
     const hisMap = new Map();
     (unifiedHistory || []).filter((h) => h.source === 'history' && h.canCert && h.certRow).forEach((h) => {
       const k = `HIS::${h.eventDate}::${h.eventName}`;
       if (!hisMap.has(k)) {
+        const year = extractYear(h.eventDate || h.year, h.eventName);
         hisMap.set(k, {
           key: k,
           kind: 'history',
+          year,
+          dateStr: String(h.eventDate || ''),
           event: h.certRow.event,
           label: `[歷年] ${h.eventName}`,
           rows: []
@@ -1576,35 +1571,54 @@
       }
       hisMap.get(k).rows.push(h.certRow);
     });
-    const hisSources = [...hisMap.values()];
+    const hisSources = [...hisMap.values()].sort((a, b) => String(b.dateStr || '').localeCompare(String(a.dateStr || '')));
     const allSources = [...liveSources, ...hisSources];
 
-    // 決定目前顯示的場次來源（若由「歷年成績」或「八百壯士」點擊進來，優先鎖定該場次，絕不因無即時活動而顯示空白）
+    if (!allSources.length) {
+      box.innerHTML = '<div class="bg-slate-900 text-slate-300 p-10 rounded-2xl text-center">尚無已結案或歷年可列印證書之活動。</div>';
+      return;
+    }
+
+    // 彙整所有年度（由新到舊）
+    const yearList = [...new Set(allSources.map((s) => s.year).filter(Boolean))].sort((a, b) => {
+      if (a === '其他') return 1;
+      if (b === '其他') return -1;
+      return String(b).localeCompare(String(a));
+    });
+    const curYearStr = String(new Date().getFullYear());
+    if (!S.certYear || (S.certYear !== 'ALL' && !yearList.includes(S.certYear))) {
+      S.certYear = yearList.includes(curYearStr) ? curYearStr : (yearList[0] || 'ALL');
+    }
+    // 若由「歷年成績 / 八百壯士」點選指定場次進入，確保該場次所在年度被選中
+    if (S.certSourceKey) {
+      const targeted = allSources.find((src) => src.key === S.certSourceKey);
+      if (targeted && S.certYear !== 'ALL' && targeted.year !== S.certYear) {
+        S.certYear = targeted.year;
+      }
+    }
+    const yearFilteredSources = S.certYear === 'ALL'
+      ? allSources
+      : allSources.filter((s) => s.year === S.certYear);
+
+    // 決定目前顯示的場次來源
     let activeSrc = null;
     if (S.certSourceKey) {
-      activeSrc = allSources.find((src) => src.key === S.certSourceKey) || null;
+      activeSrc = yearFilteredSources.find((src) => src.key === S.certSourceKey) || null;
     }
     if (!activeSrc && S.selectedIsExternalCert && S.selectedRow?.event) {
       const evObj = S.selectedRow.event;
       const dStr = String(evObj.raceStart || '').slice(0, 10) || '-';
-      activeSrc = allSources.find((src) => src.key === `HIS::${dStr}::${evObj.nameZh}`)
-        || allSources.find((src) => src.kind === 'history' && src.event?.nameZh === evObj.nameZh)
-        || allSources.find((src) => src.key === `EV::${evObj.eventId}`)
-        || {
-          key: `HIS::${dStr}::${evObj.nameZh || '歷年賽事'}`,
-          kind: 'history',
-          event: evObj,
-          label: `[歷年] ${evObj.nameZh || '歷年賽事'}`,
-          rows: [S.selectedRow]
-        };
-      if (!allSources.some((x) => x.key === activeSrc.key)) allSources.unshift(activeSrc);
+      activeSrc = yearFilteredSources.find((src) => src.key === `HIS::${dStr}::${evObj.nameZh}`)
+        || yearFilteredSources.find((src) => src.kind === 'history' && src.event?.nameZh === evObj.nameZh)
+        || yearFilteredSources.find((src) => src.key === `EV::${evObj.eventId}`)
+        || null;
     }
     if (!activeSrc) {
-      activeSrc = liveSources.find((s) => s.event.status === 'finished') || hisSources[0] || liveSources[0] || null;
+      activeSrc = yearFilteredSources[0] || allSources[0] || null;
     }
 
     if (!activeSrc) {
-      box.innerHTML = '<div class="bg-slate-900 text-slate-300 p-10 rounded-2xl text-center">尚無可列印證書之活動或歷年完賽紀錄。</div>';
+      box.innerHTML = '<div class="bg-slate-900 text-slate-300 p-10 rounded-2xl text-center">此年度尚無已結案之完賽活動。</div>';
       return;
     }
     S.certSourceKey = activeSrc.key;
@@ -1629,10 +1643,11 @@
     const curCertSig = `${ev?.eventId || ''}::${ev?.certConfigJson || ''}`;
     if (!S.overrideLayout || S._loadedCertSig !== curCertSig) loadCertConfigForEvent(ev);
     const evCertCfg = C.parseJsonSafe(ev?.certConfigJson, C.defaultCertConfig());
-    const lockStylePreset = Boolean(evCertCfg.customBgDataUrl) || Boolean(evCertCfg.useFreeLayout);
+    const hasOrganizerCustomBg = Boolean(evCertCfg.customBgDataUrl);
+    const lockStylePreset = Boolean(hasOrganizerCustomBg && !S.useBuiltinStyleOverride);
 
     const isCustom = S.certMode === 'custom_runner';
-    const effPhotoMode = getEffectivePhotoMode(evCertCfg);
+    const effPhotoMode = getEffectivePhotoMode(S.useBuiltinStyleOverride ? { ...evCertCfg, customBgDataUrl: '', useFreeLayout: false } : evCertCfg);
     const isPortNow = (S.overrideOrient || evCertCfg.orientation) === 'portrait';
     const pillCls = (act) => act
       ? 'px-2.5 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-black border border-amber-300 shadow-sm'
@@ -1643,12 +1658,21 @@
 
     box.innerHTML = `
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 shadow-lg border border-slate-800 text-xs">
-        <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-          <div class="font-black text-sm text-amber-400">🔍 選擇完賽活動與選手（含歷年成績）</div>
-          <select id="scCertEvSel" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-amber-300 font-bold">
-            ${allSources.map((src) => `<option value="${C.escapeHtml(src.key)}" ${src.key === activeSrc.key ? 'selected' : ''}>${C.escapeHtml(src.label)}</option>`).join('')}
-          </select>
-          <input id="scCertSearch" type="text" value="${C.escapeHtml(S.certSearch)}" placeholder="搜尋姓名 / 組別 / 活動名稱" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-amber-400 focus:outline-none" />
+        <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+          <div class="font-black text-sm text-amber-400">🔍 選擇年度與已結案活動</div>
+          <div class="grid grid-cols-12 gap-2">
+            <select id="scCertYearSel" class="col-span-5 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-sky-300 font-black">
+              <option value="ALL" ${S.certYear === 'ALL' ? 'selected' : ''}>全部年度 (${allSources.length})</option>
+              ${yearList.map((yr) => {
+                const cnt = allSources.filter((s) => s.year === yr).length;
+                return `<option value="${C.escapeHtml(yr)}" ${S.certYear === yr ? 'selected' : ''}>${C.escapeHtml(yr)} 年 (${cnt})</option>`;
+              }).join('')}
+            </select>
+            <select id="scCertEvSel" class="col-span-7 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-amber-300 font-bold">
+              ${yearFilteredSources.map((src) => `<option value="${C.escapeHtml(src.key)}" ${src.key === activeSrc.key ? 'selected' : ''}>${C.escapeHtml(src.label)}</option>`).join('')}
+            </select>
+          </div>
+          <input id="scCertSearch" type="text" value="${C.escapeHtml(S.certSearch)}" placeholder="搜尋姓名 / 組別 / 號碼布" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-amber-400 focus:outline-none" />
           <div class="grid grid-cols-[54px_1fr_auto] items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-800/90 text-[11px] font-bold text-slate-300">
             <span class="text-center">名次</span>
             <span>選手 / 組別</span>
@@ -1687,20 +1711,29 @@
             <canvas id="scCertCanvas" style="touch-action:none;" class="max-w-full max-h-[480px] w-auto h-auto rounded-lg shadow-xl cursor-grab"></canvas>
           </div>
 
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-950/70 p-3 rounded-xl border border-slate-800">
-            <select id="scOrient" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white">
-              <option value="landscape" ${S.overrideOrient === 'landscape' ? 'selected' : ''}>A4 橫式</option>
-              <option value="portrait" ${S.overrideOrient === 'portrait' ? 'selected' : ''}>A4 直式</option>
-            </select>
-            <select id="scLayout" ${lockStylePreset ? 'disabled title="本活動使用自訂底圖／自由排版，樣式由主辦鎖定"' : ''} class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white ${lockStylePreset ? 'opacity-45 cursor-not-allowed' : ''}">
-              ${C.CERT_LAYOUTS.map((l) => `<option value="${l.id}" ${l.id === S.overrideLayout ? 'selected' : ''}>${l.name}</option>`).join('')}
-            </select>
-            <select id="scPalette" ${lockStylePreset ? 'disabled title="本活動使用自訂底圖／自由排版，色盤由主辦鎖定"' : ''} class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white ${lockStylePreset ? 'opacity-45 cursor-not-allowed' : ''}">
-              ${C.CERT_PALETTES.map((p) => `<option value="${p.id}" ${p.id === S.overridePalette ? 'selected' : ''}>${p.name}</option>`).join('')}
-            </select>
-            <select id="scFont" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white">
-              ${C.CERT_FONTS.map((f) => `<option value="${f.id}" ${f.id === S.overrideFont ? 'selected' : ''}>${f.name}</option>`).join('')}
-            </select>
+          <div class="bg-slate-950/70 p-3 rounded-xl border border-slate-800 space-y-2">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <select id="scOrient" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white cursor-pointer">
+                <option value="landscape" ${S.overrideOrient === 'landscape' ? 'selected' : ''}>A4 橫式</option>
+                <option value="portrait" ${S.overrideOrient === 'portrait' ? 'selected' : ''}>A4 直式</option>
+              </select>
+              <select id="scLayout" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white cursor-pointer">
+                ${hasOrganizerCustomBg ? `<option value="__org_custom__" ${!S.useBuiltinStyleOverride ? 'selected' : ''}>🖼️ 活動自訂底圖</option>` : ''}
+                ${C.CERT_LAYOUTS.map((l) => `<option value="${l.id}" ${(S.useBuiltinStyleOverride || !hasOrganizerCustomBg) && l.id === S.overrideLayout ? 'selected' : ''}>${l.name}</option>`).join('')}
+              </select>
+              <select id="scPalette" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white cursor-pointer">
+                ${hasOrganizerCustomBg ? `<option value="__org_custom__" ${!S.useBuiltinStyleOverride ? 'selected' : ''}>🖼️ 活動自訂底圖</option>` : ''}
+                ${C.CERT_PALETTES.map((p) => `<option value="${p.id}" ${(S.useBuiltinStyleOverride || !hasOrganizerCustomBg) && p.id === S.overridePalette ? 'selected' : ''}>${p.name}</option>`).join('')}
+              </select>
+              <select id="scFont" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white cursor-pointer">
+                ${C.CERT_FONTS.map((f) => `<option value="${f.id}" ${f.id === S.overrideFont ? 'selected' : ''}>${f.name}</option>`).join('')}
+              </select>
+            </div>
+            ${hasOrganizerCustomBg ? `
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-sky-300">
+                <span>${S.useBuiltinStyleOverride ? '🎨 目前預覽：內建樣式與底圖' : '🖼️ 目前預覽：活動主辦自訂底圖（直接點選上方樣式／底圖即可切換為內建風格）'}</span>
+                ${S.useBuiltinStyleOverride ? '<button type="button" id="btnScUseOrgBg" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black">🖼️ 切回活動原底圖</button>' : ''}
+              </div>` : ''}
           </div>
 
           <div id="scPhotoControls" class="hidden space-y-3 bg-slate-950/80 p-3.5 rounded-xl border border-amber-500/40">
@@ -1925,11 +1958,20 @@
       });
     };
 
+    if ($('#scCertYearSel')) {
+      $('#scCertYearSel').onchange = (e) => {
+        S.certYear = e.target.value;
+        S.certSourceKey = '';
+        S.selectedIsExternalCert = false;
+        S.selectedRow = null;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    }
     $('#scCertEvSel').onchange = (e) => {
       S.certSourceKey = e.target.value;
       S.selectedIsExternalCert = false;
       S.selectedRow = null;
-      const picked = allSources.find((x) => x.key === S.certSourceKey);
+      const picked = yearFilteredSources.find((x) => x.key === S.certSourceKey) || allSources.find((x) => x.key === S.certSourceKey);
       if (picked) {
         if (picked.kind === 'live') S.activeEventId = picked.event.eventId;
         loadCertConfigForEvent(picked.event);
@@ -1950,8 +1992,38 @@
       S.photoSplitPos = S.overrideOrient === 'portrait' ? 'top' : 'right';
       renderCertTab(App, box, data, unifiedHistory);
     };
-    $('#scLayout').onchange = (e) => { S.overrideLayout = e.target.value; drawCertNow(ev); };
-    $('#scPalette').onchange = (e) => { S.overridePalette = e.target.value; drawCertNow(ev); };
+    $('#scLayout').onchange = (e) => {
+      const v = e.target.value;
+      if (v === '__org_custom__') {
+        S.useBuiltinStyleOverride = false;
+        renderCertTab(App, box, data, unifiedHistory);
+        return;
+      }
+      S.overrideLayout = v;
+      const wasUsingCustomBg = hasOrganizerCustomBg && !S.useBuiltinStyleOverride;
+      S.useBuiltinStyleOverride = true;
+      if (wasUsingCustomBg) renderCertTab(App, box, data, unifiedHistory);
+      else drawCertNow(ev);
+    };
+    $('#scPalette').onchange = (e) => {
+      const v = e.target.value;
+      if (v === '__org_custom__') {
+        S.useBuiltinStyleOverride = false;
+        renderCertTab(App, box, data, unifiedHistory);
+        return;
+      }
+      S.overridePalette = v;
+      const wasUsingCustomBg = hasOrganizerCustomBg && !S.useBuiltinStyleOverride;
+      S.useBuiltinStyleOverride = true;
+      if (wasUsingCustomBg) renderCertTab(App, box, data, unifiedHistory);
+      else drawCertNow(ev);
+    };
+    if ($('#btnScUseOrgBg')) {
+      $('#btnScUseOrgBg').onclick = () => {
+        S.useBuiltinStyleOverride = false;
+        renderCertTab(App, box, data, unifiedHistory);
+      };
+    }
     $('#scFont').onchange = (e) => {
       S.overrideFont = e.target.value;
       C.ensureCertFonts();
