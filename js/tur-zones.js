@@ -1265,8 +1265,163 @@
     }
   }
 
+  const _openCatStationOrderIds = new Set();
+
+  function buildCatStationOrderDetailsHtml(cat, allEventStations, scopePrefix = 'z1') {
+    const chipSts = (C.sortEventStationsDefault
+      ? C.sortEventStationsDefault(allEventStations, cat.eventId)
+      : (allEventStations || []).slice().sort((a, b) => Number(a.distanceKm || 0) - Number(b.distanceKm || 0) || Number(a.orderIndex || 0) - Number(b.orderIndex || 0))
+    ).filter((s) => String(s.stationCode || '').toUpperCase() !== 'WRITER' && String(s.stationType || '').toLowerCase() !== 'writer');
+    if (!chipSts.length) return '';
+
+    const hasCustom = C.hasCategoryCustomStationOrder ? C.hasCategoryCustomStationOrder(cat) : false;
+    const activeList = C.getCategoryStations
+      ? C.getCategoryStations(cat.eventId, cat, chipSts, [], { includeCheckin: true })
+      : chipSts;
+    const activeIdSet = new Set(activeList.map((s) => String(s.stationId || s.stationCode)));
+    const uncheckedList = chipSts.filter((s) => !activeIdSet.has(String(s.stationId || s.stationCode)));
+    const orderedSummary = activeList.map((s, i) => `第 ${i + 1} 站 ${s.stationCode}`).join(' → ');
+    const openKey = `${scopePrefix}::${cat.catId}`;
+    const isOpen = _openCatStationOrderIds.has(openKey);
+
+    return `
+      <details data-cso-details="${C.escapeHtml(openKey)}" ${isOpen ? 'open' : ''} class="mt-1.5 rounded-lg border ${hasCustom ? 'border-indigo-300 bg-indigo-50/60' : 'border-slate-200 bg-white'}">
+        <summary class="px-2.5 py-1.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold ${hasCustom ? 'text-indigo-950' : 'text-slate-700'} hover:bg-slate-50/80 rounded-lg">
+          <span class="truncate">📍 專屬晶片管制站與過站順序：${hasCustom
+            ? `<span class="text-indigo-700 font-black">自訂順序 (共 ${activeList.length} 站)</span>`
+            : `<span class="text-slate-600">預設全部站點 (共 ${chipSts.length} 站)</span>`}</span>
+          <span class="text-[10px] text-sky-700 font-black shrink-0">點擊展開微調 ▾</span>
+        </summary>
+        <div class="px-2.5 pb-2.5 pt-1.5 border-t border-slate-200/80 space-y-2 text-[11px]">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="text-[10px] mono font-bold ${hasCustom ? 'text-indigo-800' : 'text-slate-500'}">${C.escapeHtml(orderedSummary)}</div>
+            ${hasCustom ? `<button type="button" data-cso-reset="${C.escapeHtml(cat.catId)}" class="px-2 py-0.5 rounded bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-[10px]">↺ 回復預設全部站點</button>` : ''}
+          </div>
+          <div class="space-y-1">
+            ${activeList.map((s, idx) => `
+              <div class="px-2 py-1.5 rounded-lg bg-white border border-indigo-200 flex flex-wrap items-center justify-between gap-1.5">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer min-w-0 flex-1">
+                  <input type="checkbox" checked data-cso-cb="${C.escapeHtml(cat.catId)}" data-cso-sid="${C.escapeHtml(s.stationId)}" class="w-3.5 h-3.5 accent-indigo-600 cursor-pointer shrink-0" />
+                  <span class="px-1.5 py-0.5 rounded bg-indigo-600 text-white font-black text-[10px] shrink-0">第 ${idx + 1} 站</span>
+                  <span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 font-black mono text-[10px] shrink-0">${C.escapeHtml(s.stationCode)}</span>
+                  <span class="font-bold text-slate-900 truncate">${C.escapeHtml(s.name)}</span>
+                  <span class="text-slate-500 mono text-[10px] shrink-0">(${Number(s.distanceKm || 0)} km)</span>
+                </label>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" data-cso-move="${C.escapeHtml(cat.catId)}" data-cso-idx="${idx}" data-cso-dir="-1" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 border border-slate-300 text-slate-700 font-bold text-[10px] disabled:opacity-35" title="上移">▲ 上移</button>
+                  <button type="button" data-cso-move="${C.escapeHtml(cat.catId)}" data-cso-idx="${idx}" data-cso-dir="1" ${idx === activeList.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 border border-slate-300 text-slate-700 font-bold text-[10px] disabled:opacity-35" title="下移">▼ 下移</button>
+                </div>
+              </div>`).join('')}
+            ${uncheckedList.map((s) => `
+              <div class="px-2 py-1.5 rounded-lg bg-slate-50 border border-dashed border-slate-300 flex flex-wrap items-center justify-between gap-1.5 opacity-75">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer min-w-0 flex-1">
+                  <input type="checkbox" data-cso-cb="${C.escapeHtml(cat.catId)}" data-cso-sid="${C.escapeHtml(s.stationId)}" class="w-3.5 h-3.5 accent-indigo-600 cursor-pointer shrink-0" />
+                  <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-500 font-bold text-[10px] shrink-0">未經過</span>
+                  <span class="px-1.5 py-0.5 rounded bg-slate-300 text-slate-700 font-bold mono text-[10px] shrink-0">${C.escapeHtml(s.stationCode)}</span>
+                  <span class="font-bold text-slate-600 line-through truncate">${C.escapeHtml(s.name)}</span>
+                  <span class="text-slate-400 mono text-[10px] shrink-0">(${Number(s.distanceKm || 0)} km)</span>
+                </label>
+              </div>`).join('')}
+          </div>
+        </div>
+      </details>`;
+  }
+
+  function bindCatStationOrderControls(App, containerEl, ev, evCats, allEventStations, onSaved) {
+    if (!containerEl) return;
+    const chipSts = (C.sortEventStationsDefault
+      ? C.sortEventStationsDefault(allEventStations, ev.eventId)
+      : (allEventStations || []).slice().sort((a, b) => Number(a.distanceKm || 0) - Number(b.distanceKm || 0))
+    ).filter((s) => String(s.stationCode || '').toUpperCase() !== 'WRITER' && String(s.stationType || '').toLowerCase() !== 'writer');
+    const defaultIds = chipSts.map((s) => String(s.stationId));
+    const stById = new Map(chipSts.map((s) => [String(s.stationId), s]));
+
+    const persistCatOrder = async (catObj, nextStations) => {
+      const nextIds = nextStations.map((s) => String(s.stationId));
+      const nextCodes = nextStations.map((s) => String(s.stationCode || '').trim().toUpperCase());
+      const isDefault = nextIds.length === defaultIds.length && nextIds.every((id, i) => id === defaultIds[i]);
+      catObj.stationOrder = isDefault ? '' : JSON.stringify(nextIds);
+      catObj.stationRoute = isDefault ? '' : nextCodes.join(',');
+      await C.TurDB.put('categories', catObj);
+      await App.enqueueSync('saveCategory', { category: catObj });
+      App.toast(
+        isDefault
+          ? `↺ 「${catObj.name}」已回復預設全部站點（共 ${chipSts.length} 站）`
+          : `✅ 已儲存「${catObj.name}」過站順序：${nextCodes.join(' → ')}`,
+        'success'
+      );
+      if (onSaved) onSaved();
+    };
+
+    Array.from(containerEl.querySelectorAll('[data-cso-details]')).forEach((det) => {
+      det.ontoggle = () => {
+        const key = det.dataset.csoDetails;
+        if (det.open) _openCatStationOrderIds.add(key);
+        else _openCatStationOrderIds.delete(key);
+      };
+    });
+
+    Array.from(containerEl.querySelectorAll('[data-cso-cb]')).forEach((cb) => {
+      cb.onchange = async () => {
+        const catObj = evCats.find((c) => c.catId === cb.dataset.csoCb);
+        const sid = String(cb.dataset.csoSid || '');
+        if (!catObj || !stById.has(sid)) return;
+        const curList = C.getCategoryStations
+          ? C.getCategoryStations(ev.eventId, catObj, chipSts, [], { includeCheckin: true })
+          : chipSts;
+        let nextList;
+        if (cb.checked) {
+          if (curList.some((s) => String(s.stationId) === sid)) return;
+          const addedSt = stById.get(sid);
+          // 依預設位置插入，方便承辦人後續用上移／下移微調
+          const defIdx = defaultIds.indexOf(sid);
+          nextList = curList.slice();
+          let insertAt = nextList.length;
+          for (let i = 0; i < nextList.length; i++) {
+            const curDefIdx = defaultIds.indexOf(String(nextList[i].stationId));
+            if (curDefIdx > defIdx) { insertAt = i; break; }
+          }
+          nextList.splice(insertAt, 0, addedSt);
+        } else {
+          nextList = curList.filter((s) => String(s.stationId) !== sid);
+          if (!nextList.length) {
+            cb.checked = true;
+            return App.toast('⚠️ 每個組別至少須保留 1 個站點', 'warn');
+          }
+        }
+        await persistCatOrder(catObj, nextList);
+      };
+    });
+
+    Array.from(containerEl.querySelectorAll('[data-cso-move]')).forEach((btn) => {
+      btn.onclick = async () => {
+        const catObj = evCats.find((c) => c.catId === btn.dataset.csoMove);
+        const idx = Number(btn.dataset.csoIdx);
+        const dir = Number(btn.dataset.csoDir);
+        if (!catObj || isNaN(idx) || isNaN(dir)) return;
+        const curList = (C.getCategoryStations
+          ? C.getCategoryStations(ev.eventId, catObj, chipSts, [], { includeCheckin: true })
+          : chipSts).slice();
+        const targetIdx = idx + dir;
+        if (idx < 0 || targetIdx < 0 || targetIdx >= curList.length) return;
+        const [moved] = curList.splice(idx, 1);
+        curList.splice(targetIdx, 0, moved);
+        await persistCatOrder(catObj, curList);
+      };
+    });
+
+    Array.from(containerEl.querySelectorAll('[data-cso-reset]')).forEach((btn) => {
+      btn.onclick = async () => {
+        const catObj = evCats.find((c) => c.catId === btn.dataset.csoReset);
+        if (!catObj) return;
+        await persistCatOrder(catObj, chipSts);
+      };
+    });
+  }
+
   function renderZ1Setup(App, ev) {
     const cats = App.State.categories.filter((c) => c.eventId === ev.eventId);
+    const evStationsForSetup = App.State.stations.filter((s) => s.eventId === ev.eventId);
     const schema = C.parseJsonSafe(ev.formSchemaJson, C.defaultFormSchema());
     const isLap = ev.raceType === 'lap_timed';
     const payMode = C.getEventPaymentMode(ev);
@@ -1631,6 +1786,7 @@
                     <button type="button" data-edit-cat="${c.catId}" class="px-2 py-0.5 rounded-lg font-bold text-[11px] border bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100">✏️ 修改</button>
                     <button type="button" data-del-cat="${c.catId}" class="text-rose-600 font-bold px-1.5">刪</button>
                   </div>
+                  ${(!isLap && evStationsForSetup.length > 0) ? `<div class="w-full basis-full">${buildCatStationOrderDetailsHtml(c, evStationsForSetup, 'setup')}</div>` : ''}
                 </div>`;
               }).join('')}
             </div>
@@ -2248,6 +2404,9 @@
         App.toast(`✅ 已新增分組「${name}」${customRaceStart ? `（🏁 起跑 ${customRaceStart.slice(0, 16)}）` : ''}${earlyBirdFee ? `（🐤 早鳥 NT$${earlyBirdFee}）` : ''}${isWarrior800 ? '（🏅 八百壯士）' : ''}`, 'success');
       }
     };
+    if (!isLap && evStationsForSetup.length > 0) {
+      bindCatStationOrderControls(App, box, ev, cats, evStationsForSetup, () => renderZ1Setup(App, ev));
+    }
     $$('[data-toggle-cat-w800]').forEach((cb) => {
       cb.onchange = async () => {
         const cat = App.State.categories.find((c) => c.catId === cb.dataset.toggleCatW800);
@@ -5227,8 +5386,10 @@
       .filter((c) => c.eventId === ev.eventId)
       .sort((a, b) => Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0));
     const isLapEvent = ev.raceType === 'lap_timed';
-    const hasCustomCatRoutes = evCats.some((c) => C.parseCategoryStationRouteCodes && C.parseCategoryStationRouteCodes(c).length > 0);
-    const allStCodesOrdered = sts.map((s) => String(s.stationCode || '').toUpperCase());
+    const hasCustomCatRoutes = evCats.some((c) => C.hasCategoryCustomStationOrder ? C.hasCategoryCustomStationOrder(c) : Boolean(c.stationOrder || c.stationRoute));
+    const defaultChipSts = (C.sortEventStationsDefault ? C.sortEventStationsDefault(sts, ev.eventId) : sts)
+      .filter((s) => String(s.stationCode || '').toUpperCase() !== 'WRITER' && String(s.stationType || '').toLowerCase() !== 'writer');
+    const defaultChipIds = defaultChipSts.map((s) => String(s.stationId));
 
     hostEl.innerHTML = `
       <div class="bg-white p-4 rounded-xl border shadow-sm space-y-3 text-xs">
@@ -5313,47 +5474,26 @@
           }).join('') || '<div class="text-slate-400 text-center py-4 border border-dashed rounded-lg">本活動尚未建立站點，請點右上「+ 新增站點」</div>'}
         </div>
 
-        ${(!isLapEvent && evCats.length > 1 && sts.length > 0) ? `
+        ${(!isLapEvent && evCats.length >= 1 && defaultChipSts.length > 0) ? `
           <div class="pt-3 border-t border-indigo-200 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div class="font-black text-indigo-950 text-xs sm:text-sm">🗺️ 各分組應經站點配置（分組里程不同時必設・精準控制各站未過人數與即時地圖）</div>
-                <div class="text-[11px] text-slate-500">實體站點只需建一套；勾選各組必經站點後，站點志工、手動補登、即時成績與地圖會自動依組別歸類顯示。</div>
+                <div class="font-black text-indigo-950 text-xs sm:text-sm">📍 各組別專屬晶片管制站與過站順序</div>
+                <div class="text-[11px] text-slate-500">預設為全部站點（依里程排序）；若不同組別經過不同管制站或折返順序，展開組別即可勾選與上下調整順序。</div>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" data-st-auto-route class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow-xs">🪄 依里程一鍵自動勾選</button>
-                ${hasCustomCatRoutes ? '<button type="button" data-st-reset-route class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold">↺ 全部回復全站適用</button>' : ''}
+                ${evCats.length > 1 ? '<button type="button" data-st-auto-route class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow-xs">🪄 依里程一鍵自動勾選</button>' : ''}
+                ${hasCustomCatRoutes ? '<button type="button" data-st-reset-route class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold">↺ 全部回復預設全部站點</button>' : ''}
               </div>
             </div>
-            <div class="overflow-x-auto border rounded-xl">
-              <table class="min-w-[460px] w-full text-xs text-left">
-                <thead class="bg-indigo-50 text-indigo-950">
-                  <tr>
-                    <th class="p-2 whitespace-nowrap">分組（距離）</th>
-                    ${sts.map((s) => `<th class="p-2 text-center whitespace-nowrap"><div class="mono font-black">${C.escapeHtml(s.stationCode)}</div><div class="text-[10px] font-normal text-slate-500">${Number(s.distanceKm || 0)}K</div></th>`).join('')}
-                  </tr>
-                </thead>
-                <tbody class="divide-y bg-white">
-                  ${evCats.map((cat) => {
-                    const routeCodes = C.parseCategoryStationRouteCodes ? C.parseCategoryStationRouteCodes(cat) : [];
-                    const isAll = routeCodes.length === 0;
-                    const activeCodes = isAll ? allStCodesOrdered : routeCodes;
-                    return `
-                      <tr>
-                        <td class="p-2">
-                          <div class="font-black text-slate-900 whitespace-nowrap">${C.escapeHtml(cat.name)} <span class="mono font-normal text-slate-500">(${Number(cat.distanceKm || 0)}km)</span></div>
-                          <div class="text-[10px] mono ${isAll ? 'text-slate-400' : 'text-indigo-700 font-bold'} mt-0.5">${activeCodes.join(' → ')}${isAll ? '（全站）' : ''}</div>
-                        </td>
-                        ${sts.map((s) => {
-                          const cd = String(s.stationCode || '').toUpperCase();
-                          const checked = isAll ? true : routeCodes.includes(cd);
-                          const isFin = cd === 'FINISH' || s.stationType === 'finish';
-                          return `<td class="p-2 text-center"><input type="checkbox" data-cat-route-cb="${C.escapeHtml(cat.catId)}" data-st-code="${C.escapeHtml(cd)}" ${checked ? 'checked' : ''} title="${C.escapeHtml(cat.name)} 是否經過 ${C.escapeHtml(cd)}${isFin ? '（終點站建議勾選）' : ''}" class="w-4 h-4 accent-indigo-600 cursor-pointer" /></td>`;
-                        }).join('')}
-                      </tr>`;
-                  }).join('')}
-                </tbody>
-              </table>
+            <div class="space-y-2">
+              ${evCats.map((cat) => `
+                <div class="p-2.5 rounded-xl bg-slate-50/90 border border-slate-200">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5">
+                    <div class="font-black text-slate-900 text-xs">${C.escapeHtml(cat.name)} <span class="mono font-normal text-slate-500">(${Number(cat.distanceKm || 0)} km)</span></div>
+                  </div>
+                  ${buildCatStationOrderDetailsHtml(cat, sts, 'st')}
+                </div>`).join('')}
             </div>
           </div>` : ''}
       </div>`;
@@ -5512,21 +5652,32 @@
       };
     });
 
-    const saveCatRoute = async (catObj, nextRouteStr) => {
-      catObj.stationRoute = nextRouteStr;
+    const saveCatOrderAndRoute = async (catObj, stationListOrEmpty) => {
+      if (!stationListOrEmpty || !stationListOrEmpty.length) {
+        catObj.stationOrder = '';
+        catObj.stationRoute = '';
+      } else {
+        const ids = stationListOrEmpty.map((s) => String(s.stationId));
+        const codes = stationListOrEmpty.map((s) => String(s.stationCode || '').trim().toUpperCase());
+        const isDef = ids.length === defaultChipIds.length && ids.every((id, i) => id === defaultChipIds[i]);
+        catObj.stationOrder = isDef ? '' : JSON.stringify(ids);
+        catObj.stationRoute = isDef ? '' : codes.join(',');
+      }
       await C.TurDB.put('categories', catObj);
       await App.enqueueSync('saveCategory', { category: catObj });
     };
 
+    if (!isLapEvent && evCats.length >= 1 && defaultChipSts.length > 0) {
+      bindCatStationOrderControls(App, hostEl, ev, evCats, sts, () => { if (onChanged) onChanged(); });
+    }
+
     if (q('[data-st-auto-route]')) {
       q('[data-st-auto-route]').onclick = async () => {
         for (const cat of evCats) {
-          const suggested = C.suggestCategoryStationRoute(cat, sts);
-          const sugCodes = suggested.split(',').filter(Boolean);
-          const isIdenticalToAll = sugCodes.length === allStCodesOrdered.length && sugCodes.every((c, i) => c === allStCodesOrdered[i]);
-          await saveCatRoute(cat, isIdenticalToAll ? '' : suggested);
+          const suggestedList = C.suggestCategoryStationOrder ? C.suggestCategoryStationOrder(cat, sts) : defaultChipSts;
+          await saveCatOrderAndRoute(cat, suggestedList);
         }
-        App.toast('🪄 已依各組里程自動設定應經站點順序！', 'success');
+        App.toast('🪄 已依各組里程自動設定專屬管制站與過站順序！', 'success');
         if (onChanged) onChanged();
       };
     }
@@ -5534,32 +5685,12 @@
     if (q('[data-st-reset-route]')) {
       q('[data-st-reset-route]').onclick = async () => {
         for (const cat of evCats) {
-          if (cat.stationRoute) await saveCatRoute(cat, '');
+          if (cat.stationOrder || cat.stationRoute) await saveCatOrderAndRoute(cat, []);
         }
-        App.toast('↺ 已將全部組別回復為「全場站點適用」', 'info');
+        App.toast('↺ 已將全部組別回復為「預設全部站點」', 'info');
         if (onChanged) onChanged();
       };
     }
-
-    qAll('[data-cat-route-cb]').forEach((cb) => {
-      cb.onchange = async () => {
-        const catId = cb.dataset.catRouteCb;
-        const catObj = evCats.find((c) => c.catId === catId);
-        if (!catObj) return;
-        const checkedCodes = allStCodesOrdered.filter((cd) => {
-          const box = q(`[data-cat-route-cb="${catId}"][data-st-code="${cd}"]`);
-          return Boolean(box && box.checked);
-        });
-        if (!checkedCodes.length) {
-          cb.checked = true;
-          return App.toast('⚠️ 每個分組至少須勾選 1 個站點', 'warn');
-        }
-        const isAll = checkedCodes.length === allStCodesOrdered.length;
-        await saveCatRoute(catObj, isAll ? '' : checkedCodes.join(','));
-        App.toast(`✅ 已更新「${catObj.name}」應經站點：${checkedCodes.join(' → ')}`, 'success');
-        if (onChanged) onChanged();
-      };
-    });
 
     qAll('[data-move-st]').forEach((b) => {
       b.onclick = async () => {

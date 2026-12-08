@@ -457,7 +457,7 @@
     if (S.liveStationFilter !== 'all' && !catStCodeSet.has(String(S.liveStationFilter || '').toUpperCase())) {
       S.liveStationFilter = 'all';
     }
-    const hasCustomCatRoute = Boolean(activeCat && ev.raceType !== 'lap_timed' && C.parseCategoryStationRouteCodes && C.parseCategoryStationRouteCodes(activeCat).length > 0);
+    const hasCustomCatRoute = Boolean(activeCat && ev.raceType !== 'lap_timed' && (C.hasCategoryCustomStationOrder ? C.hasCategoryCustomStationOrder(activeCat) : (C.parseCategoryStationRouteCodes && C.parseCategoryStationRouteCodes(activeCat, evSts).length > 0)));
     const catParts = data.participants.filter((p) => p.eventId === ev.eventId && (!S.liveCatFilter || p.catId === S.liveCatFilter));
     const catA = C.computeEventProgressAnalytics({
       event: ev, categories: data.categories, stations: data.stations,
@@ -465,11 +465,14 @@
     });
     const sum = catA.summary;
     const baseDenom = Math.max(1, sum.activeTotal);
-    const visibleCatStations = catA.stations.filter((st) => catStCodeSet.has(String(st.stationCode || '').toUpperCase()));
+    const anaStByCode = new Map(catA.stations.map((st) => [String(st.stationCode || '').toUpperCase(), st]));
+    const visibleCatStations = catRaceSts
+      .map((st) => anaStByCode.get(String(st.stationCode || '').toUpperCase()))
+      .filter(Boolean);
     const funnelRows = [
       { code: 'CHECKIN', title: '起點現場報到檢錄', count: sum.checkedIn, pct: Math.round((sum.checkedIn / baseDenom) * 100), color: 'bg-indigo-400', sub: `已繳費 ${sum.paid} 人` },
-      ...visibleCatStations.map((st) => {
-        const isFin = String(st.stationCode).toUpperCase() === 'FINISH';
+      ...visibleCatStations.map((st, stIdx) => {
+        const isFin = String(st.stationCode).toUpperCase() === 'FINISH' || (ev.raceType !== 'lap_timed' && stIdx === visibleCatStations.length - 1);
         return {
           code: st.stationCode,
           title: `${isFin ? '🏁' : '🚩'} ${st.stationCode} ${st.name}${st.distanceKm ? ` (${C.formatDistanceKm(st.distanceKm)}km)` : ''}`,

@@ -1280,7 +1280,7 @@
           : null;
 
         if (stage === 'finished') {
-          const finSt = stByCode.get('FINISH') || runnerSeq[runnerSeq.length - 1];
+          const finSt = runnerSeq[runnerSeq.length - 1] || stByCode.get('FINISH');
           estRouteKm = hasCustomCatGpx ? runnerRouteTotalKm : (finSt ? finSt.routeKm : runnerRouteTotalKm);
           estDisplayKm = lb.totalDistanceKm;
         } else if (stage === 'dnf') {
@@ -1357,7 +1357,9 @@
       const remainToNextKm = (stage === 'finished' || stage === 'dnf')
         ? 0
         : (nextTargetKm !== null && isFinite(nextTargetKm)
-          ? Number(Math.max(0, nextTargetKm - estDisplayKm).toFixed(2))
+          ? Number(Math.max(0, nextTargetKm >= estDisplayKm
+            ? (nextTargetKm - estDisplayKm)
+            : (Math.abs(nextTargetKm - lastOfficialKm) - Math.max(0, estDisplayKm - lastOfficialKm))).toFixed(2))
           : null);
 
       return {
