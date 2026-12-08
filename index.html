@@ -1529,6 +1529,50 @@
         </div>
       </div>
 
+      <!-- 統一金流（PAYUNi）多商戶專屬金鑰設定（與銀行轉帳互斥；金鑰僅直傳雲端隔離表，絕不落地瀏覽器） -->
+      <div id="newEvPayuniFields" class="hidden p-3 rounded-xl bg-emerald-50/80 border border-emerald-300 space-y-2.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <div class="font-black text-emerald-950">💳 統一金流（PAYUNi）承辦人專屬商戶設定 *</div>
+          <span class="px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[10px] font-bold">🔐 獨立綁定・雲端隔離加密</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="font-bold text-emerald-950">商店代號（MerID）<span class="text-rose-600">*</span></label>
+            <input id="newEvPayuniMerId" value="" autocomplete="off" placeholder="例：U01234567" class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 mono font-bold" />
+          </div>
+          <div>
+            <label class="font-bold text-emerald-950">金流環境模式 <span class="text-rose-600">*</span></label>
+            <select id="newEvPayuniMode" class="w-full px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 font-bold">
+              <option value="sandbox" selected>🧪 測試環境（Sandbox）</option>
+              <option value="production">🚀 正式收款環境（Production）</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="font-bold text-emerald-950">Hash Key（32 碼）<span class="text-rose-600">*</span></label>
+            <div class="flex gap-1.5 mt-0.5">
+              <input id="newEvPayuniHashKey" type="password" autocomplete="new-password" maxlength="32" placeholder="請輸入 32 碼 PAYUNi Hash Key（絕不存入瀏覽器）" class="flex-1 px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mono" />
+              <button type="button" id="btnNewEvTogglePayuniKey" class="px-2.5 py-1.5 rounded-lg border border-emerald-400 bg-white hover:bg-emerald-100 text-emerald-900 font-bold text-[11px] shrink-0">👁️ 顯示</button>
+            </div>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="font-bold text-emerald-950">Hash IV（16 碼）<span class="text-rose-600">*</span></label>
+            <div class="flex gap-1.5 mt-0.5">
+              <input id="newEvPayuniHashIv" type="password" autocomplete="new-password" maxlength="16" placeholder="請輸入 16 碼 PAYUNi Hash IV（絕不存入瀏覽器）" class="flex-1 px-2.5 py-1.5 border border-emerald-400 rounded-lg bg-white mono" />
+              <button type="button" id="btnNewEvTogglePayuniIv" class="px-2.5 py-1.5 rounded-lg border border-emerald-400 bg-white hover:bg-emerald-100 text-emerald-900 font-bold text-[11px] shrink-0">👁️ 顯示</button>
+            </div>
+          </div>
+        </div>
+        <div class="p-2.5 rounded-lg bg-white/90 border border-emerald-200 space-y-1.5 text-[11px] text-slate-700 leading-relaxed">
+          <div class="font-black text-emerald-950">📌 承辦人串接防呆提醒</div>
+          <div>請於統一金流商店後台設定 <b>Return URL</b> 與 <b>Notify URL</b>，並先以「🧪 測試環境」完成刷卡測試後再切換為正式環境。</div>
+          <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <code id="newEvPayuniNotifyUrlText" class="px-2 py-1 rounded bg-slate-100 border text-[10px] mono text-slate-800 break-all"></code>
+            <button type="button" id="btnNewEvCopyNotifyUrl" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-black text-[11px] shrink-0">📋 一鍵複製本系統 Notify URL</button>
+            <a href="https://www.payuni.com.tw/" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-sky-800 font-bold text-[11px] underline">📖 PAYUNi 後台教學</a>
+          </div>
+        </div>
+      </div>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div class="sm:col-span-2">
           <label class="font-bold">活動名稱 *</label>

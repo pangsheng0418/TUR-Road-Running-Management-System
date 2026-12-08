@@ -575,6 +575,119 @@
     updateQueueBadge();
   }
 
+  /**
+   * 資安鐵律：儲存活動與（選填）PAYUNi 金鑰。
+   * HashKey / HashIV 嚴禁寫入 IndexedDB / localStorage / syncQueue，僅透過 HTTPS 直傳 GAS 隔離表。
+   */
+  async function saveEventSecurely(ev, payuniSecret = {}) {
+    if (!ev || !ev.eventId) return { ok: false, error: '缺少活動資料' };
+    const safeEv = C.sanitizeEventForStorage(ev);
+    const hashKey = String(payuniSecret?.hashKey || '').trim();
+    const hashIv = String(payuniSecret?.hashIv || '').trim();
+    const hasSecretUpdate = Boolean(hashKey || hashIv);
+
+    if (hasSecretUpdate) {
+      if (!isCloudSyncEnabled()) {
+        return {
+          ok: false,
+          error: '🔐 資安防呆：統一金流 Hash Key / Hash IV 嚴禁存入本機瀏覽器，請於「🌐 雲端連線」狀態下儲存金鑰'
+        };
+      }
+      try {
+        const res = await C.gasPost(State.gasUrl, {
+          action: 'saveEvent',
+          event: safeEv,
+          payuniHashKey: hashKey,
+          payuniHashIv: hashIv
+        }, { timeoutMs: 25000 });
+        if (!res || !res.ok) {
+          return {
+            ok: false,
+            error: (res && res.error) || '雲端儲存金鑰失敗，請確認連線與登入狀態（金鑰未寫入本機）'
+          };
+        }
+        safeEv.payuniConfigured = Boolean(res.payuniConfigured !== false);
+        safeEv.payuniKeyMask = res.payuniKeyMask || safeEv.payuniKeyMask || '';
+        safeEv.payuniIvMask = res.payuniIvMask || safeEv.payuniIvMask || '';
+        Object.assign(ev, safeEv);
+        delete ev.payuniHashKey;
+        delete ev.payuniHashIv;
+        delete ev.payuniHashIV;
+        await C.TurDB.put('events', safeEv);
+        return { ok: true, event: safeEv, cloudSaved: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: `雲端連線失敗，金鑰未寫入本機：${err?.message || String(err)}`
+        };
+      }
+    }
+
+    Object.assign(ev, safeEv);
+    delete ev.payuniHashKey;
+    delete ev.payuniHashIv;
+    delete ev.payuniHashIV;
+    await C.TurDB.put('events', safeEv);
+    await enqueueSync('saveEvent', { event: safeEv });
+    return { ok: true, event: safeEv, cloudSaved: false };
+  }
+
+  /**
+   * 呼叫 Vercel Serverless `/api/payuni-checkout` 取得加密後之 UPP 表單參數並自動 POST 跳轉付款頁。
+   * 前端僅傳遞 eventId / orderId / 金額資訊，絕不觸碰任何金鑰。
+   */
+  async function launchPayuniCheckout({ eventId, orderId, amount, prodDesc = '', paymentType = 'CREDIT' }) {
+    const cleanEvId = String(eventId || '').trim();
+    const cleanOrderId = String(orderId || '').trim();
+    if (!cleanEvId || !cleanOrderId) {
+      return { ok: false, error: '缺少活動代碼或訂單編號，無法建立統一金流付款頁' };
+    }
+    try {
+      const origin = (typeof location !== 'undefined' && location.origin && !/^file:/i.test(location.origin))
+        ? location.origin
+        : '';
+      const returnUrl = origin ? `${origin}/?payuniReturn=1&orderId=${encodeURIComponent(cleanOrderId)}` : '';
+      const resp = await fetch('/api/payuni-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: cleanEvId,
+          orderId: cleanOrderId,
+          amount: Math.round(Number(amount || 0)),
+          prodDesc: String(prodDesc || '').trim().slice(0, 50),
+          paymentType: String(paymentType || 'CREDIT').trim().toUpperCase(),
+          returnUrl
+        })
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok || !json || !json.ok || !json.actionUrl || !json.formFields) {
+        return {
+          ok: false,
+          error: (json && json.error) || `無法建立統一金流付款頁（HTTP ${resp.status}）`
+        };
+      }
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = json.actionUrl;
+      form.style.display = 'none';
+      Object.entries(json.formFields).forEach(([k, v]) => {
+        const inp = document.createElement('input');
+        inp.type = 'hidden';
+        inp.name = k;
+        inp.value = String(v ?? '');
+        form.appendChild(inp);
+      });
+      document.body.appendChild(form);
+      form.submit();
+      return { ok: true, redirected: true, mode: json.mode || 'sandbox' };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `無法連線至統一金流結帳端點（/api/payuni-checkout）：${err?.message || String(err)}`
+      };
+    }
+  }
+
   async function syncPushNow(silent = false) {
     if (!State.syncQueue.length) { if (!silent) toast('本機無待上傳紀錄，雲端已同步', 'info'); return { ok: true, uploaded: 0 }; }
     if (State.syncMode === 'offline') { if (!silent) toast('目前為 📴 單機離線模式，請先切回 🌐 雲端連線後再同步', 'warn'); return { ok: false, error: '單機離線模式' }; }
@@ -2343,7 +2456,7 @@
                     </select>
                   </td>
                 </tr>
-                <tr>
+                <tr id="hcBankRow">
                   <th class="p-2.5 bg-amber-50 font-bold text-amber-950">🏦 指定匯款帳號 *</th>
                   <td class="p-2" colspan="3">
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -2351,6 +2464,20 @@
                       <input id="hcBankName" value="${C.escapeHtml(getConfigVal('bankName', '台灣銀行'))}" placeholder="銀行名稱" class="px-2 py-1.5 border rounded-lg" />
                       <input id="hcBankAccount" required value="${C.escapeHtml(getConfigVal('bankAccount', ''))}" placeholder="必填：指定匯款帳號" class="px-2 py-1.5 border border-amber-400 bg-amber-50/40 rounded-lg mono font-bold" />
                       <input id="hcBankAccountName" value="${C.escapeHtml(getConfigVal('bankAccountName', ''))}" placeholder="收款戶名" class="px-2 py-1.5 border rounded-lg" />
+                    </div>
+                  </td>
+                </tr>
+                <tr id="hcPayuniRow" class="hidden">
+                  <th class="p-2.5 bg-emerald-50 font-bold text-emerald-950">💳 統一金流設定 *</th>
+                  <td class="p-2 bg-emerald-50/40" colspan="3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input id="hcPayuniMerId" autocomplete="off" placeholder="必填：商店代號 (MerID，例 U01234567)" class="px-2 py-1.5 border border-emerald-400 bg-white rounded-lg mono font-bold" />
+                      <select id="hcPayuniMode" class="px-2 py-1.5 border border-emerald-400 bg-white rounded-lg font-bold">
+                        <option value="sandbox" selected>🧪 測試環境（Sandbox）</option>
+                        <option value="production">🚀 正式收款環境（Production）</option>
+                      </select>
+                      <input id="hcPayuniHashKey" type="password" autocomplete="new-password" maxlength="32" placeholder="必填：Hash Key（32 碼，直傳雲端隔離儲存）" class="px-2 py-1.5 border border-emerald-400 bg-white rounded-lg mono" />
+                      <input id="hcPayuniHashIv" type="password" autocomplete="new-password" maxlength="16" placeholder="必填：Hash IV（16 碼，直傳雲端隔離儲存）" class="px-2 py-1.5 border border-emerald-400 bg-white rounded-lg mono" />
                     </div>
                   </td>
                 </tr>
@@ -2533,6 +2660,15 @@
       drawCatRows();
     };
 
+    const syncHcPayModeUI = () => {
+      const isPu = Boolean(C.PAYUNi_FEATURE_ENABLED && $('#hcPayMode')?.value === 'ONLINE_PAYUNi');
+      if ($('#hcBankRow')) $('#hcBankRow').classList.toggle('hidden', isPu);
+      if ($('#hcPayuniRow')) $('#hcPayuniRow').classList.toggle('hidden', !isPu);
+      if ($('#hcBankAccount')) $('#hcBankAccount').required = !isPu;
+    };
+    if ($('#hcPayMode')) $('#hcPayMode').onchange = syncHcPayModeUI;
+    syncHcPayModeUI();
+
     $('#hostCreateEventForm').onsubmit = async (e) => {
       e.preventDefault();
       const nameZh = $('#hcNameZh').value.trim();
@@ -2550,8 +2686,17 @@
 
       const payMode = (C.PAYUNi_FEATURE_ENABLED && $('#hcPayMode').value === 'ONLINE_PAYUNi') ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
       const bankAccount = ($('#hcBankAccount')?.value || '').trim();
+      const payuniMerId = ($('#hcPayuniMerId')?.value || '').trim();
+      const payuniMode = ($('#hcPayuniMode')?.value || 'sandbox').trim() === 'production' ? 'production' : 'sandbox';
+      const payuniHashKey = ($('#hcPayuniHashKey')?.value || '').trim();
+      const payuniHashIv = ($('#hcPayuniHashIv')?.value || '').trim();
       if (payMode === 'MANUAL_ATM' && !bankAccount) {
         return toast('🏦 銀行轉帳模式必填「指定匯款帳號」', 'error');
+      }
+      if (payMode === 'ONLINE_PAYUNi') {
+        if (!payuniMerId) { $('#hcPayuniMerId')?.focus(); return toast('💳 統一金流模式必填「商店代號 (MerID)」', 'error'); }
+        if (payuniHashKey.length !== 32) { $('#hcPayuniHashKey')?.focus(); return toast('💳 統一金流模式必填 32 碼「Hash Key」', 'error'); }
+        if (payuniHashIv.length !== 16) { $('#hcPayuniHashIv')?.focus(); return toast('💳 統一金流模式必填 16 碼「Hash IV」', 'error'); }
       }
 
       if (ebOn) {
@@ -2626,7 +2771,10 @@
         bannerUrl: isLap ? 'photo-stadium' : 'photo-road',
         brochureText: '',
         formSchemaJson: JSON.stringify(newSchema),
-        certConfigJson: JSON.stringify({ ...C.defaultCertConfig(), raceDirectorName: ($('#hcDirector')?.value || '').trim() })
+        certConfigJson: JSON.stringify({ ...C.defaultCertConfig(), raceDirectorName: ($('#hcDirector')?.value || '').trim() }),
+        payuniMerId: payMode === 'ONLINE_PAYUNi' ? payuniMerId : '',
+        payuniMode: payMode === 'ONLINE_PAYUNi' ? payuniMode : 'sandbox',
+        payuniConfigured: false
       };
 
       const cats = hostCreateCats.map((c, idx) => {
@@ -2675,14 +2823,18 @@
           autoOps.push(op);
         }
       }
+      const saveRes = await saveEventSecurely(ev, payMode === 'ONLINE_PAYUNi' ? { hashKey: payuniHashKey, hashIv: payuniHashIv } : {});
+      if (!saveRes || !saveRes.ok) {
+        return toast(saveRes?.error || '儲存活動失敗', 'error');
+      }
+      if ($('#hcPayuniHashKey')) $('#hcPayuniHashKey').value = '';
+      if ($('#hcPayuniHashIv')) $('#hcPayuniHashIv').value = '';
       State.events.push(ev);
       State.categories.push(...cats);
       State.stations.push(...sts);
-      await C.TurDB.put('events', ev);
       await C.TurDB.bulkPut('categories', cats);
       await C.TurDB.bulkPut('stations', sts);
       if (autoOps.length) await C.TurDB.bulkPut('users', autoOps);
-      await enqueueSync('saveEvent', { event: ev });
       for (const cat of cats) await enqueueSync('saveCategory', { category: cat });
       for (const st of sts) await enqueueSync('saveStation', { station: st });
       for (const op of autoOps) await enqueueSync('saveUser', { user: op });
@@ -4364,11 +4516,11 @@
         memberId: (State.currentMember && (!isGroupMode || State.groupCart.length === 0)) ? State.currentMember.memberId : '',
         payMethod, remittanceLast5: payMethod === 'MANUAL_ATM' ? last5 : '',
         merTradeNo: payMethod === 'ONLINE_PAYUNi' ? `PU${Date.now()}` : '',
-        payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
-        paymentType: payMethod === 'ONLINE_PAYUNi' ? $('#payuniTypeSelect').value : 'MANUAL',
-        tradeNo: payMethod === 'ONLINE_PAYUNi' ? `TR${Math.floor(10000000 + Math.random() * 89999999)}` : '',
-        payInfo: payMethod === 'ONLINE_PAYUNi' ? 'PAYUNi 即時模擬授權成功' : '',
-        paidAt: payMethod === 'ONLINE_PAYUNi' ? C.formatDateTime() : '',
+        payStatus: 'UNPAID',
+        paymentType: payMethod === 'ONLINE_PAYUNi' ? ($('#payuniTypeSelect')?.value || 'CREDIT') : 'MANUAL',
+        tradeNo: '',
+        payInfo: payMethod === 'ONLINE_PAYUNi' ? '等待統一金流（PAYUNi）付款授權' : '',
+        paidAt: '',
         chipUid: '', checkinStatus: 'pending', raceStatus: 'dns', penaltySeconds: 0, createdAt: C.formatDateTime()
       }
     };
@@ -4753,25 +4905,15 @@
         }
       }
       const dateCompact = now.slice(0, 10).replace(/-/g, '');
-      const usedBibs = new Set(State.participants.filter((p) => p.eventId === draft.eventId && p.bibNumber).map((p) => String(p.bibNumber).toUpperCase()));
+      const sharedLocalTradeNo = payMethod === 'ONLINE_PAYUNi' ? `PU${Date.now()}` : '';
       const createdRunners = members.map((m, idx) => {
         const cat = catMap.get(m.catId);
         const eff = C.recalcDraftMemberAmount(ev, cat, m);
-        let bib = '';
-        if (payMethod === 'ONLINE_PAYUNi' && cat) {
-          const prefix = String(cat.bibPrefix || 'R').toUpperCase();
-          const startStr = String(cat.bibStartNum || '001');
-          const width = Math.max(3, startStr.length);
-          let num = parseInt(startStr, 10) || 1;
-          bib = `${prefix}${String(num).padStart(width, '0')}`;
-          while (usedBibs.has(bib)) { num++; bib = `${prefix}${String(num).padStart(width, '0')}`; }
-          usedBibs.add(bib);
-        }
         return {
           participantId: `TUR-${dateCompact}-${Math.floor(10000 + Math.random() * 90000)}`,
           eventId: draft.eventId,
           catId: m.catId,
-          bibNumber: bib,
+          bibNumber: '',
           groupCode: gc,
           groupName: draft.groupName,
           groupRole: idx === 0 ? 'leader' : 'member',
@@ -4796,12 +4938,12 @@
           memberId: m.memberId || '',
           payMethod,
           remittanceLast5: payMethod === 'MANUAL_ATM' ? last5 : '',
-          merTradeNo: payMethod === 'ONLINE_PAYUNi' ? `PU${Date.now()}` : '',
-          payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
+          merTradeNo: sharedLocalTradeNo,
+          payStatus: 'UNPAID',
           paymentType: payMethod === 'ONLINE_PAYUNi' ? (params.paymentType || 'CREDIT') : 'MANUAL',
-          tradeNo: payMethod === 'ONLINE_PAYUNi' ? `TR${Math.floor(10000000 + Math.random() * 89999999)}` : '',
-          payInfo: payMethod === 'ONLINE_PAYUNi' ? 'PAYUNi 協作團報即時授權成功' : '',
-          paidAt: payMethod === 'ONLINE_PAYUNi' ? now : '',
+          tradeNo: '',
+          payInfo: payMethod === 'ONLINE_PAYUNi' ? '等待統一金流（PAYUNi）付款授權' : '',
+          paidAt: '',
           chipUid: '',
           checkinStatus: 'pending',
           raceStatus: 'dns',
@@ -4817,9 +4959,10 @@
       return {
         ok: true,
         groupCode: gc,
+        merTradeNo: sharedLocalTradeNo,
         count: createdRunners.length,
         totalAmount: createdRunners.reduce((s, r) => s + Number(r.totalAmount || 0), 0),
-        payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
+        payStatus: 'UNPAID',
         runners: createdRunners,
         submittedAt: now,
         localFallback: true
@@ -5551,22 +5694,42 @@
           State.groupHub.leaderView.draft.submittedAt = r.submittedAt || C.formatDateTime();
           if (State.groupHub.draft) State.groupHub.draft.status = 'SUBMITTED';
 
+          const payuniOrderNo = String(r.merTradeNo || created[0]?.merTradeNo || '').trim();
+          const finalTotalAmt = r.totalAmount || grandTotal;
           const bankObj = C.getEventBankInfo(ev, State.globalConfig);
           const leaderEmail = String(r.emailTo || draftMeta.leaderEmail || created[0]?.email || '').trim();
+          let payuniCheckoutError = '';
+          if (!isManual && payuniOrderNo) {
+            submitBtn.textContent = '💳 正在前往統一金流（PAYUNi）付款頁…';
+            const coRes = await launchPayuniCheckout({
+              eventId: draftMeta.eventId,
+              orderId: payuniOrderNo,
+              amount: finalTotalAmt,
+              prodDesc: `${ev?.nameZh || draftMeta.eventId} 團體報名`,
+              paymentType: pt
+            });
+            if (coRes.ok && coRes.redirected) return;
+            payuniCheckoutError = coRes.error || '無法自動導向統一金流付款頁，請點擊下方按鈕重試';
+            toast(`⚠️ ${payuniCheckoutError}`, 'warn');
+          }
           State.lastRegConfirm = {
             modeLabel: '協作式團體報名',
+            eventId: draftMeta.eventId,
             eventName: ev?.nameZh || draftMeta.eventId,
             groupCode: draftMeta.groupCode,
             groupName: draftMeta.groupName,
             bundleCode: '',
             orderCode: draftMeta.groupCode,
+            payuniOrderId: payuniOrderNo,
+            payuniPaymentType: pt,
+            payuniCheckoutError,
             lookupIdCard: State.groupHub.leaderIdCard || created[0]?.idCard || '',
             lookupCred: draftMeta.groupCode,
             payMethod: isManual ? 'MANUAL_ATM' : 'ONLINE_PAYUNi',
-            payStatus: r.payStatus || (isManual ? 'UNPAID' : 'PAID'),
+            payStatus: r.payStatus || 'UNPAID',
             remittanceLast5: isManual ? l5 : '',
             bankInfo: bankObj,
-            grandTotal: r.totalAmount || grandTotal,
+            grandTotal: finalTotalAmt,
             emailTo: leaderEmail,
             emailStatus: r.emailSent
               ? `✅ 已自動寄發團報確認信至團長信箱：${leaderEmail}`
@@ -5882,7 +6045,7 @@
     const bankAcc = bankInfo.bankAccount || '123-456-789012';
     const bankHolder = bankInfo.bankAccountName || 'TUR 台灣超級跑者';
     $('#multiBankInfoBox').innerHTML = isPayuni
-      ? `<div class="font-bold text-emerald-800">💳 ${C.escapeHtml(activeOrg.displayName)} · 線上一次結帳</div>`
+      ? `<div class="font-bold text-emerald-800">💳 ${C.escapeHtml(activeOrg.displayName)} · 統一金流（PAYUNi）線上一次結帳</div><div class="text-[11px] text-emerald-900/80">※ 多場聯合報名須屬同一收款商店代號（MerID）；若不同商店請分開報名結帳</div>`
       : `<div class="font-bold text-slate-900">🏦 (${C.escapeHtml(bankCode)}) ${C.escapeHtml(bankName)} · <b class="mono">${C.escapeHtml(bankAcc)}</b></div><div class="text-slate-600">戶名：${C.escapeHtml(bankHolder)}（請合併匯入總額）</div>`;
 
     // 渲染可勾選之活動與組別清單（精簡緊湊版）
@@ -5939,6 +6102,12 @@
                   <div class="flex flex-wrap items-center gap-1.5">
                     <span class="font-black text-sm text-slate-900">${C.escapeHtml(ev.nameZh)}</span>
                     <span class="text-[11px] text-slate-500 mono">${ev.raceStart ? ev.raceStart.slice(0, 10) : ''}</span>
+                    ${isPayuni ? (() => {
+                      const pu = C.getEventPayuniConfig(ev);
+                      return pu.merId
+                        ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold mono">MerID: ${C.escapeHtml(pu.merId)}</span>`
+                        : `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">尚未綁定金流</span>`;
+                    })() : ''}
                     ${evFull ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">額滿</span>' : ''}
                   </div>
                 </div>
@@ -6288,6 +6457,14 @@
       errs.push(msg);
       blockingErrs.push(msg);
     }
+    // 多商戶統一金流防混單檢核：確認所選活動之 payuniMerId 完全一致，避免帳務混單
+    if (isPayuni && picked.length >= 1) {
+      const merChk = C.checkMultiEventPayuniMerIdConsistency(picked.map((x) => x.ev));
+      if (!merChk.ok) {
+        errs.push(merChk.reason);
+        blockingErrs.push(merChk.reason);
+      }
+    }
     const dupEvNames = [];
     picked.forEach((it) => {
       const dup = Boolean(idCard && isActiveDuplicateIdCard(it.ev.eventId, idCard));
@@ -6416,25 +6593,24 @@
   async function _commitMultiBundleInner(res) {
     const { picked, grandTotal, payMethod, profile } = res;
     const isPayuni = payMethod === 'ONLINE_PAYUNi';
+    if (isPayuni) {
+      const merChk = C.checkMultiEventPayuniMerIdConsistency(picked.map((x) => x.ev));
+      if (!merChk.ok) {
+        toast(`🔒 ${merChk.reason}`, 'error');
+        return;
+      }
+    }
     const isBundle = picked.length >= 2;
     const bundleCode = isBundle ? C.generateBundleOrderCode() : (isPayuni ? `PU${Date.now()}` : '');
     const nowStr = C.formatDateTime();
     const split = C.splitFullName(profile.name);
     const created = [];
     const receiptItems = [];
+    const selectedPayuniType = isPayuni ? ($('#mPayuniType')?.value || 'CREDIT') : 'MANUAL';
 
     for (let i = 0; i < picked.length; i++) {
       const it = picked[i];
-      let bibNumber = '';
-      if (isPayuni) {
-        const usedBibs = new Set(State.participants.filter((p) => p.eventId === it.ev.eventId && p.bibNumber).map((p) => String(p.bibNumber).toUpperCase()));
-        const prefix = String(it.cat.bibPrefix || 'R').toUpperCase();
-        const startStr = String(it.cat.bibStartNum || '001');
-        const width = Math.max(3, startStr.length);
-        let num = parseInt(startStr, 10) || 1;
-        while (usedBibs.has(`${prefix}${String(num).padStart(width, '0')}`.toUpperCase())) num++;
-        bibNumber = `${prefix}${String(num).padStart(width, '0')}`;
-      }
+      const bibNumber = '';
 
       const bundleTag = isBundle ? `[合併單 ${bundleCode}｜共${picked.length}場 總額NT$${grandTotal}]` : '';
       const ebTag = it.priceInfo?.isEarlyBird ? '[早鳥價]' : '';
@@ -6473,11 +6649,11 @@
         payMethod,
         remittanceLast5: isPayuni ? '' : profile.last5,
         merTradeNo: bundleCode,
-        payStatus: isPayuni ? 'PAID' : 'UNPAID',
-        paymentType: isPayuni ? ($('#mPayuniType')?.value || 'CREDIT') : 'MANUAL',
-        tradeNo: isPayuni ? `TR${Math.floor(10000000 + Math.random() * 89999999)}` : '',
-        payInfo: isPayuni ? 'PAYUNi 多場合併授權成功' : '',
-        paidAt: isPayuni ? nowStr : '',
+        payStatus: 'UNPAID',
+        paymentType: selectedPayuniType,
+        tradeNo: '',
+        payInfo: isPayuni ? '等待統一金流（PAYUNi）付款授權' : '',
+        paidAt: '',
         chipUid: '',
         checkinStatus: 'pending',
         raceStatus: 'dns',
@@ -6501,6 +6677,7 @@
     // 效能優化：採精準單筆 registerRunner API 直寫，避免觸發全表佇列阻塞
     let cloudStatus = '📴 單機離線：已暫存本機待同步佇列';
     let emailStatus = profile.email ? `⏳ 離線暫存，連網同步後將寄發確認信至 ${profile.email}` : '（未填寫 Email）';
+    let cloudSavedOk = false;
     if (isCloudSyncEnabled()) {
       try {
         const directRes = await C.gasPost(State.gasUrl, {
@@ -6509,6 +6686,7 @@
           runners: created
         }, { timeoutMs: 25000 });
         if (directRes && directRes.ok) {
+          cloudSavedOk = true;
           cloudStatus = '☁️ 已即時寫入雲端試算表';
           emailStatus = directRes.emailSent
             ? `✅ 已自動寄發確認信至：${directRes.emailTo || profile.email}`
@@ -6543,18 +6721,46 @@
     $('#mConsent').checked = false;
     rebuildIndices();
 
+    const firstEvId = picked[0]?.ev?.eventId || '';
+    const prodDesc = isBundle
+      ? `${picked[0]?.ev?.nameZh || ''} 等 ${picked.length} 場聯合報名`
+      : (picked[0]?.ev?.nameZh || 'TUR 路跑賽事報名費');
+    let payuniCheckoutError = '';
+    if (isPayuni && bundleCode) {
+      if (cloudSavedOk) {
+        const btnMultiEl = $('#btnSubmitMulti');
+        if (btnMultiEl) btnMultiEl.textContent = '💳 正在前往統一金流（PAYUNi）付款頁…';
+        const coRes = await launchPayuniCheckout({
+          eventId: firstEvId,
+          orderId: bundleCode,
+          amount: grandTotal,
+          prodDesc,
+          paymentType: selectedPayuniType
+        });
+        if (coRes.ok && coRes.redirected) return;
+        payuniCheckoutError = coRes.error || '無法自動導向統一金流付款頁，請點擊下方按鈕重試';
+        toast(`⚠️ ${payuniCheckoutError}`, 'warn');
+      } else {
+        payuniCheckoutError = '訂單尚未即時寫入雲端，請待網路恢復同步後再點擊下方按鈕前往統一金流付款';
+      }
+    }
+
     const bankObj = C.getEventBankInfo(picked[0]?.ev || null, State.globalConfig);
     State.lastRegConfirm = {
       modeLabel: isBundle ? '多場聯合報名' : '個人報名',
+      eventId: firstEvId,
       eventName: isBundle ? `${picked[0]?.ev?.nameZh || ''} 等 ${picked.length} 場賽事` : (picked[0]?.ev?.nameZh || ''),
       groupCode: '',
       groupName: '',
       bundleCode: isBundle ? bundleCode : '',
       orderCode: isBundle ? bundleCode : (created[0]?.participantId || ''),
+      payuniOrderId: isPayuni ? bundleCode : '',
+      payuniPaymentType: selectedPayuniType,
+      payuniCheckoutError,
       lookupIdCard: profile.idCard,
       lookupCred: isBundle ? bundleCode : (created[0]?.participantId || ''),
       payMethod,
-      payStatus: isPayuni ? 'PAID' : 'UNPAID',
+      payStatus: 'UNPAID',
       remittanceLast5: isPayuni ? '' : profile.last5,
       bankInfo: bankObj,
       grandTotal,
@@ -6622,11 +6828,13 @@
 
     const isGroup = State.regMode === 'group' || runners.length > 1;
     const grpCode = isGroup ? `GRP26-${Math.floor(1000 + Math.random() * 8999)}` : '';
+    const isPayuniOrder = runners[0].payMethod === 'ONLINE_PAYUNi';
+    const sharedPayuniOrderId = isPayuniOrder ? (String(runners[0].merTradeNo || '').trim() || `PU${Date.now()}`) : '';
+    const selectedPayuniType = isPayuniOrder ? (String(runners[0].paymentType || $('#payuniTypeSelect')?.value || 'CREDIT').trim()) : 'MANUAL';
     const unifiedLast5 = isGroup
       ? String($('#groupUnifiedLast5')?.value || runners[0].remittanceLast5 || '').trim()
       : String(runners[0].remittanceLast5 || '').trim();
     const leaderEmail = String(runners[0].email || '').trim();
-    const usedBibs = new Set(State.participants.filter((p) => p.eventId === evId && p.bibNumber).map((p) => String(p.bibNumber).toUpperCase()));
 
     runners.forEach((r, idx) => {
       if (grpCode) {
@@ -6637,16 +6845,14 @@
       } else {
         r.groupRole = '';
       }
-      if (r.payMethod === 'ONLINE_PAYUNi' && !r.bibNumber) {
-        const cat = State.categories.find((c) => c.catId === r.catId);
-        const prefix = String(cat?.bibPrefix || 'R').toUpperCase();
-        const startStr = String(cat?.bibStartNum || '001');
-        const width = Math.max(3, startStr.length);
-        let num = parseInt(startStr, 10) || 1;
-        let bib = `${prefix}${String(num).padStart(width, '0')}`;
-        while (usedBibs.has(bib)) { num++; bib = `${prefix}${String(num).padStart(width, '0')}`; }
-        usedBibs.add(bib);
-        r.bibNumber = bib;
+      if (isPayuniOrder) {
+        r.merTradeNo = sharedPayuniOrderId;
+        r.payStatus = 'UNPAID';
+        r.bibNumber = '';
+        r.tradeNo = '';
+        r.paidAt = '';
+        r.paymentType = selectedPayuniType;
+        r.payInfo = '等待統一金流（PAYUNi）付款授權';
       }
       State.participants.push(r);
     });
@@ -6656,6 +6862,7 @@
     // 效能優化：連網時直接精準呼叫單次 registerRunner API 存檔，不觸發全表同步阻塞
     let cloudStatus = '📴 單機離線：已暫存本機待同步佇列';
     let emailStatus = leaderEmail ? `⏳ 離線暫存，連網同步後將寄發確認信至 ${leaderEmail}` : '（未填寫 Email）';
+    let cloudSavedOk = false;
     if (isCloudSyncEnabled()) {
       try {
         const directRes = await C.gasPost(State.gasUrl, {
@@ -6664,6 +6871,7 @@
           runners
         }, { timeoutMs: 25000 });
         if (directRes && directRes.ok) {
+          cloudSavedOk = true;
           cloudStatus = '☁️ 已即時寫入 Google 試算表';
           emailStatus = directRes.emailSent
             ? `✅ 已自動寄發確認信至${grpCode ? '團長信箱' : ''}：${directRes.emailTo || leaderEmail}`
@@ -6692,14 +6900,40 @@
     if (isGroup) State.groupCart = [];
 
     const grpGrandTotal = runners.reduce((s, r) => s + Number(r.totalAmount || 0), 0);
+    let payuniCheckoutError = '';
+    if (isPayuniOrder && sharedPayuniOrderId) {
+      if (cloudSavedOk) {
+        const btnS = $('#btnSubmitSingle');
+        const btnG = $('#btnSubmitGroup');
+        if (btnS) btnS.textContent = '💳 正在前往統一金流（PAYUNi）付款頁…';
+        if (btnG) btnG.textContent = '💳 正在前往統一金流（PAYUNi）付款頁…';
+        const coRes = await launchPayuniCheckout({
+          eventId: evId,
+          orderId: sharedPayuniOrderId,
+          amount: grpGrandTotal,
+          prodDesc: grpCode ? `${evObj.nameZh} 團體報名` : evObj.nameZh,
+          paymentType: selectedPayuniType
+        });
+        if (coRes.ok && coRes.redirected) return true;
+        payuniCheckoutError = coRes.error || '無法自動導向統一金流付款頁，請點擊下方按鈕重試';
+        toast(`⚠️ ${payuniCheckoutError}`, 'warn');
+      } else {
+        payuniCheckoutError = '訂單尚未即時寫入雲端，請待網路恢復同步後再點擊下方按鈕前往統一金流付款';
+      }
+    }
+
     const bankObj = C.getEventBankInfo(evObj, State.globalConfig);
     State.lastRegConfirm = {
       modeLabel: grpCode ? '團體報名' : '個人報名',
+      eventId: evId,
       eventName: evObj.nameZh,
       groupCode: grpCode,
       groupName: runners[0].groupName || '',
       bundleCode: '',
       orderCode: grpCode || runners[0].participantId,
+      payuniOrderId: sharedPayuniOrderId,
+      payuniPaymentType: selectedPayuniType,
+      payuniCheckoutError,
       lookupIdCard: runners[0].idCard || '',
       lookupCred: grpCode || runners[0].participantId,
       payMethod: runners[0].payMethod || 'MANUAL_ATM',
@@ -6756,7 +6990,7 @@
               </div>
               <div>
                 <span class="text-slate-500">繳費狀態：</span>
-                <b class="${isPaid ? 'text-emerald-700' : 'text-amber-700'}">${isPaid ? '✅ 已付款（PAID）' : '⏳ 待對帳（UNPAID）'}</b>
+                <b class="${isPaid ? 'text-emerald-700' : 'text-amber-700'}">${isPaid ? '✅ 已付款（PAID）' : (isManual ? '⏳ 待對帳（UNPAID）' : '💳 待線上付款（PAYUNi）')}</b>
               </div>
               <div>
                 <span class="text-slate-500">${isPaid ? '實收總額：' : '應繳總額：'}</span>
@@ -6766,10 +7000,17 @@
                 <span class="text-slate-500">繳費方式：</span>
                 <b>${isManual ? '🏦 銀行轉帳' : '💳 統一金流（PAYUNi）'}</b>
                 ${isManual && data.remittanceLast5 ? `<span class="ml-2 px-2 py-0.5 rounded bg-amber-100 text-amber-950 mono font-bold">已填末五碼：${C.escapeHtml(data.remittanceLast5)}</span>` : ''}
+                ${!isManual && data.payuniOrderId ? `<span class="ml-2 px-2 py-0.5 rounded bg-emerald-100 text-emerald-950 mono font-bold">金流單號：${C.escapeHtml(data.payuniOrderId)}</span>` : ''}
               </div>
               ${isManual && bi.bankAccount ? `
                 <div class="sm:col-span-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 mono text-xs">
                   🏦 匯款帳號：(${C.escapeHtml(bi.bankCode || '')}) ${C.escapeHtml(bi.bankName || '')} <b>${C.escapeHtml(bi.bankAccount)}</b>｜戶名：${C.escapeHtml(bi.bankAccountName || 'TUR 台灣超級跑者')}
+                </div>` : ''}
+              ${!isManual && !isPaid && data.payuniOrderId ? `
+                <div class="sm:col-span-2 p-3 rounded-xl bg-emerald-50 border-2 border-emerald-400 space-y-2">
+                  <div class="font-black text-emerald-950">💳 尚須完成統一金流（PAYUNi）線上付款，入帳後系統將秒級自動配發號碼布</div>
+                  ${data.payuniCheckoutError ? `<div class="text-[11px] text-rose-700 font-bold">⚠️ ${C.escapeHtml(data.payuniCheckoutError)}</div>` : ''}
+                  <button type="button" id="btnRegConfirmRetryPayuni" class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-black text-xs shadow">💳 立即前往統一金流（PAYUNi）付款（NT$ ${Number(data.grandTotal || 0).toLocaleString()}）</button>
                 </div>` : ''}
               <div class="sm:col-span-2 text-[11px] text-slate-500">${C.escapeHtml(data.cloudStatus || '')}</div>
             </div>
@@ -6834,6 +7075,25 @@
         </div>
       </div>`;
 
+    if ($('#btnRegConfirmRetryPayuni')) {
+      $('#btnRegConfirmRetryPayuni').onclick = async () => {
+        const btn = $('#btnRegConfirmRetryPayuni');
+        btn.disabled = true;
+        btn.textContent = '⏳ 正在建立統一金流加密付款頁…';
+        const coRes = await launchPayuniCheckout({
+          eventId: data.eventId,
+          orderId: data.payuniOrderId,
+          amount: data.grandTotal,
+          prodDesc: data.eventName,
+          paymentType: data.payuniPaymentType || 'CREDIT'
+        });
+        if (!coRes.ok) {
+          btn.disabled = false;
+          btn.textContent = `💳 立即前往統一金流（PAYUNi）付款（NT$ ${Number(data.grandTotal || 0).toLocaleString()}）`;
+          toast(`❌ ${coRes.error || '無法開啟付款頁'}`, 'error');
+        }
+      };
+    }
     if ($('#btnRegConfirmBackHome')) {
       $('#btnRegConfirmBackHome').onclick = () => switchView('public-home');
     }
@@ -10673,6 +10933,10 @@
       $('#newEvPayMode').value = isPayuni ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
       $('#btnNewEvPayManual').className = `p-3 rounded-xl border-2 text-left transition ${!isPayuni ? 'border-amber-500 bg-amber-50' : 'border-slate-200 bg-white hover:border-amber-400'}`;
       if ($('#newEvBankFields')) $('#newEvBankFields').classList.toggle('hidden', isPayuni);
+      if ($('#newEvPayuniFields')) $('#newEvPayuniFields').classList.toggle('hidden', !isPayuni);
+      if ($('#newEvPayuniNotifyUrlText')) {
+        $('#newEvPayuniNotifyUrlText').textContent = C.getPayuniNotifyUrl(getPublicSiteUrl());
+      }
       if (!C.PAYUNi_FEATURE_ENABLED) {
         $('#btnNewEvPayPayuni').disabled = true;
         $('#btnNewEvPayPayuni').className = 'p-3 rounded-xl border-2 border-slate-200 bg-slate-100 text-slate-400 text-left opacity-60 cursor-not-allowed';
@@ -10681,6 +10945,24 @@
         $('#btnNewEvPayPayuni').className = `p-3 rounded-xl border-2 text-left transition ${isPayuni ? 'border-emerald-600 bg-emerald-50' : 'border-slate-200 bg-white hover:border-emerald-400'}`;
       }
     };
+    const bindNewEvSecretToggle = (btnSel, inpSel) => {
+      const btn = $(btnSel);
+      const inp = $(inpSel);
+      if (!btn || !inp) return;
+      btn.onclick = () => {
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btn.textContent = show ? '🙈 隱藏' : '👁️ 顯示';
+      };
+    };
+    bindNewEvSecretToggle('#btnNewEvTogglePayuniKey', '#newEvPayuniHashKey');
+    bindNewEvSecretToggle('#btnNewEvTogglePayuniIv', '#newEvPayuniHashIv');
+    if ($('#btnNewEvCopyNotifyUrl')) {
+      $('#btnNewEvCopyNotifyUrl').onclick = () => {
+        const notifyUrl = C.getPayuniNotifyUrl(getPublicSiteUrl());
+        copyTextWithToast(notifyUrl, `📋 已複製 Notify URL：${notifyUrl}`);
+      };
+    }
     const syncNewEvEarlyBirdUI = (checked) => {
       $('#newEvEarlyBirdFields').classList.toggle('hidden', !checked);
       if ($('#newEvEarlyBirdEnd')) $('#newEvEarlyBirdEnd').disabled = !checked;
@@ -10727,11 +11009,17 @@
       initNewEvRaceStart24();
       newEvCatSeq = 0;
       newEvDraftCats = [createEmptyNewEvCat(0, false)];
-      // 承辦人銀行收款四欄預設皆為空白（絕不預填假資料以免誤填）
+      // 承辦人銀行收款四欄與統一金流欄位預設皆為空白（絕不預填假資料以免誤填）
       if ($('#newEvBankCode')) $('#newEvBankCode').value = '';
       if ($('#newEvBankName')) $('#newEvBankName').value = '';
       if ($('#newEvBankAccount')) $('#newEvBankAccount').value = '';
       if ($('#newEvBankAccountName')) $('#newEvBankAccountName').value = '';
+      if ($('#newEvPayuniMerId')) $('#newEvPayuniMerId').value = '';
+      if ($('#newEvPayuniMode')) $('#newEvPayuniMode').value = 'sandbox';
+      if ($('#newEvPayuniHashKey')) { $('#newEvPayuniHashKey').value = ''; $('#newEvPayuniHashKey').type = 'password'; }
+      if ($('#newEvPayuniHashIv')) { $('#newEvPayuniHashIv').value = ''; $('#newEvPayuniHashIv').type = 'password'; }
+      if ($('#btnNewEvTogglePayuniKey')) $('#btnNewEvTogglePayuniKey').textContent = '👁️ 顯示';
+      if ($('#btnNewEvTogglePayuniIv')) $('#btnNewEvTogglePayuniIv').textContent = '👁️ 顯示';
       $('#newEvAddonChip').checked = false;
       $('#newEvAddonChipPrice').value = '';
       $('#newEvAddonLodging').checked = false;
@@ -10777,11 +11065,25 @@
       const bankName = ($('#newEvBankName')?.value || '').trim();
       const bankAccount = ($('#newEvBankAccount')?.value || '').trim();
       const bankAccountName = ($('#newEvBankAccountName')?.value || '').trim();
+      const payuniMerId = ($('#newEvPayuniMerId')?.value || '').trim();
+      const payuniMode = ($('#newEvPayuniMode')?.value || 'sandbox').trim() === 'production' ? 'production' : 'sandbox';
+      const payuniHashKey = ($('#newEvPayuniHashKey')?.value || '').trim();
+      const payuniHashIv = ($('#newEvPayuniHashIv')?.value || '').trim();
       if (payMode === 'MANUAL_ATM') {
         if (!bankCode) { $('#newEvBankCode')?.focus(); return toast('🏦 銀行轉帳模式必填「銀行代碼」', 'error'); }
         if (!bankName) { $('#newEvBankName')?.focus(); return toast('🏦 銀行轉帳模式必填「銀行名稱」', 'error'); }
         if (!bankAccount) { $('#newEvBankAccount')?.focus(); return toast('🏦 銀行轉帳模式必填「匯款帳號」', 'error'); }
         if (!bankAccountName) { $('#newEvBankAccountName')?.focus(); return toast('🏦 銀行轉帳模式必填「收款戶名」', 'error'); }
+      } else {
+        if (!payuniMerId) { $('#newEvPayuniMerId')?.focus(); return toast('💳 統一金流模式必填「商店代號 (MerID)」', 'error'); }
+        if (!payuniHashKey || payuniHashKey.length !== 32) {
+          $('#newEvPayuniHashKey')?.focus();
+          return toast(`💳 統一金流模式必填 32 碼「Hash Key」（目前 ${payuniHashKey.length} 碼）`, 'error');
+        }
+        if (!payuniHashIv || payuniHashIv.length !== 16) {
+          $('#newEvPayuniHashIv')?.focus();
+          return toast(`💳 統一金流模式必填 16 碼「Hash IV」（目前 ${payuniHashIv.length} 碼）`, 'error');
+        }
       }
 
       const isLap = raceType === 'lap_timed';
@@ -10908,7 +11210,10 @@
         regStart: `${chain.regStart} 00:00:00`, regEnd: `${chain.regEnd} 23:59:59`, raceStart: raceStartNorm, maxQuota: 500,
         bannerUrl: isLap ? 'photo-stadium' : 'photo-road',
         brochureText: '',
-        formSchemaJson: JSON.stringify(newSchema), certConfigJson: JSON.stringify({ ...C.defaultCertConfig(), raceDirectorName: ($('#newEvDirector')?.value || '').trim() })
+        formSchemaJson: JSON.stringify(newSchema), certConfigJson: JSON.stringify({ ...C.defaultCertConfig(), raceDirectorName: ($('#newEvDirector')?.value || '').trim() }),
+        payuniMerId: payMode === 'ONLINE_PAYUNi' ? payuniMerId : '',
+        payuniMode: payMode === 'ONLINE_PAYUNi' ? payuniMode : 'sandbox',
+        payuniConfigured: false
       };
       const cats = validatedCats.map((c, idx) => ({
         catId: `CAT-${evId}-${idx + 1}`,
@@ -10937,9 +11242,14 @@
           { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((maxDistKm / 2).toFixed(3)), stationType: 'checkpoint', orderIndex: 1, passcode: '1234' },
           { stationId: `ST-${evId}-2`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: maxDistKm, stationType: 'finish', orderIndex: 2, passcode: '1234' }
         ];
+      const saveRes = await saveEventSecurely(ev, payMode === 'ONLINE_PAYUNi' ? { hashKey: payuniHashKey, hashIv: payuniHashIv } : {});
+      if (!saveRes || !saveRes.ok) {
+        return toast(saveRes?.error || '儲存活動與金鑰設定失敗', 'error');
+      }
+      if ($('#newEvPayuniHashKey')) $('#newEvPayuniHashKey').value = '';
+      if ($('#newEvPayuniHashIv')) $('#newEvPayuniHashIv').value = '';
       State.events.push(ev); State.categories.push(...cats); State.stations.push(...sts);
-      await C.TurDB.put('events', ev); await C.TurDB.bulkPut('categories', cats); await C.TurDB.bulkPut('stations', sts);
-      await enqueueSync('saveEvent', { event: ev });
+      await C.TurDB.bulkPut('categories', cats); await C.TurDB.bulkPut('stations', sts);
       for (const c of cats) await enqueueSync('saveCategory', { category: c });
       for (const st of sts) await enqueueSync('saveStation', { station: st });
       State.z1EventId = evId;
@@ -11406,7 +11716,8 @@
     updateNetworkBadge, autoAssignBibsForEvent, reassignAllBibsForEvent, confirmFinalBibsForEvent, unlockBibConfirmation,
     rebuildIndices, renderAll, switchView, openLoginModal, saveNavState, isActiveDuplicateIdCard,
     handleOperatorSense, runChipWrite, getPublicSiteUrl, getMapSettings, detectPwaEnv,
-    isCloudSyncEnabled, refreshEventComments, openEventScoresAndCert
+    isCloudSyncEnabled, refreshEventComments, openEventScoresAndCert,
+    saveEventSecurely, launchPayuniCheckout
   };
 
   /* --------------------------------------------------------------------------
@@ -11572,6 +11883,15 @@
     }
 
     initPwaInstallAndUpdate();
+
+    // 處理統一金流（PAYUNi）ReturnURL 付款完成導回提示與即時同步
+    try {
+      const qs = new URLSearchParams(location.search || '');
+      if (qs.get('payuniReturn') === '1') {
+        const retOrder = qs.get('orderId') || '';
+        toast(`💳 已自統一金流（PAYUNi）付款頁返回${retOrder ? `（單號：${retOrder}）` : ''}，正在同步最新入帳與號碼布狀態…`, 'success');
+      }
+    } catch (_) {}
 
     // 僅在 🌐 雲端連線模式且連網已綁定 GAS 時，背景自動同步雲端最新資料（單機離線模式絕不自動請求）
     if (isCloudSyncEnabled()) {

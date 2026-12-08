@@ -913,21 +913,22 @@
 
   function downloadSingleEventBackup(App, ev) {
     if (!ev) return null;
+    const safeEvent = C.sanitizeEventForStorage(ev);
     const dump = {
       backupScope: 'single_event',
       version: 'v6.3',
       exportedAt: C.formatDateTime(),
       exportedBy: App.State.currentUser?.username || '',
-      eventId: ev.eventId,
-      event: ev,
-      categories: App.State.categories.filter((c) => c.eventId === ev.eventId),
-      stations: App.State.stations.filter((s) => s.eventId === ev.eventId),
-      participants: App.State.participants.filter((p) => p.eventId === ev.eventId),
-      timingLogs: App.State.timingLogs.filter((l) => l.eventId === ev.eventId)
+      eventId: safeEvent.eventId,
+      event: safeEvent,
+      categories: App.State.categories.filter((c) => c.eventId === safeEvent.eventId),
+      stations: App.State.stations.filter((s) => s.eventId === safeEvent.eventId),
+      participants: App.State.participants.filter((p) => p.eventId === safeEvent.eventId),
+      timingLogs: App.State.timingLogs.filter((l) => l.eventId === safeEvent.eventId)
     };
-    const safeName = String(ev.nameZh || ev.eventId).replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
+    const safeName = String(safeEvent.nameZh || safeEvent.eventId).replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
     downloadText(`TUR_EventBackup_${safeName}_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dump, null, 2), 'application/json');
-    App.toast(`💾 已下載單一活動「${ev.nameZh}」隔離備份（組別 ${dump.categories.length} / 站點 ${dump.stations.length} / 選手 ${dump.participants.length} / 計時 ${dump.timingLogs.length}）`, 'success');
+    App.toast(`💾 已下載單一活動「${safeEvent.nameZh}」隔離備份（組別 ${dump.categories.length} / 站點 ${dump.stations.length} / 選手 ${dump.participants.length} / 計時 ${dump.timingLogs.length}；已自動排除金流金鑰）`, 'success');
     return dump;
   }
 
@@ -1753,6 +1754,61 @@
                 </div>`;
               })()}
             </div>
+            <div id="z1PayuniFieldsBox" class="col-span-2 p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-300 space-y-2 ${payMode === 'ONLINE_PAYUNi' ? '' : 'hidden'}">
+              ${(() => {
+                const pu = C.getEventPayuniConfig(ev);
+                const notifyUrl = C.getPayuniNotifyUrl(App.getPublicSiteUrl());
+                const keyBadge = pu.configured
+                  ? `<div class="mt-0.5 px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-bold">✅ 已安全加密儲存${pu.keyMask ? `（${C.escapeHtml(pu.keyMask)}）` : ''}（留空代表沿用原金鑰，欲更換再重新輸入）</div>`
+                  : `<div class="mt-0.5 px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[10px] font-bold">⚠️ 尚未設定金鑰（首次設定必填 32 碼 Hash Key）</div>`;
+                const ivBadge = pu.configured
+                  ? `<div class="mt-0.5 px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-bold">✅ 已安全加密儲存${pu.ivMask ? `（${C.escapeHtml(pu.ivMask)}）` : ''}（留空代表沿用原金鑰，欲更換再重新輸入）</div>`
+                  : `<div class="mt-0.5 px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[10px] font-bold">⚠️ 尚未設定金鑰（首次設定必填 16 碼 Hash IV）</div>`;
+                return `
+                <div class="flex flex-wrap items-center justify-between gap-1">
+                  <div class="font-black text-emerald-950">💳 統一金流（PAYUNi）承辦人專屬商戶設定 *</div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${pu.isReady ? 'bg-emerald-700 text-white' : 'bg-amber-200 text-amber-950'}">${pu.isReady ? (pu.isProduction ? '🚀 正式環境就緒' : '🧪 測試環境就緒') : '⏳ 待補齊金鑰'}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <div>
+                    <label class="text-[11px] font-bold text-emerald-950">商店代號（MerID）<span class="text-rose-600">*</span></label>
+                    <input id="z1PayuniMerId" value="${C.escapeHtml(pu.merId)}" autocomplete="off" placeholder="例：U01234567" class="w-full px-2 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 mono font-bold" />
+                  </div>
+                  <div>
+                    <label class="text-[11px] font-bold text-emerald-950">金流環境模式 <span class="text-rose-600">*</span></label>
+                    <select id="z1PayuniMode" class="w-full px-2 py-1.5 border border-emerald-400 rounded-lg bg-white mt-0.5 font-bold">
+                      <option value="sandbox" ${!pu.isProduction ? 'selected' : ''}>🧪 測試環境（Sandbox）</option>
+                      <option value="production" ${pu.isProduction ? 'selected' : ''}>🚀 正式收款環境（Production）</option>
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="text-[11px] font-bold text-emerald-950">Hash Key（32 碼）${pu.configured ? '' : '<span class="text-rose-600">*</span>'}</label>
+                    ${keyBadge}
+                    <div class="flex gap-1.5 mt-1">
+                      <input id="z1PayuniHashKey" type="password" autocomplete="new-password" maxlength="32" value="" placeholder="${pu.configured ? '留空代表沿用原金鑰；欲更換請輸入新 32 碼 Hash Key' : '必填：請輸入 32 碼 PAYUNi Hash Key'}" class="flex-1 px-2 py-1.5 border border-emerald-400 rounded-lg bg-white mono" />
+                      <button type="button" id="btnZ1TogglePayuniKey" class="px-2.5 py-1 rounded-lg border border-emerald-400 bg-white hover:bg-emerald-100 text-emerald-900 font-bold text-[10px] shrink-0">👁️ 顯示</button>
+                    </div>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="text-[11px] font-bold text-emerald-950">Hash IV（16 碼）${pu.configured ? '' : '<span class="text-rose-600">*</span>'}</label>
+                    ${ivBadge}
+                    <div class="flex gap-1.5 mt-1">
+                      <input id="z1PayuniHashIv" type="password" autocomplete="new-password" maxlength="16" value="" placeholder="${pu.configured ? '留空代表沿用原金鑰；欲更換請輸入新 16 碼 Hash IV' : '必填：請輸入 16 碼 PAYUNi Hash IV'}" class="flex-1 px-2 py-1.5 border border-emerald-400 rounded-lg bg-white mono" />
+                      <button type="button" id="btnZ1TogglePayuniIv" class="px-2.5 py-1 rounded-lg border border-emerald-400 bg-white hover:bg-emerald-100 text-emerald-900 font-bold text-[10px] shrink-0">👁️ 顯示</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="p-2 rounded-lg bg-white/90 border border-emerald-200 space-y-1 text-[10px] text-slate-700 leading-relaxed">
+                  <div class="font-black text-emerald-950">📌 承辦人串接提示（金鑰僅存雲端隔離表，絕不寫入前端或備份檔）</div>
+                  <div>請至統一金流後台設定 <b>Return URL</b> 與 <b>Notify URL</b>，建議先用「🧪 測試環境」實測後再切換正式環境。</div>
+                  <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <code id="z1PayuniNotifyUrlCode" class="px-1.5 py-0.5 rounded bg-slate-100 border mono text-slate-800 break-all">${C.escapeHtml(notifyUrl)}</code>
+                    <button type="button" id="btnZ1CopyNotifyUrl" data-notify-url="${C.escapeHtml(notifyUrl)}" class="px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-black text-[10px] shrink-0">📋 一鍵複製本系統 Notify URL</button>
+                    <a href="https://www.payuni.com.tw/" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-sky-800 font-bold text-[10px] underline">📖 PAYUNi 後台教學</a>
+                  </div>
+                </div>`;
+              })()}
+            </div>
             <div>
               <label class="font-bold">📅 報名開始 (年/月/日) *</label>
               <input id="z1RegStart" type="date" value="${C.escapeHtml(C.normalizeExcelDate(ev.regStart) || '')}" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono font-bold" />
@@ -2275,20 +2331,68 @@
       };
     });
     $$('[data-z1-paymode]').forEach((b) => {
-      b.onclick = async () => {
+      b.onclick = () => {
         if (b.dataset.z1Paymode === 'ONLINE_PAYUNi' && !C.PAYUNi_FEATURE_ENABLED) {
           return App.toast('🔒 目前尚未開通線上金流，一律預設使用「實體銀行轉帳（核對末五碼）」', 'warn');
         }
         if (payLocked) return App.toast('🔒 本活動已有選手報名，金流模式已鎖定至報名結束，不可中途切換！', 'warn');
-        schema.paymentMode = b.dataset.z1Paymode === 'ONLINE_PAYUNi' ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
-        ev.formSchemaJson = JSON.stringify(schema);
-        await C.TurDB.put('events', ev);
-        await App.enqueueSync('saveEvent', { event: ev });
-        renderZ1Setup(App, ev);
-        renderZ1Recon(App, ev);
-        App.toast(`💰 本活動金流作業模式已設為「${schema.paymentMode === 'ONLINE_PAYUNi' ? '結合金流廠商 PAYUNi' : '轉帳核對末五碼'}」`, 'success');
+        const nextMode = b.dataset.z1Paymode === 'ONLINE_PAYUNi' ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
+        const isPayuniNext = nextMode === 'ONLINE_PAYUNi';
+        if ($('#z1PayMode')) $('#z1PayMode').value = nextMode;
+        if ($('#z1BankFieldsBox')) $('#z1BankFieldsBox').classList.toggle('hidden', isPayuniNext);
+        if ($('#z1PayuniFieldsBox')) $('#z1PayuniFieldsBox').classList.toggle('hidden', !isPayuniNext);
+        $$('[data-z1-paymode]').forEach((btn) => {
+          const id = btn.dataset.z1Paymode;
+          const active = id === nextMode;
+          const actCls = id === 'ONLINE_PAYUNi'
+            ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+            : 'border-amber-500 bg-amber-50 text-amber-950';
+          btn.className = `p-2.5 rounded-xl border-2 text-left transition ${active ? actCls : 'border-slate-200 bg-white text-slate-500'} hover:shadow-sm`;
+        });
+        App.toast(
+          isPayuniNext
+            ? '💳 已切換為統一金流（PAYUNi），請填寫商店代號與金鑰後點擊下方「💾 儲存設定」'
+            : '🏦 已切換為銀行轉帳模式，請確認匯款帳號後點擊下方「💾 儲存設定」',
+          'info'
+        );
       };
     });
+    const bindPayuniSecretToggle = (btnSel, inpSel) => {
+      const btn = $(btnSel);
+      const inp = $(inpSel);
+      if (!btn || !inp) return;
+      btn.onclick = () => {
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btn.textContent = show ? '🙈 隱藏' : '👁️ 顯示';
+      };
+    };
+    bindPayuniSecretToggle('#btnZ1TogglePayuniKey', '#z1PayuniHashKey');
+    bindPayuniSecretToggle('#btnZ1TogglePayuniIv', '#z1PayuniHashIv');
+    if ($('#btnZ1CopyNotifyUrl')) {
+      $('#btnZ1CopyNotifyUrl').onclick = async () => {
+        const url = $('#btnZ1CopyNotifyUrl').dataset.notifyUrl || C.getPayuniNotifyUrl(App.getPublicSiteUrl());
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(url);
+            return App.toast(`📋 已複製 Notify URL：${url}`, 'success');
+          }
+        } catch (_) {}
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = url;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          App.toast(`📋 已複製 Notify URL：${url}`, 'success');
+        } catch (_) {
+          App.toast(`請手動複製 Notify URL：${url}`, 'info');
+        }
+      };
+    }
     const syncZ1BannerPreview = () => {
       const vis = $('#z1BannerPreviewVisual');
       if (vis) {
@@ -2388,19 +2492,41 @@
       });
       if (!chain.ok) return App.toast(`🔒 時間鏈防呆：${chain.reason}`, 'error');
 
-      const curPayMode = $('#z1PayMode')?.value || C.getEventPaymentMode(ev);
+      const curPayMode = $('#z1PayMode')?.value === 'ONLINE_PAYUNi' ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
       const bankCode = ($('#z1BankCode')?.value || '').trim();
       const bankName = ($('#z1BankName')?.value || '').trim();
       const bankAccount = ($('#z1BankAccount')?.value || '').trim();
       const bankAccountName = ($('#z1BankAccountName')?.value || '').trim();
+      const payuniMerId = ($('#z1PayuniMerId')?.value || '').trim();
+      const payuniMode = ($('#z1PayuniMode')?.value || 'sandbox').trim() === 'production' ? 'production' : 'sandbox';
+      const payuniHashKey = ($('#z1PayuniHashKey')?.value || '').trim();
+      const payuniHashIv = ($('#z1PayuniHashIv')?.value || '').trim();
+      const existingPayuniCfg = C.getEventPayuniConfig(ev);
+
       if (curPayMode === 'MANUAL_ATM') {
         if (!bankCode) { $('#z1BankCode')?.focus(); return App.toast('🏦 銀行轉帳模式必填「銀行代碼」', 'error'); }
         if (!bankName) { $('#z1BankName')?.focus(); return App.toast('🏦 銀行轉帳模式必填「銀行名稱」', 'error'); }
         if (!bankAccount) { $('#z1BankAccount')?.focus(); return App.toast('🏦 銀行轉帳模式必填「匯款帳號」', 'error'); }
         if (!bankAccountName) { $('#z1BankAccountName')?.focus(); return App.toast('🏦 銀行轉帳模式必填「收款戶名」', 'error'); }
+      } else {
+        if (!payuniMerId) { $('#z1PayuniMerId')?.focus(); return App.toast('💳 統一金流模式必填「商店代號 (MerID)」', 'error'); }
+        if (!existingPayuniCfg.configured && (!payuniHashKey || !payuniHashIv)) {
+          if (!payuniHashKey) $('#z1PayuniHashKey')?.focus();
+          else $('#z1PayuniHashIv')?.focus();
+          return App.toast('💳 首次設定統一金流須填妥「Hash Key（32 碼）」與「Hash IV（16 碼）」', 'error');
+        }
+        if (payuniHashKey && payuniHashKey.length !== 32) {
+          $('#z1PayuniHashKey')?.focus();
+          return App.toast(`💳 PAYUNi Hash Key 須為 32 碼（目前 ${payuniHashKey.length} 碼）`, 'error');
+        }
+        if (payuniHashIv && payuniHashIv.length !== 16) {
+          $('#z1PayuniHashIv')?.focus();
+          return App.toast(`💳 PAYUNi Hash IV 須為 16 碼（目前 ${payuniHashIv.length} 碼）`, 'error');
+        }
       }
 
       const ebEndNorm = ebOn ? C.normalizeEarlyBirdEnd(ebEndRaw) : '';
+      schema.paymentMode = curPayMode;
       schema.earlyBirdEnabled = ebOn;
       schema.earlyBirdEnd = ebEndNorm;
       schema.allowDowngradeAfterPaid = Boolean($('#z1AllowDowngradeAfterPaid')?.checked);
@@ -2413,6 +2539,8 @@
         bankAccountName
       };
       ev.formSchemaJson = JSON.stringify(schema);
+      ev.payuniMerId = payuniMerId;
+      ev.payuniMode = payuniMode;
       ev.nameZh = $('#z1NameZh').value.trim() || ev.nameZh;
       ev.nameEn = $('#z1NameEn').value.trim() || C.zhToEnEventName(ev.nameZh);
       ev.raceType = $('#z1RaceType').value;
@@ -2433,10 +2561,20 @@
       const certCfg = C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig());
       certCfg.raceDirectorName = ($('#z1Director')?.value || '').trim();
       ev.certConfigJson = JSON.stringify(certCfg);
-      await C.TurDB.put('events', ev);
-      await App.enqueueSync('saveEvent', { event: ev });
+
+      const saveRes = await App.saveEventSecurely(ev, { hashKey: payuniHashKey, hashIv: payuniHashIv });
+      if (!saveRes || !saveRes.ok) {
+        return App.toast(saveRes?.error || '儲存活動設定失敗', 'error');
+      }
+      if ($('#z1PayuniHashKey')) $('#z1PayuniHashKey').value = '';
+      if ($('#z1PayuniHashIv')) $('#z1PayuniHashIv').value = '';
       App.renderAll();
-      App.toast('✅ 活動時間鏈、匯款帳號、早鳥時段與設定已儲存', 'success');
+      App.toast(
+        curPayMode === 'ONLINE_PAYUNi'
+          ? `✅ 活動設定與統一金流（MerID：${payuniMerId}・${payuniMode === 'production' ? '正式環境' : '測試環境'}）已安全儲存`
+          : '✅ 活動時間鏈、匯款帳號、早鳥時段與設定已儲存',
+        'success'
+      );
     };
     // 綁定「套用通用簡章範例」按鈕與富文本簡章編輯器工具列
     const rtEd = $('#z1BrochureEditor');
@@ -10946,14 +11084,16 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         const dump = {
           backupScope: 'full_site',
           version: 'v6.3', exportedAt: C.formatDateTime(),
-          events: App.State.events, categories: App.State.categories, stations: App.State.stations,
+          events: (App.State.events || []).map((e) => C.sanitizeEventForStorage(e)),
+          categories: App.State.categories, stations: App.State.stations,
           participants: App.State.participants, timingLogs: App.State.timingLogs,
           historyResults: App.State.historyResults, members: App.State.members || [],
-          users: App.State.users, globalConfig: App.State.globalConfig,
+          users: App.State.users,
+          globalConfig: C.sanitizeGlobalConfigForExport(App.State.globalConfig),
           announcements: App.State.announcements || []
         };
         downloadText(`TUR_FullBackup_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dump, null, 2), 'application/json');
-        App.toast('💾 已下載全站完整封存備份 (.json)', 'success');
+        App.toast('💾 已下載全站完整封存備份 (.json)（已自動排除金流金鑰明文）', 'success');
       };
 
       const handleRestore = async (file, mode) => {

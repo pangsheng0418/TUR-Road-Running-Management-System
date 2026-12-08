@@ -37,7 +37,11 @@ const SHEET_SCHEMAS = {
     'location', 'raceType', 'lapDistanceKm', 'debounceSeconds', 'status',
     'regStart', 'regEnd', 'raceStart', 'maxQuota', 'bannerUrl',
     'brochureText', 'formSchemaJson', 'certConfigJson', 'routeConfigJson',
-    'photoAlbumUrl', 'photoAlbumLabel'
+    'photoAlbumUrl', 'photoAlbumLabel',
+    'payuniMerId', 'payuniMode', 'payuniConfigured'
+  ],
+  EventPayuniSecrets: [
+    'eventId', 'merId', 'hashKey', 'hashIv', 'mode', 'updatedAt', 'updatedBy'
   ],
   Categories: [
     'catId', 'eventId', 'name', 'distanceKm', 'timeLimitHours',
@@ -96,6 +100,7 @@ const SHEET_SCHEMAS = {
 const KEY_FIELDS = {
   Participants: 'participantId',
   Events: 'eventId',
+  EventPayuniSecrets: 'eventId',
   Categories: 'catId',
   Stations: 'stationId',
   TimingLogs: 'logId',
@@ -120,7 +125,8 @@ const NUMERIC_COLUMNS = {
 const BOOLEAN_COLUMNS = {
   isWarrior800: true,
   isValid: true,
-  isPinned: true
+  isPinned: true,
+  payuniConfigured: true
 };
 
 const TEXT_PROTECTED_COLUMNS = {
@@ -139,7 +145,11 @@ const TEXT_PROTECTED_COLUMNS = {
   publishDate: true,
   expireDate: true,
   cutoffTime: true,
-  passcode: true
+  passcode: true,
+  payuniMerId: true,
+  merId: true,
+  hashKey: true,
+  hashIv: true
 };
 
 /* ============================================================================
@@ -212,7 +222,84 @@ function normalizeEventRecordServer(ev) {
     if (foundCert) ev.certConfigJson = foundCert;
     if (isGarbageBrochure(vals[0])) ev.brochureText = '';
   }
+  // 最高資安防線：強制剝離任何誤入 Events 物件或 formSchemaJson 的金鑰明文
+  stripEventPayuniSecretsInPlace_(ev);
+  ev.payuniMerId = String(ev.payuniMerId || '').trim();
+  ev.payuniMode = String(ev.payuniMode || 'sandbox').trim().toLowerCase() === 'production' ? 'production' : 'sandbox';
+  ev.payuniConfigured = Boolean(ev.payuniConfigured === true || String(ev.payuniConfigured || '').trim().toLowerCase() === 'true' || String(ev.payuniConfigured || '').trim() === '1');
   return ev;
+}
+
+function maskPayuniSecretServer_(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  if (s.length <= 4) return '****';
+  return '****' + s.slice(-4);
+}
+
+function stripEventPayuniSecretsInPlace_(ev) {
+  if (!ev || typeof ev !== 'object') return ev;
+  delete ev.payuniHashKey;
+  delete ev.payuniHashIv;
+  delete ev.payuniHashIV;
+  delete ev.hashKey;
+  delete ev.hashIv;
+  delete ev.hashIV;
+  delete ev.payuniSecret;
+  if (ev.formSchemaJson && typeof ev.formSchemaJson === 'string' && /hashkey|hashiv/i.test(ev.formSchemaJson)) {
+    const sc = parseJsonSafeServer(ev.formSchemaJson, null);
+    if (sc && typeof sc === 'object') {
+      delete sc.payuniHashKey;
+      delete sc.payuniHashIv;
+      delete sc.payuniHashIV;
+      delete sc.hashKey;
+      delete sc.hashIv;
+      delete sc.hashIV;
+      if (sc.payuni && typeof sc.payuni === 'object') {
+        delete sc.payuni.hashKey;
+        delete sc.payuni.hashIv;
+        delete sc.payuni.hashIV;
+      }
+      ev.formSchemaJson = JSON.stringify(sc);
+    }
+  }
+  return ev;
+}
+
+function sanitizeEventForClient_(ev, secretRow, includeMask) {
+  const copy = Object.assign({}, ev || {});
+  stripEventPayuniSecretsInPlace_(copy);
+  const secMer = secretRow ? String(secretRow.merId || '').trim() : '';
+  const secMode = secretRow ? String(secretRow.mode || '').trim().toLowerCase() : '';
+  const hasSec = Boolean(secretRow && String(secretRow.hashKey || '').trim() && String(secretRow.hashIv || '').trim());
+  copy.payuniMerId = String(copy.payuniMerId || secMer || '').trim();
+  copy.payuniMode = (String(copy.payuniMode || secMode || 'sandbox').trim().toLowerCase() === 'production') ? 'production' : 'sandbox';
+  copy.payuniConfigured = Boolean(hasSec || copy.payuniConfigured === true || String(copy.payuniConfigured || '').trim().toLowerCase() === 'true');
+  if (includeMask && hasSec) {
+    copy.payuniKeyMask = maskPayuniSecretServer_(secretRow.hashKey);
+    copy.payuniIvMask = maskPayuniSecretServer_(secretRow.hashIv);
+  } else {
+    copy.payuniKeyMask = '';
+    copy.payuniIvMask = '';
+  }
+  return copy;
+}
+
+function verifyInternalApiSecret_(inputSecret) {
+  const props = PropertiesService.getScriptProperties();
+  const expected = String(props.getProperty('INTERNAL_API_SECRET') || '').trim();
+  const provided = String(inputSecret || '').trim();
+  if (!expected || !provided || provided.length !== expected.length) {
+    return { ok: false, status: 403, code: 'FORBIDDEN', error: '403 Forbidden: 無效或未設定 INTERNAL_API_SECRET' };
+  }
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= expected.charCodeAt(i) ^ provided.charCodeAt(i);
+  }
+  if (diff !== 0) {
+    return { ok: false, status: 403, code: 'FORBIDDEN', error: '403 Forbidden: INTERNAL_API_SECRET 驗證失敗' };
+  }
+  return { ok: true };
 }
 
 function repairShiftedEventsSheet(sheet) {
@@ -557,7 +644,7 @@ function initTurDatabase() {
 }
 
 function clearEventsDataOnly() {
-  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers', 'EventComments'];
+  const targets = ['Events', 'EventPayuniSecrets', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers', 'EventComments'];
   targets.forEach(function (name) {
     const sheet = ensureSheet(name);
     const lastRow = sheet.getLastRow();
@@ -583,7 +670,7 @@ function resetCleanPlatformNow() {
 }
 
 function handleResetCleanPlatform() {
-  const clearTargets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers', 'EventComments'];
+  const clearTargets = ['Events', 'EventPayuniSecrets', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'GroupDrafts', 'GroupDraftMembers', 'EventComments'];
   clearTargets.forEach(function (name) {
     const sheet = ensureSheet(name);
     const lastRow = sheet.getLastRow();
@@ -620,7 +707,7 @@ function isTestSuiteRow(sheetName, headers, row) {
     const i = headers.indexOf(col);
     return i >= 0 ? String(row[i] || '').trim() : '';
   };
-  if (sheetName === 'Events') return /^TEST-/i.test(get('eventId'));
+  if (sheetName === 'Events' || sheetName === 'EventPayuniSecrets') return /^TEST-/i.test(get('eventId'));
   if (sheetName === 'Categories') return /^TEST-/i.test(get('catId')) || /^TEST-/i.test(get('eventId'));
   if (sheetName === 'Stations') return /^TEST-/i.test(get('stationId')) || /^TEST-/i.test(get('eventId'));
   if (sheetName === 'Participants') {
@@ -640,7 +727,7 @@ function isTestSuiteRow(sheetName, headers, row) {
 }
 
 function handleClearTestSuiteData() {
-  const targets = ['Events', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'Users', 'GroupDrafts', 'GroupDraftMembers', 'EventComments'];
+  const targets = ['Events', 'EventPayuniSecrets', 'Categories', 'Stations', 'Participants', 'TimingLogs', 'HistoryResults', 'Users', 'GroupDrafts', 'GroupDraftMembers', 'EventComments'];
   const deletedBySheet = {};
   let totalDeleted = 0;
   targets.forEach(function (name) {
@@ -735,6 +822,9 @@ function doGet(e) {
     if (action === 'getEventComments') {
       return apiResponse(handleGetEventComments(params), callback);
     }
+    if (action === 'getPayuniSecret') {
+      return jsonResponse(handleGetPayuniSecret(params));
+    }
     return apiResponse({ ok: false, error: 'Unknown GET action: ' + action }, callback);
   } catch (err) {
     return apiResponse({ ok: false, error: err.message || String(err) }, callback);
@@ -757,6 +847,11 @@ function isSelfCheckinPayloadOnly_(obj) {
 
 function checkPostActionAuth_(action, payload) {
   const act = String(action || '').trim();
+  // 0. 伺服器端內部專用查詢 API（供 Vercel Serverless 查詢金鑰，強制驗證 INTERNAL_API_SECRET）
+  if (act === 'getPayuniSecret') {
+    const provided = (payload && (payload.internalSecret || payload.internalApiSecret || payload.secret)) || '';
+    return verifyInternalApiSecret_(provided);
+  }
   // 1. 公開／民眾自助／自有驗證機制之動作（免 staff authToken）
   const publicActions = {
     authLogin: true, stationLogin: true, memberLogin: true, memberForgotPassword: true,
@@ -884,6 +979,8 @@ function doPost(e) {
         result = handleUpdateSelfRegistration(payload); break;
       case 'payuniConfirm':
         result = handlePayuniConfirm(payload); break;
+      case 'getPayuniSecret':
+        result = handleGetPayuniSecret(payload); break;
       case 'batchUploadLogs':
         result = handleBatchUploadLogs(payload); break;
       case 'updateParticipant':
@@ -921,7 +1018,7 @@ function doPost(e) {
       case 'triggerGunStart':
         result = handleTriggerGunStart(payload); break;
       case 'saveEvent':
-        result = handleUpsertRow('Events', 'eventId', payload.event); break;
+        result = handleSaveEvent(payload, authCheck.authCtx); break;
       case 'updateEventPhotoAlbum':
         result = handleUpdateEventPhotoAlbum(payload); break;
       case 'getEventComments':
@@ -1199,6 +1296,17 @@ function sanitizePublicGlobalConfig_(list) {
   });
 }
 
+function sanitizeAdminGlobalConfig_(list) {
+  return (list || []).map(function (g) {
+    const copy = Object.assign({}, g || {});
+    const k = String(copy.configKey || '').trim().toLowerCase();
+    if (/hashkey|hashiv|secret/.test(k) && String(copy.configValue || '').trim()) {
+      copy.configValue = maskPayuniSecretServer_(copy.configValue);
+    }
+    return copy;
+  });
+}
+
 function handleAuthLogin(payload) {
   const un = String(payload && payload.username || '').trim().toLowerCase();
   const pw = String(payload && payload.password || '').trim();
@@ -1360,7 +1468,11 @@ function handleRestoreSingleEvent(payload, authCtx) {
   }
 
   const restoredEv = Object.assign({}, ev);
+  stripEventPayuniSecretsInPlace_(restoredEv);
   if (!isSuper && callerUn) restoredEv.ownerUsername = callerUn;
+  const existingSecrets = readSheetAsObjects('EventPayuniSecrets', 'eventId');
+  const existingSec = existingSecrets.find(function (s) { return String(s.eventId || '').trim() === eventId; });
+  restoredEv.payuniConfigured = Boolean(existingSec && String(existingSec.hashKey || '').trim() && String(existingSec.hashIv || '').trim());
 
   const cats = (Array.isArray(payload.categories) ? payload.categories : []).filter(function (c) { return c && String(c.eventId || '').trim() === eventId; });
   const sts = (Array.isArray(payload.stations) ? payload.stations : []).filter(function (s) { return s && String(s.eventId || '').trim() === eventId; });
@@ -1574,6 +1686,12 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
   }
 
   let events = readSheetAsObjects('Events', 'eventId');
+  const secretRows = readSheetAsObjects('EventPayuniSecrets', 'eventId');
+  const secretByEvId = {};
+  secretRows.forEach(function (s) {
+    const eid = String(s.eventId || '').trim();
+    if (eid) secretByEvId[eid] = s;
+  });
   let categories = readSheetAsObjects('Categories', 'catId');
   let stations = readSheetAsObjects('Stations', 'stationId');
   let participants = readSheetAsObjects('Participants', 'participantId');
@@ -1622,18 +1740,26 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
     return copy;
   };
 
+  let outEvents = [];
+
   if (authCtx && authCtx.r === 'super_admin') {
     outUsers = allUsers;
     outMembers = allMembers;
-    outGlobalConfig = allGlobalConfig;
+    outGlobalConfig = sanitizeAdminGlobalConfig_(allGlobalConfig);
     outParticipants = participants;
     outStations = stations;
+    outEvents = events.map(function (ev) {
+      return sanitizeEventForClient_(ev, secretByEvId[String(ev.eventId || '').trim()], true);
+    });
   } else if (authCtx && authCtx.r === 'organizer') {
     const ownedEvMap = {};
     events.forEach(function (ev) {
       if (String(ev.ownerUsername || '').trim().toLowerCase() === String(authCtx.u || '').trim().toLowerCase()) {
         ownedEvMap[ev.eventId] = true;
       }
+    });
+    outEvents = events.map(function (ev) {
+      return sanitizeEventForClient_(ev, secretByEvId[String(ev.eventId || '').trim()], Boolean(ownedEvMap[ev.eventId]));
     });
     outUsers = allUsers.filter(function (u) {
       const r = String(u.role || '').trim().toLowerCase();
@@ -1651,6 +1777,9 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
     });
   } else if (authCtx && authCtx.r === 'operator') {
     const me = String(authCtx.u || '').trim().toLowerCase();
+    outEvents = events.map(function (ev) {
+      return sanitizeEventForClient_(ev, secretByEvId[String(ev.eventId || '').trim()], false);
+    });
     outUsers = allUsers.filter(function (u) { return String(u.username || '').trim().toLowerCase() === me; });
     outMembers = [];
     outParticipants = participants.map(function (p) {
@@ -1660,6 +1789,9 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
     outStations = stations.map(sanitizePublicStation_);
   } else {
     // 公開未登入訪客：零帳密、零會員資料、全面遮罩選手敏感個資與站點密碼
+    outEvents = events.map(function (ev) {
+      return sanitizeEventForClient_(ev, secretByEvId[String(ev.eventId || '').trim()], false);
+    });
     outUsers = [];
     outMembers = [];
     outParticipants = participants.map(sanitizePublicParticipant_);
@@ -1672,7 +1804,7 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
     historySkipped: shouldSkipHistory,
     historyVersion: serverHistoryVer,
     data: {
-      events: events,
+      events: outEvents,
       categories: categories,
       stations: outStations,
       participants: outParticipants,
@@ -1943,6 +2075,8 @@ function handlePublicLookup(eventId, query) {
 
   const events = readSheetAsObjects('Events', 'eventId').filter(function (e) {
     return !eventId || String(e.eventId) === String(eventId);
+  }).map(function (ev) {
+    return sanitizeEventForClient_(ev, null, false);
   });
   const categories = readSheetAsObjects('Categories', 'catId').filter(function (c) {
     return !eventId || String(c.eventId) === String(eventId);
@@ -3541,8 +3675,188 @@ function handleBatchUpdateParticipants(payload) {
   return { ok: true, updated: updates.length };
 }
 
+function handleSaveEvent(payload, authCtx) {
+  const rawEv = payload && payload.event;
+  if (!rawEv || typeof rawEv !== 'object') return { ok: false, error: '缺少活動資料 (event)' };
+  const eventId = String(rawEv.eventId || '').trim();
+  if (!eventId) return { ok: false, error: '缺少活動代碼 eventId' };
+
+  const secPayload = (payload && payload.payuniSecret && typeof payload.payuniSecret === 'object') ? payload.payuniSecret : {};
+  const inKey = String(payload.payuniHashKey || secPayload.hashKey || rawEv.payuniHashKey || '').trim();
+  const inIv = String(payload.payuniHashIv || payload.payuniHashIV || secPayload.hashIv || secPayload.hashIV || rawEv.payuniHashIv || rawEv.payuniHashIV || '').trim();
+
+  const safeEv = Object.assign({}, rawEv);
+  stripEventPayuniSecretsInPlace_(safeEv);
+
+  const allSecrets = readSheetAsObjects('EventPayuniSecrets', 'eventId');
+  const existingSec = allSecrets.find(function (s) { return String(s.eventId || '').trim() === eventId; }) || null;
+
+  const merId = String(safeEv.payuniMerId || (existingSec && existingSec.merId) || '').trim();
+  const mode = String(safeEv.payuniMode || (existingSec && existingSec.mode) || 'sandbox').trim().toLowerCase() === 'production' ? 'production' : 'sandbox';
+  const updatedBy = String((authCtx && authCtx.u) || safeEv.ownerUsername || '').trim();
+
+  let finalSec = existingSec;
+  if (inKey || inIv) {
+    const nextKey = inKey || (existingSec ? String(existingSec.hashKey || '').trim() : '');
+    const nextIv = inIv || (existingSec ? String(existingSec.hashIv || '').trim() : '');
+    if (!nextKey || !nextIv) {
+      return { ok: false, error: '首次設定統一金流須同時填寫 Hash Key（32 碼）與 Hash IV（16 碼）' };
+    }
+    if (nextKey.length !== 32) {
+      return { ok: false, error: 'PAYUNi Hash Key 須為 32 碼（目前 ' + nextKey.length + ' 碼）' };
+    }
+    if (nextIv.length !== 16) {
+      return { ok: false, error: 'PAYUNi Hash IV 須為 16 碼（目前 ' + nextIv.length + ' 碼）' };
+    }
+    finalSec = {
+      eventId: eventId,
+      merId: merId,
+      hashKey: nextKey,
+      hashIv: nextIv,
+      mode: mode,
+      updatedAt: formatNow(),
+      updatedBy: updatedBy
+    };
+    handleUpsertRow('EventPayuniSecrets', 'eventId', finalSec);
+  } else if (existingSec && (String(existingSec.merId || '').trim() !== merId || String(existingSec.mode || '').trim().toLowerCase() !== mode)) {
+    finalSec = Object.assign({}, existingSec, {
+      merId: merId,
+      mode: mode,
+      updatedAt: formatNow(),
+      updatedBy: updatedBy
+    });
+    handleUpsertRow('EventPayuniSecrets', 'eventId', finalSec);
+  }
+
+  const isConfigured = Boolean(finalSec && String(finalSec.hashKey || '').trim() && String(finalSec.hashIv || '').trim());
+  safeEv.payuniMerId = merId;
+  safeEv.payuniMode = mode;
+  safeEv.payuniConfigured = isConfigured;
+
+  const upsertRes = handleUpsertRow('Events', 'eventId', safeEv);
+  if (!upsertRes || !upsertRes.ok) return upsertRes;
+
+  return {
+    ok: true,
+    sheetName: 'Events',
+    key: eventId,
+    updated: upsertRes.updated,
+    payuniMerId: safeEv.payuniMerId,
+    payuniMode: safeEv.payuniMode,
+    payuniConfigured: safeEv.payuniConfigured,
+    payuniKeyMask: isConfigured ? maskPayuniSecretServer_(finalSec.hashKey) : '',
+    payuniIvMask: isConfigured ? maskPayuniSecretServer_(finalSec.hashIv) : ''
+  };
+}
+
+function handleGetPayuniSecret(params) {
+  const providedSecret = (params && (params.internalSecret || params.internalApiSecret || params.secret)) || '';
+  const authRes = verifyInternalApiSecret_(providedSecret);
+  if (!authRes.ok) return authRes;
+
+  const eventId = String((params && params.eventId) || '').trim();
+  const merIdQuery = String((params && (params.merId || params.MerID)) || '').trim();
+  const orderId = String((params && (params.orderId || params.merTradeNo)) || '').trim().toUpperCase();
+  if (!eventId && !merIdQuery) {
+    return { ok: false, status: 400, error: '必須提供 eventId 或 merId 其中之一進行查詢' };
+  }
+
+  const allSecrets = readSheetAsObjects('EventPayuniSecrets', 'eventId');
+  const allEvents = readSheetAsObjects('Events', 'eventId');
+  const evById = {};
+  allEvents.forEach(function (e) { evById[String(e.eventId || '').trim()] = e; });
+
+  let matchedSec = null;
+  if (eventId) {
+    matchedSec = allSecrets.find(function (s) {
+      return String(s.eventId || '').trim() === eventId &&
+        String(s.hashKey || '').trim() && String(s.hashIv || '').trim();
+    }) || null;
+  } else if (merIdQuery) {
+    const targetMer = merIdQuery.toUpperCase();
+    const candidates = allSecrets.filter(function (s) {
+      const ev = evById[String(s.eventId || '').trim()];
+      const rowMer = String(s.merId || (ev && ev.payuniMerId) || '').trim().toUpperCase();
+      return rowMer === targetMer && String(s.hashKey || '').trim() && String(s.hashIv || '').trim();
+    });
+    candidates.sort(function (a, b) {
+      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+    });
+    matchedSec = candidates[0] || null;
+  }
+
+  if (!matchedSec) {
+    return { ok: false, status: 404, code: 'SECRET_NOT_FOUND', error: '查無對應活動或商店之統一金流金鑰設定' };
+  }
+
+  const resolvedEvId = String(matchedSec.eventId || eventId || '').trim();
+  const evObj = evById[resolvedEvId] || null;
+  const resolvedMerId = String(matchedSec.merId || (evObj && evObj.payuniMerId) || merIdQuery || '').trim();
+  const resolvedMode = String((evObj && evObj.payuniMode) || matchedSec.mode || 'sandbox').trim().toLowerCase() === 'production' ? 'production' : 'sandbox';
+
+  let orderSummary = null;
+  if (orderId) {
+    const allParts = readSheetAsObjects('Participants', 'participantId');
+    const matchedParts = allParts.filter(function (p) {
+      if (String(p.payStatus || '').trim().toUpperCase() === 'CANCELLED') return false;
+      const mtn = String(p.merTradeNo || '').trim().toUpperCase();
+      const pid = String(p.participantId || '').trim().toUpperCase();
+      return mtn === orderId || pid === orderId;
+    });
+    if (!matchedParts.length) {
+      orderSummary = { found: false, orderId: orderId };
+    } else {
+      let verifiedAmount = 0;
+      const evIdSet = {};
+      const merIdSet = {};
+      let allPaid = true;
+      matchedParts.forEach(function (p) {
+        verifiedAmount += Number(p.totalAmount || 0);
+        if (String(p.payStatus || '').trim().toUpperCase() !== 'PAID') allPaid = false;
+        const peid = String(p.eventId || '').trim();
+        if (peid) {
+          evIdSet[peid] = true;
+          const pev = evById[peid];
+          const psec = allSecrets.find(function (s) { return String(s.eventId || '').trim() === peid; });
+          const pmer = String((pev && pev.payuniMerId) || (psec && psec.merId) || '').trim().toUpperCase();
+          merIdSet[pmer || '__EMPTY__'] = true;
+        }
+      });
+      const evIds = Object.keys(evIdSet);
+      const uniqueMerIds = Object.keys(merIdSet);
+      const eventNames = evIds.map(function (id) { return (evById[id] && evById[id].nameZh) || id; });
+      const first = matchedParts[0];
+      orderSummary = {
+        found: true,
+        orderId: orderId,
+        merTradeNo: String(first.merTradeNo || orderId).trim(),
+        verifiedAmount: Math.round(verifiedAmount),
+        itemCount: matchedParts.length,
+        payStatus: allPaid ? 'PAID' : 'UNPAID',
+        paymentType: String(first.paymentType || 'CREDIT').trim(),
+        buyerName: String(first.name || '').trim(),
+        buyerEmail: String(first.email || '').trim(),
+        eventIds: evIds,
+        eventNames: eventNames,
+        merIdMismatch: uniqueMerIds.length > 1 || (resolvedMerId && !merIdSet[resolvedMerId.toUpperCase()])
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    eventId: resolvedEvId,
+    eventName: evObj ? String(evObj.nameZh || '') : '',
+    merId: resolvedMerId,
+    hashKey: String(matchedSec.hashKey || '').trim(),
+    hashIv: String(matchedSec.hashIv || '').trim(),
+    mode: resolvedMode,
+    order: orderSummary
+  };
+}
+
 function handlePayuniConfirm(payload) {
-  const merTradeNo = String(payload.merTradeNo || '').trim().toUpperCase();
+  const merTradeNo = String(payload.merTradeNo || payload.orderId || '').trim().toUpperCase();
   if (!merTradeNo) return { ok: false, error: '缺少 merTradeNo' };
 
   const allParts = readSheetAsObjects('Participants', 'participantId');
@@ -4284,7 +4598,6 @@ function handleSubmitGroupDraft(payload) {
   const now = formatNow();
   const dateCompact = now.slice(0, 10).replace(/-/g, '');
   const sharedMerTradeNo = payMethod === 'ONLINE_PAYUNi' ? ('PU' + Date.now()) : '';
-  const sharedTradeNo = payMethod === 'ONLINE_PAYUNi' ? ('TR' + Math.floor(10000000 + Math.random() * 89999999)) : '';
   const leaderEmail = String(draft.leaderEmail || (members[0] && members[0].email) || '').trim();
   const createdRunners = [];
 
@@ -4297,16 +4610,11 @@ function handleSubmitGroupDraft(payload) {
     const strippedRem = String(m.remark || '').replace(/\[早鳥價\]\s*/g, '').trim();
     const finalRemark = eff.isEarlyBird ? (['[早鳥價]', strippedRem].filter(Boolean).join(' ')) : strippedRem;
 
-    let bib = '';
-    if (payMethod === 'ONLINE_PAYUNi' && cat) {
-      bib = getNextBibForCategory(existingParts, cat);
-    }
-
     const runner = {
       participantId: 'TUR-' + dateCompact + '-' + Math.floor(10000 + Math.random() * 90000),
       eventId: draft.eventId,
       catId: m.catId,
-      bibNumber: bib,
+      bibNumber: '',
       groupCode: gc,
       groupName: draft.groupName,
       groupRole: idx === 0 ? 'leader' : 'member',
@@ -4330,11 +4638,11 @@ function handleSubmitGroupDraft(payload) {
       payMethod: payMethod,
       remittanceLast5: payMethod === 'MANUAL_ATM' ? remittanceLast5 : '',
       merTradeNo: sharedMerTradeNo,
-      payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
+      payStatus: 'UNPAID',
       paymentType: payMethod === 'ONLINE_PAYUNi' ? payuniType : 'MANUAL',
-      tradeNo: sharedTradeNo,
-      payInfo: payMethod === 'ONLINE_PAYUNi' ? 'PAYUNi 協作團報即時授權成功' : '',
-      paidAt: payMethod === 'ONLINE_PAYUNi' ? now : '',
+      tradeNo: '',
+      payInfo: payMethod === 'ONLINE_PAYUNi' ? '等待統一金流（PAYUNi）付款授權' : '',
+      paidAt: '',
       chipUid: '',
       checkinStatus: 'pending',
       raceStatus: 'dns',
@@ -4367,13 +4675,13 @@ function handleSubmitGroupDraft(payload) {
     const cfg = readGlobalConfigMap();
     const siteUrl = resolvePublicSiteUrl(payload, cfg);
     const mailObj = buildTurRunnerEmail({
-      kind: payMethod === 'ONLINE_PAYUNi' ? 'paid' : 'register',
+      kind: 'register',
       runners: createdRunners,
       evMap: evMap,
       catMap: catMap,
       cfg: cfg,
       siteUrl: siteUrl,
-      paidAt: payMethod === 'ONLINE_PAYUNi' ? now : ''
+      paidAt: ''
     });
     if (mailObj && leaderEmail) {
       const mRes = sendTurMailSafe(leaderEmail, mailObj.subject, mailObj.textBody, mailObj.htmlBody);
@@ -4385,9 +4693,10 @@ function handleSubmitGroupDraft(payload) {
   return {
     ok: true,
     groupCode: gc,
+    merTradeNo: sharedMerTradeNo,
     count: createdRunners.length,
     totalAmount: grandTotal,
-    payStatus: payMethod === 'ONLINE_PAYUNi' ? 'PAID' : 'UNPAID',
+    payStatus: 'UNPAID',
     runners: createdRunners,
     submittedAt: now,
     emailSent: emailSent,
@@ -4573,6 +4882,7 @@ function handleDeleteEvent(payload) {
   // 5. 權限與確認通過，完整清理該活動與所有關聯資料
   const deleted = {
     events: deleteRowsByFieldValue('Events', 'eventId', eventId),
+    payuniSecrets: deleteRowsByFieldValue('EventPayuniSecrets', 'eventId', eventId),
     categories: deleteRowsByFieldValue('Categories', 'eventId', eventId),
     stations: deleteRowsByFieldValue('Stations', 'eventId', eventId),
     participants: deleteRowsByFieldValue('Participants', 'eventId', eventId),
@@ -5139,6 +5449,9 @@ function handleAdminBatchUpdateSheet(payload) {
   const sheetName = String(payload.sheetName || '').trim();
   const rows = Array.isArray(payload.rows) ? payload.rows : [];
   const mode = String(payload.mode || 'replace').toLowerCase();
+  if (sheetName === 'EventPayuniSecrets') {
+    return { ok: false, error: '⛔ 敏感金鑰資料表 EventPayuniSecrets 禁止透過通用工作表批次介面讀寫' };
+  }
   if (!SHEET_SCHEMAS[sheetName]) return { ok: false, error: '不支援的工作表：' + sheetName };
 
   const sheet = ensureSheet(sheetName);

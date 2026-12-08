@@ -1897,6 +1897,48 @@
     return sortAnnouncements(active, order);
   }
 
+  function sanitizeEventForStorage(ev) {
+    if (!ev || typeof ev !== 'object') return ev;
+    const copy = { ...ev };
+    delete copy.payuniHashKey;
+    delete copy.payuniHashIv;
+    delete copy.payuniHashIV;
+    delete copy.hashKey;
+    delete copy.hashIv;
+    delete copy.hashIV;
+    delete copy.payuniSecret;
+    if (copy.formSchemaJson && typeof copy.formSchemaJson === 'string' && /hashkey|hashiv/i.test(copy.formSchemaJson)) {
+      const sc = parseJsonSafe(copy.formSchemaJson, null);
+      if (sc && typeof sc === 'object') {
+        delete sc.payuniHashKey;
+        delete sc.payuniHashIv;
+        delete sc.payuniHashIV;
+        delete sc.hashKey;
+        delete sc.hashIv;
+        delete sc.hashIV;
+        if (sc.payuni && typeof sc.payuni === 'object') {
+          delete sc.payuni.hashKey;
+          delete sc.payuni.hashIv;
+          delete sc.payuni.hashIV;
+        }
+        copy.formSchemaJson = JSON.stringify(sc);
+      }
+    }
+    copy.payuniMerId = String(copy.payuniMerId || '').trim();
+    copy.payuniMode = String(copy.payuniMode || 'sandbox').trim().toLowerCase() === 'production' ? 'production' : 'sandbox';
+    copy.payuniConfigured = Boolean(copy.payuniConfigured === true || String(copy.payuniConfigured || '').trim().toLowerCase() === 'true' || String(copy.payuniConfigured || '').trim() === '1');
+    copy.payuniKeyMask = /^\*{2,}/.test(String(copy.payuniKeyMask || '').trim()) ? String(copy.payuniKeyMask).trim() : '';
+    copy.payuniIvMask = /^\*{2,}/.test(String(copy.payuniIvMask || '').trim()) ? String(copy.payuniIvMask).trim() : '';
+    return copy;
+  }
+
+  function sanitizeGlobalConfigForExport(list) {
+    return (Array.isArray(list) ? list : []).filter((g) => {
+      const k = String(g?.configKey || '').trim().toLowerCase();
+      return k && !/hashkey|hashiv|secret/.test(k);
+    });
+  }
+
   function normalizeEventData(ev) {
     if (!ev || typeof ev !== 'object') return ev;
     const vals = [ev.brochureText, ev.formSchemaJson, ev.certConfigJson].map((v) => String(v || '').trim());
@@ -1909,6 +1951,16 @@
       if (foundCert) ev.certConfigJson = foundCert;
     }
     ev.brochureText = sanitizeBrochureText(ev.brochureText);
+    const clean = sanitizeEventForStorage(ev);
+    Object.keys(ev).forEach((k) => {
+      if (/^(payuni)?hash(key|iv)$/i.test(k) || k === 'payuniSecret') delete ev[k];
+    });
+    ev.formSchemaJson = clean.formSchemaJson;
+    ev.payuniMerId = clean.payuniMerId;
+    ev.payuniMode = clean.payuniMode;
+    ev.payuniConfigured = clean.payuniConfigured;
+    ev.payuniKeyMask = clean.payuniKeyMask;
+    ev.payuniIvMask = clean.payuniIvMask;
     return ev;
   }
 
@@ -2065,6 +2117,80 @@
   function getEventPaymentMode(ev) {
     const sc = parseJsonSafe(ev?.formSchemaJson, defaultFormSchema());
     return sc?.paymentMode === 'ONLINE_PAYUNi' ? 'ONLINE_PAYUNi' : 'MANUAL_ATM';
+  }
+
+  function getEventPayuniConfig(ev) {
+    const merId = String(ev?.payuniMerId || '').trim();
+    const mode = String(ev?.payuniMode || 'sandbox').trim().toLowerCase() === 'production' ? 'production' : 'sandbox';
+    const configured = Boolean(ev?.payuniConfigured === true || String(ev?.payuniConfigured || '').trim().toLowerCase() === 'true' || String(ev?.payuniConfigured || '').trim() === '1');
+    const keyMask = /^\*{2,}/.test(String(ev?.payuniKeyMask || '').trim()) ? String(ev.payuniKeyMask).trim() : '';
+    const ivMask = /^\*{2,}/.test(String(ev?.payuniIvMask || '').trim()) ? String(ev.payuniIvMask).trim() : '';
+    return {
+      merId,
+      mode,
+      configured,
+      keyMask,
+      ivMask,
+      isProduction: mode === 'production',
+      isReady: Boolean(merId && configured)
+    };
+  }
+
+  function getPayuniNotifyUrl(baseUrl) {
+    const raw = String(baseUrl || (typeof location !== 'undefined' && location.origin ? location.origin : '') || '').trim();
+    const cleaned = raw.replace(/\/+$/, '');
+    if (!cleaned || cleaned === 'null' || /^file:/i.test(cleaned)) {
+      return '/api/payuni-webhook';
+    }
+    try {
+      const u = new URL(cleaned);
+      return `${u.origin}/api/payuni-webhook`;
+    } catch (_) {
+      return `${cleaned}/api/payuni-webhook`;
+    }
+  }
+
+  function checkMultiEventPayuniMerIdConsistency(events = []) {
+    const list = (Array.isArray(events) ? events : []).filter(Boolean);
+    if (!list.length) return { ok: true, merId: '', distinctMerIds: [], unconfiguredEvents: [], reason: '' };
+    const unconfiguredEvents = [];
+    const merIdMap = new Map();
+    list.forEach((ev) => {
+      const cfg = getEventPayuniConfig(ev);
+      if (!cfg.merId) {
+        unconfiguredEvents.push(ev.nameZh || ev.eventId);
+        return;
+      }
+      const key = cfg.merId.toUpperCase();
+      if (!merIdMap.has(key)) merIdMap.set(key, { merId: cfg.merId, events: [] });
+      merIdMap.get(key).events.push(ev.nameZh || ev.eventId);
+    });
+    if (unconfiguredEvents.length > 0) {
+      return {
+        ok: false,
+        merId: '',
+        distinctMerIds: [...merIdMap.keys()],
+        unconfiguredEvents,
+        reason: `活動「${unconfiguredEvents.join('、')}」尚未設定統一金流商店代號（MerID），暫無法線上合併結帳`
+      };
+    }
+    const distinctMerIds = [...merIdMap.values()].map((x) => x.merId);
+    if (distinctMerIds.length > 1) {
+      return {
+        ok: false,
+        merId: '',
+        distinctMerIds,
+        unconfiguredEvents: [],
+        reason: `所選活動分屬不同統一金流收款商店（${distinctMerIds.join(' / ')}），為避免帳務混單，請將不同商店的賽事分開報名結帳`
+      };
+    }
+    return {
+      ok: true,
+      merId: distinctMerIds[0] || '',
+      distinctMerIds,
+      unconfiguredEvents: [],
+      reason: ''
+    };
   }
 
   function defaultFormSchema(paymentMode = 'MANUAL_ATM') {
@@ -7293,9 +7419,6 @@
       { configKey: 'bankName', configValue: '台灣銀行 台北分行', description: '大會收款銀行名稱', updatedAt: now },
       { configKey: 'bankAccount', configValue: '004-001-234567-8', description: '大會轉帳匯款帳號', updatedAt: now },
       { configKey: 'bankAccountName', configValue: 'TUR 台灣超級跑者', description: '收款戶名', updatedAt: now },
-      { configKey: 'payuniMerId', configValue: 'U00000001', description: 'PAYUNi 統一金流商店代號 MerID', updatedAt: now },
-      { configKey: 'payuniHashKey', configValue: '12345678901234567890123456789012', description: 'PAYUNi HashKey (32碼)', updatedAt: now },
-      { configKey: 'payuniHashIV', configValue: '1234567890123456', description: 'PAYUNi HashIV (16碼)', updatedAt: now },
       { configKey: 'autoSendEmail', configValue: '1', description: '自動寄發報名與入帳通知信 (1=開/0=關)', updatedAt: now }
     ];
 
@@ -7326,7 +7449,8 @@
         organizerZh: 'TUR 台灣超級跑者', organizerEn: 'TUR Taiwan Ultra Runners', location: '台北田徑暖身場',
         raceType: 'lap_timed', lapDistanceKm: 1.0, debounceSeconds: 15, status: 'open',
         regStart: '2026-11-01 00:00:00', regEnd: '2026-12-31 23:59:59', raceStart: '2026-11-26 06:00:00',
-        maxQuota: 400, bannerUrl: 'dyn-track', brochureText: '', formSchemaJson: formJsonPayuni, certConfigJson: mkCertJson('郭志明')
+        maxQuota: 400, bannerUrl: 'dyn-track', brochureText: '', formSchemaJson: formJsonPayuni, certConfigJson: mkCertJson('郭志明'),
+        payuniMerId: 'U00000001', payuniMode: 'sandbox', payuniConfigured: true
       },
       {
         eventId: 'TUR-2026-W800', ownerUsername: 'org_south',
@@ -7342,7 +7466,8 @@
         organizerZh: '南區超馬聯盟', organizerEn: 'South Taiwan Ultra Alliance', location: '花蓮太平洋公園海濱環道',
         raceType: 'lap_timed', lapDistanceKm: 0.8, debounceSeconds: 15, status: 'closed',
         regStart: '2026-09-01 00:00:00', regEnd: '2026-11-20 23:59:59', raceStart: '2026-12-19 07:00:00',
-        maxQuota: 200, bannerUrl: 'dyn-coast', brochureText: '', formSchemaJson: JSON.stringify({ ...defaultFormSchema('ONLINE_PAYUNi'), bibConfirmed: true, bibConfirmedAt: '2026-11-20 18:00:00', bibConfirmedBy: 'org_south' }), certConfigJson: mkCertJson('吳家豪')
+        maxQuota: 200, bannerUrl: 'dyn-coast', brochureText: '', formSchemaJson: JSON.stringify({ ...defaultFormSchema('ONLINE_PAYUNi'), bibConfirmed: true, bibConfirmedAt: '2026-11-20 18:00:00', bibConfirmedBy: 'org_south' }), certConfigJson: mkCertJson('吳家豪'),
+        payuniMerId: 'U00000002', payuniMode: 'sandbox', payuniConfigured: true
       },
       {
         eventId: 'TUR-2026-FIN100', ownerUsername: 'org_north',
@@ -7358,7 +7483,8 @@
         organizerZh: '南區超馬聯盟', organizerEn: 'South Taiwan Ultra Alliance', location: '台南市立田徑場',
         raceType: 'lap_timed', lapDistanceKm: 1.0, debounceSeconds: 15, status: 'finished',
         regStart: '2026-02-01 00:00:00', regEnd: '2026-05-01 23:59:59', raceStart: '2026-05-23 18:00:00',
-        maxQuota: 300, bannerUrl: 'dyn-night', brochureText: '', formSchemaJson: formJsonPayuni, certConfigJson: mkCertJson('黃建民')
+        maxQuota: 300, bannerUrl: 'dyn-night', brochureText: '', formSchemaJson: formJsonPayuni, certConfigJson: mkCertJson('黃建民'),
+        payuniMerId: 'U00000002', payuniMode: 'sandbox', payuniConfigured: true
       }
     ];
 
@@ -8791,7 +8917,7 @@
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, validateRunnerBaseFields, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, buildStandardBrochureTemplate, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
-    getBannerStyle, resolveBannerAsset, renderBannerVisualLayersHtml, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
+    getBannerStyle, resolveBannerAsset, renderBannerVisualLayersHtml, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, sanitizeEventForStorage, sanitizeGlobalConfigForExport, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, getEventPayuniConfig, getPayuniNotifyUrl, checkMultiEventPayuniMerIdConsistency, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost, setAuthTokenProvider,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
