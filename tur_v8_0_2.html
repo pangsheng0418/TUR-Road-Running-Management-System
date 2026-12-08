@@ -1,9 +1,10 @@
 <!DOCTYPE html>
+<!-- ⚠️ 維護規範：未來每次系統功能更新時，須同步更新三份操作須知（tur_v8_0_2.html、manual-runner.html、manual-organizer.html）與 index.html 內嵌須知之對應內容。 -->
 <html lang="zh-Hant" class="scroll-smooth">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.19)</title>
+  <title>跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.20)</title>
   <!-- Google Fonts: Noto Sans TC -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -136,7 +137,7 @@
             <span>跑管家</span>
             <span class="text-tur-gold">| TUR</span>
           </div>
-          <div class="text-[10px] sm:text-xs text-tur-cyan font-medium tracking-wider">v8.0.19 賽事治理引擎</div>
+          <div class="text-[10px] sm:text-xs text-tur-cyan font-medium tracking-wider">v8.0.20 賽事治理引擎</div>
         </div>
       </a>
 
@@ -202,7 +203,7 @@
           <div class="lg:col-span-7 space-y-6 reveal">
             <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-tur-gold/40 text-tur-goldBright text-xs sm:text-sm font-bold tracking-wider">
               <span class="w-2 h-2 rounded-full bg-tur-cyan animate-pulse"></span>
-              TUR 台灣超級跑者協會 · 一體化賽事治理引擎 v8.0.19
+              TUR 台灣超級跑者協會 · 一體化賽事治理引擎 v8.0.20
             </div>
 
             <h1 class="text-3xl sm:text-5xl lg:text-6xl font-black leading-tight tracking-tight">
@@ -447,7 +448,7 @@
               <h3 class="text-xl font-black text-white">跑者會員</h3>
               <div class="text-xs text-tur-cyan font-semibold mb-4">Runner</div>
               <p class="text-sm text-slate-300 leading-relaxed">
-                登入帶入個資、45 分鐘查改、選手作業區自助服務、免登入瀏覽成績。
+                登入帶入個資、45 分鐘查改、選手專區自助服務、免登入瀏覽成績。
               </p>
             </div>
             <div class="mt-6 pt-4 border-t border-white/10 flex flex-wrap gap-1.5 text-[11px]">
@@ -1011,7 +1012,7 @@
         <div class="grid md:grid-cols-3 gap-6 mb-8 reveal">
           <div class="bg-white rounded-2xl p-6 shadow-md border-t-4 border-tur-navy">
             <h3 class="font-bold text-lg text-tur-navy mb-2">1. 選手端回報</h3>
-            <p class="text-sm text-slate-600">透過「選手作業區」即時回報 DNF，並填寫目前位置與求助原因。</p>
+            <p class="text-sm text-slate-600">透過「選手專區」即時回報 DNF，並填寫目前位置與求助原因。</p>
           </div>
           <div class="bg-white rounded-2xl p-6 shadow-md border-t-4 border-tur-gold">
             <h3 class="font-bold text-lg text-tur-navy mb-2">2. 承辦人通報</h3>
@@ -1065,7 +1066,7 @@
         <div class="max-w-4xl mx-auto reveal">
           <!-- Root Box -->
           <div class="rounded-2xl bg-tur-navyLight border-2 border-tur-gold p-5 text-center shadow-xl">
-            <div class="text-lg sm:text-xl font-black text-white">選手於「選手作業區」申請降組</div>
+            <div class="text-lg sm:text-xl font-black text-white">選手於「選手專區」申請降組</div>
             <div class="text-xs sm:text-sm text-tur-goldBright mt-1">（限已繳費，只降不升，保留原號碼布）</div>
           </div>
 
@@ -1263,7 +1264,7 @@
 
           <div class="bg-white rounded-2xl p-6 shadow-xl border border-slate-200">
             <div class="flex items-center justify-between mb-4">
-              <span class="px-2.5 py-1 rounded-full bg-tur-navy text-tur-goldBright text-xs font-bold">已結案活動回顧</span>
+              <span class="px-2.5 py-1 rounded-full bg-tur-navy text-tur-goldBright text-xs font-bold">已結案</span>
               <span class="text-xs text-slate-400 font-mono">STATUS: LOCKED</span>
             </div>
             <h3 class="text-xl font-black text-tur-navy mb-2">2026 TUR 台灣超級馬拉松</h3>
@@ -1470,7 +1471,7 @@
           <div class="rounded-2xl bg-tur-navyLight border border-emerald-400/30 p-5">
             <div class="text-emerald-300 font-bold text-xs mb-1">MANUAL 03</div>
             <div class="text-lg font-black">跑者指南</div>
-            <p class="text-xs text-slate-300 mt-1">涵蓋協作團報、選手作業區降組與 DNF 回報、高清證書下載。</p>
+            <p class="text-xs text-slate-300 mt-1">涵蓋協作團報、選手專區降組與 DNF 回報、高清證書下載。</p>
           </div>
         </div>
 
@@ -1478,9 +1479,9 @@
         <div class="mt-12">
           <a href="#slide-1" onclick="handleNavClick(event, 1)"
             class="inline-flex items-center gap-2 px-8 py-4 rounded-2xl bg-gradient-to-r from-tur-gold to-tur-goldBright text-tur-navy font-black text-base shadow-xl hover:brightness-110 transition">
-            立即體驗跑管家 v8.0.19 PWA
+            立即體驗跑管家 v8.0.20 PWA
           </a>
-          <p class="mt-6 text-xs text-slate-400">© 2026 跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.19)</p>
+          <p class="mt-6 text-xs text-slate-400">© 2026 跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.20)</p>
         </div>
       </div>
     </section>

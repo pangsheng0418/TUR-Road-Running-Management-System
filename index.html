@@ -90,10 +90,16 @@
     .hud-grid { background-image: linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px); background-size: 28px 28px; }
     .cta-orange { background: linear-gradient(90deg, #f97316 0%, #ea580c 100%); box-shadow: 0 8px 22px -6px rgba(234, 88, 12, 0.65); }
     .cta-orange:hover { background: linear-gradient(90deg, #fb923c 0%, #f97316 100%); transform: translateY(-1px); }
-    .portal-card { position: relative; overflow: hidden; background: linear-gradient(130deg, #081c36 0%, #0d2f56 62%, #07203d 100%); border: 1px solid rgba(56, 189, 248, 0.36); box-shadow: 0 10px 26px -10px rgba(4, 16, 34, 0.52), inset 0 1px 0 rgba(125, 211, 252, 0.18); transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
+    .portal-card { position: relative; overflow: hidden; background: linear-gradient(130deg, #081c36 0%, #0d2f56 62%, #07203d 100%); border: 1px solid rgba(56, 189, 248, 0.36); box-shadow: 0 10px 26px -10px rgba(4, 16, 34, 0.52), inset 0 1px 0 rgba(125, 211, 252, 0.18); transition: transform 0.14s ease, box-shadow 0.16s ease, border-color 0.16s ease; }
     .portal-card:hover { transform: translateY(-2px); border-color: rgba(251, 191, 36, 0.72); box-shadow: 0 16px 32px -10px rgba(14, 116, 144, 0.5), inset 0 1px 0 rgba(251, 191, 36, 0.32); }
+    .portal-card:active { transform: scale(0.97) !important; border-color: #38bdf8 !important; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.5), 0 4px 12px -4px rgba(4, 16, 34, 0.6) !important; }
     .portal-card .icon-motion { transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
     .portal-card:hover .icon-motion { transform: translateX(3px) scale(1.06); }
+    /* 全站按鈕按壓即時觸發回饋（手機與桌機點擊皆具明確手感） */
+    button, .nav-pill, .sub-pill, a.btn-tactile { transition: transform 0.1s ease, box-shadow 0.14s ease, filter 0.12s ease, background-color 0.15s ease, border-color 0.15s ease; touch-action: manipulation; }
+    button:active:not(:disabled), .nav-pill:active, .sub-pill:active, a.btn-tactile:active { transform: scale(0.96); filter: brightness(1.06); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.42); }
+    @keyframes turSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .tur-spin { display: inline-block; animation: turSpin 0.9s linear infinite; }
     .runner-blend { filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.35)); animation: sprintPulse 2.6s ease-in-out infinite; }
     @keyframes sprintPulse { 0%, 100% { transform: translateX(0px) scale(1); filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.32)) brightness(1.02); } 50% { transform: translateX(4px) scale(1.03); filter: drop-shadow(0 0 24px rgba(249, 115, 22, 0.45)) brightness(1.1); } }
     details > summary { list-style: none; }
@@ -311,27 +317,7 @@
   <div class="max-w-7xl mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
     <button type="button" id="btnLogoHome" class="flex items-center gap-2 sm:gap-3 text-left hover:opacity-90 transition cursor-pointer" title="返回首頁大廳">
       <div id="headerLogoWrap" class="flex items-center justify-center shrink-0 pr-0.5">
-        <svg viewBox="0 0 156 48" class="h-7 sm:h-9 w-auto drop-shadow-[0_0_10px_rgba(56,189,248,0.35)]" role="img" aria-label="TUR">
-          <defs>
-            <linearGradient id="turHdrTxt" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#ffffff"/>
-              <stop offset="60%" stop-color="#e0f2fe"/>
-              <stop offset="100%" stop-color="#38bdf8"/>
-            </linearGradient>
-            <linearGradient id="turHdrSlash" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stop-color="#f97316"/>
-              <stop offset="55%" stop-color="#fbbf24"/>
-              <stop offset="100%" stop-color="#38bdf8"/>
-            </linearGradient>
-          </defs>
-          <line x1="6" y1="15" x2="26" y2="15" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>
-          <line x1="12" y1="24" x2="29" y2="24" stroke="#f97316" stroke-width="2.8" stroke-linecap="round"/>
-          <line x1="4" y1="33" x2="22" y2="33" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
-          <text x="34" y="34" fill="url(#turHdrTxt)" font-family="Arial Black, Impact, sans-serif" font-size="32" font-weight="900" font-style="italic" letter-spacing="2">TUR</text>
-          <path d="M26 41 L132 41 L144 37 L34 37 Z" fill="url(#turHdrSlash)"/>
-          <polygon points="138,10 144,14 139,19 134,15" fill="#fbbf24"/>
-          <polygon points="146,18 150,21 147,24 143,21" fill="#38bdf8"/>
-        </svg>
+        <img src="assets/tur-logo-official.png" alt="TUR 台灣超級跑者" class="h-7 sm:h-9 w-auto object-contain drop-shadow-[0_0_10px_rgba(56,189,248,0.42)]" />
       </div>
       <div>
         <div class="font-bold text-sm sm:text-base leading-tight flex items-center gap-1.5 sm:gap-2">
@@ -385,17 +371,20 @@
     </div>
   </div>
 
-  <!-- 僅顯示目前所在區塊專屬之次級頁籤（在首頁大廳時自動隱藏） -->
-  <nav id="mainNavBar" class="hidden bg-white text-slate-700 border-b border-slate-200 overflow-x-auto">
-    <div id="mainNavInner" class="max-w-7xl mx-auto px-3 py-1.5 flex items-center gap-1.5 min-w-max"></div>
+  <!-- 僅顯示目前所在區塊專屬之次級頁籤（自動換行同頁顯示，免左右滑動） -->
+  <nav id="mainNavBar" class="hidden bg-white text-slate-700 border-b border-slate-200">
+    <div id="mainNavInner" class="max-w-7xl mx-auto px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center gap-1 sm:gap-1.5"></div>
   </nav>
 </header>
 
 <!-- 主內容容器 -->
 <main id="appMain" class="max-w-7xl w-full mx-auto px-2.5 sm:px-4 py-2 sm:py-4 flex-1 space-y-3 sm:space-y-4">
 
-  <!-- ==================== 首頁大廳：四大區塊簡化入口 ==================== -->
+  <!-- ==================== 首頁大廳：六宮格深海藍 HUD 入口 ==================== -->
   <section id="view-portal-home" class="app-view space-y-2 sm:space-y-4"></section>
+
+  <!-- ==================== 視圖 G：📖 操作須知（系統功能介紹 / 選手與團長指南 / 承辦人作業手冊） ==================== -->
+  <section id="view-guide" class="app-view hidden space-y-4"></section>
 
   <!-- ==================== 視圖 A：前台公開報名首頁 (/) ==================== -->
   <section id="view-public-home" class="app-view hidden space-y-4">
@@ -404,7 +393,7 @@
         <h1 id="publicHomeTitle" class="text-base sm:text-xl font-black tracking-wide">🏁 開放報名賽事</h1>
         <div class="inline-flex rounded-xl bg-slate-950/70 p-1 border border-white/15 text-xs">
           <button type="button" id="btnPubTabOpen" class="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 font-black transition">🏁 開放報名</button>
-          <button type="button" id="btnPubTabFinished" class="px-3 py-1 rounded-lg text-sky-100 hover:bg-white/10 font-bold transition">📦 已結案活動回顧</button>
+          <button type="button" id="btnPubTabFinished" class="px-3 py-1 rounded-lg text-sky-100 hover:bg-white/10 font-bold transition">📦 已結案</button>
         </div>
       </div>
       <div class="flex flex-wrap gap-2 text-xs sm:text-sm">
@@ -881,7 +870,7 @@
   <!-- ==================== 視圖 C3：二、成績查詢（即時賽事 / 歷年成績 / 八百壯士 / 完賽證書） ==================== -->
   <section id="view-scores" class="app-view hidden space-y-4"></section>
 
-  <!-- ==================== 視圖 C4：🏃 選手作業區（自助寫卡報到 / 查晶片 / 棄賽回報 DNF / 申請降組） ==================== -->
+  <!-- ==================== 視圖 C4：🏃 選手專區（自助寫卡報到 / 查晶片 / 棄賽回報 DNF / 申請降組） ==================== -->
   <section id="view-runner-zone" class="app-view hidden space-y-2.5 max-w-3xl mx-auto text-xs">
     <!-- 頂部簡要使用說明（精簡可展開，不佔用主畫面空間） -->
     <details class="bg-sky-50/90 border border-sky-300 rounded-xl shadow-sm overflow-hidden">
@@ -899,7 +888,7 @@
     <!-- 場次選擇 ＋ 賽道戰情室入口（自助報到／查晶片／DNF 共用；申請降組使用獨立開放場次選單） -->
     <div id="runnerZoneEventBar" class="bg-white rounded-2xl border-2 border-emerald-300 shadow-sm p-3 space-y-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">🏃 選手作業區</h2>
+        <h2 class="text-base sm:text-lg font-black text-slate-900">🏃 選手專區</h2>
         <span id="runnerZoneSyncBadge" class="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800">🌐 雲端連線</span>
       </div>
       <div id="runnerChipEventWrap" class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
@@ -1021,86 +1010,51 @@
     </div>
   </section>
 
-  <!-- ==================== 視圖 D：📡 站點執勤（作業員純粹三步驟登入 ＋ 緊湊化現場感應作業） ==================== -->
+  <!-- ==================== 視圖 D：📡 站點執勤（選場次 → 選站點 → 輸入站點密碼進站） ==================== -->
   <section id="view-operator-station" class="app-view hidden space-y-2">
-    <!-- 作業人員三步驟登入入口（純粹作業員通道，已移除混雜之選手自助頁籤） -->
+    <!-- 志工進站登入入口（免帳號：選活動 → 點站點卡片 → 輸入站點密碼） -->
     <div id="timingEntryGateway" class="hidden max-w-3xl mx-auto space-y-2.5 text-xs">
       <div class="bg-white rounded-2xl border-2 border-indigo-300 shadow-sm p-3 sm:p-4 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-base sm:text-lg font-black text-slate-900">📡 站點執勤</h2>
-            <p class="text-[11px] text-slate-500">現場志工三步驟快速進站：① 選場次 → ② 選執勤站點 → ③ 輸入密碼</p>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <span id="opInlineSyncBadge" class="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800">🌐 雲端連線</span>
-            <button type="button" id="btnTimingWarRoom" class="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-orange-400/70 font-black text-[11px]">⚡ 戰情室</button>
-          </div>
+          <h2 class="text-base sm:text-lg font-black text-slate-900">📡 站點執勤</h2>
+          <button type="button" id="btnTimingWarRoom" class="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-orange-400/70 font-black text-[11px]">⚡ 戰情室</button>
         </div>
         <div class="space-y-1">
-          <label class="block font-black text-xs text-slate-800">步驟 ① 選擇執勤場次</label>
+          <label class="block font-black text-xs text-slate-800">① 選擇活動場次</label>
           <select id="opInlineEventSelect" class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl text-sm font-bold bg-slate-50"></select>
         </div>
       </div>
 
-      <!-- 步驟 ② & ③：選站點 ＋ 輸入帳密登入 -->
+      <!-- 選站點 ＋ 輸入站點專屬密碼 -->
       <div id="opInlineLoginCard" class="bg-white rounded-2xl border-2 border-indigo-300 shadow-sm p-3.5 space-y-2.5 text-xs">
         <div class="border-b pb-1.5 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-black text-slate-900">步驟 ② 選擇執勤站點 ＆ 步驟 ③ 輸入密碼</h3>
-          <span id="opInlinePickedHint" class="text-[11px] font-bold text-indigo-700">請選擇站點</span>
+          <h3 class="text-sm font-black text-slate-900">② 點選執勤站點 ＆ 輸入站點密碼</h3>
+          <span id="opInlinePickedHint" class="text-[11px] font-bold text-indigo-700">請點選站點</span>
         </div>
         <form id="opInlineLoginForm" autocomplete="off" class="space-y-2.5">
           <div id="opInlineStationGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 border">
-            <div>
-              <label class="block font-bold mb-0.5 text-slate-700">登錄帳號</label>
-              <input id="opInlineUser" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="點選站點自動帶入" class="w-full px-3 py-1.5 border rounded-lg text-sm mono bg-white font-bold" />
+          <div class="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end p-2.5 rounded-xl bg-slate-50 border">
+            <div class="flex-1">
+              <label class="block font-bold mb-0.5 text-slate-700">🔑 站點密碼</label>
+              <input id="opInlinePass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="請輸入本站密碼" class="w-full px-3 py-2 border rounded-lg text-sm bg-white masked-pin-input font-bold" />
             </div>
-            <div>
-              <label class="block font-bold mb-0.5 text-slate-700">登錄密碼</label>
-              <input id="opInlinePass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="輸入密碼" class="w-full px-3 py-1.5 border rounded-lg text-sm bg-white masked-pin-input" />
-            </div>
-          </div>
-          <div class="flex justify-end">
-            <button type="submit" class="px-6 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm shadow">📡 進入站點執勤</button>
+            <button type="submit" id="btnOpInlineSubmit" class="px-6 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm shadow whitespace-nowrap">📡 進入站點執勤</button>
           </div>
         </form>
       </div>
     </div>
 
-    <!-- 作業人員執勤主畫面（高度精簡化：手機第一螢幕免捲動即可完整看見感應結果與選手姓名方塊） -->
+    <!-- 作業人員執勤主畫面（瘦身精簡：一頁免捲動） -->
     <div id="opDutyWorkspace" class="space-y-2">
-    <!-- 精簡抬頭列（壓縮垂直高度） -->
+    <!-- 精簡抬頭列（移除重複之高對比、連線狀態與「執行中」標籤） -->
     <div id="opStationHeader" class="bg-slate-900 text-white rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow">
       <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px] shrink-0">執勤中</span>
-          <h2 id="opStationTitle" class="text-sm sm:text-base font-black truncate">-</h2>
-        </div>
+        <h2 id="opStationTitle" class="text-sm sm:text-base font-black truncate">-</h2>
         <div id="opEventSubtitle" class="text-[11px] text-slate-300 truncate">-</div>
       </div>
       <div class="flex items-center gap-1.5 text-xs shrink-0">
-        <span id="opDutySyncBadge" class="hidden sm:inline-flex px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-black text-[11px]">🌐 連線</span>
+        <button type="button" id="btnOpOpenDnfModal" class="hidden px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px]">🛑 棄賽 0</button>
         <div id="opClockBox" class="px-2 py-1 rounded-lg bg-slate-800 mono text-sm font-black text-amber-400">00:00:00</div>
-        <button id="btnOutdoorToggle" class="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px]">☀️ 高對比</button>
-      </div>
-    </div>
-
-    <!-- 志工 12 秒智慧即時狀態膠囊列（未過／已過／棄賽三色一眼掌握 ＋ 通過率進度條） -->
-    <div id="opLiveStatusBar" class="px-2.5 py-2 rounded-xl bg-slate-100 border border-slate-300 text-[11px] font-black space-y-1.5">
-      <div class="flex flex-wrap items-center justify-between gap-1.5">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" id="opCapsulePending" class="px-2.5 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black transition cursor-pointer">⏳ 未過本站 0 人</button>
-          <button type="button" id="opCapsulePassed" class="px-2.5 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 border border-emerald-400 text-emerald-950 font-black transition cursor-pointer">✅ 已過本站 0 人</button>
-          <span id="opCapsuleCheckedIn" class="px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700 font-bold">📋 已報到 0 人</span>
-          <button type="button" id="btnOpOpenDnfModal" class="px-2.5 py-0.5 rounded-full bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-900 font-black transition cursor-pointer">🛑 棄賽通報 0 人 ▾</button>
-        </div>
-        <span id="opAutoSyncHint" class="text-[10px] text-slate-500 mono">🔄 12s 輕量同步</span>
-      </div>
-      <div id="opProgressBarWrap" class="hidden flex items-center gap-2">
-        <div class="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden">
-          <div id="opProgressBarFill" class="h-full bg-emerald-500 transition-all duration-300" style="width:0%"></div>
-        </div>
-        <span id="opProgressBarText" class="mono text-[10px] font-black text-slate-700 shrink-0">0/0 (0%)</span>
       </div>
     </div>
 
@@ -1110,8 +1064,8 @@
       <button type="button" id="btnDismissOpDnfAlert" class="px-2 py-0.5 rounded bg-black/25 hover:bg-black/40 text-white font-black shrink-0">✕</button>
     </div>
 
-    <!-- 管制點進度與 SOP（極簡單行預設收合） -->
-    <div id="opStationSopBanner" class="rounded-xl border text-xs shadow-sm"></div>
+    <!-- 僅於未達開賽或已結案時顯示防呆提示條（平時隱藏免佔空間） -->
+    <div id="opStationSopBanner" class="hidden rounded-xl border text-xs shadow-sm"></div>
 
     <!-- D1: WRITER 發卡組（精簡版） -->
     <div id="opWriterPanel" class="hidden space-y-2.5">
@@ -1181,7 +1135,7 @@
       </div>
     </div>
 
-    <!-- D2: CHECKIN / CP / FINISH / LAP 站點感應（第一螢幕可見感應結果與選手姓名） -->
+    <!-- D2: CHECKIN / CP / FINISH / LAP 站點感應（高度精簡：一頁免捲動） -->
     <div id="opTimingPanel" class="hidden grid grid-cols-1 lg:grid-cols-3 gap-2.5">
       <div class="lg:col-span-2 bg-white outdoor-card rounded-xl border p-2.5 sm:p-3 space-y-2">
         <!-- 緊湊控制列 -->
@@ -1192,19 +1146,13 @@
             <span class="text-[11px] text-slate-500">冷卻</span>
             <input id="opCooldownSec" type="number" value="15" min="1" max="300" class="w-12 px-1 py-0.5 border rounded text-center mono text-xs" />
           </div>
-          <button id="btnToggleNfcScan" class="nfc-sense-btn nfc-tone-emerald px-3 py-1.5 rounded-lg font-black text-xs sm:text-sm">👆 請先按此鈕啟動感應</button>
+          <button id="btnToggleNfcScan" class="nfc-sense-btn nfc-tone-emerald px-3 py-1.5 rounded-lg font-black text-xs sm:text-sm">👆 啟動感應</button>
         </div>
 
-        <!-- 感應結果與選手姓名方塊（核心焦點：手機首屏免捲動即完整可見） -->
+        <!-- 感應結果與選手姓名方塊（精簡：刪除待命上方冗長文字） -->
         <div id="senseResultBanner" class="p-3 sm:p-4 rounded-xl bg-slate-100 border-2 border-slate-300 text-center">
-          <div class="text-[11px] font-bold text-slate-600">👆 請點上方「啟動感應」靠卡，或直接輸入號碼布</div>
-          <div class="text-xl sm:text-2xl font-black text-slate-700 mt-0.5">待命（尚未啟動感應）</div>
+          <div class="text-xl sm:text-2xl font-black text-slate-700">待命</div>
         </div>
-
-        <form id="manualScanForm" class="flex gap-1.5">
-          <input id="manualScanInput" type="text" autocomplete="off" placeholder="輸入號碼布 / UID / 身分證" class="flex-1 px-3 py-2 border-2 rounded-xl text-sm sm:text-base font-bold mono uppercase" />
-          <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 text-white font-black text-sm">寫入</button>
-        </form>
 
         <!-- 計圈賽專用：選手提前結束 (FINISH) 快速操作列（非計圈賽隱藏） -->
         <div id="opLapFinishStrip" class="hidden p-2 rounded-xl bg-indigo-50 border border-indigo-300 flex flex-wrap items-center gap-1.5 text-xs">
@@ -1212,43 +1160,6 @@
           <input id="opLapFinishInput" type="text" autocomplete="off" placeholder="輸入號碼布標記 FINISH" class="flex-1 min-w-[130px] px-2.5 py-1 border border-indigo-300 rounded-lg bg-white mono uppercase font-bold text-xs" />
           <button type="button" id="btnOpLapEarlyFinish" class="px-3 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white font-black shrink-0">🏁 標記 FINISH 完賽</button>
         </div>
-
-        <!-- 手動補登（精簡摺疊） -->
-        <details id="opManualFallbackBox" class="rounded-xl bg-sky-50 border border-sky-300 text-xs">
-          <summary class="px-3 py-1.5 cursor-pointer flex flex-wrap items-center justify-between gap-1.5">
-            <span class="font-black text-xs text-sky-950 flex items-center gap-1.5">
-              <span class="acc-arrow inline-block text-sky-600">▶</span>
-              <span>🛠️ 手動補登</span>
-            </span>
-            <span id="opFallbackStats" class="px-2 py-0.5 rounded-full bg-white border border-sky-200 font-bold text-sky-900 mono text-[10px]">-</span>
-          </summary>
-          <div class="px-3 pb-3 pt-1.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end border-t border-sky-200/70">
-            <div class="sm:col-span-4">
-              <label class="font-bold block mb-0.5">搜尋</label>
-              <input id="opManualPickerSearch" type="text" placeholder="號碼布或姓名" class="w-full px-2 py-1.5 border rounded-lg bg-white" />
-            </div>
-            <div class="sm:col-span-8">
-              <label class="font-bold block mb-0.5">選手</label>
-              <select id="opManualRunnerSelect" class="w-full px-2 py-1.5 border rounded-lg bg-white font-bold mono"></select>
-            </div>
-            <div class="sm:col-span-5">
-              <label class="font-bold block mb-0.5">原因</label>
-              <select id="opManualReason" class="w-full px-2 py-1.5 border rounded-lg bg-white">
-                <option value="晶片無法感應 / 消磁">晶片異常 / 消磁</option>
-                <option value="選手忘帶晶片卡">忘帶晶片</option>
-                <option value="NFC 讀取裝置暫時無反應">裝置無反應</option>
-                <option value="現場目視通過人工補登">目視通過</option>
-              </select>
-            </div>
-            <div class="sm:col-span-4">
-              <label class="font-bold block mb-0.5">時間（留空＝現在）</label>
-              <input id="opManualTime" type="text" placeholder="YYYY-MM-DD HH:mm:ss" class="w-full px-2 py-1.5 border rounded-lg bg-white mono" />
-            </div>
-            <div class="sm:col-span-3">
-              <button type="button" id="btnOpManualFallback" class="w-full py-1.5 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow">✅ 補登</button>
-            </div>
-          </div>
-        </details>
 
         <details id="opSimTestBox" class="rounded-xl bg-amber-50/70 border border-amber-200 text-xs">
           <summary class="px-3 py-1.5 cursor-pointer flex items-center justify-between font-bold text-amber-900">
@@ -1264,20 +1175,20 @@
         </details>
       </div>
 
-      <!-- 右側：👥 本站人員動態三頁籤速查板（⏳ 未過本站 / ✅ 已過本站 / 🛑 棄賽 DNF） -->
+      <!-- 右側：👥 本站名單與點擊快速補登（單一精簡過濾框，點擊未過名單列即補登） -->
       <div id="opStationRosterPanel" class="bg-white outdoor-card rounded-xl border p-3 flex flex-col space-y-2">
         <div class="flex items-center justify-between gap-1.5">
-          <h3 class="font-black text-xs sm:text-sm text-slate-900">👥 本站人員動態</h3>
-          <span id="stationLogCount" class="text-[11px] mono font-bold text-slate-500">0 筆</span>
+          <h3 class="font-black text-xs sm:text-sm text-slate-900">👥 本站名單（點列補登）</h3>
+          <span id="stationLogCount" class="text-[11px] mono font-bold text-slate-500">0 人</span>
         </div>
         <div class="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 text-[11px] font-black">
           <button type="button" data-op-roster-tab="pending" class="py-1.5 px-1 rounded-md bg-amber-400 text-slate-950 shadow-xs transition">⏳ 未過 (<span id="opTabCntPending">0</span>)</button>
           <button type="button" data-op-roster-tab="passed" class="py-1.5 px-1 rounded-md text-slate-600 hover:bg-white transition">✅ 已過 (<span id="opTabCntPassed">0</span>)</button>
           <button type="button" data-op-roster-tab="dnf" class="py-1.5 px-1 rounded-md text-slate-600 hover:bg-white transition">🛑 棄賽 (<span id="opTabCntDnf">0</span>)</button>
         </div>
-        <div id="opRosterFilterBar" class="grid grid-cols-12 gap-1.5 text-xs">
-          <input id="opRosterSearch" type="text" autocomplete="off" placeholder="🔎 號碼布或姓名" class="col-span-7 px-2 py-1 border rounded-lg bg-slate-50" />
-          <select id="opRosterCatFilter" class="col-span-5 px-1.5 py-1 border rounded-lg bg-slate-50 font-bold text-[11px]"></select>
+        <div id="opRosterFilterBar" class="flex items-center gap-1.5 text-xs">
+          <input id="opRosterSearch" type="text" autocomplete="off" placeholder="🔎 輸入號碼布或姓名篩選，點選列即可補登" class="flex-1 min-w-0 px-2.5 py-1.5 border-2 border-sky-300 focus:border-sky-500 rounded-lg bg-white font-bold" />
+          <select id="opRosterCatFilter" class="hidden max-w-[110px] px-1.5 py-1.5 border rounded-lg bg-slate-50 font-bold text-[11px]"></select>
         </div>
         <div id="recentLogsList" class="divide-y text-xs max-h-[380px] overflow-y-auto"></div>
       </div>
@@ -1299,17 +1210,17 @@
           <span id="z1RoleScopeBadge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700"></span>
           <button id="btnZ1NewEvent" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">+ 新活動</button>
         </div>
-        <div class="flex flex-wrap gap-1.5 text-xs sm:text-sm">
+        <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm">
           <button data-z1tab="setup" class="sub-pill active px-3 py-1.5 rounded-lg bg-slate-100">活動明細</button>
           <button data-z1tab="recon" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">名單（手動匯入／對帳）</button>
-          <button data-z1tab="chip" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">起跑與站點（晶片管制）</button>
-          <button data-z1tab="ops" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">作業員帳號設定</button>
+          <button data-z1tab="chip" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">🏁 起跑與站點設定</button>
           <button data-z1tab="score" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">成績結案</button>
+          <button type="button" id="btnZ1DetailComments" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 font-black text-xs">💬 留言</button>
         </div>
       </div>
 
-      <!-- 五階段作業管制節點層層把關看板（報名 → 繳費 → 晶片整備 → 賽道管制 → 結案鎖定） -->
-      <div id="z1StageGateBar"></div>
+      <!-- 保留相容節點（已精簡隱藏，不再佔用作業空間） -->
+      <div id="z1StageGateBar" class="hidden"></div>
 
       <!-- 分頁 1：活動基本資料、橫幅、分組與動態加購 -->
       <div id="z1-setup" class="z1-panel space-y-4"></div>
@@ -1346,8 +1257,10 @@
   <div class="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
     <div class="flex items-center justify-between border-b pb-2.5">
       <div class="flex items-center gap-3">
-        <img src="assets/tur-logo.jpg" alt="TUR" class="h-8 w-auto object-contain" />
-        <h3 class="font-black text-base text-slate-900">🔐 系統登入</h3>
+        <div class="px-2 py-1 rounded-xl bg-slate-950 border border-sky-400/40 shadow-sm flex items-center">
+          <img src="assets/tur-logo-official.png" alt="TUR 台灣超級跑者" class="h-7 w-auto object-contain" />
+        </div>
+        <h3 class="font-black text-base text-slate-900">🔐 賽事管理登入</h3>
       </div>
       <button id="btnCloseLogin" class="text-slate-400 hover:text-slate-800 text-lg">✕</button>
     </div>
@@ -1760,7 +1673,7 @@
         <label class="block font-bold mb-1">會員密碼 *</label>
         <input id="memLoginPass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="請輸入註冊時設定之密碼" class="w-full px-3 py-2 border rounded-lg text-sm masked-pin-input" />
       </div>
-      <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">✅ 登入會員</button>
+      <button type="submit" id="btnMemberLoginSubmit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">✅ 登入會員</button>
       <div class="pt-1 text-right">
         <button type="button" id="btnToggleMemberForgot" class="text-xs text-sky-700 hover:text-sky-900 underline font-bold">🔑 忘記密碼？寄送密碼通知信</button>
       </div>
@@ -2071,9 +1984,9 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.19-20261207"></script>
-<script src="js/tur-core.js?v=8.0.19-20261207"></script>
-<script src="js/tur-scores.js?v=8.0.19-20261207"></script>
-<script src="js/tur-app.js?v=8.0.19-20261207"></script>
+<script src="config.js?v=8.0.20-20261208"></script>
+<script src="js/tur-core.js?v=8.0.20-20261208"></script>
+<script src="js/tur-scores.js?v=8.0.20-20261208"></script>
+<script src="js/tur-app.js?v=8.0.20-20261208"></script>
 </body>
 </html>

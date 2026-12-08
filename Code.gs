@@ -46,7 +46,7 @@ const SHEET_SCHEMAS = {
   ],
   Stations: [
     'stationId', 'eventId', 'stationCode', 'name', 'distanceKm', 'stationType', 'orderIndex',
-    'lat', 'lng', 'routeKm', 'cutoffTime'
+    'lat', 'lng', 'routeKm', 'cutoffTime', 'passcode'
   ],
   TimingLogs: [
     'logId', 'eventId', 'stationCode', 'bibNumber', 'idCardHash', 'sensedTime',
@@ -138,7 +138,8 @@ const TEXT_PROTECTED_COLUMNS = {
   leaderPhone: true,
   publishDate: true,
   expireDate: true,
-  cutoffTime: true
+  cutoffTime: true,
+  passcode: true
 };
 
 /* ============================================================================
@@ -758,7 +759,7 @@ function checkPostActionAuth_(action, payload) {
   const act = String(action || '').trim();
   // 1. 公開／民眾自助／自有驗證機制之動作（免 staff authToken）
   const publicActions = {
-    authLogin: true, memberLogin: true, memberForgotPassword: true,
+    authLogin: true, stationLogin: true, memberLogin: true, memberForgotPassword: true,
     verifySelfRunner: true, verifyLookupRunner: true,
     registerRunner: true, updateSelfRegistration: true, payuniConfirm: true,
     updateBundleLast5: true, updateGroupLast5: true,
@@ -815,7 +816,7 @@ function checkPostActionAuth_(action, payload) {
 
   // 4. 承辦人以上管理動作
   const orgActions = {
-    saveEvent: true, deleteEvent: true, updateEventPhotoAlbum: true,
+    saveEvent: true, deleteEvent: true, restoreSingleEvent: true, updateEventPhotoAlbum: true,
     saveCategory: true, deleteCategory: true,
     saveStation: true, deleteStation: true,
     saveParticipant: true, deleteParticipant: true,
@@ -867,6 +868,8 @@ function doPost(e) {
     switch (action) {
       case 'authLogin':
         result = handleAuthLogin(payload); break;
+      case 'stationLogin':
+        result = handleStationLogin(payload); break;
       case 'memberLogin':
         result = handleMemberLogin(payload); break;
       case 'memberForgotPassword':
@@ -933,6 +936,8 @@ function doPost(e) {
         result = handleToggleCommentStatus(payload); break;
       case 'deleteEvent':
         result = handleDeleteEvent(payload); break;
+      case 'restoreSingleEvent':
+        result = handleRestoreSingleEvent(payload, authCheck.authCtx); break;
       case 'saveCategory':
         result = handleUpsertRow('Categories', 'catId', payload.category); break;
       case 'deleteCategory':
@@ -1244,6 +1249,149 @@ function handleAuthLogin(payload) {
   };
 }
 
+/**
+ * 站點專屬密碼登入（免建立獨立作業員帳號；向下相容舊資料無 passcode 欄位或既有作業員密碼）
+ */
+function handleStationLogin(payload) {
+  const eventId = String(payload && payload.eventId || '').trim();
+  const stationId = String(payload && payload.stationId || '').trim();
+  const reqCode = String(payload && payload.stationCode || '').trim().toUpperCase();
+  const pw = String(payload && payload.passcode || payload && payload.password || '').trim();
+  if (!eventId) return { ok: false, error: '請先選擇執勤活動' };
+  if (!stationId && !reqCode) return { ok: false, error: '請先點選執勤站點' };
+  if (!pw) return { ok: false, error: '請輸入站點密碼' };
+
+  const allStations = readSheetAsObjects('Stations', 'stationId');
+  const evStations = allStations.filter(function (s) { return String(s.eventId || '').trim() === eventId; });
+  let st = null;
+  if (stationId) {
+    st = evStations.find(function (s) { return String(s.stationId || '').trim() === stationId; }) || null;
+  }
+  if (!st && reqCode) {
+    st = evStations.find(function (s) { return String(s.stationCode || '').trim().toUpperCase() === reqCode; }) || null;
+  }
+
+  const stCode = st ? String(st.stationCode || '').trim().toUpperCase() : reqCode;
+  if (!st && stCode !== 'WRITER') {
+    return { ok: false, error: '查無此活動之站點資料' };
+  }
+
+  let matched = false;
+  const stPass = st ? String(st.passcode || '').trim() : '';
+  if (stPass) {
+    matched = (stPass === pw);
+  } else {
+    // 向下相容：舊站點尚未填寫 passcode 或虛擬 WRITER 站
+    if (stCode === 'WRITER') {
+      const chkSt = evStations.find(function (s) { return String(s.stationCode || '').trim().toUpperCase() === 'CHECKIN'; });
+      if (chkSt && String(chkSt.passcode || '').trim() === pw) matched = true;
+    }
+    if (!matched) {
+      const users = readSheetAsObjects('Users', 'username');
+      const pwHash = sha256HexServer_(pw);
+      const legacyOp = users.find(function (u) {
+        if (String(u.role || '').trim().toLowerCase() !== 'operator' || !isUserEnabledServer_(u)) return false;
+        const uEv = String(u.allowedEventId || 'ALL').trim();
+        const uSt = String(u.allowedStation || '').trim().toUpperCase();
+        if (uEv !== eventId && uEv !== 'ALL') return false;
+        if (uSt !== stCode && uSt !== 'ALL') return false;
+        const sp = String(u.passwordHash || '').trim();
+        return sp === pw || sp.toLowerCase() === pwHash.toLowerCase();
+      });
+      if (legacyOp) matched = true;
+    }
+    if (!matched && pw === '1234') {
+      // 舊版無 passcode 欄位且無特別設密碼時向下相容預設 1234
+      matched = true;
+    }
+  }
+
+  if (!matched) {
+    return { ok: false, error: '站點密碼錯誤，請重新輸入' };
+  }
+
+  const displayName = st ? (st.name || stCode) : '發卡寫入站';
+  const virtualUser = 'ST-' + stCode;
+  const token = signAuthToken_({
+    u: virtualUser,
+    r: 'operator',
+    e: eventId,
+    s: stCode,
+    exp: Date.now() + 12 * 3600 * 1000
+  });
+
+  return {
+    ok: true,
+    token: token,
+    station: st || { stationId: 'WRITER', eventId: eventId, stationCode: 'WRITER', name: '發卡寫入站' },
+    user: {
+      username: virtualUser,
+      displayName: displayName,
+      role: 'operator',
+      parentOrganizer: '',
+      allowedEventId: eventId,
+      allowedStation: stCode,
+      enabled: 1
+    }
+  };
+}
+
+/**
+ * 單場活動隔離還原（承辦人僅能還原本人名下活動；最高管理員可還原任意活動；絕不影響會員與其他活動）
+ */
+function handleRestoreSingleEvent(payload, authCtx) {
+  const ev = payload && payload.event;
+  if (!ev || !ev.eventId) return { ok: false, error: '缺少單場備份活動資料 (event.eventId)' };
+  const eventId = String(ev.eventId).trim();
+  const isSuper = Boolean(authCtx && String(authCtx.r || '').toLowerCase() === 'super_admin');
+  const callerUn = String((authCtx && authCtx.u) || '').trim();
+  const callerLower = callerUn.toLowerCase();
+
+  const existingEvs = readSheetAsObjects('Events', 'eventId');
+  const existing = existingEvs.find(function (e) { return String(e.eventId || '').trim() === eventId; });
+  if (!isSuper) {
+    const backupOwner = String(ev.ownerUsername || '').trim().toLowerCase();
+    if (backupOwner && backupOwner !== callerLower) {
+      return { ok: false, error: '⛔ 權限隔離：此備份檔屬於其他承辦人，禁止匯入還原！' };
+    }
+    if (existing && String(existing.ownerUsername || '').trim() && String(existing.ownerUsername || '').trim().toLowerCase() !== callerLower) {
+      return { ok: false, error: '⛔ 權限隔離：雲端既有活動歸屬其他承辦人，禁止覆寫還原！' };
+    }
+  }
+
+  const restoredEv = Object.assign({}, ev);
+  if (!isSuper && callerUn) restoredEv.ownerUsername = callerUn;
+
+  const cats = (Array.isArray(payload.categories) ? payload.categories : []).filter(function (c) { return c && String(c.eventId || '').trim() === eventId; });
+  const sts = (Array.isArray(payload.stations) ? payload.stations : []).filter(function (s) { return s && String(s.eventId || '').trim() === eventId; });
+  const parts = (Array.isArray(payload.participants) ? payload.participants : []).filter(function (p) { return p && String(p.eventId || '').trim() === eventId; });
+  const logs = (Array.isArray(payload.timingLogs) ? payload.timingLogs : []).filter(function (l) { return l && String(l.eventId || '').trim() === eventId; });
+
+  deleteRowsByFieldValue('Events', 'eventId', eventId);
+  deleteRowsByFieldValue('Categories', 'eventId', eventId);
+  deleteRowsByFieldValue('Stations', 'eventId', eventId);
+  deleteRowsByFieldValue('Participants', 'eventId', eventId);
+  deleteRowsByFieldValue('TimingLogs', 'eventId', eventId);
+
+  handleUpsertRow('Events', 'eventId', restoredEv);
+  if (cats.length) handleBatchAppendRows('Categories', cats);
+  if (sts.length) handleBatchAppendRows('Stations', sts);
+  if (parts.length) handleBatchAppendRows('Participants', parts);
+  if (logs.length) handleBatchAppendRows('TimingLogs', logs);
+
+  return {
+    ok: true,
+    eventId: eventId,
+    restored: {
+      events: 1,
+      categories: cats.length,
+      stations: sts.length,
+      participants: parts.length,
+      timingLogs: logs.length
+    }
+  };
+}
+
 function handleMemberLogin(payload) {
   const idCard = String(payload && payload.idCard || '').trim().toUpperCase();
   const pw = String(payload && payload.password || '').trim();
@@ -1465,12 +1613,21 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
   let outMembers = [];
   let outGlobalConfig = sanitizePublicGlobalConfig_(allGlobalConfig);
   let outParticipants = [];
+  let outStations = stations;
+
+  const sanitizePublicStation_ = function (st) {
+    const copy = Object.assign({}, st);
+    copy.hasPasscode = Boolean(String(copy.passcode || '').trim());
+    copy.passcode = '';
+    return copy;
+  };
 
   if (authCtx && authCtx.r === 'super_admin') {
     outUsers = allUsers;
     outMembers = allMembers;
     outGlobalConfig = allGlobalConfig;
     outParticipants = participants;
+    outStations = stations;
   } else if (authCtx && authCtx.r === 'organizer') {
     const ownedEvMap = {};
     events.forEach(function (ev) {
@@ -1489,6 +1646,9 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
     outParticipants = participants.map(function (p) {
       return ownedEvMap[p.eventId] ? p : sanitizePublicParticipant_(p);
     });
+    outStations = stations.map(function (s) {
+      return ownedEvMap[s.eventId] ? s : sanitizePublicStation_(s);
+    });
   } else if (authCtx && authCtx.r === 'operator') {
     const me = String(authCtx.u || '').trim().toLowerCase();
     outUsers = allUsers.filter(function (u) { return String(u.username || '').trim().toLowerCase() === me; });
@@ -1497,11 +1657,13 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
       if (authCtx.e === 'ALL' || String(p.eventId) === String(authCtx.e)) return p;
       return sanitizePublicParticipant_(p);
     });
+    outStations = stations.map(sanitizePublicStation_);
   } else {
-    // 公開未登入訪客：零帳密、零會員資料、全面遮罩選手敏感個資
+    // 公開未登入訪客：零帳密、零會員資料、全面遮罩選手敏感個資與站點密碼
     outUsers = [];
     outMembers = [];
     outParticipants = participants.map(sanitizePublicParticipant_);
+    outStations = stations.map(sanitizePublicStation_);
   }
 
   const res = {
@@ -1512,7 +1674,7 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
     data: {
       events: events,
       categories: categories,
-      stations: stations,
+      stations: outStations,
       participants: outParticipants,
       timingLogs: timingLogs,
       historyResults: historyResults,
@@ -2063,22 +2225,22 @@ function buildTurRunnerEmail(opts) {
     '========================================',
     '📡 四、賽前／當日自助報到、晶片作業與賽道戰情查詢指南',
     '========================================',
-    '為縮短現場排隊時間，本賽事全面支援手機自助服務，請於首頁進入「🏃 選手作業區」辦理：',
+    '為縮短現場排隊時間，本賽事全面支援手機自助服務，請於首頁進入「🏃 選手專區」辦理：',
     '',
     '1. 【✍️ 自助寫卡與報到】（適用具備 NFC 功能之 Android 手機，請用 Chrome 開啟）',
-    '   • 開啟上方網站 → 於首頁點選「🏃 選手作業區」→ 選擇本場次 →「✍️ 自助寫卡/報到」。',
+    '   • 開啟上方網站 → 於首頁點選「🏃 選手專區」→ 選擇本場次 →「✍️ 自助寫卡/報到」。',
     '   • 輸入「姓名」與「身分證字號」，開啟手機 NFC 後將空白晶片卡貼近手機背面，即可完成寫卡並自動報到。',
     '   • 若使用 iPhone 或無 NFC 手機，請於報到時間至現場發卡櫃檯由工作人員協助寫卡報到。',
     '',
     '2. 【🔍 自助查詢晶片】',
-    '   • 於首頁「🏃 選手作業區」點選「🔍 自助查詢晶片」貼卡，即可立即核對卡片內寫入的姓名、組別與報到狀態。',
+    '   • 於首頁「🏃 選手專區」點選「🔍 自助查詢晶片」貼卡，即可立即核對卡片內寫入的姓名、組別與報到狀態。',
     '',
     '3. 【⚡ 賽道戰情室（即時成績、名次與各站通過進度）】',
-    '   • 於首頁「🏃 選手作業區」選擇場次後點擊「⚡ 賽道戰情室」（或由首頁進入「成績查詢 → 即時成績」）。',
+    '   • 於首頁「🏃 選手專區」選擇場次後點擊「⚡ 賽道戰情室」（或由首頁進入「成績查詢 → 即時成績」）。',
     '   • 跑者與親友皆可即時查看分組動態名次、各檢查站通過時間與完賽成績，完賽並於活動結案後可於網站直接下載官方／客製化完賽證書。',
     '',
     '4. 【🛑 賽道棄賽回報（DNF）】',
-    '   • 比賽途中若因身體不適須提前退賽，請至首頁「🏃 選手作業區 → 🛑 棄賽回報」輸入身分證並感應晶片（或請現場志工／跑友代辦回報），以利大會即時掌握您的安全並協助接駁。',
+    '   • 比賽途中若因身體不適須提前退賽，請至首頁「🏃 選手專區 → 🛑 棄賽回報」輸入身分證並感應晶片（或請現場志工／跑友代辦回報），以利大會即時掌握您的安全並協助接駁。',
     '',
     isPaid ? '期待在起跑線與您相見，預祝挑戰成功、平安完賽！' : '祝您備賽順利、平安完賽！',
     'TUR 台灣超級跑者｜跑管家賽事團隊 敬上'
@@ -2122,12 +2284,12 @@ function buildTurRunnerEmail(opts) {
       '</div>' +
 
       '<div style="border:1px solid #cbd5e1;border-radius:10px;padding:14px 16px;background:#f8fafc;font-size:13px;">' +
-        '<div style="font-weight:bold;color:#0f172a;font-size:14px;margin-bottom:8px;">📡 賽前／當日自助報到、晶片作業與賽道戰情查詢指南（首頁「🏃 選手作業區」）</div>' +
+        '<div style="font-weight:bold;color:#0f172a;font-size:14px;margin-bottom:8px;">📡 賽前／當日自助報到、晶片作業與賽道戰情查詢指南（首頁「🏃 選手專區」）</div>' +
         '<ol style="margin:0;padding-left:20px;color:#334155;">' +
-          '<li style="margin-bottom:8px;"><b>✍️ 自助寫卡與報到</b>（Android Chrome 支援 NFC）：開啟網站 → 首頁點選「<b>🏃 選手作業區</b>」→ 選擇場次 →「自助寫卡/報到」→ 輸入姓名與身分證字號，手機貼近空白晶片卡即可秒速寫卡報到。（iPhone 或無 NFC 手機請至現場發卡櫃檯由工作人員協助。）</li>' +
-          '<li style="margin-bottom:8px;"><b>🔍 自助查詢晶片</b>：於「<b>🏃 選手作業區</b>」點選「自助查詢晶片」貼卡，立即核對姓名、組別與報到狀態。</li>' +
-          '<li style="margin-bottom:8px;"><b>⚡ 賽道戰情室（即時成績與站點進度）</b>：於「<b>🏃 選手作業區</b>」選場次後點擊「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），跑者與親友皆可掌握分組動態名次與各站通過時間，結案後還可直接下載完賽證書。</li>' +
-          '<li style="margin-bottom:0;"><b>🛑 賽道棄賽回報（DNF）</b>：賽途中若因身體不適須提前退賽，請至首頁「<b>🏃 選手作業區 → 🛑 棄賽回報</b>」感應晶片或請志工代辦回報，以利大會即時掌握安全並安排接駁。</li>' +
+          '<li style="margin-bottom:8px;"><b>✍️ 自助寫卡與報到</b>（Android Chrome 支援 NFC）：開啟網站 → 首頁點選「<b>🏃 選手專區</b>」→ 選擇場次 →「自助寫卡/報到」→ 輸入姓名與身分證字號，手機貼近空白晶片卡即可秒速寫卡報到。（iPhone 或無 NFC 手機請至現場發卡櫃檯由工作人員協助。）</li>' +
+          '<li style="margin-bottom:8px;"><b>🔍 自助查詢晶片</b>：於「<b>🏃 選手專區</b>」點選「自助查詢晶片」貼卡，立即核對姓名、組別與報到狀態。</li>' +
+          '<li style="margin-bottom:8px;"><b>⚡ 賽道戰情室（即時成績與站點進度）</b>：於「<b>🏃 選手專區</b>」選場次後點擊「⚡ 賽道戰情室」（或首頁「成績查詢 → 即時成績」），跑者與親友皆可掌握分組動態名次與各站通過時間，結案後還可直接下載完賽證書。</li>' +
+          '<li style="margin-bottom:0;"><b>🛑 賽道棄賽回報（DNF）</b>：賽途中若因身體不適須提前退賽，請至首頁「<b>🏃 選手專區 → 🛑 棄賽回報</b>」感應晶片或請志工代辦回報，以利大會即時掌握安全並安排接駁。</li>' +
         '</ol>' +
       '</div>' +
 
@@ -2687,7 +2849,7 @@ function handleApplySelfDowngrade(payload) {
         const bodyText = [
           '您好（' + (dest.name || '活動承辦人') + '）：',
           '',
-          '以下已繳費選手已透過「選手作業區」自助申請降組，系統已自動更新組別並維持原號碼布與已繳費用：',
+          '以下已繳費選手已透過「選手專區」自助申請降組，系統已自動更新組別並維持原號碼布與已繳費用：',
           '',
           '• 活動名稱：' + ev.nameZh,
           '• 選手姓名：' + target.name,

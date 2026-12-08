@@ -297,6 +297,12 @@ runGate('Gate 4: 前後端 Action 對齊 ＋ Code.gs 寫入權限 Token 政策�
   assert.strictEqual(gsCtx.checkPostActionAuth_('batchUploadLogs', { authToken: opToken, timingLogs: [{ stationCode: 'FINISH', operator: 'op001' }] }).ok, true);
   assert.strictEqual(gsCtx.checkPostActionAuth_('deleteEvent', { authToken: opToken }).ok, false);
 
+  // 站點密碼登入與單場還原權限驗證
+  assert.strictEqual(gsCtx.checkPostActionAuth_('stationLogin', {}).ok, true);
+  assert.strictEqual(gsCtx.checkPostActionAuth_('restoreSingleEvent', {}).ok, false);
+  assert.strictEqual(gsCtx.checkPostActionAuth_('restoreSingleEvent', { authToken: orgToken }).ok, true);
+  assert.strictEqual(gsCtx.checkPostActionAuth_('restoreSingleEvent', { authToken: opToken }).ok, false);
+
   // 最高管理員全權
   assert.strictEqual(gsCtx.checkPostActionAuth_('resetCleanPlatform', { authToken: superToken }).ok, true);
   assert.strictEqual(gsCtx.checkPostActionAuth_('saveUser', { authToken: superToken, user: { username: 'org2', role: 'organizer' } }).ok, true);
@@ -433,7 +439,10 @@ runGate('Gate 6: 核心業務演算法（分組站點/地圖/自動配帳）與�
     switchView(v) { if (v === 'scores') Scores.renderScoresView(App); }
   };
   Scores.openLiveForEvent(App, 'EV-T1', 'groups');
-  assert.ok(getOrMakeEl('scLiveSubBody').innerHTML.includes('12-07 05:00'));
+  const grpHtml = getOrMakeEl('scLiveSubBody').innerHTML;
+  assert.ok(grpHtml.includes('人數') && grpHtml.includes('報到') && grpHtml.includes('報到率'));
+  assert.ok(!grpHtml.includes('12-07 05:00'), '各組別即時進度明細不應再顯示起訖時間');
+  assert.ok(!grpHtml.includes('性別分佈'), '各組別即時進度明細不應再顯示性別分佈');
   Scores.openLiveForEvent(App, 'EV-T1', 'stations');
   assert.ok(getOrMakeEl('scLiveSubBody').innerHTML.includes('本組各站點通過人數'));
   Scores.openLiveForEvent(App, 'EV-T1', 'ranking');
