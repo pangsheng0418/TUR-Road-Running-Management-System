@@ -707,7 +707,8 @@
       turLogoImg = img;
       turLogoReady = true;
       turLogoLoading = false;
-      logoListeners.forEach((fn) => { try { fn(img); } catch (_) {} });
+      const pending = logoListeners.splice(0, logoListeners.length);
+      pending.forEach((fn) => { try { fn(img); } catch (_) {} });
     };
     img.onerror = () => { turLogoLoading = false; };
     img.src = src;
@@ -731,7 +732,9 @@
     if (typeof fn !== 'function') return;
     if (turLogoReady && turLogoImg) fn(turLogoImg);
     else {
-      logoListeners.push(fn);
+      if (logoListeners.length < 64 && !logoListeners.includes(fn)) {
+        logoListeners.push(fn);
+      }
       ensureTurLogoLoaded();
     }
   }
@@ -775,8 +778,18 @@
 
   function parseDateTime(str) {
     if (!str) return null;
-    const s = String(str).trim().replace(' ', 'T');
-    const dt = new Date(s);
+    const raw = String(str).trim();
+    const dateOnly = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    if (dateOnly) {
+      const dt = new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]), 0, 0, 0);
+      return isNaN(dt.getTime()) ? null : dt;
+    }
+    const localDt = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/);
+    if (localDt) {
+      const dt = new Date(Number(localDt[1]), Number(localDt[2]) - 1, Number(localDt[3]), Number(localDt[4]), Number(localDt[5]), Number(localDt[6] || 0));
+      return isNaN(dt.getTime()) ? null : dt;
+    }
+    const dt = new Date(raw.replace(' ', 'T'));
     return isNaN(dt.getTime()) ? null : dt;
   }
 
@@ -2013,8 +2026,14 @@
       if (first.img) return `background-image:linear-gradient(180deg,rgba(15,23,42,0.22),rgba(15,23,42,0.56)),url('${first.img}');background-size:cover;background-position:${pos};`;
       return `background:${first.css};`;
     }
-    if (mappedId.startsWith('data:') || /^https?:\/\//i.test(mappedId) || /^assets\//i.test(mappedId)) {
-      return `background-image:linear-gradient(180deg,rgba(15,23,42,0.22),rgba(15,23,42,0.56)),url('${mappedId.replace(/'/g, '%27')}');background-size:cover;background-position:center 25%;`;
+    if (mappedId.startsWith('data:image/') || /^https?:\/\//i.test(mappedId) || /^assets\//i.test(mappedId)) {
+      const safeCssUrl = mappedId
+        .replace(/[\r\n\t]/g, '')
+        .replace(/'/g, '%27')
+        .replace(/"/g, '%22')
+        .replace(/\(/g, '%28')
+        .replace(/\)/g, '%29');
+      return `background-image:linear-gradient(180deg,rgba(15,23,42,0.22),rgba(15,23,42,0.56)),url('${safeCssUrl}');background-size:cover;background-position:center 25%;`;
     }
     const preset = CURATED_BANNERS.find((b) => b.id === mappedId) || CURATED_BANNERS[0];
     const pos = preset.pos || 'center 25%';
@@ -2682,18 +2701,23 @@
           const c = global.document.createElement('canvas');
           let out = dataUrl;
           let curScale = 1;
-          for (let attempt = 0; attempt < 6; attempt++) {
-            c.width = Math.max(320, Math.round(w * curScale));
-            c.height = Math.max(240, Math.round(h * curScale));
-            const g = c.getContext('2d');
-            g.drawImage(img, 0, 0, c.width, c.height);
-            for (const q of [0.82, 0.72, 0.62, 0.52, 0.42]) {
-              out = c.toDataURL('image/jpeg', q);
-              if (out.length <= maxChars) return resolve(out);
+          try {
+            for (let attempt = 0; attempt < 6; attempt++) {
+              c.width = Math.max(320, Math.round(w * curScale));
+              c.height = Math.max(240, Math.round(h * curScale));
+              const g = c.getContext('2d');
+              g.drawImage(img, 0, 0, c.width, c.height);
+              for (const q of [0.82, 0.72, 0.62, 0.52, 0.42]) {
+                out = c.toDataURL('image/jpeg', q);
+                if (out.length <= maxChars) return resolve(out);
+              }
+              curScale *= 0.8;
             }
-            curScale *= 0.8;
+            resolve(out);
+          } finally {
+            c.width = 0;
+            c.height = 0;
           }
-          resolve(out);
         } catch (_) {
           resolve(dataUrl);
         }
@@ -2893,9 +2917,26 @@
             }
           });
         };
-        req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+        req.onblocked = () => {
+          reject(new Error('本機資料庫正在升級中，請關閉其他分頁後重試'));
+        };
+        req.onsuccess = (e) => {
+          db = e.target.result;
+          db.onversionchange = () => {
+            try { db.close(); } catch (_) {}
+            db = null;
+          };
+          db.onclose = () => { db = null; };
+          resolve(db);
+        };
         req.onerror = (e) => reject(e.target.error);
       });
+    }
+
+    function bindTxLifecycle(tx, resolve, reject, resolveVal) {
+      tx.oncomplete = () => resolve(resolveVal);
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction error'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted (可能是儲存空間已滿)'));
     }
 
     function sanitize(storeName, items) {
@@ -2917,6 +2958,7 @@
         const req = tx.objectStore(storeName).getAll();
         req.onsuccess = () => resolve(req.result || []);
         req.onerror = () => reject(req.error);
+        tx.onabort = () => reject(tx.error || new Error('IndexedDB readonly aborted'));
       });
     }
 
@@ -2927,8 +2969,7 @@
       return new Promise((resolve, reject) => {
         const tx = idb.transaction(storeName, 'readwrite');
         tx.objectStore(storeName).put(list[0]);
-        tx.oncomplete = () => resolve(list[0]);
-        tx.onerror = () => reject(tx.error);
+        bindTxLifecycle(tx, resolve, reject, list[0]);
       });
     }
 
@@ -2940,8 +2981,7 @@
         const tx = idb.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
         list.forEach((it) => store.put(it));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        bindTxLifecycle(tx, resolve, reject);
       });
     }
 
@@ -2953,8 +2993,7 @@
         const store = tx.objectStore(storeName);
         store.clear();
         list.forEach((it) => store.put(it));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        bindTxLifecycle(tx, resolve, reject);
       });
     }
 
@@ -2963,8 +3002,7 @@
       return new Promise((resolve, reject) => {
         const tx = idb.transaction(storeName, 'readwrite');
         tx.objectStore(storeName).delete(String(key));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        bindTxLifecycle(tx, resolve, reject);
       });
     }
 
@@ -2976,8 +3014,7 @@
         const tx = idb.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
         list.forEach((k) => store.delete(k));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        bindTxLifecycle(tx, resolve, reject);
       });
     }
 
@@ -2986,8 +3023,7 @@
       return new Promise((resolve, reject) => {
         const tx = idb.transaction(storeName, 'readwrite');
         tx.objectStore(storeName).clear();
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        bindTxLifecycle(tx, resolve, reject);
       });
     }
 
@@ -3225,6 +3261,8 @@
         lapLogs.forEach((ll) => {
           const dt = parseDateTime(ll.sensedTime);
           const elapsed = (startDt && dt) ? Math.round((dt.getTime() - startDt.getTime()) / 1000) : 0;
+          // 排除開賽鳴槍前的誤觸刷卡（elapsed < 0），避免計入有效圈數
+          if (startDt && dt && elapsed < 0) return;
           const lapSec = (prevDt && dt) ? Math.max(1, Math.round((dt.getTime() - prevDt.getTime()) / 1000)) : null;
           const isOvertime = Boolean(startDt && elapsed > limitSec);
           if (!isOvertime) {
@@ -3238,10 +3276,12 @@
               name: `第 ${lapNum} 圈`,
               fullTime: ll.sensedTime,
               time: String(ll.sensedTime).slice(11),
+              timeMs: dt ? dt.getTime() : 0,
               cumSec: elapsed,
               segSec: lapSec,
               segPace: lapSec ? formatPace(lapSec, lapDist) : '--:--',
               cumKm: Number((lapNum * lapDist).toFixed(3)),
+              km: Number((lapNum * lapDist).toFixed(3)),
               source: ll.source || 'nfc',
               note: ll.note || ''
             };
@@ -3258,6 +3298,7 @@
               name: '超時圈',
               fullTime: ll.sensedTime,
               time: String(ll.sensedTime).slice(11),
+              timeMs: dt ? dt.getTime() : 0,
               cumSec: elapsed,
               segSec: lapSec,
               segPace: lapSec ? formatPace(lapSec, lapDist) : '--:--',
@@ -3278,11 +3319,10 @@
         const hasExplicitFinish = String(p.raceStatus || '').toLowerCase() === 'finished' ||
           trackLogs.some((l) => String(l.stationCode).toUpperCase() === 'FINISH');
         const isTimeExpired = Boolean(startDt && limitSec > 0 && Date.now() >= startDt.getTime() + limitSec * 1000);
-        // 計圈賽完賽判定：在限時內持續透過拱門計圈一律維持進行中 (on_track)；
-        // 僅有「比賽限時已到（或活動已結案）」或「明確標記 FINISH 提前完賽」才轉為已完賽 (finished)
+        // 計圈賽完賽判定：必須至少有 1 圈有效圈數 (lapCount > 0) 才可判定為已完賽
         const status = p.raceStatus === 'dnf'
           ? 'dnf'
-          : (hasExplicitFinish
+          : (hasExplicitFinish && lapCount > 0
             ? 'finished'
             : ((event.status === 'finished' || isTimeExpired) && lapCount > 0
               ? 'finished'
@@ -3299,7 +3339,7 @@
           avgPace: elapsedSec && totalDistanceKm > 0 ? formatPace(elapsedSec, totalDistanceKm) : '--:--',
           splits: {}, splitDetails, lapDetails,
           etaSec: null, etaTimeStr: '',
-          isWarrior800: status === 'finished' && (isEventW800 || isCategoryWarrior800(cat)),
+          isWarrior800: status === 'finished' && lapCount > 0 && (isEventW800 || isCategoryWarrior800(cat)),
           status
         };
       } else {
@@ -3335,8 +3375,11 @@
               code: st.stationCode,
               stationId: st.stationId || '',
               name: st.name,
+              km: stKm,
+              cumKm: stKm,
               fullTime: found.sensedTime,
               time: String(found.sensedTime).slice(11),
+              timeMs: dt ? dt.getTime() : 0,
               source: found.source || 'nfc',
               cumSec,
               segSec,
@@ -3368,10 +3411,13 @@
         }
         const catDist = Number(cat.distanceKm || 0);
         const totalDistanceKm = finLog ? Number(catDist || maxKm) : maxKm;
-        const status = p.raceStatus === 'dnf' ? 'dnf' : (finLog ? 'finished' : (trackLogs.length > 0 ? 'on_track' : p.raceStatus));
         const limitSec = Number(cat.timeLimitHours || 0) * 3600;
         const cutoffStr = (startDt && limitSec > 0) ? formatDateTime(new Date(startDt.getTime() + limitSec * 1000)) : '';
         const isOvertime = Boolean(finLog && elapsedSec !== null && limitSec > 0 && elapsedSec > limitSec);
+        // 距離賽關門規則：逾時關門 (isOvertime) 標記為 otl，不計入正式名次、八百壯士與正式完賽證書
+        const status = p.raceStatus === 'dnf'
+          ? 'dnf'
+          : (finLog ? (isOvertime ? 'otl' : 'finished') : (trackLogs.length > 0 ? 'on_track' : p.raceStatus));
 
         // 預估完賽時間 (ETA)：在途且已過中途站
         let etaSec = null;
@@ -3391,7 +3437,7 @@
           avgPace: elapsedSec && totalDistanceKm > 0 ? formatPace(elapsedSec, totalDistanceKm) : '--:--',
           splits, splitDetails, lapDetails: [],
           etaSec, etaTimeStr,
-          isWarrior800: status === 'finished' && (isEventW800 || isCategoryWarrior800(cat)),
+          isWarrior800: status === 'finished' && !isOvertime && (isEventW800 || isCategoryWarrior800(cat)),
           status
         };
       }
@@ -3409,9 +3455,9 @@
         if (b.elapsedSec === null) return -1;
         return a.elapsedSec - b.elapsedSec;
       }
-      const order = { finished: 0, on_track: 1, dnf: 2, dns: 3 };
-      const ao = order[a.status] ?? 3;
-      const bo = order[b.status] ?? 3;
+      const order = { finished: 0, on_track: 1, otl: 2, dnf: 3, dns: 4 };
+      const ao = order[a.status] ?? 4;
+      const bo = order[b.status] ?? 4;
       if (ao !== bo) return ao - bo;
       if (ao === 0 && Boolean(a.isUnranked) !== Boolean(b.isUnranked)) return a.isUnranked ? 1 : -1;
       if (ao === 0 && b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
@@ -3420,16 +3466,34 @@
       return String(a.participant.bibNumber).localeCompare(String(b.participant.bibNumber));
     });
 
-    const catRanks = new Map();
-    let overall = 0;
+    // 標準競賽並列名次（同里程且同整數秒並列相同名次，如 1, 1, 3）
+    const catRankState = new Map();
+    let overallCount = 0;
+    let prevOverallRank = 0;
+    let prevOverallKey = '';
     rows.forEach((r) => {
-      const scored = (r.raceType === 'distance' && r.status === 'finished') || (r.raceType === 'lap_timed' && r.lapCount > 0);
+      const scored = (r.raceType === 'distance' && r.status === 'finished' && !r.isOvertime) || (r.raceType === 'lap_timed' && r.lapCount > 0);
       if (scored && !r.isUnranked) {
-        overall++;
-        r.overallRank = overall;
-        const nextC = (catRanks.get(r.participant.catId) || 0) + 1;
-        catRanks.set(r.participant.catId, nextC);
-        r.catRank = nextC;
+        overallCount++;
+        const perfKey = `${Number(r.totalDistanceKm || 0).toFixed(3)}|${r.elapsedSec === null ? 'NULL' : r.elapsedSec}`;
+        if (perfKey === prevOverallKey) {
+          r.overallRank = prevOverallRank;
+        } else {
+          r.overallRank = overallCount;
+          prevOverallRank = overallCount;
+          prevOverallKey = perfKey;
+        }
+        const cid = r.participant.catId;
+        const cs = catRankState.get(cid) || { count: 0, prevRank: 0, prevKey: '' };
+        cs.count++;
+        if (perfKey === cs.prevKey) {
+          r.catRank = cs.prevRank;
+        } else {
+          r.catRank = cs.count;
+          cs.prevRank = cs.count;
+          cs.prevKey = perfKey;
+        }
+        catRankState.set(cid, cs);
       } else if (scored && r.isUnranked) {
         r.overallRank = '不計';
         r.catRank = '不計';
@@ -3462,13 +3526,14 @@
     const lbRows = computeLeaderboard({ event, categories, stations, participants, timingLogs });
     const lbByPid = new Map(lbRows.map((r) => [r.participant.participantId, r]));
 
-    const stageOrder = { finished: 0, on_track: 1, checked_in: 2, paid_not_checked: 3, unpaid: 4, dnf: 5, cancelled: 6 };
+    const stageOrder = { finished: 0, on_track: 1, checked_in: 2, paid_not_checked: 3, unpaid: 4, otl: 5, dnf: 6, cancelled: 7 };
     const stageMeta = {
       finished: { label: '🏁 已完賽', short: '已完賽', tone: 'emerald' },
       on_track: { label: '🏃 進行中', short: '進行中', tone: 'sky' },
       checked_in: { label: '✅ 已報到', short: '已報到', tone: 'indigo' },
       paid_not_checked: { label: '🏷️ 未報到', short: '未報到', tone: 'amber' },
       unpaid: { label: '⏳ 待繳費', short: '待繳費', tone: 'rose' },
+      otl: { label: '⏱️ 逾時關門', short: '逾時 OTL', tone: 'orange' },
       dnf: { label: '🛑 DNF', short: 'DNF', tone: 'orange' },
       cancelled: { label: '✕ 已取消', short: '已取消', tone: 'slate' }
     };
@@ -3497,6 +3562,7 @@
       if (isCancelled) stage = 'cancelled';
       else if (!isPaid) stage = 'unpaid';
       else if (lb && lb.status === 'dnf') stage = 'dnf';
+      else if (lb && lb.status === 'otl') stage = 'otl';
       else if (lb && lb.status === 'finished') stage = 'finished';
       else if (lb && (lb.status === 'on_track' || hasTiming)) stage = 'on_track';
       else if (isCheckedIn) stage = 'checked_in';
@@ -3510,12 +3576,14 @@
 
       let lastStationCode = '';
       let lastStationTime = '';
+      let lastStationTimeMs = 0;
       if (event.raceType === 'lap_timed') {
         const laps = lb ? lb.lapCount : 0;
         const dist = lb ? lb.totalDistanceKm : 0;
         const lastSp = lb && lb.splitDetails.length ? lb.splitDetails[lb.splitDetails.length - 1] : null;
         lastStationCode = laps > 0 ? `LAP #${laps}` : '';
         lastStationTime = lastSp ? lastSp.time : '';
+        lastStationTimeMs = lastSp ? (lastSp.timeMs || (parseDateTime(lastSp.fullTime)?.getTime() || 0)) : 0;
         steps.push({
           code: 'LAP',
           label: laps > 0 ? `繞圈 ${laps} 圈` : '賽道繞圈',
@@ -3539,6 +3607,7 @@
             passedAny = true;
             lastStationCode = st.stationCode;
             lastStationTime = sp.time;
+            lastStationTimeMs = sp.timeMs || (parseDateTime(sp.fullTime)?.getTime() || 0);
             stPassedCount.set(code, (stPassedCount.get(code) || 0) + 1);
             steps.push({ code: st.stationCode, label: st.stationCode, state: 'done', detail: sp.time });
           } else {
@@ -3602,6 +3671,7 @@
         missingStations: lb && Array.isArray(lb.missingStations) ? lb.missingStations : [],
         lastStationCode,
         lastStationTime,
+        lastStationTimeMs,
         steps
       };
     });
@@ -3616,7 +3686,10 @@
       if (ar !== br) return ar - br;
       if (b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
       if (a.elapsedSec !== null && b.elapsedSec !== null && a.elapsedSec !== b.elapsedSec) return a.elapsedSec - b.elapsedSec;
-      // 進行中選手同里程時，先通過最新檢查站者名次在前
+      // 進行中選手同里程時，以完整時間戳比對（支援跨夜超馬不倒置）
+      if (a.lastStationTimeMs && b.lastStationTimeMs && a.lastStationTimeMs !== b.lastStationTimeMs) {
+        return a.lastStationTimeMs - b.lastStationTimeMs;
+      }
       if (a.lastStationTime && b.lastStationTime && a.lastStationTime !== b.lastStationTime) {
         return String(a.lastStationTime).localeCompare(String(b.lastStationTime));
       }
@@ -3960,6 +4033,9 @@
     const isClosed = isArchivedHistory || String(ev.status || '').toLowerCase() === 'finished';
     if (!isClosed) {
       return { ok: false, reason: '本活動尚未結案鎖定，須待結案後始開放列印證書' };
+    }
+    if (String(row.status || '').toLowerCase() === 'otl' || (row.raceType !== 'lap_timed' && row.isOvertime === true)) {
+      return { ok: false, reason: '選手超過本組限時關門時間（OTL），不可列印正式完賽證書' };
     }
     const isFinished = isFinishedStatus(row.status);
     if (!isFinished) {
@@ -6126,8 +6202,9 @@
           ctx.textAlign = 'left';
           ctx.fillText(getSplitLabel(sp), c1X, midY, blockW * 0.36);
           ctx.textAlign = 'center';
-          const kmTxt = (sp.km !== undefined && sp.km !== null && Number(sp.km) > 0)
-            ? `${formatDistanceKm(sp.km)} km${sp.segPace ? ` · ${sp.segPace}` : ''}`
+          const rawKm = sp.km !== undefined && sp.km !== null ? sp.km : sp.cumKm;
+          const kmTxt = (rawKm !== undefined && rawKm !== null && Number(rawKm) > 0)
+            ? `${formatDistanceKm(rawKm)} km${sp.segPace ? ` · ${sp.segPace}` : ''}`
             : (sp.segPace || sp.time || '-');
           ctx.fillText(kmTxt, c2X, midY, blockW * 0.34);
           ctx.textAlign = 'right';
@@ -7327,12 +7404,21 @@
     if (spec.ready()) return Promise.resolve(true);
     if (_extLibPromises[name]) return _extLibPromises[name];
     _extLibPromises[name] = new Promise((resolve) => {
-      if (!global.document) return resolve(false);
+      if (!global.document) { delete _extLibPromises[name]; return resolve(false); }
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (!ok) delete _extLibPromises[name];
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(spec.ready()), 15000);
       const s = global.document.createElement('script');
       s.src = spec.url;
       s.async = true;
-      s.onload = () => resolve(spec.ready());
-      s.onerror = () => { delete _extLibPromises[name]; resolve(false); };
+      s.onload = () => done(spec.ready());
+      s.onerror = () => done(false);
       global.document.head.appendChild(s);
     });
     return _extLibPromises[name];
@@ -8500,12 +8586,12 @@
 
   function isPlaceholderChipUid(uid) {
     const s = String(uid || '').trim().toUpperCase();
-    return PLACEHOLDER_CHIP_UIDS.has(s);
+    return PLACEHOLDER_CHIP_UIDS.has(s) || s.startsWith('SELF-NFC-');
   }
 
   function normalizeChipUid(uid) {
     const s = String(uid || '').trim().toUpperCase();
-    return PLACEHOLDER_CHIP_UIDS.has(s) ? '' : s;
+    return isPlaceholderChipUid(s) ? '' : s;
   }
 
   function findChipUidOwner(participants, eventId, uid, excludeParticipantId = '') {
@@ -8667,7 +8753,9 @@
         }
         this.reader = null;
         this.isScanning = false;
+        this.isBusy = false;
         this._handlingReading = false;
+        this._readingQueue = [];
       }
       async startScanning(onTagRead, onError, opts = {}) {
         const diag = this.getDiagnostics();
@@ -8677,9 +8765,23 @@
         await this._waitSettle(150);
         const hwDebounceMs = Number(opts.hwDebounceMs) || 1200;
         this._lastTagSeenMap.clear();
+        this._readingQueue = [];
         this.scanAbortController = new AbortController();
         const ndef = new global.NDEFReader();
         this.reader = ndef;
+        const drainQueue = () => {
+          if (this._handlingReading || !this._readingQueue || !this._readingQueue.length) return;
+          this._handlingReading = true;
+          const nextTag = this._readingQueue.shift();
+          Promise.resolve(onTagRead(nextTag))
+            .catch((err) => { if (onError) onError(err); })
+            .finally(() => {
+              this._handlingReading = false;
+              if (this.isScanning && this._readingQueue && this._readingQueue.length) {
+                drainQueue();
+              }
+            });
+        };
         ndef.addEventListener('readingerror', () => {
           this.sound.beepError();
           if (onError) onError(new Error('無法讀取晶片，請緊貼手機背面 NFC 天線 1 秒重試'));
@@ -8692,9 +8794,8 @@
           if (dedupeKey) {
             const lastSeen = this._lastTagSeenMap.get(dedupeKey) || 0;
             if (now - lastSeen < hwDebounceMs) return; // 硬體層 1.2 秒防連觸，避免同卡靠太近連發兩筆
+            this._lastTagSeenMap.set(dedupeKey, now);
           }
-          if (this._handlingReading) return; // 並發重入鎖，避免非同步寫 DB 期間重入
-          if (dedupeKey) this._lastTagSeenMap.set(dedupeKey, now);
           // 定期清理超過 30 秒之舊鍵
           if (this._lastTagSeenMap.size > 120) {
             for (const [k, ts] of this._lastTagSeenMap.entries()) {
@@ -8703,22 +8804,24 @@
           }
           let tagObj = null;
           if (parsed && (parsed.idNumber || parsed.name || parsed.bib)) {
-            tagObj = { ...parsed, nfcUid: uid, uidOnly: false, source: 'nfc' };
+            tagObj = { ...parsed, nfcUid: uid, uidOnly: false, source: 'nfc', sensedAtMs: now };
           } else if (uid) {
-            tagObj = { name: '', idNumber: '', bib: '', raw: '', nfcUid: uid, uidOnly: true, source: 'nfc' };
+            tagObj = { name: '', idNumber: '', bib: '', raw: '', nfcUid: uid, uidOnly: true, source: 'nfc', sensedAtMs: now };
           } else {
             this.sound.beepError();
             if (onError) onError(new Error('感應到空白晶片且無可辨識 UID，請先寫入晶片或綁定 UID'));
             return;
           }
-          this._handlingReading = true;
-          Promise.resolve(onTagRead(tagObj))
-            .catch((err) => { if (onError) onError(err); })
-            .finally(() => { this._handlingReading = false; });
+          // FIFO 緩衝佇列：即使終點集團連刷 (<100ms)，立即鎖定精確時間戳並依序處理，絕不靜默掉單
+          if (this._readingQueue.length < 64) {
+            this._readingQueue.push(tagObj);
+          }
+          drainQueue();
         });
         try {
           await ndef.scan({ signal: this.scanAbortController.signal });
           this.isScanning = true;
+          this.isBusy = true;
         } catch (err) {
           this.stopScanning();
           throw new Error(translateError(err));
@@ -8790,27 +8893,34 @@
         const ndef = new global.NDEFReader();
         this.reader = ndef;
         return new Promise((resolve, reject) => {
-          const timer = setTimeout(() => { cleanup(); reject(new Error('等待讀取逾時（25 秒），請重試。')); }, timeoutMs);
+          let settled = false;
+          const finish = (fn, arg) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            fn(arg);
+          };
+          const timer = setTimeout(() => finish(reject, new Error('等待讀取逾時（25 秒），請重試。')), timeoutMs);
           const cleanup = () => {
             clearTimeout(timer);
             if (!ac.signal.aborted) { try { ac.abort(); } catch (_) {} }
             this.opAbortController = null; this.reader = null; this.isBusy = false; this._lastOpEndedAt = Date.now();
           };
-          ac.signal.addEventListener('abort', () => { clearTimeout(timer); this.isBusy = false; this._lastOpEndedAt = Date.now(); });
+          ac.signal.addEventListener('abort', () => {
+            finish(reject, new Error('已取消晶片讀取操作'));
+          }, { once: true });
           ndef.addEventListener('reading', (event) => {
             const uid = normalizeChipUid(event.serialNumber);
             const parsed = this.decodeNdefMessage(event.message);
             const recordTypes = ((event.message && event.message.records) || []).map((r) => r.recordType);
-            cleanup();
             this.sound.beepSuccess();
-            resolve({ nfcUid: uid, parsed, recordTypes, raw: parsed ? parsed.raw : '' });
+            finish(resolve, { nfcUid: uid, parsed, recordTypes, raw: parsed ? parsed.raw : '' });
           }, { once: true });
           ndef.addEventListener('readingerror', () => {
-            cleanup();
             this.sound.beepError();
-            reject(new Error('讀取晶片失敗：請緊貼天線停留 1 秒重試。'));
+            finish(reject, new Error('讀取晶片失敗：請緊貼天線停留 1 秒重試。'));
           }, { once: true });
-          ndef.scan({ signal: ac.signal }).catch((err) => { cleanup(); reject(new Error(translateError(err))); });
+          ndef.scan({ signal: ac.signal }).catch((err) => finish(reject, new Error(translateError(err))));
         });
       }
       async writeAndVerifyChip({ name, idNumber, bib }, { onStep, verifyTimeoutMs = 15000 } = {}) {

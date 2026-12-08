@@ -371,7 +371,7 @@
   function setSyncMode(mode, silent = false) {
     const next = mode === 'offline' ? 'offline' : 'cloud';
     State.syncMode = next;
-    localStorage.setItem('TUR_SYNC_MODE', next);
+    try { localStorage.setItem('TUR_SYNC_MODE', next); } catch (_) {}
     updateNetworkBadge();
     if (!silent) {
       if (next === 'offline') {
@@ -646,7 +646,8 @@
       const origin = (typeof location !== 'undefined' && location.origin && !/^file:/i.test(location.origin))
         ? location.origin
         : '';
-      const returnUrl = origin ? `${origin}/?payuniReturn=1&orderId=${encodeURIComponent(cleanOrderId)}` : '';
+      const basePath = (typeof location !== 'undefined' && location.pathname) ? location.pathname : '/';
+      const returnUrl = origin ? `${origin}${basePath}?payuniReturn=1&orderId=${encodeURIComponent(cleanOrderId)}` : '';
       const resp = await fetch('/api/payuni-checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -697,28 +698,23 @@
     if (syncPromise) {
       syncAgainAfter = true;
       await syncPromise;
-      if (State.syncQueue.length > 0 && isCloudSyncEnabled()) {
-        return syncPushNow(silent);
-      }
-      return { ok: true, uploaded: 0 };
+      return { ok: true, uploaded: 0, deferred: true };
     }
 
     const runPush = async () => {
       const snap = [...State.syncQueue];
-      const logItems = [], logQids = [];
-      const partUpd = [], partQids = [];
+      const logEntries = [];
+      const partEntries = [];
       const hisDelMap = new Map(), hisDelQids = [];
       const hisUpsertMap = new Map(), hisUpsertQids = [];
       const others = [];
 
       for (const q of snap) {
         if (q.action === 'addTimingLog') {
-          logItems.push(q.payload);
-          logQids.push(q.qid);
+          logEntries.push({ qid: q.qid, item: q.payload });
         } else if (q.action === 'updateParticipant' || q.action === 'saveParticipant') {
           const pObj = q.action === 'saveParticipant' ? (q.payload?.participant || q.payload) : q.payload;
-          if (pObj && pObj.participantId) partUpd.push(pObj);
-          partQids.push(q.qid);
+          partEntries.push({ qid: q.qid, item: pObj });
         } else if (q.action === 'deleteHistoryEvent') {
           const evDate = String(q.payload?.eventDate || '').trim();
           const evName = String(q.payload?.eventName || '').trim();
@@ -747,6 +743,15 @@
         }
       }
 
+      const handleAuthExpired = (res) => {
+        if (res && res.code === 'AUTH_REQUIRED') {
+          State.authToken = '';
+          toast('🔐 登入憑證已過期或權限不足，請重新登入後再同步（本機待傳資料已完整保留）', 'warn');
+          return true;
+        }
+        return false;
+      };
+
       let uploaded = 0;
       let lastError = '';
       try {
@@ -760,19 +765,19 @@
           const res = await C.gasPost(State.gasUrl, body);
           if (!res || !res.ok) {
             const errMsg = (res && res.error) || `同步 ${it.action} 失敗`;
-            if (res && res.code === 'AUTH_REQUIRED') {
-              if (!silent) toast('🔐 登入憑證已過期或缺失，請重新登入後再自動同步（本機待傳資料已保留）', 'warn');
-              throw new Error(errMsg);
-            }
-            // 伺服器明確商業邏輯拒絕（非網路暫時失敗）時，避免毒丸卡死整條佇列
+            if (handleAuthExpired(res)) throw new Error(errMsg);
+            // 伺服器明確商業邏輯拒絕（非網路暫時失敗）時，避免毒丸永久卡死整條佇列
             const isBizReject = Boolean(res && res.ok === false && res.error && !/超時|timeout|network|failed to fetch|鎖定|lock/i.test(String(res.error)));
-            if (isBizReject && it.action !== 'registerRunner') {
+            const retries = Number(it._retries || 0) + 1;
+            if (isBizReject && (it.action !== 'registerRunner' || /重複報名|已滿|非開放/.test(errMsg) || retries >= 3)) {
               await C.TurDB.remove('syncQueue', it.qid);
               State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
               console.warn('[TUR Sync BizReject removed]', it.action, errMsg);
               if (!silent) toast(`⚠️ 伺服器拒絕「${it.action}」：${errMsg}`, 'warn');
               continue;
             }
+            it._retries = retries;
+            C.TurDB.put('syncQueue', it).catch(() => {});
             throw new Error(errMsg);
           }
           adoptHistoryVersionFromRes(res);
@@ -781,15 +786,16 @@
           uploaded++;
         }
 
-        // 2. 合併執行多場歷年活動刪除（1 次 batchDeleteHistoryEvents 取代 N 次整表重寫；自動向下相容舊版 Code.gs）
+        // 2. 合併執行多場歷年活動刪除
         if (hisDelQids.length) {
           const delEvents = [...hisDelMap.values()];
           if (delEvents.length) {
             let res = await C.gasPost(State.gasUrl, { action: 'batchDeleteHistoryEvents', events: delEvents }, { timeoutMs: 60000 });
+            if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (res && !res.ok && /Unknown POST action/i.test(String(res.error || ''))) {
-              // 雲端 Code.gs 尚未更新時自動降級逐場呼叫 deleteHistoryEvent
               for (const ev of delEvents) {
                 const subRes = await C.gasPost(State.gasUrl, { action: 'deleteHistoryEvent', eventDate: ev.eventDate, eventName: ev.eventName }, { timeoutMs: 60000 });
+                if (handleAuthExpired(subRes)) throw new Error(subRes.error || '權限已過期');
                 if (!subRes || !subRes.ok) throw new Error((subRes && subRes.error) || `刪除歷年活動「${ev.eventName}」失敗`);
                 adoptHistoryVersionFromRes(subRes);
               }
@@ -806,13 +812,14 @@
           updateQueueBadge();
         }
 
-        // 3. 合併執行歷年成績匯入與單筆標示（依 historyId 去重後每 1,200 筆一批，搭配後端 Fast-Append 秒級寫入）
+        // 3. 合併執行歷年成績匯入與單筆標示
         if (hisUpsertQids.length) {
           const mergedRows = [...hisUpsertMap.values()];
           const HIS_CHUNK = 1200;
           for (let i = 0; i < mergedRows.length; i += HIS_CHUNK) {
             const chunk = mergedRows.slice(i, i + HIS_CHUNK);
             const res = await C.gasPost(State.gasUrl, { action: 'batchImportHistory', rows: chunk }, { timeoutMs: 60000 });
+            if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳歷年成績失敗');
             adoptHistoryVersionFromRes(res);
           }
@@ -823,39 +830,53 @@
           updateQueueBadge();
         }
 
-        // 4. 批次更新選手狀態 / 配號 / 晶片（每批 200 筆切塊上傳，避免大場次單次超時）
-        if (partQids.length) {
-          // 同 participantId 多筆更新合併去重，減少冗餘寫入
+        // 4. 批次更新選手狀態 / 配號 / 晶片（每批 200 筆逐塊斷點清理，避免中途逾時整批重傳）
+        if (partEntries.length) {
           const mergedPartMap = new Map();
-          partUpd.forEach((u) => {
-            if (!u || !u.participantId) return;
-            const pid = String(u.participantId);
-            mergedPartMap.set(pid, { ...(mergedPartMap.get(pid) || {}), ...u });
+          const qidsByPid = new Map();
+          const emptyQids = [];
+          partEntries.forEach(({ qid, item }) => {
+            if (!item || !item.participantId) { emptyQids.push(qid); return; }
+            const pid = String(item.participantId);
+            mergedPartMap.set(pid, { ...(mergedPartMap.get(pid) || {}), ...item });
+            if (!qidsByPid.has(pid)) qidsByPid.set(pid, []);
+            qidsByPid.get(pid).push(qid);
           });
-          const mergedPartList = [...mergedPartMap.values()];
+          if (emptyQids.length) {
+            const eSet = new Set(emptyQids);
+            await C.TurDB.bulkRemove('syncQueue', emptyQids);
+            State.syncQueue = State.syncQueue.filter((x) => !eSet.has(x.qid));
+          }
+          const mergedPartList = [...mergedPartMap.entries()];
           const PART_CHUNK = 200;
           for (let i = 0; i < mergedPartList.length; i += PART_CHUNK) {
-            const chunk = mergedPartList.slice(i, i + PART_CHUNK);
+            const slice = mergedPartList.slice(i, i + PART_CHUNK);
+            const chunk = slice.map(([, obj]) => obj);
             const res = await C.gasPost(State.gasUrl, { action: 'batchUpdateParticipants', updates: chunk, sendMail: false, siteUrl: pubSiteUrl });
+            if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
+            const doneQids = slice.flatMap(([pid]) => qidsByPid.get(pid) || []);
+            const doneSet = new Set(doneQids);
+            await C.TurDB.bulkRemove('syncQueue', doneQids);
+            State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
+            uploaded += chunk.length;
           }
-          const partIdSet = new Set(partQids);
-          await C.TurDB.bulkRemove('syncQueue', partQids);
-          State.syncQueue = State.syncQueue.filter((x) => !partIdSet.has(x.qid));
-          uploaded += mergedPartList.length || partQids.length;
         }
-        // 5. 最後批次寫入高頻感應紀錄（每批 400 筆切塊上傳，伺服器端自動依 logId 去重）
-        if (logItems.length) {
+        // 5. 最後批次寫入高頻感應紀錄（每批 400 筆逐塊斷點清理，伺服器端依 logId 去重）
+        if (logEntries.length) {
           const LOG_CHUNK = 400;
-          for (let i = 0; i < logItems.length; i += LOG_CHUNK) {
-            const chunk = logItems.slice(i, i + LOG_CHUNK);
+          for (let i = 0; i < logEntries.length; i += LOG_CHUNK) {
+            const slice = logEntries.slice(i, i + LOG_CHUNK);
+            const chunk = slice.map((e) => e.item);
             const res = await C.gasPost(State.gasUrl, { action: 'batchUploadLogs', timingLogs: chunk });
+            if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳感應紀錄失敗');
+            const doneQids = slice.map((e) => e.qid);
+            const doneSet = new Set(doneQids);
+            await C.TurDB.bulkRemove('syncQueue', doneQids);
+            State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
+            uploaded += chunk.length;
           }
-          const logIdSet = new Set(logQids);
-          await C.TurDB.bulkRemove('syncQueue', logQids);
-          State.syncQueue = State.syncQueue.filter((x) => !logIdSet.has(x.qid));
-          uploaded += logItems.length;
         }
         updateNetworkBadge();
         if (!silent) toast(`☁️ 上傳完成！共寫入 ${uploaded} 筆至 Google 試算表`, 'success');
@@ -905,20 +926,71 @@
         // 公開訪客與非管理員拉取時伺服器刻意回傳空 members（防密碼外洩）
         continue;
       }
-      const rows = k === 'events' ? d[k].map((e) => C.normalizeEventData({ ...e })) : d[k];
-      State[k] = rows;
-      if (k === 'participants' && State._verifiedMemberMap && State._verifiedMemberMap.size > 0) {
-        State._verifiedMemberMap.forEach((vp, pid) => {
-          const idx = State.participants.findIndex((x) => x.participantId === pid);
-          if (idx >= 0) {
-            // 保留伺服器最新審核/配號/賽道狀態，並還原手機公開同步被遮罩的本人完整報名欄位
-            State.participants[idx] = { ...vp, ...State.participants[idx], idCard: State.participants[idx].idCard || vp.idCard, email: State.participants[idx].email || vp.email, phone: State.participants[idx].phone || vp.phone, amount: State.participants[idx].amount !== undefined ? State.participants[idx].amount : vp.amount, remittanceLast5: State.participants[idx].remittanceLast5 || vp.remittanceLast5, addonsJson: State.participants[idx].addonsJson || vp.addonsJson, diet: State.participants[idx].diet || vp.diet, emergencyName: State.participants[idx].emergencyName || vp.emergencyName, emergencyPhone: State.participants[idx].emergencyPhone || vp.emergencyPhone };
-          } else if (String(vp.payStatus || '').toUpperCase() !== 'CANCELLED') {
-            State.participants.push(vp);
+      const rows = k === 'events' ? d[k].map((e) => C.normalizeEventData({ ...e })) : [...d[k]];
+      // 賽道資料防遺失：背景同步拉取舊快照期間若有新 NFC 感應或本機尚未推送異動，一律合併保留，絕不覆蓋洗掉
+      if (k === 'timingLogs' && State.syncQueue.length > 0) {
+        const logById = new Map(rows.map((l) => [String(l.logId || ''), l]));
+        State.syncQueue.forEach((q) => {
+          if (q && q.action === 'addTimingLog' && q.payload && q.payload.logId) {
+            const lid = String(q.payload.logId);
+            if (!logById.has(lid)) {
+              logById.set(lid, q.payload);
+              rows.push(q.payload);
+            }
           }
         });
       }
-      dbWrites.push(C.TurDB.clearAndFill(k, rows));
+      State[k] = rows;
+      if (k === 'participants') {
+        if (State.syncQueue.length > 0) {
+          const partIdxMap = new Map(State.participants.map((x, idx) => [String(x.participantId || ''), idx]));
+          State.syncQueue.forEach((q) => {
+            if (!q) return;
+            if (q.action === 'updateParticipant' || q.action === 'saveParticipant') {
+              const patch = q.action === 'saveParticipant' ? (q.payload?.participant || q.payload) : q.payload;
+              const pid = String(patch?.participantId || '');
+              if (pid && partIdxMap.has(pid)) {
+                const i = partIdxMap.get(pid);
+                State.participants[i] = { ...State.participants[i], ...patch };
+              }
+            } else if (q.action === 'registerRunner') {
+              const rs = Array.isArray(q.payload?.runners) ? q.payload.runners : (q.payload?.runner ? [q.payload.runner] : []);
+              rs.forEach((r) => {
+                const pid = String(r?.participantId || '');
+                if (pid && !partIdxMap.has(pid)) {
+                  partIdxMap.set(pid, State.participants.length);
+                  State.participants.push(r);
+                }
+              });
+            }
+          });
+        }
+        if (State._verifiedMemberMap && State._verifiedMemberMap.size > 0) {
+          State._verifiedMemberMap.forEach((vp, pid) => {
+            const idx = State.participants.findIndex((x) => x.participantId === pid);
+            if (idx >= 0) {
+              const cur = State.participants[idx];
+              // 保留伺服器最新審核/配號/賽道狀態，並還原手機公開同步被遮罩的本人完整報名欄位
+              State.participants[idx] = {
+                ...vp,
+                ...cur,
+                idCard: cur.idCard || vp.idCard,
+                email: cur.email || vp.email,
+                phone: cur.phone || vp.phone,
+                totalAmount: cur.totalAmount !== undefined && cur.totalAmount !== '' ? cur.totalAmount : vp.totalAmount,
+                remittanceLast5: cur.remittanceLast5 || vp.remittanceLast5,
+                addonsDetail: cur.addonsDetail || vp.addonsDetail,
+                diet: cur.diet || vp.diet,
+                emergencyName: cur.emergencyName || vp.emergencyName,
+                emergencyPhone: cur.emergencyPhone || vp.emergencyPhone
+              };
+            } else if (String(vp.payStatus || '').toUpperCase() !== 'CANCELLED') {
+              State.participants.push(vp);
+            }
+          });
+        }
+      }
+      dbWrites.push(C.TurDB.clearAndFill(k, State[k]));
     }
     if (dbWrites.length) await Promise.all(dbWrites);
     State.lastCloudSyncAt = C.formatDateTime();
@@ -936,12 +1008,13 @@
         if (savedMem && savedMem.memberId) {
           const foundMem = State.members.find((m) => m.memberId === savedMem.memberId) || (savedMem.member || null);
           if (foundMem) State.currentMember = foundMem;
+          if (savedMem.memberToken) State.memberToken = String(savedMem.memberToken);
         }
       } catch (_) {}
     }
     const cloudInited = (State.globalConfig || []).some((g) => g.configKey === 'platformInitialized' && String(g.configValue) === '1');
     if (cloudInited || (Array.isArray(d.events) && d.events.length === 0)) {
-      localStorage.setItem('TUR_CLEAN_RESET', '1');
+      try { localStorage.setItem('TUR_CLEAN_RESET', '1'); } catch (_) {}
     }
     if (State.currentUser && State.currentUser.role !== 'public' && Array.isArray(d.users) && d.users.length > 0) {
       const curUn = String(State.currentUser.username || '').trim().toLowerCase();
@@ -1123,24 +1196,26 @@
   }
 
   function buildConfigJsContent() {
-    const safeUrl = String(State.gasUrl || '').trim().replace(/'/g, "\\'");
-    const mode = State.syncMode === 'offline' ? 'offline' : 'cloud';
+    const safeUrl = JSON.stringify(String(State.gasUrl || '').trim());
+    const mode = JSON.stringify(State.syncMode === 'offline' ? 'offline' : 'cloud');
     const m = getMapSettings();
-    const safeGKey = String(m.googleMapsApiKey || '').trim().replace(/'/g, "\\'");
+    const safeGKey = JSON.stringify(String(m.googleMapsApiKey || '').trim());
+    const safeProvider = JSON.stringify(String(m.mapProvider || 'auto'));
+    const safeVer = JSON.stringify(C.APP_VERSION || 'v8.0.21');
     return [
       '/**',
       ' * 跑管家｜TUR 台灣超級跑者 路跑賽事管理系統 雲端連線設定檔 (config.js)',
       ` * 產生時間：${C.formatDateTime()}`,
       ' */',
       'window.TUR_CONFIG = {',
-      `  gasUrl: '${safeUrl}',`,
-      `  defaultSyncMode: '${mode}',`,
+      `  gasUrl: ${safeUrl},`,
+      `  defaultSyncMode: ${mode},`,
       `  enableLiveMap: ${m.enableLiveMap ? 'true' : 'false'},`,
-      `  mapProvider: '${m.mapProvider}',`,
-      `  googleMapsApiKey: '${safeGKey}',`,
+      `  mapProvider: ${safeProvider},`,
+      `  googleMapsApiKey: ${safeGKey},`,
       `  allowPublicMapSwitch: ${m.allowPublicMapSwitch ? 'true' : 'false'},`,
-      `  mapPollSeconds: ${m.mapPollSeconds},`,
-      `  version: '7.4'`,
+      `  mapPollSeconds: ${Number(m.mapPollSeconds) || 30},`,
+      `  version: ${safeVer}`,
       '};',
       ''
     ].join('\n');
@@ -1154,12 +1229,14 @@
     const evParts = State.participants.filter((p) => p.eventId === eventId);
     const used = new Set(evParts.map((p) => String(p.bibNumber || '').toUpperCase()).filter(Boolean));
     let count = 0;
+    const changedParts = [];
 
     for (const cat of cats) {
       const prefix = String(cat.bibPrefix || 'R').toUpperCase();
       const startStr = String(cat.bibStartNum || '001');
       const width = Math.max(3, startStr.length);
-      let num = parseInt(startStr, 10) || 1;
+      const parsedStart = parseInt(startStr, 10);
+      let num = isNaN(parsedStart) ? 1 : parsedStart;
       const targets = evParts.filter((p) =>
         p.catId === cat.catId &&
         String(p.payStatus).toUpperCase() === 'PAID' &&
@@ -1172,9 +1249,15 @@
         used.add(bib);
         p.bibNumber = bib;
         num++; count++;
-        await C.TurDB.put('participants', p);
-        await enqueueSync('updateParticipant', { participantId: p.participantId, bibNumber: bib });
+        changedParts.push(p);
       }
+    }
+    if (changedParts.length) {
+      await C.TurDB.bulkPut('participants', changedParts);
+      for (const p of changedParts) {
+        await enqueueSync('updateParticipant', { participantId: p.participantId, bibNumber: p.bibNumber }, false);
+      }
+      if (isCloudSyncEnabled()) syncPushNow(true);
     }
     rebuildIndices(eventId);
     renderAll();
@@ -1194,8 +1277,9 @@
       toast('本場尚無已繳費選手可配號', 'warn');
       return { ok: false };
     }
-    const lockedChipParts = paidParts.filter((p) => Boolean(String(p.chipUid || '').trim()) && Boolean(String(p.bibNumber || '').trim()));
-    const movableParts = paidParts.filter((p) => !(Boolean(String(p.chipUid || '').trim()) && Boolean(String(p.bibNumber || '').trim())));
+    const hasRealChip = (p) => Boolean(C.normalizeChipUid(p.chipUid)) && Boolean(String(p.bibNumber || '').trim());
+    const lockedChipParts = paidParts.filter(hasRealChip);
+    const movableParts = paidParts.filter((p) => !hasRealChip(p));
     if (!movableParts.length) {
       toast(`🔒 所有已繳費選手（${lockedChipParts.length} 人）均已寫入晶片 UID，號碼布全部防呆鎖定！`, 'warn');
       return { ok: false, reason: 'all_chip_locked' };
@@ -1210,12 +1294,14 @@
     const cats = State.categories.filter((c) => c.eventId === eventId);
     const used = new Set(lockedChipParts.map((p) => String(p.bibNumber).toUpperCase()));
     let count = 0;
+    const changedParts = [];
 
     for (const cat of cats) {
       const prefix = String(cat.bibPrefix || 'R').toUpperCase();
       const startStr = String(cat.bibStartNum || '001');
       const width = Math.max(3, startStr.length);
-      let num = parseInt(startStr, 10) || 1;
+      const parsedStart = parseInt(startStr, 10);
+      let num = isNaN(parsedStart) ? 1 : parsedStart;
       const catMovable = movableParts
         .filter((p) => p.catId === cat.catId)
         .sort((a, b) => {
@@ -1231,11 +1317,17 @@
         num++;
         if (p.bibNumber !== bib) {
           p.bibNumber = bib;
-          await C.TurDB.put('participants', p);
-          await enqueueSync('updateParticipant', { participantId: p.participantId, bibNumber: bib });
+          changedParts.push(p);
         }
         count++;
       }
+    }
+    if (changedParts.length) {
+      await C.TurDB.bulkPut('participants', changedParts);
+      for (const p of changedParts) {
+        await enqueueSync('updateParticipant', { participantId: p.participantId, bibNumber: p.bibNumber }, false);
+      }
+      if (isCloudSyncEnabled()) syncPushNow(true);
     }
     rebuildIndices(eventId);
     renderAll();
@@ -2211,7 +2303,8 @@
   function switchView(viewId) {
     const role = State.currentUser?.role || 'public';
 
-    if (role === 'operator' && ['zone1', 'zone2', 'zone3', 'zone4', 'zone5', 'host-ops', 'portal-home'].includes(viewId)) {
+    // 作業員採嚴格白名單鎖站：僅允許停留於執勤畫面，杜絕從 Hash 或 zone-news 逃離
+    if (role === 'operator' && viewId !== 'operator-station') {
       toast('⛔ 權限不足：作業人員執勤中無法切換至其他畫面，請先登出', 'error');
       viewId = 'operator-station';
     } else if (role === 'public' && ['zone1', 'zone2', 'zone-news', 'zone3', 'zone4', 'zone5'].includes(viewId)) {
@@ -2221,6 +2314,11 @@
     } else if (role === 'organizer' && (viewId === 'zone3' || viewId === 'zone4')) {
       toast('⛔ 權限不足：此專區僅限管理員存取', 'error');
       viewId = 'zone1';
+    }
+
+    // 離開含地圖之視圖時主動卸載所有地圖實例與輪詢計時器，防止記憶體與背景流量洩漏
+    if (viewId !== 'scores' && viewId !== 'zone1' && global.TurMap?.unmountAll) {
+      try { global.TurMap.unmountAll(); } catch (_) {}
     }
 
     // 會員報名把關：瀏覽免會員，進入個人／團體／聯合報名須先登入跑者會員
@@ -3092,6 +3190,8 @@
             action: 'addEventComment',
             eventId: evId,
             memberId: State.currentMember.memberId,
+            memberToken: State.memberToken || '',
+            idCard: State.currentMember.idCard || '',
             content: clean
           }, { timeoutMs: 20000 });
           if (!res || !res.ok) throw new Error(res?.error || '留言送出失敗');
@@ -3123,6 +3223,8 @@
             action: 'updateOrDeleteComment',
             commentId: cid,
             memberId: State.currentMember.memberId,
+            memberToken: State.memberToken || '',
+            idCard: State.currentMember.idCard || '',
             op: 'update',
             content: clean
           }, { timeoutMs: 18000 });
@@ -3146,6 +3248,8 @@
             action: 'updateOrDeleteComment',
             commentId: cid,
             memberId: State.currentMember.memberId,
+            memberToken: State.memberToken || '',
+            idCard: State.currentMember.idCard || '',
             op: 'delete'
           }, { timeoutMs: 18000 });
           if (!res || !res.ok) throw new Error(res?.error || '刪除失敗');
@@ -3991,9 +4095,10 @@
     const payMode = C.getEventPaymentMode(ev);
     const isManual = payMode === 'MANUAL_ATM';
     const bank = C.getEventBankInfo(ev, State.globalConfig);
-    const addonsArr = C.parseJsonSafe(dupRec.addonsJson, []);
+    const addonsRaw = dupRec.addonsDetail !== undefined ? dupRec.addonsDetail : dupRec.addonsJson;
+    const addonsArr = Array.isArray(addonsRaw) ? addonsRaw : C.parseJsonSafe(addonsRaw, []);
     const addonsTxt = Array.isArray(addonsArr) && addonsArr.length
-      ? addonsArr.map((a) => `${a.name}${Number(a.price) > 0 ? ` ($${a.price})` : ''}`).join('、')
+      ? addonsArr.map((a) => (typeof a === 'string' ? a : `${a.name || ''}${Number(a.price) > 0 ? ` ($${a.price})` : ''}`)).filter(Boolean).join('、')
       : '無';
     const mem = State.currentMember || {};
     const dispName = dupRec.name || mem.name || '-';
@@ -4004,9 +4109,12 @@
     const dispEmerg = (dupRec.emergencyName || mem.emergencyName)
       ? `${dupRec.emergencyName || mem.emergencyName} (${dupRec.emergencyPhone || mem.emergencyPhone || '-'})`
       : '-';
-    const hasAmount = dupRec.amount !== undefined && dupRec.amount !== null && dupRec.amount !== '';
+    const rawAmt = dupRec.totalAmount !== undefined && dupRec.totalAmount !== null && dupRec.totalAmount !== ''
+      ? dupRec.totalAmount
+      : dupRec.amount;
+    const hasAmount = rawAmt !== undefined && rawAmt !== null && rawAmt !== '';
     const amountTxt = hasAmount
-      ? `NT$ ${Number(dupRec.amount || 0).toLocaleString()}`
+      ? `NT$ ${Number(rawAmt || 0).toLocaleString()}`
       : (cat ? `約 NT$ ${Number(C.getEffectiveCategoryPrice(ev, cat).fee || 0).toLocaleString()}（同步明細中…）` : '同步明細中…');
     const groupMembers = isGroupLeader
       ? State.participants.filter((x) => x.eventId === ev.eventId && x.groupCode === dupRec.groupCode && String(x.payStatus || '').toUpperCase() !== 'CANCELLED')
@@ -6448,6 +6556,16 @@
       }
     }
     const dupEvNames = [];
+    // O(P) 單次預集計數 Map，消除每次輸入反覆掃描全體選手
+    const evUsedMap = new Map();
+    const catUsedMap = new Map();
+    for (const p of State.participants) {
+      if (String(p.payStatus).toUpperCase() === 'CANCELLED') continue;
+      evUsedMap.set(p.eventId, (evUsedMap.get(p.eventId) || 0) + 1);
+      const ck = `${p.eventId}::${p.catId}`;
+      catUsedMap.set(ck, (catUsedMap.get(ck) || 0) + 1);
+    }
+    const escAttr = (s) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(String(s || '')) : String(s || '').replace(/["\\]/g, '\\$&'));
     picked.forEach((it) => {
       const dup = Boolean(idCard && isActiveDuplicateIdCard(it.ev.eventId, idCard));
       if (dup) {
@@ -6456,17 +6574,24 @@
         errs.push(msg);
         blockingErrs.push(msg);
       }
-      const usedEv = State.participants.filter((p) => p.eventId === it.ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+      const usedEv = evUsedMap.get(it.ev.eventId) || 0;
       if (Number(it.ev.maxQuota) > 0 && usedEv >= Number(it.ev.maxQuota)) {
         const msg = `「${it.ev.nameZh}」活動總名額已滿`;
         errs.push(msg);
         blockingErrs.push(msg);
       }
-      const usedCat = State.participants.filter((p) => p.eventId === it.ev.eventId && p.catId === it.cat.catId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
+      const usedCat = catUsedMap.get(`${it.ev.eventId}::${it.cat.catId}`) || 0;
       if (Number(it.cat.quota) > 0 && usedCat >= Number(it.cat.quota)) {
         const msg = `「${it.ev.nameZh} - ${it.cat.name}」名額已滿`;
         errs.push(msg);
         blockingErrs.push(msg);
+      }
+      // 補齊住宿／用品自填金額 > 0 檢核（與單場報名一致）
+      if (it.wantLodging && !(Number(it.lodgingAmount || 0) > 0)) {
+        errs.push(`「${it.ev.nameZh}」已勾選住宿加購，請填寫大於 0 之金額`);
+      }
+      if (it.wantGear && !(Number(it.gearAmount || 0) > 0)) {
+        errs.push(`「${it.ev.nameZh}」已勾選用品加購，請填寫大於 0 之金額`);
       }
       it.cfDefs.forEach((f) => {
         const v = it.customFields[f.key];
@@ -6477,7 +6602,7 @@
         if (!cfErr && f.type === 'url' && v && !/^https?:\/\/.+/i.test(String(v).trim())) {
           cfErr = `「${f.label}」須為有效網址`;
         }
-        const cfSel = `[data-m-cf-ev="${it.ev.eventId}"][data-m-cf-key="${f.key}"]`;
+        const cfSel = `[data-m-cf-ev="${escAttr(it.ev.eventId)}"][data-m-cf-key="${escAttr(f.key)}"]`;
         const cfInp = document.querySelector(`${cfSel}:not([type="radio"]):not([type="checkbox"])`);
         if (cfInp) {
           cfInp.classList.remove('input-valid', 'input-invalid');
@@ -7849,14 +7974,27 @@
     let uidVal = target.chipUid || '';
     try {
       if (sim) {
-        const res = await C.NFC.mockWriteChip({ name: target.name, idNumber: target.idCard });
-        uidVal = uidVal || res.nfcUid;
+        const res = await C.NFC.mockWriteChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber });
+        uidVal = C.normalizeChipUid(uidVal || res.nfcUid);
       } else {
         if (!('NDEFReader' in window)) return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬感應測試', 'warn');
         setNfcBtnSensing('#btnSelfNfcWrite', true, '📡 請感應晶片');
-        toast('📡 已啟動感應（綠框黑大字），請感應晶片…', 'info');
-        await C.NFC.writeChip({ name: target.name, idNumber: target.idCard });
-        uidVal = uidVal || `SELF-NFC-${Date.now().toString(36).toUpperCase()}`;
+        toast('📡 已啟動感應（綠框黑大字），請緊貼晶片寫入並自動回讀驗證…', 'info');
+        const wRes = typeof C.NFC.writeAndVerifyChip === 'function'
+          ? await C.NFC.writeAndVerifyChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber })
+          : await C.NFC.writeChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber });
+        const hwUid = C.normalizeChipUid(wRes?.nfcUid || '');
+        if (hwUid) {
+          const conflictOwner = C.findChipUidOwner(State.participants, evId, hwUid, target.participantId);
+          if (conflictOwner) {
+            Feedback.error();
+            return toast(`❌ 此晶片 UID（${hwUid}）已綁定給其他選手（${conflictOwner.bibNumber || ''} ${conflictOwner.name}），禁止重複綁定！`, 'error');
+          }
+          uidVal = hwUid;
+        } else {
+          // 若裝置無法讀出硬體 UID，絕不偽造假字串 SELF-NFC-*，維持空字串以 NDEF 身分證／號碼布識別
+          uidVal = C.normalizeChipUid(uidVal);
+        }
       }
     } catch (err) {
       Feedback.error();
@@ -7870,7 +8008,8 @@
     await C.TurDB.put('participants', target);
     // 自助報到僅更新狀態與計時紀錄，絕不逐筆寄信以節省寄信額度
     await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' });
-    const hasChk = State.timingLogs.some((l) => l.eventId === evId && l.bibNumber === target.bibNumber && l.stationCode === 'CHECKIN' && l.isValid !== false);
+    const targetBibU = String(target.bibNumber || '').trim().toUpperCase();
+    const hasChk = State.timingLogs.some((l) => l.eventId === evId && String(l.bibNumber || '').trim().toUpperCase() === targetBibU && l.stationCode === 'CHECKIN' && l.isValid !== false);
     if (!hasChk && target.bibNumber) {
       const chkLog = {
         logId: `LOG-${Date.now()}-${target.bibNumber}-SELFCHK`, eventId: evId, stationCode: 'CHECKIN',
@@ -7999,6 +8138,10 @@
       return toast(`🔒 ${dnfGuard.reason}`, 'error');
     }
 
+    if (String(target.raceStatus || '').toLowerCase() === 'finished') {
+      Feedback.error();
+      return toast('🏁 您已完成比賽並有正式完賽紀錄，無法透過自助功能覆寫為棄賽（DNF）', 'warn');
+    }
     if (useNfc) {
       if (!('NDEFReader' in window)) {
         return toast('此手機不支援 Web NFC，請改按「🤝 無 NFC 代辦棄賽」或委託志工手機感應', 'warn');
@@ -8008,10 +8151,14 @@
         toast('📡 已啟動感應（綠框黑大字），請感應晶片確認棄賽…', 'info');
         const tag = await C.NFC.readSingleTag();
         const tagId = String(tag.parsed?.idNumber || '').trim().toUpperCase();
-        const uidMatch = tag.nfcUid && target.chipUid && tag.nfcUid === target.chipUid;
-        if (tagId && tagId !== idCard && !uidMatch) {
+        const tagBib = String(tag.parsed?.bib || '').trim().toUpperCase();
+        const targetBib = String(target.bibNumber || '').trim().toUpperCase();
+        const uidMatch = Boolean(C.normalizeChipUid(tag.nfcUid) && C.normalizeChipUid(target.chipUid) && C.normalizeChipUid(tag.nfcUid) === C.normalizeChipUid(target.chipUid));
+        // 嚴格正向比對：空白晶片或他人晶片一律攔截
+        const verified = (tagId && tagId === idCard) || (tagBib && targetBib && tagBib === targetBib) || uidMatch;
+        if (!verified) {
           Feedback.error();
-          return toast('❌ 感應的晶片與輸入之身分證字號不符，已攔截棄賽操作！', 'error');
+          return toast('❌ 感應到空白晶片或與輸入身分證不符之晶片，已攔截棄賽操作！', 'error');
         }
       } catch (err) {
         Feedback.error();
@@ -8020,7 +8167,12 @@
         setNfcBtnSensing('#btnSelfNfcDnf', false);
       }
     } else {
-      if (!confirm(`🛑 確認回報棄賽 (DNF)？\n\n選手：${target.name}（號碼布 ${target.bibNumber || '-'}）${note ? `\n位置／原因：${note}` : ''}\n回報後系統將即刻標示為 DNF（棄賽）並通知大會承辦人與賽道志工。`)) return;
+      const confirmName = prompt(`🛑 無 NFC 代辦棄賽身分二次驗證\n\n請輸入選手姓名以確認棄賽（號碼布 ${target.bibNumber || '-'}）：`);
+      if (confirmName === null) return;
+      if (String(confirmName || '').trim() !== String(target.name || '').trim()) {
+        Feedback.error();
+        return toast('❌ 輸入之選手姓名與報名紀錄不符，已攔截棄賽操作', 'error');
+      }
     }
 
     const dnfAt = C.formatDateTime();
@@ -8457,8 +8609,8 @@
       const bibU = String(p.bibNumber).toUpperCase();
       const done = stCode === 'CHECKIN' ? p.checkinStatus === 'checked_in' : snap.passedBibSet.has(bibU);
       return `
-        <button data-op-scan="${p.bibNumber}" class="px-2.5 py-1 rounded-lg border text-xs font-bold mono transition ${done ? 'bg-emerald-50 border-emerald-400 text-emerald-900 hover:bg-emerald-600 hover:text-white' : 'bg-white border-amber-300 hover:bg-slate-900 hover:text-white'}">
-          ${done ? '✓ ' : ''}${p.bibNumber} ${C.escapeHtml(p.name)}
+        <button data-op-scan="${C.escapeHtml(p.bibNumber)}" class="px-2.5 py-1 rounded-lg border text-xs font-bold mono transition ${done ? 'bg-emerald-50 border-emerald-400 text-emerald-900 hover:bg-emerald-600 hover:text-white' : 'bg-white border-amber-300 hover:bg-slate-900 hover:text-white'}">
+          ${done ? '✓ ' : ''}${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}
         </button>`;
     }).join('') + (showList.length > 40 ? `<span class="text-[10px] text-amber-800 self-center">（僅顯示前 40 位未過選手，其餘可直接輸入號碼布測試）</span>` : '')
       || '<span class="text-xs text-amber-800">本場尚無可模擬之未過站選手</span>';
@@ -9100,7 +9252,8 @@
         banner.innerHTML = `<div class="text-xs font-black text-rose-800">🔒 計圈鎖定攔截</div><div class="text-2xl font-black mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs font-bold text-rose-700 mt-0.5">${C.escapeHtml(lapLockFinal.reason)}</div>`;
         return toast(`🔒 ${lapLockFinal.reason}`, 'error');
       }
-      lapCount = State.timingLogs.filter((l) => l.eventId === ev.eventId && l.bibNumber === p.bibNumber && l.stationCode === 'LAP' && l.isValid !== false).length + 1;
+      const pBibU = String(p.bibNumber || '').trim().toUpperCase();
+      lapCount = State.timingLogs.filter((l) => l.eventId === ev.eventId && String(l.bibNumber || '').trim().toUpperCase() === pBibU && l.stationCode === 'LAP' && l.isValid !== false).length + 1;
       note = reasonPrefix + `第 ${lapCount} 圈有效｜累計 ${(lapCount * Number(ev.lapDistanceKm || cat?.distanceKm || 1)).toFixed(1)} km`;
       // 計圈賽限時內計圈一律維持進行中 (on_track)，絕不提前跳為 finished
       if (p.raceStatus !== 'on_track') {
@@ -9128,13 +9281,18 @@
     }
 
     const log = {
-      logId: `LOG-${nowMs}-${p.bibNumber}-${stCode}`, eventId: ev.eventId, stationCode: stCode,
+      logId: `LOG-${nowMs}-${Math.floor(100 + Math.random() * 900)}-${p.bibNumber}-${stCode}`, eventId: ev.eventId, stationCode: stCode,
       bibNumber: p.bibNumber, idCardHash: await C.sha256Hex(p.idCard || ''), sensedTime: nowStr,
       lapCount, operator: State.currentUser?.username || 'operator', source, isValid, note
     };
     State.timingLogs.push(log);
-    await C.TurDB.put('timingLogs', log);
-    await enqueueSync('addTimingLog', log, false);
+    try {
+      await C.TurDB.put('timingLogs', log);
+      await enqueueSync('addTimingLog', log, false);
+    } catch (dbErr) {
+      console.error('[TUR OperatorSense DB write error]', dbErr);
+      toast('⚠️ 本機儲存空間異常（已保留記憶體紀錄），請盡快執行同步或清理快取', 'warn');
+    }
 
     // 輕量局部更新（< 15ms）：立即更新橫幅、進度膠囊、三頁籤名單與展開中的補登下拉
     const postSnap = buildOpStationSnapshot(ev, stCode);
@@ -9157,7 +9315,7 @@
     } else {
       Feedback.warn();
       banner.className = 'p-3.5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🟡 超時無效圈已留存</div><div class="text-2xl font-black mono mt-0.5">${p.bibNumber} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-rose-700 mt-0.5">${C.escapeHtml(note)}</div>`;
+      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🟡 超時無效圈已留存</div><div class="text-2xl font-black mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-rose-700 mt-0.5">${C.escapeHtml(note)}</div>`;
     }
     scheduleOpStationRefresh();
   }
@@ -9237,22 +9395,23 @@
       State.syncMode = 'cloud';
       try { localStorage.setItem('TUR_SYNC_MODE', 'cloud'); } catch (_) {}
     }
-    sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify({
-      username: user.username,
-      opEventId,
-      authToken: State.authToken || '',
-      user: {
+    try {
+      sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify({
         username: user.username,
-        displayName: user.displayName,
-        role: user.role,
-        parentOrganizer: user.parentOrganizer || '',
-        allowedEventId: user.allowedEventId || 'ALL',
-        allowedStation: user.allowedStation || 'ALL',
-        enabled: 1,
-        email: user.email || '',
-        passwordHash: user.passwordHash || ''
-      }
-    }));
+        opEventId,
+        authToken: State.authToken || '',
+        user: {
+          username: user.username,
+          displayName: user.displayName,
+          role: user.role,
+          parentOrganizer: user.parentOrganizer || '',
+          allowedEventId: user.allowedEventId || 'ALL',
+          allowedStation: user.allowedStation || 'ALL',
+          enabled: 1,
+          email: user.email || ''
+        }
+      }));
+    } catch (_) {}
     $('#loginModal').classList.add('hidden');
     if (user.role === 'operator') {
       State.opEventId = opEventId || user.allowedEventId;
@@ -9556,35 +9715,24 @@
 
         setBusy(true);
         try {
-          // 加速路徑 1：優先比對本機快取會員，0ms 即時完成登入，背景再靜默同步雲端最新明細
-          const cachedMember = (State.members || []).find((m) => String(m.idCard || '').trim().toUpperCase() === idCard);
-          if (cachedMember) {
-            const stored = String(cachedMember.passwordHash || '').trim();
-            const pwHash = stored && stored !== pw ? await C.sha256Hex(pw) : '';
-            if (stored && (stored === pw || stored.toLowerCase() === pwHash.toLowerCase())) {
-              let finalMem = cachedMember;
-              if (/^[0-9a-f]{64}$/i.test(stored) && pw.length < 64) {
-                finalMem = { ...cachedMember, passwordHash: pw, updatedAt: C.formatDateTime() };
-                const mIdx = State.members.findIndex((m) => m.memberId === cachedMember.memberId);
-                if (mIdx >= 0) State.members[mIdx] = finalMem;
-                C.TurDB.put('members', finalMem).catch(() => {});
-                enqueueSync('saveMember', { member: finalMem, isNew: false, sendWelcomeEmail: false, sendPasswordResetEmail: false }).catch(() => {});
-              }
-              finishMemberLogin(finalMem, { alreadyHasCloudParts: false, runBgCloudVerify: true });
-              return;
-            }
-          }
-
-          // 加速路徑 2：本機尚無快取時，發送輕量雲端 memberLogin 驗證（全程顯示「🔄 登入中，請稍候...」）
+          // 雲端連線模式優先走後端加鹽雜湊驗證並領取簽章 memberToken（絕不將雜湊降級為明文）
           if (isCloudSyncEnabled()) {
             try {
               const res = await C.gasPost(State.gasUrl, { action: 'memberLogin', idCard, password: pw }, { timeoutMs: 18000 });
               if (res && res.ok && res.member) {
-                const found = res.member;
+                const found = { ...res.member, passwordHash: '' };
+                if (res.memberToken) State.memberToken = String(res.memberToken);
                 const mIdx = State.members.findIndex((m) => m.memberId === found.memberId);
                 if (mIdx >= 0) State.members[mIdx] = found;
                 else State.members.push(found);
                 C.TurDB.put('members', found).catch(() => {});
+                try {
+                  sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({
+                    memberId: found.memberId,
+                    memberToken: State.memberToken || '',
+                    member: found
+                  }));
+                } catch (_) {}
                 const gotParts = Array.isArray(res.myParticipants) && res.myParticipants.length > 0;
                 if (gotParts) mergeVerifiedParticipants(res.myParticipants, true);
                 finishMemberLogin(found, { alreadyHasCloudParts: gotParts, runBgCloudVerify: false });
@@ -9594,6 +9742,17 @@
                 return toast(res.error, 'error');
               }
             } catch (_) {}
+          }
+
+          // 離線或雲端不可用時，改比對本機快取會員（絕不降級覆寫雜湊回明文）
+          const cachedMember = (State.members || []).find((m) => String(m.idCard || '').trim().toUpperCase() === idCard);
+          if (cachedMember) {
+            const stored = String(cachedMember.passwordHash || '').trim();
+            const pwHash = stored && stored !== pw ? await C.sha256Hex(pw) : '';
+            if (stored && (stored === pw || stored.toLowerCase() === pwHash.toLowerCase())) {
+              finishMemberLogin({ ...cachedMember, passwordHash: '' }, { alreadyHasCloudParts: false, runBgCloudVerify: true });
+              return;
+            }
           }
 
           toast('身分證字號或會員密碼錯誤', 'error');
@@ -9679,17 +9838,19 @@
         await C.TurDB.put('members', memberRec);
 
         const syncPayload = {
-          member: memberRec,
+          member: { ...memberRec, passwordHash: '' },
           isNew: !isEdit,
+          memberToken: State.memberToken || '',
           sendWelcomeEmail: !isEdit,
-          plainPassword: !isEdit ? rawPw : '',
+          plainPassword: rawPw || '',
           siteUrl: getPublicSiteUrl()
         };
         let mailStatusMsg = '';
-        if (!isEdit && State.syncMode === 'cloud' && C.isValidGasUrl(State.gasUrl) && navigator.onLine) {
+        if (State.syncMode === 'cloud' && C.isValidGasUrl(State.gasUrl) && navigator.onLine) {
           try {
             const res = await C.gasPost(State.gasUrl, { action: 'saveMember', ...syncPayload });
             if (res?.ok) {
+              if (res.memberToken) State.memberToken = String(res.memberToken);
               mailStatusMsg = res.emailSent
                 ? `，已寄發會員登入資訊通知信至 ${memberRec.email}`
                 : '（已同步雲端，目前未開啟自動寄信或略過寄信）';
@@ -9711,8 +9872,15 @@
           if (!isEdit) mailStatusMsg = '（本機離線模式，連線雲端同步後將寄發通知信）';
         }
 
-        State.currentMember = memberRec;
-        try { sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({ memberId: memberRec.memberId, member: memberRec })); } catch (_) {}
+        const safeSessionMem = { ...memberRec, passwordHash: '' };
+        State.currentMember = safeSessionMem;
+        try {
+          sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({
+            memberId: safeSessionMem.memberId,
+            memberToken: State.memberToken || '',
+            member: safeSessionMem
+          }));
+        } catch (_) {}
         $('#memberModal').classList.add('hidden');
         renderNavAndHeader();
         renderMemberRegBars();
@@ -9863,10 +10031,17 @@
               if (res && res.error && !/Unknown POST action/i.test(res.error)) {
                 return toast(res.error, 'error');
               }
-            } catch (_) {}
+            } catch (netErr) {
+              return toast(`⚠️ 雲端站點驗證連線失敗（${netErr?.message || '請檢查網路'}），請重試或切至單機離線模式`, 'error');
+            }
           }
 
-          // 本機／離線向下相容：比對該站舊作業員帳號密碼或無設密碼時預設 1234
+          // 離線模式：僅比對本機已設定之站點密碼或所屬作業員密碼（全面移除 1234 萬用後門）
+          if (localPass && localPass === pw) {
+            $('#opInlinePass').value = '';
+            applySessionLogin(buildVirtualOpUser(), selEvId);
+            return;
+          }
           const legacyOp = (State.users || []).find((x) => {
             if (String(x.role || '').toLowerCase() !== 'operator' || !C.isUserEnabled(x)) return false;
             const evOk = x.allowedEventId === 'ALL' || x.allowedEventId === selEvId;
@@ -9876,18 +10051,13 @@
           if (legacyOp) {
             const sp = String(legacyOp.passwordHash || '').trim();
             const pwHash = sp && sp !== pw ? await C.sha256Hex(pw) : '';
-            if (sp === pw || sp.toLowerCase() === pwHash.toLowerCase()) {
+            if (sp && (sp === pw || sp.toLowerCase() === pwHash.toLowerCase())) {
               $('#opInlinePass').value = '';
               applySessionLogin(buildVirtualOpUser(), selEvId);
               return;
             }
           }
-          if (!localPass && !pickedSt.hasPasscode && pw === '1234') {
-            $('#opInlinePass').value = '';
-            applySessionLogin(buildVirtualOpUser(), selEvId);
-            return;
-          }
-          return toast('站點密碼錯誤，請重新輸入', 'error');
+          return toast('站點密碼錯誤或本機尚無此站設定密碼，請洽主辦單位確認', 'error');
         } finally {
           setBusy(false);
         }
@@ -11403,7 +11573,8 @@
         return;
       }
       const topClock = $('#topGunClock');
-      const ev = isTimingView ? State.events.find((e) => e.eventId === (State.opEventId || State.z1EventId)) : null;
+      const clockEvId = State.activeView === 'operator-station' ? State.opEventId : State.z1EventId;
+      const ev = isTimingView ? State.events.find((e) => e.eventId === clockEvId) : null;
       if (ev && ev.raceStart) {
         const dt = C.parseDateTime(ev.raceStart);
         if (dt) {
@@ -11422,7 +11593,11 @@
         const left = Math.max(0, Math.floor((State.lookupSession.exp - Date.now()) / 1000));
         const badge = $('#lookupTimerBadge');
         if (badge) badge.textContent = `剩餘 ${C.pad2(Math.floor(left / 60))}:${C.pad2(left % 60)}`;
-        if (left === 0) { State.lookupSession = null; $('#lookupEditBox')?.classList.add('hidden'); }
+        if (left === 0) {
+          State.lookupSession = null;
+          $('#lookupEditBox')?.classList.add('hidden');
+          $('#lookupTimerBadge')?.classList.add('hidden');
+        }
       }
     }, 1000);
 
@@ -11431,7 +11606,7 @@
     setInterval(async () => {
       if (opBgSyncBusy) return;
       if (State.currentUser?.role !== 'operator' || State.activeView !== 'operator-station') return;
-      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) return;
+      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || C.NFC?.isScanning) return;
       opBgSyncBusy = true;
       try {
         await syncBidirectional(true);
@@ -11648,6 +11823,8 @@
           if (pwaSwReg.waiting) {
             guideModal?.classList.add('hidden');
             showUpdateBanner(pwaSwReg);
+          } else if (pwaSwReg.installing) {
+            toast('🔄 偵測到新版本，正在背景下載更新中…', 'info');
           } else {
             toast('✅ 目前已是最新版本！', 'success');
           }
@@ -11658,8 +11835,15 @@
     }
 
     if ('serviceWorker' in navigator && /^https?:/i.test(location.protocol)) {
+      let lastVisUpdateAt = 0;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
+        // 避免正在填表或站點 NFC 掃描中的分頁遭背景更新強制刷新中斷
         if (pwaReloading) return;
+        const busyFormOrScan = State.activeView === 'public-register' || State.activeView === 'public-multi' || C.NFC?.isScanning;
+        if (busyFormOrScan) {
+          toast('✨ 新版本已就緒，請於完成目前填表／感應後重新整理頁面', 'info');
+          return;
+        }
         pwaReloading = true;
         location.reload();
       });
@@ -11678,9 +11862,10 @@
             }
           });
         });
-        // 切回分頁或每 30 分鐘自動背景偵測新版本
+        // 切回分頁（60 秒節流）或每 30 分鐘自動背景偵測新版本
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible' && navigator.onLine) {
+          if (document.visibilityState === 'visible' && navigator.onLine && Date.now() - lastVisUpdateAt > 60000) {
+            lastVisUpdateAt = Date.now();
             reg.update().catch(() => {});
           }
         });
@@ -11759,12 +11944,13 @@
       }
     } catch (_) {}
 
-    // 還原會員 sessionStorage（相容公開個資遮罩模式）
+    // 還原會員 sessionStorage（相容公開個資遮罩模式與簽章 memberToken）
     try {
       const savedMem = JSON.parse(sessionStorage.getItem('TUR_MEMBER_SESSION') || 'null');
       if (savedMem && savedMem.memberId) {
         const foundMem = State.members.find((m) => m.memberId === savedMem.memberId) || savedMem.member || null;
         if (foundMem) State.currentMember = foundMem;
+        if (savedMem.memberToken) State.memberToken = String(savedMem.memberToken);
       }
     } catch (_) {}
 
@@ -11799,27 +11985,35 @@
     };
     restoreSavedNavState();
 
+    const safeDecodeHash = (s) => {
+      try { return decodeURIComponent(String(s || '')); } catch (_) { return String(s || ''); }
+    };
     const applyHashRoute = () => {
       const rawH = String(location.hash || '').replace(/^#/, '');
-      if (!rawH) return;
+      if (!rawH) {
+        if (State.currentUser?.role !== 'operator') State.activeView = 'portal-home';
+        return;
+      }
       const parts = rawH.split('/');
       const head = parts[0].toLowerCase();
       if (head === 'lookup' || head === 'public-lookup') State.activeView = 'public-lookup';
       else if (head === 'group' || head === 'public-group-hub') {
         if (parts[1]) {
-          State.groupHub.code = decodeURIComponent(parts[1]).trim().toUpperCase();
+          State.groupHub.code = safeDecodeHash(parts[1]).trim().toUpperCase();
         }
         State.activeView = 'public-group-hub';
-      } else if (head === 'public-home') State.activeView = 'public-home';
+      } else if (head === 'public-home' || head === 'portal-home') State.activeView = head;
       else if (head === 'public-multi') State.activeView = 'public-multi';
+      else if (head === 'runner-zone') State.activeView = 'runner-zone';
       else if (head === 'public-register') {
         if (parts[1] && State.events.some((e) => e.eventId === parts[1])) State.regEventId = parts[1];
         State.activeView = 'public-register';
       } else if (head === 'scores') {
-        const sub = (parts[1] || 'live').toLowerCase();
+        const rawSub = (parts[1] || 'live').toLowerCase();
+        const sub = rawSub === 'warrior' ? 'warriors' : rawSub;
         State.scoreSubTab = ['live', 'history', 'warriors', 'cert'].includes(sub) ? sub : 'live';
         if (sub === 'live' && (parts[2] || '').toLowerCase() === 'map' && global.TurScores?.openLiveMap) {
-          global.TurScores.openLiveMap(parts[3] ? decodeURIComponent(parts[3]) : '');
+          global.TurScores.openLiveMap(parts[3] ? safeDecodeHash(parts[3]) : '');
         }
         State.activeView = 'scores';
       } else if (head === 'timing' || head === 'operator-station') {
@@ -11827,7 +12021,7 @@
       } else if (head === 'host' || head === 'host-ops') {
         if (parts[1]) State.hostSubTab = parts[1];
         State.activeView = 'host-ops';
-      } else if (['zone1', 'zone2', 'zone3', 'zone4', 'zone5'].includes(head) && State.currentUser?.role !== 'public') {
+      } else if (['zone1', 'zone2', 'zone-news', 'zone3', 'zone4', 'zone5'].includes(head) && State.currentUser?.role !== 'public') {
         if (head === 'zone1' && parts[1] && State.events.some((e) => e.eventId === parts[1])) {
           State.z1EventId = parts[1];
           State.z1ViewMode = 'detail';
@@ -11866,12 +12060,18 @@
 
     initPwaInstallAndUpdate();
 
-    // 處理統一金流（PAYUNi）ReturnURL 付款完成導回提示與即時同步
+    // 處理統一金流（PAYUNi）ReturnURL 付款完成導回提示、網址清理與短輪詢同步
+    let payuniReturnOrder = '';
     try {
       const qs = new URLSearchParams(location.search || '');
       if (qs.get('payuniReturn') === '1') {
-        const retOrder = qs.get('orderId') || '';
-        toast(`💳 已自統一金流（PAYUNi）付款頁返回${retOrder ? `（單號：${retOrder}）` : ''}，正在同步最新入帳與號碼布狀態…`, 'success');
+        payuniReturnOrder = String(qs.get('orderId') || '').trim();
+        toast(`💳 已自統一金流（PAYUNi）付款頁返回${payuniReturnOrder ? `（單號：${payuniReturnOrder}）` : ''}，正在同步最新入帳與號碼布狀態…`, 'success');
+        qs.delete('payuniReturn');
+        qs.delete('orderId');
+        const cleanQuery = qs.toString();
+        const cleanUrl = `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${location.hash || ''}`;
+        try { history.replaceState(null, '', cleanUrl); } catch (_) {}
       }
     } catch (_) {}
 
@@ -11880,6 +12080,25 @@
       syncBidirectional(true).then(() => {
         if (State.activeView === 'public-group-hub' && State.groupHub.code && !State.groupHub.leaderView) {
           loadGroupDraftPublic(State.groupHub.code, true);
+        }
+        if (payuniReturnOrder) {
+          const checkOrderPaid = () => State.participants.some((p) =>
+            String(p.merTradeNo || '').trim().toUpperCase() === payuniReturnOrder.toUpperCase() &&
+            String(p.payStatus || '').toUpperCase() === 'PAID'
+          );
+          if (!checkOrderPaid()) {
+            let tries = 0;
+            const pollPayuni = setInterval(async () => {
+              tries++;
+              await syncBidirectional(true);
+              if (checkOrderPaid()) {
+                clearInterval(pollPayuni);
+                toast(`✅ 單號 ${payuniReturnOrder} 已入帳並配發號碼布！`, 'success');
+              } else if (tries >= 3) {
+                clearInterval(pollPayuni);
+              }
+            }, 2500);
+          }
         }
       });
     }

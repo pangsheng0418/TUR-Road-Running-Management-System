@@ -112,9 +112,14 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: '訂單金額核對不符，請重新整理頁面後再結帳' });
     }
 
+    const resolvedTradeNo = String(order.merTradeNo || orderId).trim();
+    if (!resolvedTradeNo || resolvedTradeNo.length > 20) {
+      return res.status(400).json({ ok: false, error: '訂單商店編號長度超過統一金流 20 碼上限，請聯繫承辦人重新產生單號' });
+    }
+
     const origin = resolveOrigin(req);
     const notifyUrl = String(process.env.PAYUNI_NOTIFY_URL || '').trim() || (origin ? `${origin}/api/payuni-webhook` : '');
-    const returnUrl = resolveSafeReturnUrl(body.returnUrl, origin, order.merTradeNo || orderId);
+    const returnUrl = resolveSafeReturnUrl(body.returnUrl, origin, resolvedTradeNo);
     const prodDesc = String(
       body.prodDesc ||
       (Array.isArray(order.eventNames) && order.eventNames.length > 1
@@ -127,7 +132,7 @@ export default async function handler(req, res) {
       hashKey,
       hashIV: hashIv,
       mode,
-      merTradeNo: order.merTradeNo || orderId,
+      merTradeNo: resolvedTradeNo,
       tradeAmt: verifiedAmt,
       prodDesc,
       usrMail: order.buyerEmail || '',
@@ -142,7 +147,7 @@ export default async function handler(req, res) {
       actionUrl: upp.actionUrl,
       mode: upp.mode,
       merId,
-      orderId: order.merTradeNo || orderId,
+      orderId: resolvedTradeNo,
       tradeAmt: verifiedAmt,
       formFields: upp.formFields
     });

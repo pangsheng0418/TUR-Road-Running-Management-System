@@ -281,50 +281,68 @@
         return { points: pts, waypoints: [], format: 'GeoJSON' };
       }
 
+      if (String(text || '').length > 15 * 1024 * 1024) {
+        throw new Error('軌跡檔過大（超過 15MB），請簡化點數後再上傳');
+      }
+      if (/<!DOCTYPE\b|<!ENTITY\b/i.test(text)) {
+        throw new Error('不支援含 DOCTYPE / ENTITY 宣告之 XML 檔案');
+      }
       const parser = new DOMParser();
       const xml = parser.parseFromString(text, 'application/xml');
       if (xml.getElementsByTagName('parsererror').length) {
         throw new Error('XML 格式解析失敗，請確認檔案為有效的 GPX 或 KML');
       }
+      const parseCoord = (rawLat, rawLng) => {
+        if (rawLat === null || rawLat === undefined || rawLng === null || rawLng === undefined) return null;
+        const sLat = String(rawLat).trim();
+        const sLng = String(rawLng).trim();
+        if (!sLat || !sLng) return null;
+        const lat = Number(sLat);
+        const lng = Number(sLng);
+        if (!isFinite(lat) || !isFinite(lng)) return null;
+        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+        return { lat, lng };
+      };
 
       // GPX
       const trkpts = Array.from(xml.getElementsByTagName('trkpt'));
       const rtepts = trkpts.length ? [] : Array.from(xml.getElementsByTagName('rtept'));
       const gpxNodes = trkpts.length ? trkpts : rtepts;
-      if (gpxNodes.length >= 2) {
-        const pts = gpxNodes.map((n) => ({
-          lat: Number(n.getAttribute('lat')),
-          lng: Number(n.getAttribute('lon'))
-        })).filter((p) => isFinite(p.lat) && isFinite(p.lng));
-        const waypoints = Array.from(xml.getElementsByTagName('wpt')).map((w) => ({
-          name: (w.getElementsByTagName('name')[0]?.textContent || '').trim(),
-          lat: Number(w.getAttribute('lat')),
-          lng: Number(w.getAttribute('lon'))
-        })).filter((w) => isFinite(w.lat) && isFinite(w.lng));
-        return { points: pts, waypoints, format: 'GPX' };
+      if (gpxNodes.length) {
+        const pts = gpxNodes
+          .map((n) => parseCoord(n.getAttribute('lat'), n.getAttribute('lon')))
+          .filter(Boolean);
+        if (pts.length >= 2) {
+          const waypoints = Array.from(xml.getElementsByTagName('wpt')).map((w) => {
+            const c = parseCoord(w.getAttribute('lat'), w.getAttribute('lon'));
+            if (!c) return null;
+            return { name: (w.getElementsByTagName('name')[0]?.textContent || '').trim(), lat: c.lat, lng: c.lng };
+          }).filter(Boolean);
+          return { points: pts, waypoints, format: 'GPX' };
+        }
       }
 
-      // KML
+      // KML（合併多段 LineString 路線，避免只取最長單段導致多段賽道遭截斷）
       const coordNodes = Array.from(xml.getElementsByTagName('coordinates'));
       if (coordNodes.length) {
-        let bestPts = [];
+        const mergedLinePts = [];
         const waypoints = [];
         coordNodes.forEach((cn) => {
           const tokens = String(cn.textContent || '').trim().split(/\s+/).filter(Boolean);
           const arr = tokens.map((tok) => {
             const parts = tok.split(',');
-            return { lng: Number(parts[0]), lat: Number(parts[1]) };
-          }).filter((p) => isFinite(p.lat) && isFinite(p.lng));
+            return parseCoord(parts[1], parts[0]);
+          }).filter(Boolean);
           if (arr.length === 1) {
             const pm = cn.closest?.('Placemark');
             const nm = (pm?.getElementsByTagName('name')[0]?.textContent || '').trim();
             waypoints.push({ name: nm, lat: arr[0].lat, lng: arr[0].lng });
-          } else if (arr.length > bestPts.length) {
-            bestPts = arr;
+          } else if (arr.length >= 2) {
+            mergedLinePts.push(...arr);
           }
         });
-        if (bestPts.length >= 2) {
-          return { points: bestPts, waypoints, format: 'KML' };
+        if (mergedLinePts.length >= 2) {
+          return { points: mergedLinePts, waypoints, format: 'KML' };
         }
       }
 
@@ -946,7 +964,7 @@
       const m = L.circleMarker([lat, lng], {
         radius: 6, fillColor: color, fillOpacity: 0.95, color: '#ffffff', weight: 2
       }).addTo(this.map);
-      if (title) m.bindTooltip(title, { direction: 'top', offset: [0, -6] });
+      if (title) m.bindTooltip(C.escapeHtml(title), { direction: 'top', offset: [0, -6] });
       if (onClick) m.on('click', onClick);
       return m;
     }
@@ -990,7 +1008,7 @@
         iconSize: [0, 0]
       });
       const m = L.marker([lat, lng], { icon, zIndexOffset: opt.zIndex || 500 }).addTo(this.map);
-      if (opt.title) m.bindTooltip(opt.title, { direction: 'top', offset: [0, -10] });
+      if (opt.title) m.bindTooltip(C.escapeHtml(opt.title), { direction: 'top', offset: [0, -10] });
       if (opt.onClick) m.on('click', opt.onClick);
       return m;
     }
@@ -1020,9 +1038,17 @@
         } catch (_) {}
         this._routeLayer = null;
       }
+      if (this._gInfoWindow) {
+        try { this._gInfoWindow.close(); } catch (_) {}
+        this._gInfoWindow = null;
+      }
       if (this.map) {
         try {
-          if (this.engine === 'osm') this.map.remove();
+          if (this.engine === 'google' && global.google?.maps?.event?.clearInstanceListeners) {
+            global.google.maps.event.clearInstanceListeners(this.map);
+          } else if (this.engine === 'osm') {
+            this.map.remove();
+          }
         } catch (_) {}
         this.map = null;
       }
@@ -1293,9 +1319,11 @@
             if (nextStation) nextStation.headingCount++;
           }
 
+          if (lastSensedMs && nowMs > lastSensedMs) {
+            stalledMinutes = Math.floor((nowMs - lastSensedMs) / 60000);
+          }
           if (mode === 'estimated' && lastSensedMs && nowMs > lastSensedMs) {
             const dtSec = (nowMs - lastSensedMs) / 1000;
-            stalledMinutes = Math.floor(dtSec / 60);
             const deltaKm = dtSec / paceSecPerKm;
             const rawOfficialKm = lastOfficialKm + deltaKm;
             const denomKm = hasCustomCatGpx ? Math.max(Number(cat.distanceKm || 0), 0.1) : catTotalDist;
@@ -1436,6 +1464,17 @@
           showMileTicks: true,
           isCustom: false
         });
+      } else if (primaryRoute && primaryRoute.points?.length >= 2) {
+        activeRoutes.push({
+          key: `fallback:${focusCatId}`,
+          catId: focusCatId,
+          name: catObj?.name || primaryRoute.name || '賽道軌跡',
+          points: primaryRoute.points,
+          color,
+          dashed: isLap,
+          showMileTicks: true,
+          isCustom: false
+        });
       }
     } else {
       const customEntries = evCats
@@ -1518,6 +1557,32 @@
    * 5. 公開即時地圖與戰情室地圖元件 (mountPublicLiveMap)
    * ========================================================================== */
   const _activeInstances = new WeakMap();
+  const _activeCleanups = new Set();
+
+  function registerActiveCleanup(hostEl, cleanupFn) {
+    const wrapped = () => {
+      _activeCleanups.delete(wrapped);
+      try { cleanupFn(); } catch (_) {}
+    };
+    _activeInstances.set(hostEl, { cleanup: wrapped });
+    _activeCleanups.add(wrapped);
+    return wrapped;
+  }
+
+  function unmount(hostEl) {
+    if (!hostEl) return;
+    const prev = _activeInstances.get(hostEl);
+    if (prev && prev.cleanup) {
+      prev.cleanup();
+      _activeInstances.delete(hostEl);
+    }
+  }
+
+  function unmountAll() {
+    const list = [..._activeCleanups];
+    _activeCleanups.clear();
+    list.forEach((fn) => { try { fn(); } catch (_) {} });
+  }
 
   function loadPinnedSet(eventId) {
     try {
@@ -2124,6 +2189,10 @@
       const initCenter = routeCheck?.center || [25.0726, 121.5335];
       try {
         const actual = await uMap.init(useProv, mapCfg.googleMapsApiKey || '', initCenter, 13);
+        if (destroyed || !hostEl.isConnected) {
+          try { uMap.destroy(); } catch (_) {}
+          return;
+        }
         const eb = q('[data-lm-engine-badge]');
         if (eb) eb.textContent = actual === 'google' ? 'Google 地圖引擎' : '免費台灣/OSM 圖資';
         qAll('[data-lm-prov]').forEach((b) => {
@@ -2187,7 +2256,14 @@
 
     if (q('[data-lm-cat]')) q('[data-lm-cat]').onchange = (e) => selectCategoryFilter(e.target.value);
     if (q('[data-lm-status]')) q('[data-lm-status]').onchange = (e) => { localState.statusFilter = e.target.value; updateUI(false); };
-    if (q('[data-lm-search]')) q('[data-lm-search]').oninput = (e) => { localState.search = e.target.value; updateUI(false); };
+    if (q('[data-lm-search]')) {
+      const searchEl = q('[data-lm-search]');
+      if (typeof C.bindFastInput === 'function') {
+        C.bindFastInput(searchEl, () => { localState.search = searchEl.value; updateUI(false); }, 150);
+      } else {
+        searchEl.oninput = (e) => { localState.search = e.target.value; updateUI(false); };
+      }
+    }
     if (q('[data-lm-fit]')) q('[data-lm-fit]').onclick = () => updateUI(true);
     if (q('[data-lm-refresh]')) q('[data-lm-refresh]').onclick = () => pullFreshFeed(true);
 
@@ -2213,27 +2289,28 @@
       };
     }
 
-    // 背景錯峰輪詢（分頁隱藏時不請求）＋ 本機每 2 秒平滑更新推估位置
+    const cleanup = registerActiveCleanup(hostEl, () => {
+      destroyed = true;
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+      if (uMap) { uMap.destroy(); uMap = null; }
+    });
+
+    // 背景錯峰輪詢（分頁隱藏或容器卸載時自動停止回收）＋ 本機每 2.5 秒平滑更新推估位置
     const jitterMs = Math.floor(Math.random() * 4000);
     pollTimer = setInterval(() => {
-      if (!destroyed && localState.autoRefresh && document.visibilityState === 'visible') {
+      if (destroyed || !hostEl.isConnected) { cleanup(); return; }
+      if (localState.autoRefresh && document.visibilityState === 'visible') {
         pullFreshFeed(false);
       }
     }, pollSec * 1000 + jitterMs);
 
     tickTimer = setInterval(() => {
-      if (!destroyed && localState.mode === 'estimated' && document.visibilityState === 'visible') {
+      if (destroyed || !hostEl.isConnected) { cleanup(); return; }
+      if (localState.mode === 'estimated' && document.visibilityState === 'visible') {
         updateUI(false);
       }
     }, 2500);
-
-    const cleanup = () => {
-      destroyed = true;
-      if (pollTimer) clearInterval(pollTimer);
-      if (tickTimer) clearInterval(tickTimer);
-      if (uMap) uMap.destroy();
-    };
-    _activeInstances.set(hostEl, { cleanup });
 
     bootMapEngine();
   }
@@ -2907,6 +2984,10 @@
       const initCenter = existingRoute?.center || [25.0726, 121.5335];
       try {
         await uMap.init(mapCfg.mapProvider || 'auto', mapCfg.googleMapsApiKey || '', initCenter, 13);
+        if (destroyed || !hostEl.isConnected) {
+          try { uMap.destroy(); } catch (_) {}
+          return;
+        }
         uMap.onClick((lat, lng) => {
           if (ed.drawMode) {
             const curPts = getActivePoints();
@@ -2945,11 +3026,9 @@
       }
     })();
 
-    _activeInstances.set(hostEl, {
-      cleanup: () => {
-        destroyed = true;
-        if (uMap) uMap.destroy();
-      }
+    registerActiveCleanup(hostEl, () => {
+      destroyed = true;
+      if (uMap) { uMap.destroy(); uMap = null; }
     });
   }
 
@@ -2959,6 +3038,8 @@
     UnifiedMap,
     computeLiveMapModel,
     mountPublicLiveMap,
-    mountAdminRouteEditor
+    mountAdminRouteEditor,
+    unmount,
+    unmountAll
   };
 })(window);

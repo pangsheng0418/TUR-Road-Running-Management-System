@@ -16,9 +16,20 @@
   </style>
   <script>
     (function () {
-      var hash = String(location.hash || '').replace(/^#/, '').toLowerCase();
-      var valid = { live: 'scores/live', history: 'scores/history', warriors: 'scores/warriors', cert: 'scores/cert' };
-      var targetHash = valid[hash] || (hash.indexOf('scores') === 0 ? hash : 'scores/live');
+      var raw = String(location.hash || '').replace(/^#/, '');
+      var hash = raw.toLowerCase();
+      var valid = {
+        live: 'scores/live',
+        history: 'scores/history',
+        warrior: 'scores/warriors',
+        warriors: 'scores/warriors',
+        cert: 'scores/cert',
+        'public-home': 'public-home',
+        timing: 'timing',
+        lookup: 'lookup'
+      };
+      var passthrough = /^(scores|group|public-home|public-register|public-multi|public-lookup|timing|runner-zone)(\/|$)/i;
+      var targetHash = valid[hash] || (passthrough.test(raw) ? raw : 'scores/live');
       location.replace('index.html#' + targetHash);
     })();
   </script>

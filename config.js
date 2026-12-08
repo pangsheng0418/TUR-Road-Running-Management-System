@@ -16,5 +16,5 @@ window.TUR_CONFIG = {
   googleMapsApiKey: '',     // 選填：Google Maps JavaScript API Key（未填時自動啟用免費台灣/OSM 圖資）
   allowPublicMapSwitch: true, // 有填 Google Key 時，允許民眾在地圖右上角自由切換 Google / 免費圖資
   mapPollSeconds: 30,       // 公開即時地圖背景刷新秒數（預設 30 秒，內建防併發快取）
-  version: '6.4'
+  version: 'v8.0.21'
 };

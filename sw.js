@@ -5,39 +5,26 @@
  * - 完全略過 GAS / 外部網域與非 GET 請求，確保同步與金流/報名不受干擾
  */
 const CACHE_NAME = 'tur-run-manager-v8.0.21-20261209b';
+// 僅預快取首屏必備核心檔案（其餘後台/地圖/350KB Logo/手冊與大型橫幅改由 fetch 執行期按需快取，大幅瘦身首屏安裝流量）
 const CORE_ASSETS = [
   './',
   './index.html',
   './public.html',
-  './manual-runner.html',
-  './manual-organizer.html',
   './config.js?v=8.0.21-20261209b',
-  './js/tur-logo.js?v=8.0.21-20261209b',
   './js/tur-core.js?v=8.0.21-20261209b',
-  './js/tur-map.js?v=8.0.21-20261209b',
   './js/tur-scores.js?v=8.0.21-20261209b',
-  './js/tur-zones.js?v=8.0.21-20261209b',
   './js/tur-app.js?v=8.0.21-20261209b',
   './manifest.webmanifest?v=6.8-pwa',
   './assets/icon-180.png?v=6.3-icon2',
   './assets/icon-192.png?v=6.3-icon2',
-  './assets/icon-512.png?v=6.3-icon2',
-  './assets/tur-logo-official.png',
-  './assets/tur-logo.jpg',
-  './assets/hero-runner.png',
-  './assets/banner-trail.jpg',
-  './assets/banner-road.jpg',
-  './assets/banner-stadium.jpg',
-  './assets/banner-training.jpg',
-  './assets/banner-coast.jpg',
-  './assets/banner-night.jpg'
+  './assets/icon-512.png?v=6.3-icon2'
 ];
 
 self.addEventListener('install', (event) => {
-  // 受控平滑更新：僅在收到前端 SKIP_WAITING 訊息時立即接管（首次安裝則自動啟用），避免填寫報名表到一半被強制刷新
+  // 容錯逐檔預快取（Promise.allSettled），避免單一檔案瞬斷導致整批快取歸零；維持受控平滑更新
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(CORE_ASSETS).catch(() => {}))
+      .then((cache) => Promise.allSettled(CORE_ASSETS.map((url) => cache.add(url))))
       .catch(() => {})
   );
 });
@@ -70,8 +57,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 僅處理同源靜態資源；外部 API（如 Google Apps Script、字型 CDN）一律直接走網路
+  // 僅處理同源靜態資源；外部 API（如 GAS、CDN）與同源 /api/ Serverless 金流端點一律直連網路不快取
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(req)

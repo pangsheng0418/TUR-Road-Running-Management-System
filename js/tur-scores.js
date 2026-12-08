@@ -134,9 +134,14 @@
     S.photoSplitPos = S.overrideOrient === 'portrait' ? 'top' : 'right';
     S.customBgImg = null;
     if (cfg.customBgDataUrl) {
+      const expectedSig = S._loadedCertSig;
       const im = new Image();
       if (/^https?:\/\//i.test(cfg.customBgDataUrl)) im.crossOrigin = 'anonymous';
-      im.onload = () => { S.customBgImg = im; drawCertNow(ev); };
+      im.onload = () => {
+        if (S._loadedCertSig !== expectedSig) return;
+        S.customBgImg = im;
+        drawCertNow(ev);
+      };
       im.src = cfg.customBgDataUrl;
     }
   }
@@ -274,6 +279,16 @@
     const mapEnabled = Boolean(App.getMapSettings && App.getMapSettings().enableLiveMap);
     if (!mapEnabled && S.liveSub === 'map') S.liveSub = 'groups';
 
+    if (global.TurMap?.unmountAll) {
+      try { global.TurMap.unmountAll(); } catch (_) {}
+    }
+    // O(P) 預集計數 Map，避免每個活動下拉選項重複掃描全體選手
+    const paidBibCountByEv = new Map();
+    for (const p of (data.participants || [])) {
+      if (String(p.payStatus || '').toUpperCase() === 'PAID' && String(p.bibNumber || '').trim()) {
+        paidBibCountByEv.set(p.eventId, (paidBibCountByEv.get(p.eventId) || 0) + 1);
+      }
+    }
     box.innerHTML = `
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg border border-slate-800">
         <!-- 活動明細選擇列（含手機友善「🔄 即時更新」局部刷新鈕） -->
@@ -290,8 +305,8 @@
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <select id="scLiveEventSelect" class="bg-slate-950 border border-slate-700 text-amber-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-black max-w-full">
                 ${liveEvents.map((e) => {
-                  const cnt = data.participants.filter((p) => p.eventId === e.eventId && String(p.payStatus || '').toUpperCase() === 'PAID' && Boolean(String(p.bibNumber || '').trim())).length;
-                  return `<option value="${e.eventId}" ${e.eventId === ev.eventId ? 'selected' : ''}>[已配號進行中] ${C.escapeHtml(e.nameZh)} (${cnt}人)</option>`;
+                  const cnt = paidBibCountByEv.get(e.eventId) || 0;
+                  return `<option value="${C.escapeHtml(e.eventId)}" ${e.eventId === ev.eventId ? 'selected' : ''}>[已配號進行中] ${C.escapeHtml(e.nameZh)} (${cnt}人)</option>`;
                 }).join('')}
               </select>
               ${(() => {
@@ -346,6 +361,8 @@
         S.liveLastUpdated = C.formatDateTime().slice(11);
         renderScoresView(App);
         App.toast(`🔄 已即時更新最新通過時間與名次（${S.liveLastUpdated}）`, 'success');
+      } catch (err) {
+        App.toast(`⚠️ 即時更新失敗：${err?.message || '請檢查網路連線'}`, 'warn');
       } finally {
         if ($('#btnScLiveRefresh')) { $('#btnScLiveRefresh').disabled = false; $('#btnScLiveRefresh').textContent = '🔄 即時更新'; }
       }
@@ -486,9 +503,15 @@
 
     const partByBib = new Map(catParts.filter((p) => p.bibNumber).map((p) => [String(p.bibNumber).toUpperCase(), p]));
     const catMap = new Map(data.categories.map((c) => [c.catId, c.name]));
+    const allowedStCodes = new Set(visibleCatStations.map((s) => String(s.stationCode || '').toUpperCase()));
+    allowedStCodes.add('CHECKIN');
     const logs = data.timingLogs
       .filter((l) => l.eventId === ev.eventId && l.isValid !== false && partByBib.has(String(l.bibNumber || '').toUpperCase()))
-      .filter((l) => S.liveStationFilter === 'all' || String(l.stationCode).toUpperCase() === S.liveStationFilter)
+      .filter((l) => {
+        const sc = String(l.stationCode || '').toUpperCase();
+        if (S.liveStationFilter !== 'all') return sc === S.liveStationFilter;
+        return allowedStCodes.size === 0 || allowedStCodes.has(sc);
+      })
       .sort((a, b) => String(b.sensedTime || '').localeCompare(String(a.sensedTime || '')));
 
     subBox.innerHTML = `
@@ -1194,11 +1217,19 @@
 
     if ($('#btnScHisRefresh')) {
       $('#btnScHisRefresh').onclick = async () => {
-        if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine && App.syncBidirectional) {
-          await App.syncBidirectional(true);
+        const btn = $('#btnScHisRefresh');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ 更新中…'; }
+        try {
+          if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine && App.syncBidirectional) {
+            await App.syncBidirectional(true);
+          }
+          renderScoresView(App);
+          App.toast('🔄 已更新歷年成績列表', 'success');
+        } catch (err) {
+          App.toast(`⚠️ 更新歷年成績失敗：${err?.message || '請檢查網路'}`, 'warn');
+        } finally {
+          if ($('#btnScHisRefresh')) { $('#btnScHisRefresh').disabled = false; $('#btnScHisRefresh').textContent = '🔄 更新資料'; }
         }
-        renderScoresView(App);
-        App.toast('🔄 已更新歷年成績列表', 'success');
       };
     }
 
@@ -1298,20 +1329,21 @@
 
     const drawWarriorsList = () => {
       const q = (S.warSearch || '').trim().toUpperCase();
-      const filtered = allW.filter((w) => {
-        if (S.warHallYear && S.warHallYear !== 'all' && w.year !== S.warHallYear) return false;
-        if (!q) return true;
-        return `${w.year} ${w.name} ${w.eventName} ${w.categoryName}`.toUpperCase().includes(q);
-      });
-
+      // 先依完整年度彙總壯士個人累計成績，再依搜尋字詞過濾（避免輸入場次名扭曲累計里程），且優先以會員編號／身分證識別防同名錯併或同場漏記
+      const yearScoped = allW.filter((w) => !S.warHallYear || S.warHallYear === 'all' || w.year === S.warHallYear);
       const rMap = new Map();
-      filtered.forEach((w) => {
+      yearScoped.forEach((w) => {
         const displayName = String(w.name || '').trim();
-        const key = displayName.replace(/[\s\u3000]+/g, '').toUpperCase();
-        if (!key) return;
+        const normName = displayName.replace(/[\s\u3000]+/g, '').toUpperCase();
+        if (!normName) return;
+        const identity = String(w.certRow?.participant?.memberId || w.certRow?.participant?.idCard || w.idCardHash || '').trim().toUpperCase();
+        const key = identity ? `ID:${identity}` : `NM:${normName}`;
         if (!rMap.has(key)) rMap.set(key, { name: displayName, seen: new Set(), recs: [] });
         const bucket = rMap.get(key);
-        const evDedupKey = `${String(w.eventDate || '').trim()}::${String(w.eventName || '').trim()}::${String(w.categoryName || '').trim()}`;
+        const recUnique = String(w.recordId || w.bibNumber || '').trim();
+        const evDedupKey = identity
+          ? `${String(w.eventDate || '').trim()}::${String(w.eventName || '').trim()}::${String(w.categoryName || '').trim()}`
+          : `${String(w.eventDate || '').trim()}::${String(w.eventName || '').trim()}::${String(w.categoryName || '').trim()}::${recUnique}`;
         if (bucket.seen.has(evDedupKey)) return;
         bucket.seen.add(evDedupKey);
         bucket.recs.push(w);
@@ -1327,7 +1359,13 @@
         return null;
       };
 
-      const heroes = [...rMap.values()].map(({ name, recs }) => {
+      const heroes = [...rMap.values()]
+        .filter(({ name, recs }) => {
+          if (!q) return true;
+          if (name.toUpperCase().includes(q)) return true;
+          return recs.some((w) => `${w.year} ${w.eventName} ${w.categoryName}`.toUpperCase().includes(q));
+        })
+        .map(({ name, recs }) => {
         const sortedRecs = recs.sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)));
         const totalKm = Number(sortedRecs.reduce((s, r) => s + Number(r.distanceKm || 0), 0).toFixed(3));
         let sumSec = 0;
@@ -2157,9 +2195,13 @@
     C.bindFastInput($('#scQuote'), (e) => { S.quote = e.target.value.slice(0, 40); drawCertNow(ev); }, 120);
 
     const cv = $('#scCertCanvas');
+    const getDragModeNow = () => {
+      const effCfg = S.useBuiltinStyleOverride ? { ...evCertCfg, customBgDataUrl: '' } : evCertCfg;
+      return getEffectivePhotoMode(effCfg);
+    };
     cv.onpointerdown = (e) => {
       if (S.certMode !== 'custom_runner') return;
-      const modeNow = getEffectivePhotoMode(evCertCfg);
+      const modeNow = getDragModeNow();
       const isBoxMove = modeNow === 'frame' && S.photoDragTarget === 'box';
       if (!isBoxMove && !S.photoImg) return;
       S.dragging = true;
@@ -2178,7 +2220,7 @@
       const dPxY = (e.clientY - S.dy0) * scY;
       S.dx0 = e.clientX;
       S.dy0 = e.clientY;
-      const modeNow = getEffectivePhotoMode(evCertCfg);
+      const modeNow = getDragModeNow();
       if (modeNow === 'frame' && S.photoDragTarget === 'box') {
         const curBox = cv._runnerPhotoBox || C.resolveRunnerPhotoBox(cv.width, cv.height, cv.height > cv.width, {
           photoFrame: S.photoFrame,
@@ -2240,7 +2282,7 @@
           App.toast('⚠️ 無法直接匯出 PDF（自訂底圖可能受跨網域 CORS 限制），請聯絡主辦上傳本機底圖或改用列印', 'error');
         }
       } else {
-        window.print();
+        App.toast('⚠️ PDF 模組載入失敗（可能是離線狀態），請改按「下載 PNG 高清證書」後再列印', 'warn');
       }
     };
 
