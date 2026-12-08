@@ -8,8 +8,8 @@
   'use strict';
 
   const APP_VERSION = 'v8.0.21';
-  const APP_UPDATED_AT = '2026-12-08 20:35';
-  const APP_ASSET_TAG = '8.0.21-20261208';
+  const APP_UPDATED_AT = '2026-12-09 05:37';
+  const APP_ASSET_TAG = '8.0.21-20261209';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const DIET_OPTIONS = ['葷', '素'];
 
