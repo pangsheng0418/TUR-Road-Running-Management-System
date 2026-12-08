@@ -1265,6 +1265,246 @@
     }
   }
 
+  const _z1RawBannerCache = new Map();
+
+  function renderZ1BannerLayers2x1Html(bannerUrl, altText = '') {
+    const asset = C.resolveBannerAsset ? C.resolveBannerAsset(bannerUrl) : { kind: 'gradient', css: 'linear-gradient(135deg,#0f172a,#1e3a8a)' };
+    if (asset.kind === 'custom' || asset.kind === 'photo') {
+      const safeSrc = C.escapeHtml(asset.img);
+      const safeAlt = C.escapeHtml(altText || '活動橫幅');
+      const pos = asset.kind === 'photo' && asset.pos ? C.escapeHtml(asset.pos) : 'center center';
+      return `
+        <img src="${safeSrc}" alt="${safeAlt}" class="tur-banner-img absolute inset-0 pointer-events-none select-none" style="width:100%;height:100%;object-fit:cover;display:block;object-position:${pos};" />
+        <div class="absolute inset-0 bg-gradient-to-b from-slate-950/25 via-transparent to-slate-950/60 pointer-events-none"></div>`;
+    }
+    return `<div class="absolute inset-0 pointer-events-none" style="background:${asset.css};"></div>`;
+  }
+
+  function exportCroppedBannerDataUrl(imgEl, cropRect, maxChars = 45000) {
+    const { sx, sy, sw, sh } = cropRect;
+    const attempts = [
+      { w: 800, h: 400, qualities: [0.8, 0.7, 0.6, 0.5] },
+      { w: 640, h: 320, qualities: [0.75, 0.65, 0.55, 0.45] },
+      { w: 560, h: 280, qualities: [0.5, 0.4] }
+    ];
+    const canvas = document.createElement('canvas');
+    let best = { dataUrl: '', width: 800, height: 400, quality: 0.8 };
+    for (let a = 0; a < attempts.length; a++) {
+      const { w, h, qualities } = attempts[a];
+      canvas.width = w;
+      canvas.height = h;
+      const g = canvas.getContext('2d');
+      if (!g) break;
+      g.fillStyle = '#040d1d';
+      g.fillRect(0, 0, w, h);
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(imgEl, sx, sy, sw, sh, 0, 0, w, h);
+      for (let qIdx = 0; qIdx < qualities.length; qIdx++) {
+        const q = qualities[qIdx];
+        const out = canvas.toDataURL('image/jpeg', q);
+        best = { dataUrl: out, width: w, height: h, quality: q };
+        if (out.length <= maxChars) return best;
+      }
+    }
+    return best;
+  }
+
+  function openBannerCropperModal(App, rawSrc, { onApply, onPickAnother } = {}) {
+    const existing = document.getElementById('z1BannerCropperModal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'z1BannerCropperModal';
+    modal.className = 'fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4';
+    modal.innerHTML = `
+      <div class="bg-slate-900 text-slate-100 border border-sky-400/40 rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        <div class="hud-banner px-4 py-3 flex items-center justify-between gap-2 border-b border-sky-400/30">
+          <div class="min-w-0">
+            <div class="text-[11px] text-amber-300 font-black tracking-wide">✂️ 活動橫幅 2:1 拖曳裁切器</div>
+            <div class="text-xs text-sky-100/85 truncate">拖曳圖片調整位置・拉動滑桿縮放・輸出 800×400 自動壓縮存檔</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${onPickAnother ? '<button type="button" id="btnZ1CropPickAnother" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs">📂 換圖</button>' : ''}
+            <button type="button" id="btnZ1CropClose" class="px-2 py-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 text-base font-bold">✕</button>
+          </div>
+        </div>
+        <div class="p-3.5 sm:p-4 space-y-3 overflow-y-auto">
+          <div id="z1CropStage" class="tur-crop-stage rounded-xl border-2 border-sky-400/50 shadow-inner">
+            <img id="z1CropImg" alt="裁切預覽" draggable="false" class="absolute max-w-none pointer-events-none select-none" />
+            <div class="tur-crop-grid"></div>
+            <div class="tur-crop-safe">
+              <span class="absolute top-1 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/70 text-amber-300 text-[10px] font-bold">80% 安全區</span>
+            </div>
+            <div class="absolute bottom-1.5 right-2 px-2 py-0.5 rounded-full bg-slate-950/75 border border-sky-400/30 text-[10px] text-sky-200 font-bold pointer-events-none">🖐️ 拖曳移動位置</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-700/80 space-y-2 text-xs">
+            <div class="flex items-center gap-2">
+              <button type="button" id="btnZ1CropZoomOut" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-black" title="縮小">－</button>
+              <input id="z1CropZoomRange" type="range" min="1" max="2.5" step="0.02" value="1" class="flex-1 accent-amber-400 cursor-pointer" />
+              <button type="button" id="btnZ1CropZoomIn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-black" title="放大">＋</button>
+              <span id="z1CropZoomVal" class="mono font-black text-amber-300 w-12 text-right">1.00x</span>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+              <span>提示：圖片會自動鎖定填滿 2:1 框，絕不產生黑邊。</span>
+              <button type="button" id="btnZ1CropReset" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-200 font-bold">🔄 重置置中</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-end gap-2 pt-1">
+            <button type="button" id="btnZ1CropCancel" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs">取消</button>
+            <button type="button" id="btnZ1CropApply" class="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">✅ 套用裁切</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    const stage = modal.querySelector('#z1CropStage');
+    const imgEl = modal.querySelector('#z1CropImg');
+    const zoomRange = modal.querySelector('#z1CropZoomRange');
+    const zoomVal = modal.querySelector('#z1CropZoomVal');
+    const btnApply = modal.querySelector('#btnZ1CropApply');
+    const closeModal = () => modal.remove();
+
+    const st = { iw: 0, ih: 0, zoom: 1, panX: 0, panY: 0, dragging: false, ptrId: null, startX: 0, startY: 0, origPanX: 0, origPanY: 0 };
+
+    const getStageSize = () => {
+      const rect = stage.getBoundingClientRect();
+      const sw = Math.max(200, rect.width || 600);
+      const sh = Math.max(100, rect.height || sw / 2);
+      return { sw, sh };
+    };
+
+    const clampAndDraw = () => {
+      if (!st.iw || !st.ih) return;
+      const { sw, sh } = getStageSize();
+      const baseScale = Math.max(sw / st.iw, sh / st.ih);
+      const effScale = baseScale * st.zoom;
+      const dw = st.iw * effScale;
+      const dh = st.ih * effScale;
+      const maxPanX = Math.max(0, (dw - sw) / 2);
+      const maxPanY = Math.max(0, (dh - sh) / 2);
+      st.panX = Math.max(-maxPanX, Math.min(maxPanX, st.panX));
+      st.panY = Math.max(-maxPanY, Math.min(maxPanY, st.panY));
+      const left = (sw - dw) / 2 + st.panX;
+      const top = (sh - dh) / 2 + st.panY;
+      imgEl.style.width = `${dw}px`;
+      imgEl.style.height = `${dh}px`;
+      imgEl.style.left = `${left}px`;
+      imgEl.style.top = `${top}px`;
+      zoomRange.value = String(st.zoom.toFixed(2));
+      zoomVal.textContent = `${st.zoom.toFixed(2)}x`;
+    };
+
+    const setZoom = (nextZoom) => {
+      const prevZoom = st.zoom || 1;
+      const clamped = Math.max(1, Math.min(2.5, Number(nextZoom) || 1));
+      const ratio = clamped / prevZoom;
+      st.zoom = clamped;
+      st.panX *= ratio;
+      st.panY *= ratio;
+      clampAndDraw();
+    };
+
+    imgEl.onload = () => {
+      st.iw = imgEl.naturalWidth || 800;
+      st.ih = imgEl.naturalHeight || 400;
+      st.zoom = 1;
+      st.panX = 0;
+      st.panY = 0;
+      clampAndDraw();
+    };
+    imgEl.onerror = () => {
+      closeModal();
+      App.toast('⚠️ 無法載入此圖片（若是外部網址可能受跨域限制，請改用本機圖片上傳）', 'error');
+    };
+    imgEl.src = rawSrc;
+
+    stage.addEventListener('pointerdown', (e) => {
+      if (!st.iw) return;
+      st.dragging = true;
+      st.ptrId = e.pointerId;
+      st.startX = e.clientX;
+      st.startY = e.clientY;
+      st.origPanX = st.panX;
+      st.origPanY = st.panY;
+      stage.classList.add('is-dragging');
+      try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+      e.preventDefault();
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!st.dragging || e.pointerId !== st.ptrId) return;
+      st.panX = st.origPanX + (e.clientX - st.startX);
+      st.panY = st.origPanY + (e.clientY - st.startY);
+      clampAndDraw();
+      e.preventDefault();
+    });
+    const endDrag = (e) => {
+      if (!st.dragging || (e && e.pointerId !== undefined && e.pointerId !== st.ptrId)) return;
+      st.dragging = false;
+      st.ptrId = null;
+      stage.classList.remove('is-dragging');
+    };
+    stage.addEventListener('pointerup', endDrag);
+    stage.addEventListener('pointercancel', endDrag);
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      setZoom(st.zoom + (e.deltaY < 0 ? 0.08 : -0.08));
+    }, { passive: false });
+
+    zoomRange.oninput = () => setZoom(parseFloat(zoomRange.value));
+    modal.querySelector('#btnZ1CropZoomOut').onclick = () => setZoom(st.zoom - 0.12);
+    modal.querySelector('#btnZ1CropZoomIn').onclick = () => setZoom(st.zoom + 0.12);
+    modal.querySelector('#btnZ1CropReset').onclick = () => {
+      st.zoom = 1;
+      st.panX = 0;
+      st.panY = 0;
+      clampAndDraw();
+    };
+    modal.querySelector('#btnZ1CropClose').onclick = closeModal;
+    modal.querySelector('#btnZ1CropCancel').onclick = closeModal;
+    modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+    const pickBtn = modal.querySelector('#btnZ1CropPickAnother');
+    if (pickBtn && onPickAnother) {
+      pickBtn.onclick = () => { closeModal(); onPickAnother(); };
+    }
+
+    const onResize = () => clampAndDraw();
+    window.addEventListener('resize', onResize);
+    const origClose = closeModal;
+    const safeClose = () => {
+      window.removeEventListener('resize', onResize);
+      origClose();
+    };
+    modal.querySelector('#btnZ1CropClose').onclick = safeClose;
+    modal.querySelector('#btnZ1CropCancel').onclick = safeClose;
+    modal.onclick = (e) => { if (e.target === modal) safeClose(); };
+    if (pickBtn && onPickAnother) {
+      pickBtn.onclick = () => { safeClose(); onPickAnother(); };
+    }
+
+    btnApply.onclick = () => {
+      if (!st.iw || !st.ih) return;
+      const { sw, sh } = getStageSize();
+      const baseScale = Math.max(sw / st.iw, sh / st.ih);
+      const effScale = baseScale * st.zoom;
+      const dw = st.iw * effScale;
+      const dh = st.ih * effScale;
+      const left = (sw - dw) / 2 + st.panX;
+      const top = (sh - dh) / 2 + st.panY;
+      const sx = Math.max(0, Math.min(st.iw - 1, (-left) / effScale));
+      const sy = Math.max(0, Math.min(st.ih - 1, (-top) / effScale));
+      const sWidth = Math.max(1, Math.min(st.iw - sx, sw / effScale));
+      const sHeight = Math.max(1, Math.min(st.ih - sy, sh / effScale));
+      try {
+        const result = exportCroppedBannerDataUrl(imgEl, { sx, sy, sw: sWidth, sh: sHeight }, 45000);
+        safeClose();
+        if (onApply) onApply(result);
+      } catch (err) {
+        App.toast(`⚠️ 裁切失敗：${err?.message || '請改用本機圖片上傳'}`, 'error');
+      }
+    };
+  }
+
   const _openCatStationOrderIds = new Set();
 
   function buildCatStationOrderDetailsHtml(cat, allEventStations, scopePrefix = 'z1') {
@@ -1632,17 +1872,32 @@
           </div>
 
           <div class="space-y-2 pt-2 border-t">
-            <label class="font-bold block">🎨 活動橫幅（與報名表風格一致・防切頭／電腦版不壓縮）</label>
-            <div class="relative overflow-hidden h-32 sm:h-44 rounded-xl bg-slate-900 flex items-end shadow-inner" id="z1BannerPreview">
-              <div id="z1BannerPreviewVisual" class="absolute inset-0 overflow-hidden pointer-events-none">${C.renderBannerVisualLayersHtml ? C.renderBannerVisualLayersHtml(ev.bannerUrl, ev.nameZh) : ''}</div>
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <label class="font-bold block">🎨 活動橫幅（鎖定 2:1 比例）</label>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="btnZ1BannerRecrop" class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-bold text-[11px]">✂️ 重新裁切／更換圖片</button>
+                <button type="button" id="btnZ1BannerRemove" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px]">🗑️ 移除橫幅</button>
+              </div>
+            </div>
+            <div class="text-[11px] text-slate-500">建議比例 2:1（1200×600 px），上傳後可直接拖曳調整位置與縮放</div>
+            <div class="tur-banner-2x1 rounded-xl bg-slate-900 flex items-end shadow-inner" id="z1BannerPreview">
+              <div id="z1BannerPreviewVisual" class="absolute inset-0 overflow-hidden pointer-events-none">${renderZ1BannerLayers2x1Html(ev.bannerUrl, ev.nameZh)}</div>
               <div class="relative z-10 w-full px-3 py-2 bg-gradient-to-t from-slate-950/80 via-slate-950/35 to-transparent text-white font-black text-sm drop-shadow">${C.escapeHtml(ev.nameZh)}</div>
             </div>
             <details class="rounded-xl bg-slate-50 border p-2.5">
               <summary class="cursor-pointer font-bold text-slate-700 flex items-center justify-between">
-                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>更換橫幅（6 款實景主題 / 漸層 / 自訂上傳）</span></span>
+                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>更換橫幅（上傳裁切 / 外部網址 / 6 款實景 / 漸層）</span></span>
                 <span class="text-[11px] text-sky-700">展開</span>
               </summary>
-              <div class="mt-2.5 space-y-2">
+              <div class="mt-2.5 space-y-2.5">
+                <div class="p-2.5 rounded-lg bg-white border border-sky-200 space-y-2">
+                  <div class="text-[11px] font-black text-sky-950">📤 上傳自訂橫幅（支援 2:1 拖曳移動與縮放裁切）</div>
+                  <input id="z1BannerUpload" type="file" accept="image/*" class="text-[11px] w-full" />
+                  <div class="pt-1.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                    <input id="z1BannerUrlInput" type="url" value="${/^https?:\/\//i.test(String(ev.bannerUrl || '')) ? C.escapeHtml(ev.bannerUrl) : ''}" placeholder="或貼上外部圖片網址 https://..." class="flex-1 min-w-[160px] px-2.5 py-1.5 border rounded-lg bg-slate-50 text-[11px] mono" />
+                    <button type="button" id="btnZ1ApplyBannerUrl" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] shrink-0">套用網址</button>
+                  </div>
+                </div>
                 <div class="text-[11px] font-bold text-amber-800">🖼️ 6 款實景主題橫幅（越野 / 公路 / 體育場 / 練跑 / 濱海 / 跨夜）</div>
                 <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   ${C.CURATED_BANNERS.filter((b) => b.isDynamic).map((b) => `
@@ -1654,7 +1909,6 @@
                 <div class="grid grid-cols-5 gap-1">
                   ${C.CURATED_BANNERS.filter((b) => !b.isDynamic).map((b) => `<button type="button" data-pick-banner="${b.id}" class="h-6 rounded border ${ev.bannerUrl === b.id ? 'ring-2 ring-amber-400' : ''}" style="background:${b.css};" title="${b.name}"></button>`).join('')}
                 </div>
-                <input id="z1BannerUpload" type="file" accept="image/*" class="text-[11px] w-full" />
               </div>
             </details>
           </div>
@@ -2037,11 +2291,29 @@
     });
     const syncZ1BannerPreview = () => {
       const vis = $('#z1BannerPreviewVisual');
-      if (vis && C.renderBannerVisualLayersHtml) {
-        vis.innerHTML = C.renderBannerVisualLayersHtml(ev.bannerUrl, ev.nameZh);
+      if (vis) {
+        vis.innerHTML = renderZ1BannerLayers2x1Html(ev.bannerUrl, ev.nameZh);
       } else if ($('#z1BannerPreview')) {
         $('#z1BannerPreview').setAttribute('style', C.getBannerStyle(ev.bannerUrl));
       }
+      if ($('#z1BannerUrlInput')) {
+        $('#z1BannerUrlInput').value = /^https?:\/\//i.test(String(ev.bannerUrl || '')) ? ev.bannerUrl : '';
+      }
+    };
+    const launchBannerCropperWithSrc = (rawSrc) => {
+      openBannerCropperModal(App, rawSrc, {
+        onApply: (res) => {
+          if (!res || !res.dataUrl) return;
+          ev.bannerUrl = res.dataUrl;
+          syncZ1BannerPreview();
+          $$('[data-pick-banner]').forEach((x) => x.classList.remove('ring-2', 'ring-amber-400'));
+          App.toast(`✅ 已套用 2:1 橫幅（${res.width}×${res.height}・${res.dataUrl.length.toLocaleString()} 字元），請按下方「💾 儲存設定」寫入雲端`, 'success');
+        },
+        onPickAnother: () => {
+          const inp = $('#z1BannerUpload');
+          if (inp) { inp.value = ''; inp.click(); }
+        }
+      });
     };
     $$('[data-pick-banner]').forEach((b) => {
       b.onclick = () => {
@@ -2054,16 +2326,49 @@
     $('#z1BannerUpload').onchange = (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
-      if (f.size > 5 * 1024 * 1024) return App.toast('橫幅圖片上限為 5MB！', 'error');
+      if (f.size > 10 * 1024 * 1024) return App.toast('橫幅原圖上限為 10MB！', 'error');
       const reader = new FileReader();
-      reader.onload = async () => {
-        const compressed = await C.compressCustomBgImage(reader.result, 1000, 38000);
-        ev.bannerUrl = compressed;
-        syncZ1BannerPreview();
-        App.toast(`🖼️ 橫幅已自動壓縮最佳化（${Math.round(compressed.length / 1024)} KB），不超過試算表儲存上限`, 'info');
+      reader.onload = () => {
+        const rawDataUrl = String(reader.result || '');
+        if (!rawDataUrl) return;
+        _z1RawBannerCache.set(ev.eventId, rawDataUrl);
+        launchBannerCropperWithSrc(rawDataUrl);
       };
       reader.readAsDataURL(f);
     };
+    if ($('#btnZ1BannerRecrop')) {
+      $('#btnZ1BannerRecrop').onclick = () => {
+        const cachedRaw = _z1RawBannerCache.get(ev.eventId);
+        if (cachedRaw) return launchBannerCropperWithSrc(cachedRaw);
+        const curUrl = String(ev.bannerUrl || '').trim();
+        if (curUrl.startsWith('data:image/')) return launchBannerCropperWithSrc(curUrl);
+        const inp = $('#z1BannerUpload');
+        if (inp) { inp.value = ''; inp.click(); }
+      };
+    }
+    if ($('#btnZ1BannerRemove')) {
+      $('#btnZ1BannerRemove').onclick = () => {
+        _z1RawBannerCache.delete(ev.eventId);
+        ev.bannerUrl = ev.raceType === 'lap_timed' ? 'photo-stadium' : 'photo-road';
+        syncZ1BannerPreview();
+        $$('[data-pick-banner]').forEach((x) => x.classList.toggle('ring-2', x.dataset.pickBanner === ev.bannerUrl));
+        $$('[data-pick-banner]').forEach((x) => x.classList.toggle('ring-amber-400', x.dataset.pickBanner === ev.bannerUrl));
+        App.toast('🗑️ 已移除自訂橫幅並回復預設實景，請按「💾 儲存設定」生效', 'info');
+      };
+    }
+    if ($('#btnZ1ApplyBannerUrl')) {
+      $('#btnZ1ApplyBannerUrl').onclick = () => {
+        const rawUrl = String($('#z1BannerUrlInput')?.value || '').trim();
+        if (!rawUrl) return App.toast('請輸入外部圖片網址（https:// 開頭）', 'warn');
+        const safe = C.sanitizeSafeUrl(rawUrl);
+        if (!safe) return App.toast('⚠️ 網址格式不正確，須為 https:// 或 http:// 開頭', 'error');
+        _z1RawBannerCache.delete(ev.eventId);
+        ev.bannerUrl = safe;
+        syncZ1BannerPreview();
+        $$('[data-pick-banner]').forEach((x) => x.classList.remove('ring-2', 'ring-amber-400'));
+        App.toast('🌐 已套用外部圖片網址預覽，請按「💾 儲存設定」寫入雲端', 'success');
+      };
+    }
     $('#btnZ1SaveEvent').onclick = async () => {
       const bibLock = C.getEventBibConfirmInfo(ev);
       if (bibLock.confirmed && ev.status !== 'finished') {

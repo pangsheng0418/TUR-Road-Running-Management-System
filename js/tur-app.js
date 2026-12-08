@@ -1884,7 +1884,8 @@
             heading: '1️⃣ 建立活動、名單對帳與配號',
             items: [
               '登入「⚙️ 賽事管理」進入賽事作業區，點「+ 建立新活動」設定賽制（距離賽／繞圈賽）、分組、早鳥價與匯款帳號。',
-              '進入活動「活動明細」可直接維護基本設定、簡章與分組；至「名單（手動匯入／對帳）」核對匯款入帳、批次配號，完成後點「✅ 確認完成最終配號」解鎖選手專區與即時成績。'
+              '進入活動「活動明細」可直接維護基本設定、簡章與分組；至「名單（手動匯入／對帳）」核對匯款入帳、批次配號，完成後點「✅ 確認完成最終配號」解鎖選手專區與即時成績。',
+              '上傳活動橫幅時，可於 2:1 預覽框內直接拖曳調整顯示位置並拉動滑桿縮放，套用後系統會自動最佳化壓縮存檔。'
             ]
           },
           {
@@ -3073,6 +3074,19 @@
     };
   }
 
+  function renderBanner2x1VisualHtml(bannerUrl, altText = '') {
+    const asset = C.resolveBannerAsset ? C.resolveBannerAsset(bannerUrl) : { kind: 'gradient', css: 'linear-gradient(135deg,#0f172a,#1e3a8a)' };
+    if (asset.kind === 'custom' || asset.kind === 'photo') {
+      const safeSrc = C.escapeHtml(asset.img);
+      const safeAlt = C.escapeHtml(altText || '活動橫幅');
+      const pos = asset.kind === 'photo' && asset.pos ? C.escapeHtml(asset.pos) : 'center center';
+      return `
+        <img src="${safeSrc}" alt="${safeAlt}" class="tur-banner-img absolute inset-0 pointer-events-none select-none" style="width:100%;height:100%;object-fit:cover;display:block;object-position:${pos};" />
+        <div class="absolute inset-0 bg-gradient-to-b from-slate-950/30 via-slate-950/15 to-slate-950/70 pointer-events-none"></div>`;
+    }
+    return `<div class="absolute inset-0 pointer-events-none" style="background:${asset.css};"></div>`;
+  }
+
   function renderPublicHome() {
     const tab = State.publicHomeTab === 'finished' ? 'finished' : 'open';
     State.publicHomeTab = tab;
@@ -3147,20 +3161,21 @@
 
             return `
               <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col hover:shadow-md transition">
-                <div class="h-40 sm:h-44 p-4 flex flex-col justify-between text-white" style="${C.getBannerStyle(ev.bannerUrl)}">
-                  <div class="flex justify-between items-start text-[11px]">
+                <div class="tur-banner-2x1 bg-slate-900 p-3.5 sm:p-4 flex flex-col justify-between text-white">
+                  ${renderBanner2x1VisualHtml(ev.bannerUrl, ev.nameZh)}
+                  <div class="relative z-10 flex justify-between items-start text-[11px]">
                     <div class="flex flex-wrap gap-1">
-                      <span class="px-2 py-0.5 rounded-full bg-black/45 font-bold">${ev.raceType === 'lap_timed' ? '🔁 繞圈計時賽' : '🏃 距離賽'}</span>
+                      <span class="px-2 py-0.5 rounded-full bg-black/50 font-bold backdrop-blur-xs">${ev.raceType === 'lap_timed' ? '🔁 繞圈計時賽' : '🏃 距離賽'}</span>
                       ${C.isTestSuiteId(ev.eventId) ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">🧪 測試</span>' : ''}
                     </div>
                     ${winBadge}
                   </div>
-                  <div class="space-y-1">
+                  <div class="relative z-10 space-y-1">
                     <div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/75 border border-amber-300/60 text-amber-300 font-black text-[11px] mono shadow-sm">
                       <span>🏁</span><span>${C.escapeHtml(cardShortBadge)}</span>
                     </div>
                     <div class="font-black text-base leading-snug drop-shadow">${C.escapeHtml(ev.nameZh)}</div>
-                    <div class="text-[11px] opacity-90">${C.escapeHtml(ev.location || '')}</div>
+                    <div class="text-[11px] opacity-95 drop-shadow">${C.escapeHtml(ev.location || '')}</div>
                   </div>
                 </div>
                 <div class="p-4 flex-1 flex flex-col justify-between space-y-3 text-xs">
@@ -3254,6 +3269,11 @@
         <span>🏁 起跑：<b>${C.escapeHtml(bStartTxt)}</b></span>
         <span>📍 地點：<b>${C.escapeHtml(ev.location || '依簡章公告')}</b></span>
         <span>🏢 主辦：<b>${C.escapeHtml(ev.organizerZh || 'TUR')}</b></span>`;
+      const bBanner = $('#brochureModalBanner');
+      if (bBanner) {
+        bBanner.innerHTML = renderBanner2x1VisualHtml(ev.bannerUrl, ev.nameZh);
+        bBanner.classList.remove('hidden');
+      }
       const html = C.renderBrochureHtml(ev.brochureText);
       const evCats = State.categories.filter((c) => c.eventId === ev.eventId);
       const schedTableHtml = evCats.length ? `
@@ -3633,16 +3653,10 @@
     if (!ev) return;
     const heroEl = $('#regBannerHero');
     const visEl = $('#regBannerVisual');
-    const bannerAsset = C.resolveBannerAsset ? C.resolveBannerAsset(ev.bannerUrl) : { kind: 'photo' };
-    if (heroEl && visEl && C.renderBannerVisualLayersHtml) {
+    if (heroEl && visEl) {
       heroEl.removeAttribute('style');
-      const hCls = bannerAsset.kind === 'custom'
-        ? 'min-h-[150px] sm:min-h-[210px] md:min-h-[250px] lg:min-h-[280px]'
-        : (bannerAsset.kind === 'gradient'
-          ? 'min-h-[88px] sm:min-h-[112px]'
-          : 'min-h-[136px] sm:min-h-[185px] md:min-h-[220px] lg:min-h-[250px]');
-      heroEl.className = `relative rounded-2xl overflow-hidden shadow-md text-white bg-slate-900 flex flex-col justify-between ${hCls}`;
-      visEl.innerHTML = C.renderBannerVisualLayersHtml(ev.bannerUrl, ev.nameZh);
+      heroEl.className = 'tur-banner-2x1 rounded-2xl shadow-md text-white bg-slate-900 flex flex-col justify-between';
+      visEl.innerHTML = renderBanner2x1VisualHtml(ev.bannerUrl, ev.nameZh);
     } else if (heroEl) {
       heroEl.setAttribute('style', C.getBannerStyle(ev.bannerUrl));
     }
