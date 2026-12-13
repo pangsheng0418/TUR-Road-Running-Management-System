@@ -9564,7 +9564,11 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       ambiguous: '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">⚠️ 同名多位，請逐筆指定</span>',
       conflict: '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">⚠️ 性別／生日不符，請逐筆核對</span>'
     };
-    const memberLabel = (m) => `[${m.sourceLabel || '會員'}] ${C.maskIdCard(m.idCard)}｜${C.normalizeGenderCode(m.gender) || '-'}｜${C.normalizeExcelDate(m.birthday) || '生日未填'}${m.city ? `｜${m.city}` : ''}`;
+    const memberLabel = (m) => {
+      const idText = m.idCard ? C.maskIdCard(m.idCard) : `碼..${String(m.idCardHash || '').slice(-6)}`;
+      const extra = m.sampleEvent ? `｜曾跑:${m.sampleEvent.slice(0, 18)}` : (m.city ? `｜${m.city}` : '');
+      return `[${m.sourceLabel || '會員'}] ${idText}｜${C.normalizeGenderCode(m.gender) || '-'}｜${C.normalizeExcelDate(m.birthday) || '生日未填'}${extra}`;
+    };
     const isRowCompatibleWithMember = (row, m) => {
       const rg = C.normalizeGenderCode(row.gender);
       const rb = C.normalizeExcelDate(row.birthday) || '';
@@ -9654,13 +9658,16 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                         ${rowMeta ? `<div class="text-[10px] text-slate-500 mono">${C.escapeHtml(rowMeta)}</div>` : ''}
                       </td>
                       <td class="p-1.5">
-                        <select data-z4ml-row-sel="${gi}:${ri}" class="w-full px-2 py-1 border border-slate-300 rounded-lg bg-white mono text-[11px] max-w-[340px]">
+                        <select data-z4ml-row-sel="${gi}:${ri}" class="w-full px-2 py-1 border border-slate-300 rounded-lg bg-white mono text-[11px] max-w-[360px]">
                           <option value="">— 略過（暫不歸戶）—</option>
                           ${g.members.map((m) => {
                             const isRec = recId && String(m.memberId) === recId;
                             return `<option value="${C.escapeHtml(m.memberId)}">${isRec ? '★推薦 ' : ''}${C.escapeHtml(memberLabel(m))}</option>`;
                           }).join('')}
+                          <option value="__MANUAL_ID__">✏️ 手動輸入身分證／護照歸戶…</option>
+                          <option value="__INDIV_NEW__">🆕 確認為獨立跑者（不併入現有同名者）</option>
                         </select>
+                        <input type="text" data-z4ml-manual-id="${gi}:${ri}" placeholder="輸入身分證／護照號（自動轉加密雜湊，不存明碼）" class="hidden mt-1 w-full px-2 py-1 border border-indigo-400 rounded-lg bg-indigo-50/40 mono text-[11px] max-w-[360px]" />
                       </td>
                     </tr>`;
                   }).join('')}`;
@@ -9700,6 +9707,17 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         if (chk) chk.checked = Boolean(sel.value);
       };
     });
+    modal.querySelectorAll('[data-z4ml-row-sel]').forEach((sel) => {
+      sel.onchange = () => {
+        const key = sel.dataset.z4mlRowSel;
+        const inp = modal.querySelector(`[data-z4ml-manual-id="${key}"]`);
+        if (inp) {
+          const show = sel.value === '__MANUAL_ID__';
+          inp.classList.toggle('hidden', !show);
+          if (show) inp.focus();
+        }
+      };
+    });
     modal.querySelectorAll('[data-z4ml-bulk]').forEach((sel) => {
       sel.onchange = () => {
         const gi = sel.dataset.z4mlBulk;
@@ -9707,12 +9725,15 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         if (!val) return;
         modal.querySelectorAll(`[data-z4ml-row-sel^="${gi}:"]`).forEach((rSel) => {
           rSel.value = val;
+          const inp = modal.querySelector(`[data-z4ml-manual-id="${rSel.dataset.z4mlRowSel}"]`);
+          if (inp) inp.classList.add('hidden');
         });
       };
     });
     modal.querySelector('#btnZ4MlApply').onclick = async () => {
       const changed = [];
       let skipped = 0;
+      let missingManual = 0;
       groups.forEach((g, gi) => {
         if (g.mode === 'auto') {
           const chk = modal.querySelector(`[data-z4ml-chk="${gi}"]`);
@@ -9723,14 +9744,29 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           changed.push(...C.applyMemberToHistoryRows(g.rows, member));
         } else {
           g.rows.forEach((row, ri) => {
-            const mid = modal.querySelector(`[data-z4ml-row-sel="${gi}:${ri}"]`)?.value || '';
+            const key = `${gi}:${ri}`;
+            const mid = modal.querySelector(`[data-z4ml-row-sel="${key}"]`)?.value || '';
             if (!mid) { skipped++; return; }
+            if (mid === '__MANUAL_ID__') {
+              const manualRaw = String(modal.querySelector(`[data-z4ml-manual-id="${key}"]`)?.value || '').trim().toUpperCase();
+              if (manualRaw.length < 4) { missingManual++; return; }
+              changed.push(...C.applyMemberToHistoryRows([row], { idCard: manualRaw }));
+              return;
+            }
+            if (mid === '__INDIV_NEW__') {
+              changed.push(...C.applyMemberToHistoryRows([row], { idCardHash: C.makeIndividualHistoryHash(row) }));
+              return;
+            }
             const member = g.members.find((m) => String(m.memberId) === mid);
             if (!member) { skipped++; return; }
             changed.push(...C.applyMemberToHistoryRows([row], member));
           });
         }
       });
+      if (missingManual > 0) {
+        App.toast(`⚠️ 有 ${missingManual} 筆選擇了「手動輸入身分證」但尚未填寫有效號碼（至少 4 碼）`, 'warn');
+        return;
+      }
       if (!changed.length) {
         App.toast(skipped ? '⚠️ 尚未指定要歸戶的會員' : '未勾選或指定任何項目', 'warn');
         return;
@@ -9741,6 +9777,81 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       await App.enqueueSync('batchImportHistory', { rows: changed });
       close();
       App.toast(`✅ 已完成歸戶 ${changed.length} 筆並同步雲端${skipped ? `（${skipped} 筆未指定已略過）` : ''}`, 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function openSingleHistoryLinkModal(App, historyRow, onDone) {
+    if (!historyRow) return;
+    const existing = document.getElementById('z4SingleLinkModal');
+    if (existing) existing.remove();
+    const groups = C.buildHistoryMemberLinkCandidates([historyRow], App.State.members || [], App.State.participants || []);
+    const candidates = groups[0]?.members || [];
+    const memberLabel = (m) => {
+      const idText = m.idCard ? C.maskIdCard(m.idCard) : `碼..${String(m.idCardHash || '').slice(-6)}`;
+      const extra = m.sampleEvent ? `｜曾跑:${m.sampleEvent.slice(0, 16)}` : (m.city ? `｜${m.city}` : '');
+      return `[${m.sourceLabel || '會員'}] ${idText}｜${C.normalizeGenderCode(m.gender) || '-'}｜${C.normalizeExcelDate(m.birthday) || '生日未填'}${extra}`;
+    };
+    const dStr = C.normalizeExcelDate(historyRow.eventDate) || historyRow.eventDate || '-';
+    const modal = document.createElement('div');
+    modal.id = 'z4SingleLinkModal';
+    modal.className = 'fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3 sm:p-4';
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden text-xs">
+        <div class="px-4 py-3 bg-indigo-900 text-white flex items-center justify-between gap-2">
+          <div class="font-black text-sm">🔗 單筆歷年紀錄補歸戶</div>
+          <button type="button" data-z4sl-close="1" class="px-2 py-1 rounded-lg hover:bg-white/10 font-bold">✕</button>
+        </div>
+        <div class="p-4 space-y-3">
+          <div class="p-3 rounded-xl bg-slate-50 border text-slate-700 space-y-1">
+            <div class="font-black text-sm text-slate-900">${C.escapeHtml(historyRow.name || '-')} <span class="mono text-xs text-slate-500">${C.escapeHtml(historyRow.bibNumber ? `#${historyRow.bibNumber}` : '')}</span></div>
+            <div>${C.escapeHtml(dStr)} · ${C.escapeHtml(historyRow.eventName || '-')} (${C.escapeHtml(historyRow.categoryName || '-')})</div>
+            <div class="text-[11px] text-slate-500">性別：${C.escapeHtml(C.normalizeGenderCode(historyRow.gender) || '未填')}｜生日：${C.escapeHtml(C.normalizeExcelDate(historyRow.birthday) || '未填')}｜城市：${C.escapeHtml(historyRow.city || '未填')}</div>
+          </div>
+          <div class="space-y-1.5">
+            <label class="block font-bold text-slate-700">選擇歸戶方式</label>
+            <select id="z4SlSelect" class="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white mono text-xs">
+              ${candidates.map((m) => `<option value="${C.escapeHtml(m.memberId)}">${C.escapeHtml(memberLabel(m))}</option>`).join('')}
+              <option value="__MANUAL_ID__" ${candidates.length ? '' : 'selected'}>✏️ 手動輸入身分證／護照歸戶（自動轉加密雜湊）</option>
+              <option value="__INDIV_NEW__">🆕 確認為獨立跑者（另立專屬識別碼，不併入他人）</option>
+            </select>
+            <input type="text" id="z4SlManualInput" placeholder="請輸入身分證字號或護照號（至少 4 碼，不存明碼）" class="${candidates.length ? 'hidden' : ''} w-full px-3 py-2 border border-indigo-400 rounded-xl bg-indigo-50/40 mono text-xs" />
+          </div>
+        </div>
+        <div class="px-4 py-3 border-t bg-slate-50 flex justify-end gap-2">
+          <button type="button" data-z4sl-close="1" class="px-4 py-2 rounded-xl bg-white border hover:bg-slate-100 font-bold">取消</button>
+          <button type="button" id="btnZ4SlSave" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow">✅ 確認歸戶</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelectorAll('[data-z4sl-close]').forEach((b) => { b.onclick = close; });
+    const sel = modal.querySelector('#z4SlSelect');
+    const inp = modal.querySelector('#z4SlManualInput');
+    sel.onchange = () => {
+      const show = sel.value === '__MANUAL_ID__';
+      inp.classList.toggle('hidden', !show);
+      if (show) inp.focus();
+    };
+    modal.querySelector('#btnZ4SlSave').onclick = async () => {
+      const val = sel.value;
+      let target = null;
+      if (val === '__MANUAL_ID__') {
+        const rawId = String(inp.value || '').trim().toUpperCase();
+        if (rawId.length < 4) return App.toast('請輸入有效的身分證或護照號（至少 4 碼）', 'warn');
+        target = { idCard: rawId };
+      } else if (val === '__INDIV_NEW__') {
+        target = { idCardHash: C.makeIndividualHistoryHash(historyRow) };
+      } else {
+        target = candidates.find((m) => String(m.memberId) === val) || null;
+      }
+      const changed = C.applyMemberToHistoryRows([historyRow], target);
+      if (!changed.length) return App.toast('無法套用歸戶（請確認資料）', 'warn');
+      App.State._dataRev = (App.State._dataRev || 0) + 1;
+      await C.TurDB.put('historyResults', historyRow);
+      await App.enqueueSync('saveHistory', { history: historyRow });
+      close();
+      App.toast(`✅ 已完成「${historyRow.name}」單筆歸戶並同步雲端`, 'success');
       if (typeof onDone === 'function') onDone();
     };
   }
@@ -9994,12 +10105,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       tbody.innerHTML = pageRows.map((h) => {
         const okFin = C.isFinishedStatus(h.status);
         const w800On = isHisW800(h);
+        const hasIdHash = Boolean(C.normalizeIdCardHash(h.idCardHash));
         const dStr = C.normalizeExcelDate(h.eventDate) || String(h.eventDate || '-');
         return `
           <tr class="${w800On ? 'bg-amber-50/60' : 'hover:bg-slate-50'}">
             <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(dStr)}</td>
             <td class="p-2 font-semibold">${C.escapeHtml(h.eventName || '-')}</td>
-            <td class="p-2 whitespace-nowrap"><span class="font-black">${C.escapeHtml(h.name || '-')}</span> <span class="mono text-[11px] text-slate-500">${C.escapeHtml(h.bibNumber || '')}</span></td>
+            <td class="p-2 whitespace-nowrap"><span class="font-black">${C.escapeHtml(h.name || '-')}</span> <span class="mono text-[11px] text-slate-500">${C.escapeHtml(h.bibNumber || '')}</span>${hasIdHash ? '' : ` <button type="button" data-his-single-link="${C.escapeHtml(h.historyId)}" class="ml-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 text-indigo-700 font-bold text-[10px]" title="此筆缺識別碼，點擊立即單筆歸戶或標記為獨立跑者">🔗 補歸戶</button>`}</td>
             <td class="p-2 whitespace-nowrap">${C.escapeHtml(h.categoryName || '-')}</td>
             <td class="p-2 mono font-bold whitespace-nowrap">${h.distanceKm ? `${C.formatDistanceKm(h.distanceKm)} km` : '-'}${h.lapCount ? ` / ${h.lapCount} 圈` : ''}</td>
             <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(C.normalizeFinishTime(h.finishTime) || h.finishTime || '-')}</td>
@@ -10040,6 +10152,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           await App.enqueueSync('saveHistory', { history: h });
           renderZ4HistoryRows();
           App.toast(h.isWarrior800 ? `🏅 已標示「${h.name}」為八百壯士` : `已取消「${h.name}」的八百壯士標示`, 'info');
+        };
+      });
+      $$('[data-his-single-link]').forEach((b) => {
+        b.onclick = () => {
+          const h = App.State.historyResults.find((x) => x.historyId === b.dataset.hisSingleLink);
+          if (!h) return;
+          openSingleHistoryLinkModal(App, h, () => renderZone4(App));
         };
       });
     };

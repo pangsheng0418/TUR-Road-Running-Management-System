@@ -5258,6 +5258,20 @@
     return String(name || '').replace(/[\s\u3000]+/g, '').toUpperCase();
   }
 
+  function normalizeIdCardHash(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^[0-9a-f]{64}$/i.test(s)) return s.toLowerCase();
+    if (/^INDIV:[0-9a-z_-]{6,}$/i.test(s)) return `INDIV:${s.slice(6).toLowerCase()}`;
+    return sha256HexSync(s.toUpperCase());
+  }
+
+  function makeIndividualHistoryHash(row) {
+    const nk = normalizePersonName(row?.name || '');
+    const seed = `${nk}|${String(row?.historyId || '')}|${String(row?.eventDate || '')}|${String(row?.eventName || '')}|${Date.now()}`;
+    return `INDIV:${sha256HexSync(seed).slice(0, 16)}`;
+  }
+
   function assignUnifiedRunnerKeys(records = [], { members = [], participants = [] } = {}) {
     const parent = new Map();
     const find = (x) => {
@@ -5275,7 +5289,7 @@
     };
     const keysOf = (rec) => {
       const ks = [];
-      const h = String(rec.idCardHash || '').trim().toLowerCase();
+      const h = normalizeIdCardHash(rec.idCardHash);
       if (h) ks.push(`H:${h}`);
       const m = String(rec.memberId || '').trim();
       if (m) ks.push(`M:${m}`);
@@ -5396,23 +5410,27 @@
    */
   function buildHistoryMemberLinkCandidates(historyResults = [], members = [], participants = []) {
     const personByName = new Map();
-    const seenIdCardByName = new Map();
+    const seenHashByName = new Map();
     const addCandidatePerson = (raw, sourceLabel) => {
       if (!raw) return;
       const idUp = String(raw.idCard || '').trim().toUpperCase();
-      if (!idUp) return;
+      const normHash = idUp ? normalizeIdCardHash(idUp) : normalizeIdCardHash(raw.idCardHash);
+      if (!normHash) return;
       const nk = normalizePersonName(raw.name);
       if (!nk) return;
-      if (!seenIdCardByName.has(nk)) seenIdCardByName.set(nk, new Set());
-      if (seenIdCardByName.get(nk).has(idUp)) return;
-      seenIdCardByName.get(nk).add(idUp);
+      if (!seenHashByName.has(nk)) seenHashByName.set(nk, new Set());
+      if (seenHashByName.get(nk).has(normHash)) return;
+      seenHashByName.get(nk).add(normHash);
       if (!personByName.has(nk)) personByName.set(nk, []);
       personByName.get(nk).push({
-        memberId: String(raw.memberId || `REG:${idUp}`),
+        memberId: String(raw.memberId || (idUp ? `REG:${idUp}` : `HIS:${normHash.slice(0, 12)}`)),
         idCard: idUp,
+        idCardHash: normHash,
         name: String(raw.name || '').trim(),
-        gender: normalizeGenderCode(raw.gender) || inferGenderFromId(idUp) || '',
+        gender: normalizeGenderCode(raw.gender) || (idUp ? inferGenderFromId(idUp) : '') || '',
         birthday: normalizeExcelDate(raw.birthday) || '',
+        city: String(raw.city || '').trim(),
+        sampleEvent: String(raw.sampleEvent || '').trim(),
         sourceLabel
       });
     };
@@ -5422,17 +5440,32 @@
         addCandidatePerson(p, '報名表單');
       }
     });
+    // 同步納入 HistoryResults 中已帶有有效 idCardHash 的跑者作為候選（支援非會員早期跑者歸戶）
+    (historyResults || []).forEach((h) => {
+      if (!h) return;
+      const normHash = normalizeIdCardHash(h.idCardHash);
+      if (!normHash) return;
+      const evHint = [normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10), String(h.eventName || '').trim()].filter(Boolean).join(' ');
+      addCandidatePerson({
+        name: h.name,
+        idCardHash: normHash,
+        gender: h.gender,
+        birthday: h.birthday,
+        city: h.city,
+        sampleEvent: evHint
+      }, '歷年已有識別碼');
+    });
 
     const groups = new Map();
     (historyResults || []).forEach((h) => {
-      if (!h || String(h.idCardHash || '').trim()) return;
+      if (!h || normalizeIdCardHash(h.idCardHash)) return;
       const nk = normalizePersonName(h.name);
       if (!nk || !personByName.has(nk)) return;
       if (!groups.has(nk)) groups.set(nk, { nameKey: nk, name: String(h.name || '').trim(), rows: [], members: personByName.get(nk) });
       groups.get(nk).rows.push(h);
     });
     const isCompatible = (m, rows) => {
-      const mg = normalizeGenderCode(m.gender) || inferGenderFromId(String(m.idCard || '').trim().toUpperCase()) || '';
+      const mg = normalizeGenderCode(m.gender) || (m.idCard ? inferGenderFromId(String(m.idCard).trim().toUpperCase()) : '') || '';
       const mb = normalizeExcelDate(m.birthday) || '';
       return rows.every((h) => {
         const hg = normalizeGenderCode(h.gender);
@@ -5457,17 +5490,17 @@
     });
   }
 
-  /** 依指定會員回填歷年紀錄（idCardHash＋補空白性別／生日），回傳已修改之紀錄陣列 */
+  /** 依指定會員或識別碼回填歷年紀錄（idCardHash＋補空白性別／生日），回傳已修改之紀錄陣列 */
   function applyMemberToHistoryRows(rows = [], member = null) {
     if (!member) return [];
     const idUp = String(member.idCard || '').trim().toUpperCase();
-    if (!idUp) return [];
-    const hash = sha256HexSync(idUp);
-    const mg = normalizeGenderCode(member.gender) || inferGenderFromId(idUp) || '';
+    const hash = idUp ? normalizeIdCardHash(idUp) : normalizeIdCardHash(member.idCardHash);
+    if (!hash) return [];
+    const mg = normalizeGenderCode(member.gender) || (idUp ? inferGenderFromId(idUp) : '') || '';
     const mb = normalizeExcelDate(member.birthday) || '';
     const changed = [];
     (rows || []).forEach((h) => {
-      if (!h || String(h.idCardHash || '').trim()) return;
+      if (!h || normalizeIdCardHash(h.idCardHash)) return;
       h.idCardHash = hash;
       if (!normalizeGenderCode(h.gender) && mg) h.gender = mg;
       if (!normalizeExcelDate(h.birthday) && mb) h.birthday = mb;
@@ -10191,7 +10224,7 @@
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost, setAuthTokenProvider,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     FUN_CERT_QUOTES_DNF, FUN_CERT_QUOTES_DOWNGRADE, getCertKind, pickFunCertQuote,
-    isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, assignUnifiedRunnerKeys, normalizePersonName, normalizeGenderCode, sha256HexSync, buildHistoryMemberLinkCandidates, applyMemberToHistoryRows, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
+    isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, assignUnifiedRunnerKeys, normalizePersonName, normalizeGenderCode, normalizeIdCardHash, makeIndividualHistoryHash, sha256HexSync, buildHistoryMemberLinkCandidates, applyMemberToHistoryRows, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, parseHistoryWarrior800Flag, buildHistory18SampleRows, mergeHistoryNameCells, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows, filterHistoryResults, buildHistoryQueryExportData,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,
