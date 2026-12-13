@@ -937,6 +937,13 @@
               logById.set(lid, q.payload);
               rows.push(q.payload);
             }
+          } else if (q && q.action === 'adjustTimingLog' && q.payload?.log && q.payload.log.logId) {
+            const adj = q.payload.log;
+            const lid = String(adj.logId);
+            const idx = rows.findIndex((x) => String(x.logId || '') === lid);
+            if (idx >= 0) rows[idx] = { ...rows[idx], ...adj };
+            else rows.push(adj);
+            logById.set(lid, adj);
           }
         });
       }
@@ -952,6 +959,15 @@
               if (pid && partIdxMap.has(pid)) {
                 const i = partIdxMap.get(pid);
                 State.participants[i] = { ...State.participants[i], ...patch };
+              }
+            } else if (q.action === 'reportRunnerDnf' && q.payload?.participantId) {
+              const pid = String(q.payload.participantId);
+              if (partIdxMap.has(pid)) {
+                const i = partIdxMap.get(pid);
+                const curP = State.participants[i];
+                const cf = C.parseJsonSafe(curP.customFieldsJson, {});
+                cf.dnf = { dnfAt: q.payload.dnfAt || '', dnfNote: q.payload.dnfNote || '', source: q.payload.source || 'self_manual' };
+                State.participants[i] = { ...curP, raceStatus: 'dnf', customFieldsJson: JSON.stringify(cf) };
               }
             } else if (q.action === 'registerRunner') {
               const rs = Array.isArray(q.payload?.runners) ? q.payload.runners : (q.payload?.runner ? [q.payload.runner] : []);
@@ -1029,22 +1045,24 @@
     }
     rebuildIndices();
     // 執勤志工背景 12 秒同步：不中斷目前感應畫面與輸入框，僅局部更新三色狀態膠囊、檢查新棄賽通報、三頁籤名單與展開中的補登下拉
-    if (silent && State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
+    if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
       const opEv = State.events.find((e) => e.eventId === State.opEventId);
       if (opEv) {
-        const snap = buildOpStationSnapshot(opEv, State.opLockedStation);
         checkAndNotifyNewDnfForOperator(opEv);
-        renderOpLiveStatusBar(opEv, snap);
-        renderOpLogs(snap);
-        if (State.opLockedStation !== 'WRITER') {
-          updateOpFallbackStatsOnly(opEv, State.opLockedStation, snap);
-          if ($('#opManualFallbackBox')?.open) renderOpFallbackPicker(opEv, State.opLockedStation, snap);
-        } else {
-          renderWriterList();
+        if (silent) {
+          const snap = buildOpStationSnapshot(opEv, State.opLockedStation);
+          renderOpLiveStatusBar(opEv, snap);
+          renderOpLogs(snap);
+          if (State.opLockedStation !== 'WRITER') {
+            updateOpFallbackStatsOnly(opEv, State.opLockedStation, snap);
+            if ($('#opManualFallbackBox')?.open) renderOpFallbackPicker(opEv, State.opLockedStation, snap);
+          } else {
+            renderWriterList();
+          }
+          updateNetworkBadge();
+          return;
         }
       }
-      updateNetworkBadge();
-      return;
     }
     // 背景同步時若使用者正在前台表單填寫，避免重繪清空尚未送出的加購與自訂欄位
     const editingFormViews = ['public-register', 'public-multi', 'public-lookup', 'runner-zone'];
@@ -7972,6 +7990,7 @@
     }
 
     let uidVal = target.chipUid || '';
+    let didOverrideChip = false;
     try {
       if (sim) {
         const res = await C.NFC.mockWriteChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber });
@@ -7987,8 +8006,11 @@
         if (hwUid) {
           const conflictOwner = C.findChipUidOwner(State.participants, evId, hwUid, target.participantId);
           if (conflictOwner) {
-            Feedback.error();
-            return toast(`❌ 此晶片 UID（${hwUid}）已綁定給其他選手（${conflictOwner.bibNumber || ''} ${conflictOwner.name}），禁止重複綁定！`, 'error');
+            // 免詢問直接解除原持卡選手綁定並覆寫新選手資料
+            conflictOwner.chipUid = '';
+            await C.TurDB.put('participants', conflictOwner);
+            await enqueueSync('updateParticipant', { participantId: conflictOwner.participantId, chipUid: '' });
+            didOverrideChip = true;
           }
           uidVal = hwUid;
         } else {
@@ -8012,14 +8034,14 @@
     const hasChk = State.timingLogs.some((l) => l.eventId === evId && String(l.bibNumber || '').trim().toUpperCase() === targetBibU && l.stationCode === 'CHECKIN' && l.isValid !== false);
     if (!hasChk && target.bibNumber) {
       const chkLog = {
-        logId: `LOG-${Date.now()}-${target.bibNumber}-SELFCHK`, eventId: evId, stationCode: 'CHECKIN',
+        logId: `LOG-${C.getSyncedNow()}-${target.bibNumber}-SELFCHK`, eventId: evId, stationCode: 'CHECKIN',
         bibNumber: target.bibNumber, idCardHash: await C.sha256Hex(target.idCard || ''),
-        sensedTime: C.formatDateTime(), lapCount: 0, operator: 'self_service',
-        source: sim ? 'self_sim' : 'self_nfc', isValid: true, note: '選手自助寫卡報到'
+        sensedTime: C.formatDateTime(C.getSyncedDate()), lapCount: 0, operator: 'self_service',
+        source: sim ? 'self_sim' : 'self_nfc', isValid: true, note: didOverrideChip ? '選手自助寫卡報到（已覆寫舊卡）' : '選手自助寫卡報到'
       };
       State.timingLogs.push(chkLog);
       await C.TurDB.put('timingLogs', chkLog);
-      await enqueueSync('addTimingLog', chkLog, false);
+      await enqueueSync('addTimingLog', chkLog, true);
     }
     rebuildIndices(evId);
     Feedback.success();
@@ -8031,10 +8053,11 @@
         <div class="text-xs">選手姓名：<b>${C.escapeHtml(target.name)}</b></div>
         <div class="text-xs">參賽組別：<b>${C.escapeHtml(cat?.name || '-')}</b></div>
         <div class="text-xs mono">號碼布編號：<b class="text-lg text-indigo-700">${C.escapeHtml(target.bibNumber || '待配號')}</b></div>
-        <div class="text-[11px] text-emerald-700 mono">晶片已寫入並上傳資料庫（UID: ${C.escapeHtml(target.chipUid)}）</div>`;
+        <div class="text-[11px] text-emerald-700 mono">晶片已寫入並上傳資料庫（UID: ${C.escapeHtml(target.chipUid)}）</div>
+        ${didOverrideChip ? '<div class="text-[11px] font-bold text-emerald-700">✅ 已覆寫並完成報到／寫卡</div>' : ''}`;
       box.classList.remove('hidden');
     }
-    toast(`✅ 資料正確，已完成自助報到（${target.bibNumber} ${target.name}）`, 'success');
+    toast(`✅ 資料正確，已完成自助報到（${target.bibNumber} ${target.name}）${didOverrideChip ? ' · ✅ 已覆寫並完成報到／寫卡' : ''}`, 'success');
   }
 
   async function runSelfQueryChip(sim = false) {
@@ -8175,7 +8198,7 @@
       }
     }
 
-    const dnfAt = C.formatDateTime();
+    const dnfAt = C.formatDateTime(C.getSyncedDate());
     const cf = C.parseJsonSafe(target.customFieldsJson, {});
     cf.dnf = { dnfAt, dnfNote: note, source: useNfc ? 'self_nfc' : 'self_manual' };
     target.raceStatus = 'dnf';
@@ -8190,6 +8213,7 @@
       participantId: target.participantId,
       eventId: evId,
       idCard: target.idCard,
+      name: target.name,
       dnfAt,
       dnfNote: note,
       source: useNfc ? 'self_nfc' : 'self_manual'
@@ -8425,19 +8449,38 @@
     };
   }
 
+  function renderOpClockDriftBanner() {
+    const bar = $('#opClockDriftBanner');
+    const txt = $('#opClockDriftText');
+    if (!bar || !txt || !C.getClockDriftStatus) return;
+    const st = C.getClockDriftStatus();
+    if (!st.shouldWarn) {
+      bar.classList.add('hidden');
+      txt.textContent = '';
+      return;
+    }
+    const toneCls = st.severity === 'red'
+      ? 'bg-rose-600 text-white border-amber-300'
+      : 'bg-amber-500 text-slate-950 border-amber-300';
+    bar.className = `px-3 py-1.5 rounded-xl border text-[11px] font-black flex items-center justify-between gap-2 shadow-sm ${toneCls}`;
+    txt.textContent = st.message;
+  }
+
   function renderOpLiveStatusBar(ev, snapInput = null) {
     if (!ev) return;
     const stCode = State.opLockedStation;
     const snap = snapInput || buildOpStationSnapshot(ev, stCode);
+    const allDnf = getEventDnfRunnersSorted(ev.eventId);
     const dnfBtn = $('#btnOpOpenDnfModal');
     if (dnfBtn) {
-      dnfBtn.classList.toggle('hidden', snap.dnf.length === 0);
-      dnfBtn.textContent = `🛑 棄賽 ${snap.dnf.length}`;
+      dnfBtn.classList.toggle('hidden', allDnf.length === 0);
+      dnfBtn.textContent = `🛑 棄賽 ${allDnf.length}`;
     }
+    renderOpClockDriftBanner();
     // 初次進入本場執勤時建立既有 DNF 快照，避免舊資料誤跳警示
     if (State.opSeenDnfEventId !== ev.eventId) {
       State.opSeenDnfEventId = ev.eventId;
-      State.opSeenDnfIds = new Set(snap.dnf.map((x) => x.p.participantId));
+      State.opSeenDnfIds = new Set(allDnf.map((x) => x.p.participantId));
     }
   }
 
@@ -8727,7 +8770,7 @@
     toast(`${checked ? '✅ 已完成現場報到' : '↩️ 已取消報到'}：${p.bibNumber} ${p.name}`, checked ? 'success' : 'info');
   }
 
-  function showChipInspectResult(p, rawUid, rawPayload) {
+  function showChipInspectResult(p, rawUid, rawPayload, opts = {}) {
     const card = $('#writerInspectCard');
     if (!card) return;
     card.classList.remove('hidden');
@@ -8746,7 +8789,8 @@
         <span class="px-2 py-0.5 rounded-full font-bold ${p.checkinStatus === 'checked_in' ? 'bg-emerald-600 text-white' : 'bg-amber-200 text-amber-950'}">${p.checkinStatus === 'checked_in' ? '✅ 已報到' : '⏳ 未報到'}</span>
       </div>
       <div class="mono text-slate-700">UID：<b>${C.escapeHtml(rawUid || p.chipUid || '-')}</b> ｜ NDEF：<b>${C.escapeHtml(C.maskNdefPayload(rawPayload || `${p.name}|${p.idCard}`))}</b> ｜ 繳費：<b>${p.payStatus}</b></div>
-      <div class="text-slate-600">賽道紀錄：<span class="mono">${C.escapeHtml(passedTxt)}</span></div>`;
+      <div class="text-slate-600">賽道紀錄：<span class="mono">${C.escapeHtml(passedTxt)}</span></div>
+      ${opts.overridden ? '<div class="text-[11px] font-bold text-emerald-700">✅ 已覆寫並完成報到／寫卡</div>' : ''}`;
   }
 
   function appendWriterLog(msg) {
@@ -8799,51 +8843,43 @@
 
     const applyPostWrite = async (target, rawUidVal, { markWritten = false } = {}) => {
       const cleanUid = C.normalizeChipUid(rawUidVal);
+      let overriddenOwner = null;
       if (cleanUid) {
-        // 重複綁卡碰撞檢查：防止兩名選手綁定同一張實體晶片 UID
+        // 免詢問覆寫：若此 UID 原綁定於他人，直接解除原綁定並覆寫為新選手
         const owner = C.findChipUidOwner(State.participants, State.opEventId, cleanUid, target.participantId);
         if (owner) {
-          C.NFC.sound.beepWarning();
-          const okOverride = confirm(
-            `⚠️ 重複綁卡防呆警示！\n\n晶片 UID「${cleanUid}」目前已被綁定給本場次另一位選手：\n` +
-            `• 原持卡選手：${owner.bibNumber || '未配號'} ${owner.name}\n\n` +
-            `是否解除原選手的 UID 綁定，改綁給「${target.bibNumber} ${target.name}」？`
-          );
-          if (!okOverride) {
-            appendWriterLog(`⚠️ [重複綁卡取消] UID=${cleanUid} 仍保留給 ${owner.bibNumber} ${owner.name}`);
-            return { saved: false, cancelled: true };
-          }
           owner.chipUid = '';
           await C.TurDB.put('participants', owner);
           await enqueueSync('updateParticipant', { participantId: owner.participantId, chipUid: '' });
-          appendWriterLog(`🔓 已解除原持卡人 ${owner.bibNumber} ${owner.name} 之 UID 綁定`);
+          overriddenOwner = owner;
+          appendWriterLog(`🔓 已解除原持卡人 ${owner.bibNumber || ''} ${owner.name} 之 UID 綁定（✅ 已覆寫並完成報到／寫卡）`);
         }
         target.chipUid = cleanUid;
       } else if (C.isPlaceholderChipUid(target.chipUid)) {
         // 清理歷史殘留假字串（例如 NDEF-WRITTEN）
         target.chipUid = '';
       }
-      if (markWritten) target.chipWrittenAt = C.formatDateTime();
+      if (markWritten) target.chipWrittenAt = C.formatDateTime(C.getSyncedDate());
       if (autoChk && target.checkinStatus !== 'checked_in') {
         target.checkinStatus = 'checked_in';
         const hasChkLog = State.timingLogs.some((l) => l.eventId === State.opEventId && l.bibNumber === target.bibNumber && l.stationCode === 'CHECKIN' && l.isValid !== false);
         if (!hasChkLog && target.bibNumber) {
           const chkLog = {
-            logId: `LOG-${Date.now()}-${target.bibNumber}-CHECKIN`, eventId: State.opEventId, stationCode: 'CHECKIN',
+            logId: `LOG-${C.getSyncedNow()}-${target.bibNumber}-CHECKIN`, eventId: State.opEventId, stationCode: 'CHECKIN',
             bibNumber: target.bibNumber, idCardHash: await C.sha256Hex(target.idCard || ''),
-            sensedTime: C.formatDateTime(), lapCount: 0, operator: State.currentUser?.username || 'writer',
-            source: 'write_auto', isValid: true, note: '發卡寫入同步報到'
+            sensedTime: C.formatDateTime(C.getSyncedDate()), lapCount: 0, operator: State.currentUser?.username || 'writer',
+            source: 'write_auto', isValid: true, note: overriddenOwner ? '發卡寫入同步報到（已覆寫舊卡）' : '發卡寫入同步報到'
           };
           State.timingLogs.push(chkLog);
           await C.TurDB.put('timingLogs', chkLog);
-          await enqueueSync('addTimingLog', chkLog, false);
+          await enqueueSync('addTimingLog', chkLog, true);
         }
       }
       await C.TurDB.put('participants', target);
       rebuildIndices(State.opEventId);
       await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: target.checkinStatus });
       renderOperatorStation();
-      return { saved: true, cleanUid: target.chipUid };
+      return { saved: true, cleanUid: target.chipUid, overriddenOwner };
     };
 
     try {
@@ -8860,10 +8896,11 @@
         }
         const saveRes = await applyPostWrite(p, tag.nfcUid || p.chipUid, { markWritten: true });
         if (saveRes.cancelled) return;
+        const ovSuffix = saveRes.overriddenOwner ? ' · ✅ 已覆寫並完成報到／寫卡' : '';
         C.NFC.sound.beepWriteVerified();
-        showChipInspectResult(p, tag.nfcUid || C.normalizeChipUid(p.chipUid), tag.raw);
-        appendWriterLog(`🟢 回讀驗證 100% 一致！真實 UID=${tag.nfcUid || '（此卡未回傳 UID，已核對 NDEF）'}`);
-        toast(`✅ 回讀驗證通過！${tag.nfcUid ? `UID=${tag.nfcUid}` : 'NDEF 一致'}`, 'success');
+        showChipInspectResult(p, tag.nfcUid || C.normalizeChipUid(p.chipUid), tag.raw, { overridden: Boolean(saveRes.overriddenOwner) });
+        appendWriterLog(`🟢 回讀驗證 100% 一致！真實 UID=${tag.nfcUid || '（此卡未回傳 UID，已核對 NDEF）'}${ovSuffix}`);
+        toast(`✅ 回讀驗證通過！${tag.nfcUid ? `UID=${tag.nfcUid}` : 'NDEF 一致'}${ovSuffix}`, 'success');
         return;
       }
 
@@ -8873,8 +8910,9 @@
           const res = await C.NFC.mockWriteChip({ name: p.name, idNumber: p.idCard, bib: p.bibNumber });
           const saveRes = await applyPostWrite(p, C.normalizeChipUid(p.chipUid) || res.nfcUid, { markWritten: true });
           if (saveRes.cancelled) return;
-          appendWriterLog(`✅ [模擬寫入+回讀驗證通過] NDEF="${C.maskNdefPayload(payload)}" UID=${p.chipUid}${autoChk ? '｜已同步報到' : ''}`);
-          showChipInspectResult(p, p.chipUid, payload);
+          const ovSuffix = saveRes.overriddenOwner ? ' · ✅ 已覆寫並完成報到／寫卡' : '';
+          appendWriterLog(`✅ [模擬寫入+回讀驗證通過] NDEF="${C.maskNdefPayload(payload)}" UID=${p.chipUid}${autoChk ? '｜已同步報到' : ''}${ovSuffix}`);
+          showChipInspectResult(p, p.chipUid, payload, { overridden: Boolean(saveRes.overriddenOwner) });
           return;
         }
         // 一鍵寫入並自動回讀驗證 + 擷取真實硬體 UID（絕不再寫入假字串 NDEF-WRITTEN）
@@ -8884,33 +8922,36 @@
         );
         const saveRes = await applyPostWrite(p, res.nfcUid || C.normalizeChipUid(p.chipUid), { markWritten: true });
         if (saveRes.cancelled) return;
+        const ovSuffix = saveRes.overriddenOwner ? ' · ✅ 已覆寫並完成報到／寫卡' : '';
         if (res.verified && res.nfcUid) {
-          showChipInspectResult(p, res.nfcUid, res.raw);
-          appendWriterLog(`🟢 寫入＋回讀驗證＋UID 綁定一次完成！UID=${res.nfcUid}${autoChk ? '｜已同步報到' : ''}`);
-          toast(`✅ 寫入並完成回讀驗證！UID=${res.nfcUid}`, 'success');
+          showChipInspectResult(p, res.nfcUid, res.raw, { overridden: Boolean(saveRes.overriddenOwner) });
+          appendWriterLog(`🟢 寫入＋回讀驗證＋UID 綁定一次完成！UID=${res.nfcUid}${autoChk ? '｜已同步報到' : ''}${ovSuffix}`);
+          toast(`✅ 寫入並完成回讀驗證！UID=${res.nfcUid}${ovSuffix}`, 'success');
         } else {
-          showChipInspectResult(p, res.nfcUid || C.normalizeChipUid(p.chipUid), res.raw);
-          appendWriterLog(`✅ NDEF 已寫入（${C.maskNdefPayload(res.raw)}）。${res.verifyWarning || '可稍後點「✅ 回讀驗證」補擷取硬體 UID'}`);
-          toast('✅ NDEF 寫入完成！（未回讀 UID 時不寫假值，可再按回讀驗證）', 'success');
+          showChipInspectResult(p, res.nfcUid || C.normalizeChipUid(p.chipUid), res.raw, { overridden: Boolean(saveRes.overriddenOwner) });
+          appendWriterLog(`✅ NDEF 已寫入（${C.maskNdefPayload(res.raw)}）。${res.verifyWarning || '可稍後點「✅ 回讀驗證」補擷取硬體 UID'}${ovSuffix}`);
+          toast(`✅ NDEF 寫入完成！（未回讀 UID 時不寫假值，可再按回讀驗證）${ovSuffix}`, 'success');
         }
       } else if (mode === 'uid') {
         if (sim) {
           const newUid = `MF:${Math.random().toString(16).slice(2, 4).toUpperCase()}:AA:11`;
           const saveRes = await applyPostWrite(p, newUid);
           if (saveRes.cancelled) return;
+          const ovSuffix = saveRes.overriddenOwner ? ' · ✅ 已覆寫並完成報到／寫卡' : '';
           C.NFC.sound.beepWriteVerified();
-          appendWriterLog(`🔗 [模擬 UID 綁定] ${p.name} -> ${p.chipUid}${autoChk ? '｜已同步報到' : ''}`);
-          showChipInspectResult(p, p.chipUid, `${p.name}|${p.idCard}`);
+          appendWriterLog(`🔗 [模擬 UID 綁定] ${p.name} -> ${p.chipUid}${autoChk ? '｜已同步報到' : ''}${ovSuffix}`);
+          showChipInspectResult(p, p.chipUid, `${p.name}|${p.idCard}`, { overridden: Boolean(saveRes.overriddenOwner) });
         } else {
           appendWriterLog('🔗 請貼近唯讀晶片讀取硬體 UID…');
           const tag = await C.NFC.readSingleTag((step) => appendWriterLog(step));
           if (!tag.nfcUid) throw new Error('此晶片未回傳硬體 UID');
           const saveRes = await applyPostWrite(p, tag.nfcUid);
           if (saveRes.cancelled) return;
+          const ovSuffix = saveRes.overriddenOwner ? ' · ✅ 已覆寫並完成報到／寫卡' : '';
           C.NFC.sound.beepWriteVerified();
-          appendWriterLog(`🔗 UID 綁定成功：${tag.nfcUid}${autoChk ? '｜已同步報到' : ''}`);
-          showChipInspectResult(p, tag.nfcUid, `${p.name}|${p.idCard}`);
-          toast(`🔗 UID 綁定成功：${tag.nfcUid}`, 'success');
+          appendWriterLog(`🔗 UID 綁定成功：${tag.nfcUid}${autoChk ? '｜已同步報到' : ''}${ovSuffix}`);
+          showChipInspectResult(p, tag.nfcUid, `${p.name}|${p.idCard}`, { overridden: Boolean(saveRes.overriddenOwner) });
+          toast(`🔗 UID 綁定成功：${tag.nfcUid}${ovSuffix}`, 'success');
         }
       }
     } catch (err) {
@@ -9123,7 +9164,7 @@
         const parsed = C.parseDateTime(String(opts.customTime).trim());
         if (parsed) return parsed.getTime();
       }
-      return Date.now();
+      return C.getSyncedNow();
     })();
     const preTimeGuard = C.evaluateStationTimeGuard(ev, stCode, {
       participant: p,
@@ -9148,7 +9189,7 @@
 
     const cooldownMs = Math.max(1, Number($('#opCooldownSec').value || 15)) * 1000;
     const key = `${stCode}::${p.bibNumber}`;
-    const nowMs = Date.now();
+    const nowMs = C.getSyncedNow();
     if (stCode === 'CHECKIN' && p.checkinStatus === 'checked_in') {
       Feedback.warn();
       banner.className = 'p-5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
@@ -9216,16 +9257,34 @@
       }
       const parsedCt = C.parseDateTime(ct);
       if (!parsedCt) return toast('無效的補登時間', 'error');
-      if (stCode !== 'CHECKIN' && effectiveRaceStart) {
-        const sDt = C.parseDateTime(effectiveRaceStart);
-        if (sDt && parsedCt.getTime() < sDt.getTime()) {
-          return toast(`🔒 防呆攔截：補登時間 (${ct}) 不可早於起跑時間 (${effectiveRaceStart})！`, 'error');
-        }
-      }
       senseMs = parsedCt.getTime();
     }
-    State.lastScanMap.set(key, nowMs);
     const nowStr = C.formatDateTime(new Date(senseMs));
+
+    // 共用順序邏輯提示與嚴格時間防呆檢核（早於鳴槍／時間倒流 → 🔴 硬性攔截；未報到／跑錯站／漏刷前站 → 🟡 軟性提示）
+    const seqValidation = C.validateTimingSequence({
+      event: ev,
+      participant: p,
+      category: pCat,
+      categories: State.categories,
+      stations: State.stations,
+      timingLogs: State.timingLogs,
+      stationCode: stCode,
+      sensedTime: nowStr
+    });
+    if (!seqValidation.ok) {
+      Feedback.error();
+      banner.className = 'p-4 rounded-xl bg-rose-100 border-4 border-rose-600 text-center shadow';
+      banner.innerHTML = `
+        <div class="text-xs sm:text-sm font-black text-rose-800">🔴 嚴格時間防呆攔截（禁止寫入）</div>
+        <div class="text-2xl font-black text-rose-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>
+        <div class="text-xs sm:text-sm font-bold text-rose-900 mt-1">${C.escapeHtml(seqValidation.blockReason)}</div>`;
+      toast(`🔴 ${seqValidation.blockReason}`, 'error');
+      $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
+      return;
+    }
+
+    State.lastScanMap.set(key, nowMs);
     let lapCount = 0, isValid = true, note = '';
     const reasonPrefix = opts.reason ? `[手動補登：${opts.reason}] ` : '';
 
@@ -9233,14 +9292,14 @@
       ? seqCheck.skippedStations.map((s) => s.name || s.stationCode).join('、')
       : '';
 
+    let participantPatch = null;
     if (isOffRouteStation) {
-      // 非本組別管制站：僅留存無效行蹤稽核紀錄，絕不異動選手狀態亦不污染正常站點進度
+      // 跑錯站：照常留存安全行蹤紀錄（不污染正常進度，加註 [非本組站點]）
       isValid = false;
-      note = reasonPrefix + `⚠️ 非本組別管制站（此選手為 ${pCat.name}）`;
+      note = reasonPrefix + `🟡 非本站應經組別（此選手為 ${pCat.name}）`;
     } else if (stCode === 'CHECKIN') {
       p.checkinStatus = 'checked_in';
-      await C.TurDB.put('participants', p);
-      await enqueueSync('updateParticipant', { participantId: p.participantId, checkinStatus: 'checked_in' });
+      participantPatch = { participantId: p.participantId, checkinStatus: 'checked_in' };
       note = reasonPrefix + '報到檢錄完成（不計入成績與圈數）';
     } else if (stCode === 'LAP') {
       const cat = pCat;
@@ -9258,26 +9317,23 @@
       // 計圈賽限時內計圈一律維持進行中 (on_track)，絕不提前跳為 finished
       if (p.raceStatus !== 'on_track') {
         p.raceStatus = 'on_track';
-        await C.TurDB.put('participants', p);
-        await enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'on_track' });
+        participantPatch = { participantId: p.participantId, raceStatus: 'on_track' };
       }
     } else if (isEffectiveFinishStation) {
       p.raceStatus = 'finished';
-      await C.TurDB.put('participants', p);
-      await enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'finished' });
+      participantPatch = { participantId: p.participantId, raceStatus: 'finished' };
       const startDt = C.parseDateTime(effectiveRaceStart);
       const sec = startDt ? Math.round((senseMs - startDt.getTime()) / 1000) + Number(p.penaltySeconds || 0) : null;
       note = reasonPrefix + `🏁 衝線完賽！整數秒成績 ${C.formatDuration(sec)}`;
     } else {
       if (p.raceStatus === 'dns') {
         p.raceStatus = 'on_track';
-        await C.TurDB.put('participants', p);
-        await enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'on_track' });
+        participantPatch = { participantId: p.participantId, raceStatus: 'on_track' };
       }
       note = reasonPrefix + `通過 ${stCode} 檢查站`;
     }
-    if (skippedNames) {
-      note += ` ｜ ℹ️ 略過前站：${skippedNames}`;
+    if (seqValidation.noteTags && seqValidation.noteTags.length) {
+      note = C.appendTimingNoteTags(note, seqValidation.noteTags);
     }
 
     const log = {
@@ -9286,9 +9342,16 @@
       lapCount, operator: State.currentUser?.username || 'operator', source, isValid, note
     };
     State.timingLogs.push(log);
+    State._dataRev = (State._dataRev || 0) + 1;
+    if (getZ()?.invalidateZ1Cache) getZ().invalidateZ1Cache();
+    const shouldImmediateSync = source !== 'nfc' || Boolean(participantPatch);
     try {
+      if (participantPatch) {
+        await C.TurDB.put('participants', p);
+        await enqueueSync('updateParticipant', participantPatch, false);
+      }
       await C.TurDB.put('timingLogs', log);
-      await enqueueSync('addTimingLog', log, false);
+      await enqueueSync('addTimingLog', log, shouldImmediateSync);
     } catch (dbErr) {
       console.error('[TUR OperatorSense DB write error]', dbErr);
       toast('⚠️ 本機儲存空間異常（已保留記憶體紀錄），請盡快執行同步或清理快取', 'warn');
@@ -9300,18 +9363,27 @@
     renderOpLogs(postSnap);
     updateOpFallbackStatsOnly(ev, stCode, postSnap);
     if ($('#opManualFallbackBox')?.open) renderOpFallbackPicker(ev, stCode, postSnap);
+    if ($('#opSimTestBox')?.open) renderOpSimQuickButtons(ev, stCode, postSnap);
     updateNetworkBadge();
     $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
+    const hasSoftWarn = Boolean(seqValidation.warnings && seqValidation.warnings.length > 0);
     if (isOffRouteStation) {
       Feedback.warn();
       banner.className = 'p-3.5 rounded-xl bg-amber-100 border-4 border-amber-500 text-center shadow';
-      banner.innerHTML = `<div class="text-xs sm:text-sm font-black text-amber-950">⚠️ 非本組別管制站（此選手為 ${C.escapeHtml(pCat.name)}）</div><div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs font-bold text-amber-900 mt-0.5">請引導選手確認本組賽道方向（本筆不計入組別正常進度）</div>`;
-      toast(`⚠️ 非本組別管制站（此選手為 ${pCat.name}）`, 'warn');
+      banner.innerHTML = `<div class="text-xs sm:text-sm font-black text-amber-950">🟡 非本站應經組別（此選手為 ${C.escapeHtml(pCat.name)}）</div><div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs font-bold text-amber-900 mt-0.5">${C.escapeHtml(seqValidation.warningText)}（已保留安全紀錄）</div>`;
+      toast(`🟡 ${seqValidation.warningText}`, 'warn');
+    } else if (isValid && hasSoftWarn) {
+      Feedback.warn();
+      banner.className = 'p-3.5 rounded-xl bg-amber-100 border-4 border-amber-500 text-center shadow';
+      banner.innerHTML = `
+        <div class="text-xs sm:text-sm font-black text-amber-950">${C.escapeHtml(seqValidation.warningText)}</div>
+        <div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>
+        <div class="text-xs font-bold text-amber-900 mt-0.5">✅ 已照常寫入 ${C.escapeHtml(stCode)}（${nowStr.slice(11)}）· ${C.escapeHtml(note)}</div>`;
+      toast(`${seqValidation.warningText}（已照常寫入）`, 'warn');
     } else if (isValid) {
       Feedback.success();
       banner.className = 'p-3.5 rounded-xl bg-emerald-100 border-2 border-emerald-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-emerald-800">🟢 ${source === 'manual_fallback' ? '手動補登成功' : '感應成功'} (${C.escapeHtml(stCode)}) · ${nowStr.slice(11)}</div><div class="text-2xl sm:text-3xl font-black text-emerald-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-emerald-800 mt-0.5">${C.escapeHtml(note)}</div>${skippedNames ? `<div class="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-300 text-sky-900 font-bold text-[11px]">ℹ️ 略過前站：${C.escapeHtml(skippedNames)}（已正常寫入本站時間）</div>` : ''}`;
-      if (skippedNames) toast(`ℹ️ 略過前站：${skippedNames}，已正常寫入 ${stCode} 時間`, 'info');
+      banner.innerHTML = `<div class="text-xs font-bold text-emerald-800">🟢 ${source === 'manual_fallback' ? '手動補登成功' : '感應成功'} (${C.escapeHtml(stCode)}) · ${nowStr.slice(11)}</div><div class="text-2xl sm:text-3xl font-black text-emerald-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-emerald-800 mt-0.5">${C.escapeHtml(note)}</div>`;
     } else {
       Feedback.warn();
       banner.className = 'p-3.5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
@@ -9337,12 +9409,12 @@
     const validLaps = State.timingLogs.filter((l) => l.eventId === ev.eventId && String(l.bibNumber).toUpperCase() === String(p.bibNumber).toUpperCase() && l.stationCode === 'LAP' && l.isValid !== false).length;
     if (!confirm(`🏁 確認將計圈選手提前標記 FINISH 完賽？\n\n選手：${p.bibNumber} ${p.name}\n目前已計有效圈數：${validLaps} 圈\n\n標記後將轉為「已完賽」，並鎖定禁止再為此選手新增圈數。`)) return;
 
-    const nowStr = C.formatDateTime();
+    const nowStr = C.formatDateTime(C.getSyncedDate());
     p.raceStatus = 'finished';
     await C.TurDB.put('participants', p);
-    await enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'finished' });
+    await enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'finished' }, false);
     const finLog = {
-      logId: `LOG-${Date.now()}-${p.bibNumber}-FINISH`,
+      logId: `LOG-${C.getSyncedNow()}-${p.bibNumber}-FINISH`,
       eventId: ev.eventId,
       stationCode: 'FINISH',
       bibNumber: p.bibNumber,
@@ -9355,8 +9427,9 @@
       note: `計圈賽提前結束 FINISH（累計 ${validLaps} 圈）`
     };
     State.timingLogs.push(finLog);
+    State._dataRev = (State._dataRev || 0) + 1;
     await C.TurDB.put('timingLogs', finLog);
-    await enqueueSync('addTimingLog', finLog, false);
+    await enqueueSync('addTimingLog', finLog, true);
     const banner = $('#senseResultBanner');
     if (banner) {
       banner.className = 'p-3.5 rounded-xl bg-indigo-100 border-2 border-indigo-500 text-center';
@@ -9446,6 +9519,13 @@
    * Event Listeners Binding
    * -------------------------------------------------------------------------- */
   function bindEvents() {
+    if (C.setClockOffsetListener) {
+      C.setClockOffsetListener(() => {
+        if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
+          renderOpClockDriftBanner();
+        }
+      });
+    }
     // 全站字體大小調整器
     const syncFontBtns = (mode) => {
       $$('[data-font-scale]').forEach((b) => {
@@ -11578,7 +11658,7 @@
       if (ev && ev.raceStart) {
         const dt = C.parseDateTime(ev.raceStart);
         if (dt) {
-          const txt = C.formatDuration((Date.now() - dt.getTime()) / 1000);
+          const txt = C.formatDuration((C.getSyncedNow() - dt.getTime()) / 1000);
           const opClk = $('#opClockBox');
           if (opClk) opClk.textContent = txt;
           if (topClock) {
@@ -11606,7 +11686,7 @@
     setInterval(async () => {
       if (opBgSyncBusy) return;
       if (State.currentUser?.role !== 'operator' || State.activeView !== 'operator-station') return;
-      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || C.NFC?.isScanning) return;
+      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) return;
       opBgSyncBusy = true;
       try {
         await syncBidirectional(true);

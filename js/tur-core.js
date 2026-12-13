@@ -156,7 +156,7 @@
         : (Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
   }
 
-  function isLapRaceLockedForRunner(event, participant, category, timingLogs = [], nowMs = Date.now(), categories = []) {
+  function isLapRaceLockedForRunner(event, participant, category, timingLogs = [], nowMs = getSyncedNow(), categories = []) {
     if (!event || String(event.raceType || '').toLowerCase() !== 'lap_timed') {
       return { locked: false, code: '', reason: '' };
     }
@@ -519,6 +519,261 @@
     };
   }
 
+  /**
+   * 前後端一致之晶片感應／手動補登順序邏輯提示與嚴格時間防呆檢核
+   * - 硬性攔截 (ok: false)：早於鳴槍起跑時間、時間倒流（早於等於前站／晚於等於後站／計圈早於等於上一圈）
+   * - 軟性提示 (ok: true, level: 'warn')：未報到過站 [未報到過站]、跑錯站 [非本組站點]、漏刷前站 [漏過:站名]
+   */
+  function validateTimingSequence({
+    event,
+    participant,
+    category = null,
+    categories = [],
+    stations = [],
+    timingLogs = [],
+    stationCode = '',
+    sensedTime = '',
+    excludeLogId = ''
+  } = {}) {
+    const emptyOk = {
+      ok: true,
+      level: 'ok',
+      code: '',
+      blockReason: '',
+      conflictStation: '',
+      conflictTime: '',
+      warnings: [],
+      noteTags: [],
+      warningText: '',
+      isOffRoute: false,
+      isNotCheckedIn: false,
+      skippedStations: []
+    };
+    const stCode = String(stationCode || '').trim().toUpperCase();
+    if (!stCode || stCode === 'CHECKIN' || stCode === 'WRITER') return emptyOk;
+
+    const senseDt = (sensedTime instanceof Date)
+      ? sensedTime
+      : (typeof sensedTime === 'number' && Number.isFinite(sensedTime) ? new Date(sensedTime) : parseDateTime(sensedTime));
+    if (!senseDt || isNaN(senseDt.getTime())) {
+      return {
+        ...emptyOk,
+        ok: false,
+        level: 'error',
+        code: 'INVALID_TIME',
+        blockReason: '感應或補登時間格式無效（須為 YYYY-MM-DD HH:mm:ss）'
+      };
+    }
+    const senseMs = senseDt.getTime();
+    const senseStr = formatDateTime(senseDt);
+
+    const catObj = category || (categories || []).find((c) => c && c.catId === participant?.catId) || null;
+    const effStart = event ? getEffectiveParticipantRaceStart(event, participant, categories) : '';
+    if (effStart) {
+      const startDt = parseDateTime(effStart);
+      if (startDt && senseMs < startDt.getTime()) {
+        return {
+          ...emptyOk,
+          ok: false,
+          level: 'error',
+          code: 'BEFORE_RACE_START',
+          conflictStation: '鳴槍起跑',
+          conflictTime: effStart,
+          blockReason: `時間防呆攔截：時間（${senseStr}）不可早於該組鳴槍起跑時間（${effStart}）！`
+        };
+      }
+    }
+
+    const evId = event?.eventId || participant?.eventId || '';
+    const bibU = String(participant?.bibNumber || '').trim().toUpperCase();
+    const exclId = String(excludeLogId || '').trim();
+    const runnerValidLogs = (timingLogs || []).filter((l) =>
+      l &&
+      l.isValid !== false &&
+      (!evId || l.eventId === evId) &&
+      bibU &&
+      String(l.bibNumber || '').trim().toUpperCase() === bibU &&
+      (!exclId || String(l.logId || '').trim() !== exclId)
+    );
+
+    const isLap = String(event?.raceType || '').toLowerCase() === 'lap_timed';
+    const warnings = [];
+    const noteTags = [];
+    let isOffRoute = false;
+    let skippedStations = [];
+
+    // 1. 嚴格時間倒流檢查（硬性攔截）
+    if (isLap) {
+      const lapLogs = runnerValidLogs
+        .filter((l) => String(l.stationCode || '').trim().toUpperCase() === 'LAP')
+        .map((l) => ({ log: l, ms: parseDateTime(l.sensedTime)?.getTime() ?? null }))
+        .filter((x) => x.ms !== null)
+        .sort((a, b) => a.ms - b.ms);
+      if (stCode === 'LAP') {
+        if (exclId) {
+          const allLaps = (timingLogs || [])
+            .filter((l) => l && l.isValid !== false && (!evId || l.eventId === evId) && String(l.bibNumber || '').trim().toUpperCase() === bibU && String(l.stationCode || '').trim().toUpperCase() === 'LAP')
+            .map((l) => ({ log: l, ms: parseDateTime(l.sensedTime)?.getTime() ?? null }))
+            .filter((x) => x.ms !== null)
+            .sort((a, b) => a.ms - b.ms);
+          const origIdx = allLaps.findIndex((x) => String(x.log.logId || '').trim() === exclId);
+          const prevLap = origIdx > 0 ? allLaps[origIdx - 1] : null;
+          const nextLap = (origIdx >= 0 && origIdx + 1 < allLaps.length) ? allLaps[origIdx + 1] : null;
+          if (prevLap && senseMs <= prevLap.ms) {
+            return {
+              ...emptyOk,
+              ok: false,
+              level: 'error',
+              code: 'LAP_TIME_REVERSAL',
+              conflictStation: `第 ${origIdx} 圈`,
+              conflictTime: prevLap.log.sensedTime,
+              blockReason: `時間倒流攔截：本圈時間（${senseStr}）須嚴格晚於上一圈（第 ${origIdx} 圈 · ${prevLap.log.sensedTime}）！`
+            };
+          }
+          if (nextLap && senseMs >= nextLap.ms) {
+            return {
+              ...emptyOk,
+              ok: false,
+              level: 'error',
+              code: 'LAP_TIME_REVERSAL',
+              conflictStation: `第 ${origIdx + 2} 圈`,
+              conflictTime: nextLap.log.sensedTime,
+              blockReason: `時間倒流攔截：本圈時間（${senseStr}）須嚴格早於下一圈（第 ${origIdx + 2} 圈 · ${nextLap.log.sensedTime}）！`
+            };
+          }
+        } else if (lapLogs.length > 0) {
+          const lastLap = lapLogs[lapLogs.length - 1];
+          if (senseMs <= lastLap.ms) {
+            return {
+              ...emptyOk,
+              ok: false,
+              level: 'error',
+              code: 'LAP_TIME_REVERSAL',
+              conflictStation: `上一圈（第 ${lapLogs.length} 圈）`,
+              conflictTime: lastLap.log.sensedTime,
+              blockReason: `時間倒流攔截：本次計圈時間（${senseStr}）須嚴格晚於上一圈（第 ${lapLogs.length} 圈 · ${lastLap.log.sensedTime}）！`
+            };
+          }
+        }
+      } else if (stCode === 'FINISH' && lapLogs.length > 0) {
+        const lastLap = lapLogs[lapLogs.length - 1];
+        if (senseMs < lastLap.ms) {
+          return {
+            ...emptyOk,
+            ok: false,
+            level: 'error',
+            code: 'TIME_REVERSAL_PREV',
+            conflictStation: `最後一圈（第 ${lapLogs.length} 圈）`,
+            conflictTime: lastLap.log.sensedTime,
+            blockReason: `時間倒流攔截：完賽時間（${senseStr}）不可早於最後一圈（第 ${lapLogs.length} 圈 · ${lastLap.log.sensedTime}）！`
+          };
+        }
+      }
+    } else {
+      const evStations = (stations || []).filter((s) => s && (!evId || !s.eventId || s.eventId === evId));
+      const seqCheck = checkCategoryStationSequence(catObj, stCode, evStations, runnerValidLogs);
+      const trackRoute = getCategoryStations(evId, catObj, evStations, categories, { includeCheckin: false });
+      const curIdx = seqCheck.stationIndex;
+      isOffRoute = Boolean(catObj && !seqCheck.isExpected);
+      skippedStations = (!isOffRoute && Array.isArray(seqCheck.skippedStations)) ? seqCheck.skippedStations : [];
+
+      if (!isOffRoute && curIdx >= 0) {
+        // 檢查所有前站：本站時間不可早於或等於前一站已有紀錄
+        for (let i = curIdx - 1; i >= 0; i--) {
+          const prevSt = trackRoute[i];
+          const prevCode = String(prevSt.stationCode || '').trim().toUpperCase();
+          if (!prevCode || prevCode === stCode) continue;
+          const prevLogs = runnerValidLogs
+            .filter((l) => String(l.stationCode || '').trim().toUpperCase() === prevCode)
+            .map((l) => ({ log: l, ms: parseDateTime(l.sensedTime)?.getTime() ?? null }))
+            .filter((x) => x.ms !== null)
+            .sort((a, b) => b.ms - a.ms);
+          if (prevLogs.length && senseMs <= prevLogs[0].ms) {
+            const stLabel = prevSt.name && prevSt.name !== prevCode ? `${prevCode} ${prevSt.name}` : prevCode;
+            return {
+              ...emptyOk,
+              ok: false,
+              level: 'error',
+              code: 'TIME_REVERSAL_PREV',
+              conflictStation: stLabel,
+              conflictTime: prevLogs[0].log.sensedTime,
+              blockReason: `時間倒流攔截：本站（${stCode} · ${senseStr}）不可早於或等於前站「${stLabel}」（${prevLogs[0].log.sensedTime}）！`
+            };
+          }
+        }
+        // 檢查所有後站：補登／修訂時間不可晚於或等於後一站已有紀錄
+        for (let i = curIdx + 1; i < trackRoute.length; i++) {
+          const nextSt = trackRoute[i];
+          const nextCode = String(nextSt.stationCode || '').trim().toUpperCase();
+          if (!nextCode || nextCode === stCode) continue;
+          const nextLogs = runnerValidLogs
+            .filter((l) => String(l.stationCode || '').trim().toUpperCase() === nextCode)
+            .map((l) => ({ log: l, ms: parseDateTime(l.sensedTime)?.getTime() ?? null }))
+            .filter((x) => x.ms !== null)
+            .sort((a, b) => a.ms - b.ms);
+          if (nextLogs.length && senseMs >= nextLogs[0].ms) {
+            const stLabel = nextSt.name && nextSt.name !== nextCode ? `${nextCode} ${nextSt.name}` : nextCode;
+            return {
+              ...emptyOk,
+              ok: false,
+              level: 'error',
+              code: 'TIME_REVERSAL_NEXT',
+              conflictStation: stLabel,
+              conflictTime: nextLogs[0].log.sensedTime,
+              blockReason: `時間倒流攔截：本站（${stCode} · ${senseStr}）不可晚於或等於後站「${stLabel}」（${nextLogs[0].log.sensedTime}）！`
+            };
+          }
+        }
+      }
+    }
+
+    // 2. 軟性提示（照常寫入並加註備註標籤）
+    const hasCheckinLog = runnerValidLogs.some((l) => String(l.stationCode || '').trim().toUpperCase() === 'CHECKIN');
+    const isNotCheckedIn = Boolean(
+      participant &&
+      String(participant.checkinStatus || '').toLowerCase() !== 'checked_in' &&
+      !hasCheckinLog
+    );
+    if (isNotCheckedIn) {
+      warnings.push({ code: 'NOT_CHECKED_IN', label: '⚠️ 此選手尚未報到', tag: '[未報到過站]' });
+      noteTags.push('[未報到過站]');
+    }
+    if (isOffRoute) {
+      warnings.push({ code: 'OFF_ROUTE_STATION', label: '🟡 非本站應經組別', tag: '[非本組站點]' });
+      noteTags.push('[非本組站點]');
+    }
+    if (skippedStations.length > 0) {
+      const skippedNames = skippedStations.map((s) => s.name || s.stationCode).join('、');
+      warnings.push({ code: 'SKIPPED_PREV_STATION', label: `⚠️ 前站未感應：${skippedNames}`, tag: `[漏過:${skippedNames}]` });
+      noteTags.push(`[漏過:${skippedNames}]`);
+    }
+
+    return {
+      ok: true,
+      level: warnings.length ? 'warn' : 'ok',
+      code: warnings.length ? warnings[0].code : '',
+      blockReason: '',
+      conflictStation: '',
+      conflictTime: '',
+      warnings,
+      noteTags,
+      warningText: warnings.map((w) => w.label).join(' ｜ '),
+      isOffRoute,
+      isNotCheckedIn,
+      skippedStations
+    };
+  }
+
+  function appendTimingNoteTags(baseNote, noteTags = []) {
+    let out = String(baseNote || '').trim();
+    (noteTags || []).forEach((tag) => {
+      if (tag && !out.includes(tag)) {
+        out = out ? `${out} ${tag}` : tag;
+      }
+    });
+    return out;
+  }
+
   function getExpectedCategoriesForStation(stationCode, categories = [], eventStations = []) {
     const list = (categories || []).filter(Boolean);
     const expectedCats = list.filter((c) => isCategoryExpectedAtStation(c, stationCode, eventStations));
@@ -768,11 +1023,84 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 1. Date / Integer-Second Time Utilities (嚴格整數秒 HH:mm:ss，防跨夜誤差)
+   * 1. Date / Integer-Second Time Utilities & Cloud Clock Sync (自動校時補償)
    * -------------------------------------------------------------------------- */
+  const CLOCK_OFFSET_STORAGE_KEY = 'TUR_CLOCK_OFFSET_MS';
+  let _clockOffsetMs = (() => {
+    try {
+      const raw = global.localStorage ? global.localStorage.getItem(CLOCK_OFFSET_STORAGE_KEY) : null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? Math.round(n) : 0;
+    } catch (_) { return 0; }
+  })();
+  let _clockOffsetListener = null;
+
+  function getSyncedNow() {
+    return Date.now() + _clockOffsetMs;
+  }
+
+  function getSyncedDate() {
+    return new Date(getSyncedNow());
+  }
+
+  function getClockOffsetMs() {
+    return _clockOffsetMs;
+  }
+
+  function getClockDriftStatus() {
+    const offsetMs = _clockOffsetMs;
+    const absSec = Math.round(Math.abs(offsetMs) / 1000);
+    // offsetMs = (serverTime + rtt/2) - t1；< 0 代表本機比標準時間快，> 0 代表本機比標準時間慢
+    const direction = offsetMs < 0 ? '快' : '慢';
+    const severity = absSec > 10 ? 'red' : (absSec > 3 ? 'orange' : 'ok');
+    return {
+      offsetMs,
+      absSec,
+      direction,
+      severity,
+      shouldWarn: absSec > 3,
+      message: absSec > 3
+        ? `⚠️ 本機時間${direction} ${absSec} 秒，已自動以雲端標準時間補償計時`
+        : ''
+    };
+  }
+
+  function setClockOffsetListener(fn) {
+    _clockOffsetListener = typeof fn === 'function' ? fn : null;
+  }
+
+  function updateClockOffsetFromResponse(serverTimeVal, t0, t1) {
+    if (serverTimeVal === undefined || serverTimeVal === null || serverTimeVal === '') return false;
+    let serverMs = NaN;
+    if (typeof serverTimeVal === 'number' && Number.isFinite(serverTimeVal) && serverTimeVal > 1e12) {
+      serverMs = serverTimeVal;
+    } else if (typeof serverTimeVal === 'string') {
+      const num = Number(serverTimeVal);
+      if (Number.isFinite(num) && num > 1e12) {
+        serverMs = num;
+      } else {
+        const dt = parseDateTime(serverTimeVal);
+        if (dt) serverMs = dt.getTime();
+      }
+    }
+    if (!Number.isFinite(serverMs) || serverMs <= 1e12) return false;
+    const rtt = Number(t1) - Number(t0);
+    // 若 RTT > 5000ms 略過本次校時樣本，避免網路塞車汙染誤差補償
+    if (!Number.isFinite(rtt) || rtt < 0 || rtt > 5000) return false;
+    const nextOffset = Math.round((serverMs + rtt / 2) - t1);
+    _clockOffsetMs = nextOffset;
+    try {
+      if (global.localStorage) global.localStorage.setItem(CLOCK_OFFSET_STORAGE_KEY, String(nextOffset));
+    } catch (_) {}
+    if (_clockOffsetListener) {
+      try { _clockOffsetListener(getClockDriftStatus()); } catch (_) {}
+    }
+    return true;
+  }
+
   function pad2(n) { return String(Math.floor(Math.abs(Number(n) || 0))).padStart(2, '0'); }
 
-  function formatDateTime(d = new Date()) {
+  function formatDateTime(d = getSyncedDate()) {
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
   }
 
@@ -1605,6 +1933,69 @@
     h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(16, '0');
+  }
+
+  // 同步版 SHA-256（與 crypto.subtle 輸出完全一致）：供「同步」歸戶引擎將明碼身分證轉為與歷年匯入相同的 idCardHash
+  const SHA256_K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+  const _sha256SyncCache = new Map();
+  function sha256HexSync(str) {
+    const text = String(str || '').trim().toUpperCase();
+    if (!text) return '';
+    if (_sha256SyncCache.has(text)) return _sha256SyncCache.get(text);
+    let bytes;
+    if (typeof TextEncoder !== 'undefined') {
+      bytes = Array.from(new TextEncoder().encode(text));
+    } else {
+      const bin = unescape(encodeURIComponent(text));
+      bytes = [];
+      for (let i = 0; i < bin.length; i++) bytes.push(bin.charCodeAt(i));
+    }
+    const bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while ((bytes.length % 64) !== 56) bytes.push(0);
+    const hi = Math.floor(bitLen / 0x100000000);
+    const lo = bitLen >>> 0;
+    bytes.push((hi >>> 24) & 255, (hi >>> 16) & 255, (hi >>> 8) & 255, hi & 255);
+    bytes.push((lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255);
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const W = new Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let off = 0; off < bytes.length; off += 64) {
+      for (let t = 0; t < 16; t++) {
+        const j = off + t * 4;
+        W[t] = ((bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3]) >>> 0;
+      }
+      for (let t = 16; t < 64; t++) {
+        const s0 = rotr(W[t - 15], 7) ^ rotr(W[t - 15], 18) ^ (W[t - 15] >>> 3);
+        const s1 = rotr(W[t - 2], 17) ^ rotr(W[t - 2], 19) ^ (W[t - 2] >>> 10);
+        W[t] = (W[t - 16] + s0 + W[t - 7] + s1) >>> 0;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let t = 0; t < 64; t++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + SHA256_K[t] + W[t]) >>> 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    const out = H.map((v) => v.toString(16).padStart(8, '0')).join('');
+    _sha256SyncCache.set(text, out);
+    return out;
   }
 
   /* --------------------------------------------------------------------------
@@ -2538,7 +2929,7 @@
     }
     const senseMs = Number.isFinite(opts.senseMs)
       ? opts.senseMs
-      : (Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now());
+      : (Number.isFinite(opts.nowMs) ? opts.nowMs : getSyncedNow());
     if (senseMs < startDt.getTime()) {
       const diffMs = startDt.getTime() - senseMs;
       const remainText = formatRemainDurationZh(diffMs);
@@ -3118,13 +3509,21 @@
     for (let attempt = 0; attempt <= retries; attempt++) {
       const fullUrl = buildGasQueryUrl(baseUrl, params);
       try {
+        const t0 = Date.now();
         const resp = await fetchWithTimeout(fullUrl, { method: 'GET', redirect: 'follow', cache: 'no-store' }, timeoutMs);
-        return parseGasText(await resp.text());
+        const parsed = parseGasText(await resp.text());
+        const t1 = Date.now();
+        if (parsed && parsed.serverTime !== undefined) updateClockOffsetFromResponse(parsed.serverTime, t0, t1);
+        return parsed;
       } catch (err) {
         lastErr = err;
         if (err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(err.message)) {
           try {
-            return await gasJsonp(baseUrl, params, timeoutMs);
+            const t0j = Date.now();
+            const parsedJ = await gasJsonp(baseUrl, params, timeoutMs);
+            const t1j = Date.now();
+            if (parsedJ && parsedJ.serverTime !== undefined) updateClockOffsetFromResponse(parsedJ.serverTime, t0j, t1j);
+            return parsedJ;
           } catch (jsonpErr) {
             lastErr = jsonpErr;
           }
@@ -3160,6 +3559,7 @@
     let lastErr = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
+        const t0 = Date.now();
         const resp = await fetchWithTimeout(url, {
           method: 'POST',
           redirect: 'follow',
@@ -3167,6 +3567,8 @@
           body: JSON.stringify(reqBody)
         }, timeoutMs);
         const parsed = parseGasText(await resp.text());
+        const t1 = Date.now();
+        if (parsed && parsed.serverTime !== undefined) updateClockOffsetFromResponse(parsed.serverTime, t0, t1);
         if (parsed && parsed.ok === false && /Lock|鎖定|busy|too many times/i.test(String(parsed.error || '')) && attempt < retries) {
           await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
           continue;
@@ -3318,7 +3720,7 @@
         const avgLapSec = validLapSecs.length ? Math.round(validLapSecs.reduce((a, b) => a + b, 0) / validLapSecs.length) : null;
         const hasExplicitFinish = String(p.raceStatus || '').toLowerCase() === 'finished' ||
           trackLogs.some((l) => String(l.stationCode).toUpperCase() === 'FINISH');
-        const isTimeExpired = Boolean(startDt && limitSec > 0 && Date.now() >= startDt.getTime() + limitSec * 1000);
+        const isTimeExpired = Boolean(startDt && limitSec > 0 && getSyncedNow() >= startDt.getTime() + limitSec * 1000);
         // 計圈賽完賽判定：必須至少有 1 圈有效圈數 (lapCount > 0) 才可判定為已完賽
         const status = p.raceStatus === 'dnf'
           ? 'dnf'
@@ -3386,6 +3788,7 @@
               segPace: segSec ? formatPace(segSec, segKm) : '--:--'
             };
             splits[st.stationCode] = spObj;
+            if (stCodeU && stCodeU !== st.stationCode) splits[stCodeU] = spObj;
             splitDetails.push(spObj);
             prevTime = dt || prevTime;
             prevKm = stKm;
@@ -4278,7 +4681,7 @@
     };
   }
 
-  function buildUnifiedHistoryRecords({ events = [], categories = [], stations = [], participants = [], timingLogs = [], historyResults = [], globalConfig = [] }) {
+  function buildUnifiedHistoryRecords({ events = [], categories = [], stations = [], participants = [], timingLogs = [], historyResults = [], globalConfig = [], members = [] }) {
     const records = [];
     const dedup = new Set();
     const hisCertCfgMap = new Map();
@@ -4358,8 +4761,11 @@
         categoryName: h.categoryName || '-',
         bibNumber: h.bibNumber || '-',
         name: h.name || '-',
-        idCardHash: String(h.idCardHash || '').trim(),
-        runnerKey: String(h.idCardHash || '').trim() || `NAME::${String(h.name || '-').trim()}`,
+        idCardHash: String(h.idCardHash || '').trim().toLowerCase(),
+        memberId: String(h.memberId || '').trim(),
+        gender: normalizeGenderCode(h.gender) || '',
+        birthday: normalizeExcelDate(h.birthday) || '',
+        runnerKey: '', // 由 assignUnifiedRunnerKeys 統一歸戶
         nationality: h.nationality || 'TWN',
         distanceKm: dist,
         lapCount: Number(h.lapCount || 0),
@@ -4403,8 +4809,11 @@
           categoryName: r.category.name,
           bibNumber: r.participant.bibNumber || '-',
           name: r.participant.name,
-          idCardHash: String(r.participant.idCard || '').trim().toUpperCase(),
-          runnerKey: String(r.participant.idCard || '').trim().toUpperCase() || `NAME::${String(r.participant.name || '-').trim()}`,
+          idCardHash: sha256HexSync(r.participant.idCard || ''),
+          memberId: String(r.participant.memberId || '').trim(),
+          gender: normalizeGenderCode(r.participant.gender) || inferGenderFromId(String(r.participant.idCard || '').trim().toUpperCase()) || '',
+          birthday: normalizeExcelDate(r.participant.birthday) || '',
+          runnerKey: '', // 由 assignUnifiedRunnerKeys 統一歸戶
           nationality: r.participant.nationality || 'TWN',
           distanceKm: Number(r.totalDistanceKm || 0),
           lapCount: Number(r.lapCount || 0),
@@ -4444,7 +4853,180 @@
       const eb = (b.elapsedSec !== null && b.elapsedSec !== undefined) ? Number(b.elapsedSec) : 99999999;
       return ea - eb;
     });
+    assignUnifiedRunnerKeys(records, { members });
     return records;
+  }
+
+  /* --------------------------------------------------------------------------
+   * 6D-2. 統一跑者歸戶引擎（解決「會員前／會員後」同一人被拆成多人）
+   *  1. 身分鍵一律正規化：H:<sha256(身分證)>、M:<memberId>
+   *  2. 會員資料（若有）橋接 M ↔ H，以 Union-Find 合併任一鍵相同之紀錄
+   *  3. 僅有姓名之紀錄：同名僅對應「唯一一位」身分群組且性別／生日不衝突時才併入，
+   *     同名多位則維持以姓名分組（絕不錯併）
+   * -------------------------------------------------------------------------- */
+  function normalizePersonName(name) {
+    return String(name || '').replace(/[\s\u3000]+/g, '').toUpperCase();
+  }
+
+  function assignUnifiedRunnerKeys(records = [], { members = [] } = {}) {
+    const parent = new Map();
+    const find = (x) => {
+      if (!parent.has(x)) parent.set(x, x);
+      let r = x;
+      while (parent.get(r) !== r) r = parent.get(r);
+      let c = x;
+      while (parent.get(c) !== r) { const n = parent.get(c); parent.set(c, r); c = n; }
+      return r;
+    };
+    const union = (a, b) => {
+      const ra = find(a), rb = find(b);
+      if (ra === rb) return;
+      if (ra < rb) parent.set(rb, ra); else parent.set(ra, rb);
+    };
+    const keysOf = (rec) => {
+      const ks = [];
+      const h = String(rec.idCardHash || '').trim().toLowerCase();
+      if (h) ks.push(`H:${h}`);
+      const m = String(rec.memberId || '').trim();
+      if (m) ks.push(`M:${m}`);
+      return ks;
+    };
+
+    // 會員節點（管理端才有完整會員資料）
+    const memberNodes = [];
+    const memberNameCount = new Map();
+    (members || []).forEach((m) => {
+      if (!m) return;
+      const ks = [];
+      const mid = String(m.memberId || '').trim();
+      if (mid) ks.push(`M:${mid}`);
+      const idUp = String(m.idCard || '').trim().toUpperCase();
+      if (idUp) ks.push(`H:${sha256HexSync(idUp)}`);
+      const nk = normalizePersonName(m.name);
+      if (nk) memberNameCount.set(nk, (memberNameCount.get(nk) || 0) + 1);
+      if (!ks.length) return;
+      ks.forEach((k) => find(k));
+      for (let i = 1; i < ks.length; i++) union(ks[0], ks[i]);
+      memberNodes.push({
+        anchor: ks[0], nameKey: nk,
+        gender: normalizeGenderCode(m.gender) || inferGenderFromId(idUp) || '',
+        birthday: normalizeExcelDate(m.birthday) || ''
+      });
+    });
+
+    // 紀錄節點
+    const idRecs = [];
+    const nameOnly = [];
+    (records || []).forEach((rec) => {
+      if (!rec) return;
+      const ks = keysOf(rec);
+      if (!ks.length) { nameOnly.push(rec); return; }
+      ks.forEach((k) => find(k));
+      for (let i = 1; i < ks.length; i++) union(ks[0], ks[i]);
+      idRecs.push({ rec, anchor: ks[0] });
+    });
+
+    // 姓名 → 身分群組資訊（性別／生日集合）
+    const nameRoots = new Map();
+    const putName = (nameKey, root, gender, birthday) => {
+      if (!nameKey) return;
+      if (!nameRoots.has(nameKey)) nameRoots.set(nameKey, new Map());
+      const roots = nameRoots.get(nameKey);
+      if (!roots.has(root)) roots.set(root, { genders: new Set(), birthdays: new Set() });
+      const info = roots.get(root);
+      if (gender) info.genders.add(gender);
+      if (birthday) info.birthdays.add(birthday);
+    };
+    idRecs.forEach(({ rec, anchor }) => putName(normalizePersonName(rec.name), find(anchor), rec.gender, rec.birthday));
+    memberNodes.forEach((mn) => putName(mn.nameKey, find(mn.anchor), mn.gender, mn.birthday));
+
+    idRecs.forEach(({ rec, anchor }) => { rec.runnerKey = `P:${find(anchor)}`; });
+    nameOnly.forEach((rec) => {
+      const nk = normalizePersonName(rec.name);
+      const fallback = `NM:${nk || String(rec.name || '-').trim()}`;
+      const roots = nk ? nameRoots.get(nk) : null;
+      // 會員庫同名 2 位以上 → 絕不自動併入
+      if (!roots || roots.size !== 1 || (memberNameCount.get(nk) || 0) > 1) {
+        rec.runnerKey = fallback;
+        return;
+      }
+      const [root, info] = [...roots.entries()][0];
+      const g = normalizeGenderCode(rec.gender);
+      const b = normalizeExcelDate(rec.birthday) || '';
+      const genderConflict = g && info.genders.size && !info.genders.has(g);
+      const birthdayConflict = b && info.birthdays.size && !info.birthdays.has(b);
+      rec.runnerKey = (genderConflict || birthdayConflict) ? fallback : `P:${root}`;
+    });
+    return records;
+  }
+
+  /**
+   * 歷年成績「會員歸戶」候選清單：找出 idCardHash 空白、但姓名對得到會員之歷年紀錄
+   * 回傳依姓名分組：
+   *  - mode 'auto'      ：相容會員恰 1 位（性別／生日不衝突）→ 預設勾選
+   *  - mode 'ambiguous' ：相容會員 2 位以上 → 須管理員手動指定
+   *  - mode 'conflict'  ：有同名會員但性別／生日皆衝突 → 預設不處理，可手動指定
+   */
+  function buildHistoryMemberLinkCandidates(historyResults = [], members = []) {
+    const memberByName = new Map();
+    (members || []).forEach((m) => {
+      if (!m || !String(m.idCard || '').trim()) return;
+      const nk = normalizePersonName(m.name);
+      if (!nk) return;
+      if (!memberByName.has(nk)) memberByName.set(nk, []);
+      memberByName.get(nk).push(m);
+    });
+    const groups = new Map();
+    (historyResults || []).forEach((h) => {
+      if (!h || String(h.idCardHash || '').trim()) return;
+      const nk = normalizePersonName(h.name);
+      if (!nk || !memberByName.has(nk)) return;
+      if (!groups.has(nk)) groups.set(nk, { nameKey: nk, name: String(h.name || '').trim(), rows: [], members: memberByName.get(nk) });
+      groups.get(nk).rows.push(h);
+    });
+    const isCompatible = (m, rows) => {
+      const mg = normalizeGenderCode(m.gender) || inferGenderFromId(String(m.idCard || '').trim().toUpperCase()) || '';
+      const mb = normalizeExcelDate(m.birthday) || '';
+      return rows.every((h) => {
+        const hg = normalizeGenderCode(h.gender);
+        const hb = normalizeExcelDate(h.birthday) || '';
+        if (hg && mg && hg !== mg) return false;
+        if (hb && mb && hb !== mb) return false;
+        return true;
+      });
+    };
+    return [...groups.values()].map((g) => {
+      const compatible = g.members.filter((m) => isCompatible(m, g.rows));
+      const mode = compatible.length === 1 ? 'auto' : (compatible.length > 1 ? 'ambiguous' : 'conflict');
+      return {
+        ...g,
+        compatible,
+        mode,
+        suggestedMemberId: mode === 'auto' ? String(compatible[0].memberId || '') : ''
+      };
+    }).sort((a, b) => {
+      const order = { auto: 0, ambiguous: 1, conflict: 2 };
+      return (order[a.mode] - order[b.mode]) || a.name.localeCompare(b.name);
+    });
+  }
+
+  /** 依指定會員回填歷年紀錄（idCardHash＋補空白性別／生日），回傳已修改之紀錄陣列 */
+  function applyMemberToHistoryRows(rows = [], member = null) {
+    if (!member) return [];
+    const idUp = String(member.idCard || '').trim().toUpperCase();
+    if (!idUp) return [];
+    const hash = sha256HexSync(idUp);
+    const mg = normalizeGenderCode(member.gender) || inferGenderFromId(idUp) || '';
+    const mb = normalizeExcelDate(member.birthday) || '';
+    const changed = [];
+    (rows || []).forEach((h) => {
+      if (!h || String(h.idCardHash || '').trim()) return;
+      h.idCardHash = hash;
+      if (!normalizeGenderCode(h.gender) && mg) h.gender = mg;
+      if (!normalizeExcelDate(h.birthday) && mb) h.birthday = mb;
+      changed.push(h);
+    });
+    return changed;
   }
 
   /* --------------------------------------------------------------------------
@@ -8972,6 +9554,9 @@
     return new NFCManager();
   })();
 
+  global.getSyncedNow = getSyncedNow;
+  global.getSyncedDate = getSyncedDate;
+
   global.TurCore = {
     APP_VERSION,
     APP_UPDATED_AT,
@@ -9007,6 +9592,8 @@
     hasCategoryCustomStationOrder,
     isCategoryExpectedAtStation,
     checkCategoryStationSequence,
+    validateTimingSequence,
+    appendTimingNoteTags,
     getExpectedCategoriesForStation,
     suggestCategoryStationOrder,
     suggestCategoryStationRoute,
@@ -9022,6 +9609,7 @@
     findChipUidOwner,
     NFC: TurNFC,
     onLogoReady,
+    getSyncedNow, getSyncedDate, getClockOffsetMs, getClockDriftStatus, updateClockOffsetFromResponse, setClockOffsetListener,
     pad2, formatDateTime, parseDateTime, formatDuration, parseDurationToSec, formatPace, escapeHtml, maskIdCard, maskPhone, maskNdefPayload,
     formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername, buildAutoStationOperatorUser,
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
@@ -9030,7 +9618,7 @@
     getBannerStyle, resolveBannerAsset, renderBannerVisualLayersHtml, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, sanitizeEventForStorage, sanitizeGlobalConfigForExport, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, getEventPayuniConfig, getPayuniNotifyUrl, checkMultiEventPayuniMerIdConsistency, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost, setAuthTokenProvider,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
-    isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
+    isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, assignUnifiedRunnerKeys, normalizePersonName, sha256HexSync, buildHistoryMemberLinkCandidates, applyMemberToHistoryRows, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, parseHistoryWarrior800Flag, buildHistory18SampleRows, mergeHistoryNameCells, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows, filterHistoryResults, buildHistoryQueryExportData,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,

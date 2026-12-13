@@ -4320,7 +4320,7 @@
         const parsedPre = C.parseDateTime(String(opts.customTime).trim());
         if (parsedPre) return parsedPre.getTime();
       }
-      return Date.now();
+      return C.getSyncedNow();
     })();
     const tGuard = C.evaluateStationTimeGuard(ev, stCode, {
       participant: runner,
@@ -4358,7 +4358,7 @@
       }
     }
 
-    const nowMs = Date.now();
+    const nowMs = C.getSyncedNow();
     const dKey = `${ev.eventId}::${stCode}::${bibU}`;
     const needDebounce = !opts.bypassDebounce && !opts.customTime && source === 'nfc' && stCode !== 'CHECKIN';
     if (needDebounce) {
@@ -4379,25 +4379,37 @@
       }
       const parsed = C.parseDateTime(ct);
       if (!parsed) return { ok: false, level: 'error', msg: '無效的日期時間' };
-      if (stCode !== 'CHECKIN' && effStart) {
-        const startDt = C.parseDateTime(effStart);
-        if (startDt && parsed.getTime() < startDt.getTime()) {
-          return { ok: false, level: 'error', msg: `🔒 通過時間 (${ct}) 不可早於起跑時間 (${effStart})` };
-        }
-      }
       senseMs = parsed.getTime();
+    }
+
+    const timeStr = C.formatDateTime(new Date(senseMs));
+    // 共用順序邏輯提示與嚴格時間防呆檢核（早於鳴槍／時間倒流 → 硬性攔截；未報到／跑錯站／漏刷前站 → 軟性提示）
+    const seqRes = C.validateTimingSequence({
+      event: ev,
+      participant: runner,
+      category: cat,
+      categories: App.State.categories,
+      stations: App.State.stations,
+      timingLogs: App.State.timingLogs,
+      stationCode: stCode,
+      sensedTime: timeStr
+    });
+    if (!seqRes.ok) {
+      C.NFC.sound.beepError();
+      return { ok: false, level: 'error', runner, msg: `🔴 ${seqRes.blockReason}` };
     }
     if (needDebounce) adminScanDebounceMap.set(dKey, nowMs);
 
-    const timeStr = C.formatDateTime(new Date(senseMs));
     let lapCount = 0;
-    let isValid = true;
+    let isValid = !seqRes.isOffRoute;
     let note = opts.note || '';
+    let participantPatch = null;
 
-    if (stCode === 'CHECKIN') {
+    if (seqRes.isOffRoute) {
+      note = note || `🟡 非本站應經組別（此選手為 ${cat?.name || '-'}）`;
+    } else if (stCode === 'CHECKIN') {
       runner.checkinStatus = 'checked_in';
-      await C.TurDB.put('participants', runner);
-      await App.enqueueSync('updateParticipant', { participantId: runner.participantId, checkinStatus: 'checked_in' });
+      participantPatch = { participantId: runner.participantId, checkinStatus: 'checked_in' };
       note = note || '晶片管制報到完成';
     } else if (stCode === 'LAP') {
       // 計圈賽鎖定防呆：若選手已標記 FINISH 完賽或比賽限時已到，禁止再新增圈數
@@ -4413,27 +4425,27 @@
       // 計圈賽限時內計圈一律維持進行中 (on_track)
       if (runner.raceStatus !== 'on_track') {
         runner.raceStatus = 'on_track';
-        await C.TurDB.put('participants', runner);
-        await App.enqueueSync('updateParticipant', { participantId: runner.participantId, raceStatus: 'on_track' });
+        participantPatch = { participantId: runner.participantId, raceStatus: 'on_track' };
       }
     } else if (stCode === 'FINISH') {
       runner.raceStatus = 'finished';
-      await C.TurDB.put('participants', runner);
-      await App.enqueueSync('updateParticipant', { participantId: runner.participantId, raceStatus: 'finished' });
+      participantPatch = { participantId: runner.participantId, raceStatus: 'finished' };
       const startDt = C.parseDateTime(effStart);
       const sec = startDt ? Math.max(0, Math.round((senseMs - startDt.getTime()) / 1000) + Number(runner.penaltySeconds || 0)) : null;
       note = note || `🏁 終點完賽 ${C.formatDuration(sec)}`;
     } else {
       if (runner.raceStatus === 'dns') {
         runner.raceStatus = 'on_track';
-        await C.TurDB.put('participants', runner);
-        await App.enqueueSync('updateParticipant', { participantId: runner.participantId, raceStatus: 'on_track' });
+        participantPatch = { participantId: runner.participantId, raceStatus: 'on_track' };
       }
       note = note || `通過 ${stCode}`;
     }
+    if (seqRes.noteTags && seqRes.noteTags.length) {
+      note = C.appendTimingNoteTags(note, seqRes.noteTags);
+    }
 
     const log = {
-      logId: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 5)}-${bibU}-${stCode}`,
+      logId: `LOG-${nowMs}-${Math.random().toString(36).slice(2, 5)}-${bibU}-${stCode}`,
       eventId: ev.eventId,
       stationCode: stCode,
       bibNumber: runner.bibNumber,
@@ -4446,14 +4458,27 @@
       note
     };
     App.State.timingLogs.push(log);
+    App.State._dataRev = (App.State._dataRev || 0) + 1;
+    z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
+    if (participantPatch) {
+      await C.TurDB.put('participants', runner);
+      await App.enqueueSync('updateParticipant', participantPatch, false);
+    }
     await C.TurDB.put('timingLogs', log);
-    await App.enqueueSync('addTimingLog', log, false);
-    if (isValid) C.NFC.sound.beepSuccess();
+    // 後台補登／矩陣補登／快刷一律立即寫入雲端資料庫（避免 12 秒延遲造成補登未入庫）
+    const shouldImmediate = source !== 'nfc' || Boolean(participantPatch);
+    await App.enqueueSync('addTimingLog', log, shouldImmediate);
+    const hasWarn = Boolean(seqRes.warnings && seqRes.warnings.length > 0);
+    if (isValid && !hasWarn) C.NFC.sound.beepSuccess();
     else C.NFC.sound.beepWarning();
 
     return {
-      ok: true, level: isValid ? 'success' : 'warn', runner, log,
-      msg: `${isValid ? '✅' : '🟡'} ${runner.bibNumber} ${runner.name} @ ${stCode}（${timeStr.slice(11)}）${note ? ' · ' + note : ''}`
+      ok: true,
+      level: (isValid && !hasWarn) ? 'success' : 'warn',
+      runner,
+      log,
+      warnings: seqRes.warnings || [],
+      msg: `${(isValid && !hasWarn) ? '✅' : '🟡'} ${runner.bibNumber} ${runner.name} @ ${stCode}（${timeStr.slice(11)}）${hasWarn ? ` · ${seqRes.warningText}` : (note ? ' · ' + note : '')}`
     };
   }
 
@@ -5330,7 +5355,17 @@
       dns: '<span class="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">未起跑</span>'
     };
 
+    const lastRefreshTxt = App.State.z1TrackLastRefresh || (App.State.lastCloudSyncAt ? String(App.State.lastCloudSyncAt).slice(11) : '');
     body.innerHTML = `
+      <!-- 賽道管制頂部原地更新列（防止按瀏覽器重整跳回首頁） -->
+      <div class="bg-slate-900 text-white px-3.5 py-2.5 rounded-xl border border-sky-500/40 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-black text-amber-300">📡 賽道即時管制</span>
+          <span class="text-[11px] text-slate-300 mono">${lastRefreshTxt ? `最後更新 ${C.escapeHtml(lastRefreshTxt)}` : '即時同步就緒'}</span>
+        </div>
+        <button type="button" id="btnZ1TrackRefresh" class="px-3.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black shadow flex items-center gap-1 whitespace-nowrap">🔄 更新最新進度</button>
+      </div>
+
       <!-- KPI 看板 -->
       ${isLap ? `
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
@@ -5617,6 +5652,31 @@
       bn.textContent = res.msg;
     };
 
+    if ($('#btnZ1TrackRefresh')) {
+      $('#btnZ1TrackRefresh').onclick = async () => {
+        const btn = $('#btnZ1TrackRefresh');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ 更新中…'; }
+        try {
+          if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine && App.syncBidirectional) {
+            await App.syncBidirectional(true);
+          }
+          App.State.z1TrackLastRefresh = C.formatDateTime(C.getSyncedDate()).slice(11);
+          z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
+          const freshEv = App.State.events.find((e) => e.eventId === ev.eventId) || ev;
+          renderZ1StageGateBar(App, freshEv);
+          renderZ1ChipControl(App, freshEv);
+          App.toast(`🔄 已更新賽道管制最新進度（${App.State.z1TrackLastRefresh}）`, 'success');
+        } catch (err) {
+          App.toast(`⚠️ 更新最新進度失敗：${err?.message || '請檢查網路連線'}`, 'warn');
+        } finally {
+          if ($('#btnZ1TrackRefresh')) {
+            $('#btnZ1TrackRefresh').disabled = false;
+            $('#btnZ1TrackRefresh').textContent = '🔄 更新最新進度';
+          }
+        }
+      };
+    }
+
     $('#z1TrackSenseSt').onchange = (e) => {
       flt.senseSt = e.target.value;
       if (C.NFC.isScanning) { C.NFC.stopScanning(); renderZ1ChipControl(App, ev); }
@@ -5744,29 +5804,44 @@
             ${existLog ? '<button type="button" id="btnCellEdVoid" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 作廢此筆</button>' : ''}
           </div>`;
         $('#btnCloseCellEd').onclick = () => ed.classList.add('hidden');
-        $('#btnCellEdNow').onclick = () => { $('#cellEdTime').value = C.formatDateTime(); };
+        $('#btnCellEdNow').onclick = () => { $('#cellEdTime').value = C.formatDateTime(C.getSyncedDate()); };
         $('#btnCellEdSave').onclick = async () => {
           const tm = $('#cellEdTime').value.trim();
           if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(tm)) return App.toast('格式須為 YYYY-MM-DD HH:mm:ss', 'error');
-          const effStart = C.getEffectiveParticipantRaceStart(ev, p, App.State.categories);
-          if (stCode !== 'CHECKIN' && effStart) {
-            const sDt = C.parseDateTime(effStart);
-            const tDt = C.parseDateTime(tm);
-            if (sDt && tDt && tDt.getTime() < sDt.getTime()) {
-              return App.toast(`🔒 通過時間 (${tm}) 不可早於起跑時間 (${effStart})`, 'error');
-            }
-          }
           if (existLog) {
+            const pCat = App.State.categories.find((c) => c.catId === p.catId) || null;
+            const seqRes = C.validateTimingSequence({
+              event: ev,
+              participant: p,
+              category: pCat,
+              categories: App.State.categories,
+              stations: App.State.stations,
+              timingLogs: App.State.timingLogs,
+              stationCode: stCode,
+              sensedTime: tm,
+              excludeLogId: existLog.logId
+            });
+            if (!seqRes.ok) {
+              C.NFC.sound.beepError();
+              return App.toast(`🔴 ${seqRes.blockReason}`, 'error');
+            }
             existLog.sensedTime = tm;
             existLog.source = 'manual';
-            existLog.note = '後台修訂時間';
+            existLog.note = C.appendTimingNoteTags('後台修訂時間', seqRes.noteTags);
+            App.State._dataRev = (App.State._dataRev || 0) + 1;
+            z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
             await C.TurDB.put('timingLogs', existLog);
-            await App.enqueueSync('adjustTimingLog', { log: existLog });
-            App.toast(`✅ 已更新 ${p.bibNumber} @ ${stCode} 時間為 ${tm}`, 'success');
+            await App.enqueueSync('adjustTimingLog', { log: existLog }, true);
+            App.toast(
+              seqRes.warnings?.length
+                ? `🟡 已更新 ${p.bibNumber} @ ${stCode}（${tm}）· ${seqRes.warningText}`
+                : `✅ 已更新 ${p.bibNumber} @ ${stCode} 時間為 ${tm}`,
+              seqRes.warnings?.length ? 'warn' : 'success'
+            );
           } else {
             const res = await adminSenseRunner(App, ev, stCode, p.bibNumber, 'manual', { customTime: tm, bypassDebounce: true, allowDuplicateFinish: true, note: '矩陣補登' });
             if (!res.ok) return App.toast(res.msg, 'error');
-            App.toast(res.msg, 'success');
+            App.toast(res.msg, res.level === 'warn' ? 'warn' : 'success');
           }
           renderZ1StageGateBar(App, ev);
           renderZ1ChipControl(App, ev);
@@ -6417,40 +6492,58 @@
       const bib = $('#z1LogBib').value.trim().toUpperCase();
       const st = $('#z1LogSt').value;
       const tm = $('#z1LogTime').value.trim();
-      // 階段 4 補登防呆把關：核對已繳費號碼布、日期格式、不得早於鳴槍起跑時間
+      // 階段 4 補登防呆把關：核對已繳費號碼布、日期格式、共用 validateTimingSequence 嚴格時間與順序防呆
       const runner = App.State.participants.find((p) => p.eventId === ev.eventId && String(p.bibNumber || '').toUpperCase() === bib && String(p.payStatus).toUpperCase() === 'PAID');
       if (!runner) return App.toast(`🔒 階段 4 防呆攔截：找不到本場已繳費之號碼布「${bib}」`, 'error');
       if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(tm)) return App.toast('時間格式須為 YYYY-MM-DD HH:mm:ss', 'error');
-      const effStartLog = C.getEffectiveParticipantRaceStart(ev, runner, App.State.categories);
+      const runnerCat = App.State.categories.find((c) => c.catId === runner.catId) || null;
       const logDt = C.parseDateTime(tm);
-      if (st !== 'CHECKIN' && effStartLog) {
-        const stDt = C.parseDateTime(effStartLog);
-        if (stDt && logDt && logDt.getTime() < stDt.getTime()) {
-          return App.toast(`🔒 階段 4 防呆攔截：補登時間 (${tm}) 不可早於鳴槍起跑時間 (${effStartLog})！`, 'error');
-        }
+      const seqRes = C.validateTimingSequence({
+        event: ev,
+        participant: runner,
+        category: runnerCat,
+        categories: App.State.categories,
+        stations: App.State.stations,
+        timingLogs: App.State.timingLogs,
+        stationCode: st,
+        sensedTime: tm
+      });
+      if (!seqRes.ok) {
+        return App.toast(`🔴 ${seqRes.blockReason}`, 'error');
       }
       if (st === 'LAP' && ev.raceType === 'lap_timed') {
-        const runnerCat = App.State.categories.find((c) => c.catId === runner.catId);
-        const lapLock = C.isLapRaceLockedForRunner(ev, runner, runnerCat, App.State.timingLogs, logDt ? logDt.getTime() : Date.now(), App.State.categories);
+        const lapLock = C.isLapRaceLockedForRunner(ev, runner, runnerCat, App.State.timingLogs, logDt ? logDt.getTime() : C.getSyncedNow(), App.State.categories);
         if (lapLock.locked) {
           return App.toast(`🔒 ${lapLock.reason}`, 'error');
         }
       }
       const log = {
-        logId: `ADJ-${Date.now()}-${bib}`, eventId: ev.eventId, stationCode: st, bibNumber: bib,
+        logId: `ADJ-${C.getSyncedNow()}-${bib}`, eventId: ev.eventId, stationCode: st, bibNumber: bib,
         idCardHash: '', sensedTime: tm, lapCount: st === 'LAP' ? (App.State.timingLogs.filter((l) => l.eventId === ev.eventId && l.bibNumber === bib && l.stationCode === 'LAP' && l.isValid !== false).length + 1) : 0,
-        operator: App.State.currentUser.username, source: 'manual', isValid: true, note: '後台補登'
+        operator: App.State.currentUser.username, source: 'manual', isValid: !seqRes.isOffRoute,
+        note: C.appendTimingNoteTags('後台補登', seqRes.noteTags)
       };
       App.State.timingLogs.push(log);
+      App.State._dataRev = (App.State._dataRev || 0) + 1;
+      z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
       await C.TurDB.put('timingLogs', log);
-      await App.enqueueSync('adjustTimingLog', { log });
-      if (st === 'FINISH' && runner.raceStatus !== 'finished') {
+      await App.enqueueSync('adjustTimingLog', { log }, true);
+      if (st === 'FINISH' && !seqRes.isOffRoute && runner.raceStatus !== 'finished') {
         runner.raceStatus = 'finished';
         await C.TurDB.put('participants', runner);
-        await App.enqueueSync('updateParticipant', { participantId: runner.participantId, raceStatus: 'finished' });
+        await App.enqueueSync('updateParticipant', { participantId: runner.participantId, raceStatus: 'finished' }, true);
+      } else if (!seqRes.isOffRoute && st !== 'CHECKIN' && runner.raceStatus === 'dns') {
+        runner.raceStatus = 'on_track';
+        await C.TurDB.put('participants', runner);
+        await App.enqueueSync('updateParticipant', { participantId: runner.participantId, raceStatus: 'on_track' }, true);
       }
       renderZone1(App);
-      App.toast(`✅ 已補登 ${bib} @ ${st}`, 'success');
+      App.toast(
+        seqRes.warnings?.length
+          ? `🟡 已補登 ${bib} @ ${st} · ${seqRes.warningText}`
+          : `✅ 已補登 ${bib} @ ${st}`,
+        seqRes.warnings?.length ? 'warn' : 'success'
+      );
     };
 
     if ($('#z1ScoreLogStFilter')) {
@@ -9332,6 +9425,100 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
   const z4EvFilter = { year: getZ4CurrentYear(), eventName: 'all', w800Mode: 'all', q: '' };
   const z4Filter = { year: getZ4CurrentYear(), eventName: 'all', onlyW800: false, q: '' };
 
+  function openHistoryMemberLinkModal(App, onDone) {
+    const groups = C.buildHistoryMemberLinkCandidates(App.State.historyResults, App.State.members || []);
+    if (!groups.length) {
+      App.toast('✅ 目前沒有需要歸戶的歷年紀錄（缺身分證且姓名對得到會員者）', 'success');
+      return;
+    }
+    const existing = document.getElementById('z4MemberLinkModal');
+    if (existing) existing.remove();
+    const modeBadge = {
+      auto: '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">唯一符合</span>',
+      ambiguous: '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">同名多位，請指定</span>',
+      conflict: '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">性別／生日不符</span>'
+    };
+    const memberLabel = (m) => `${C.maskIdCard(m.idCard)}｜${C.normalizeGenderCode(m.gender) || '-'}｜${C.normalizeExcelDate(m.birthday) || '生日未填'}｜${m.memberId}`;
+    const modal = document.createElement('div');
+    modal.id = 'z4MemberLinkModal';
+    modal.className = 'fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3 sm:p-4';
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-xs">
+        <div class="px-4 py-3 bg-indigo-900 text-white flex items-center justify-between gap-2">
+          <div>
+            <div class="font-black text-sm">🔗 歷年成績會員歸戶</div>
+            <div class="text-[11px] text-indigo-100">將「會員前匯入、缺身分證」的紀錄歸戶到會員。只會寫入加密後身分證（不存明碼）。</div>
+          </div>
+          <button type="button" data-z4ml-close="1" class="px-2 py-1 rounded-lg hover:bg-white/10 text-base font-bold">✕</button>
+        </div>
+        <div class="p-3 overflow-y-auto">
+          <table class="w-full text-left">
+            <thead class="bg-slate-100 sticky top-0">
+              <tr><th class="p-2 w-8"></th><th class="p-2">姓名</th><th class="p-2">歷年紀錄</th><th class="p-2">狀態</th><th class="p-2">歸戶到會員</th></tr>
+            </thead>
+            <tbody class="divide-y">
+              ${groups.map((g, gi) => {
+                const opts = (g.mode === 'conflict' ? g.members : g.compatible);
+                const evList = g.rows.slice(0, 4).map((h) => `${C.escapeHtml(C.normalizeExcelDate(h.eventDate) || h.eventDate || '-')} ${C.escapeHtml(h.eventName || '')}`).join('<br>');
+                return `
+                <tr class="${g.mode === 'auto' ? '' : 'bg-amber-50/40'}">
+                  <td class="p-2 text-center"><input type="checkbox" data-z4ml-chk="${gi}" ${g.mode === 'auto' ? 'checked' : ''} class="accent-indigo-600" /></td>
+                  <td class="p-2 font-black whitespace-nowrap">${C.escapeHtml(g.name)}</td>
+                  <td class="p-2 text-slate-600">${g.rows.length} 筆<div class="text-[10px] text-slate-500">${evList}${g.rows.length > 4 ? '<br>…' : ''}</div></td>
+                  <td class="p-2 whitespace-nowrap">${modeBadge[g.mode]}</td>
+                  <td class="p-2">
+                    <select data-z4ml-sel="${gi}" class="px-2 py-1 border rounded-lg bg-white mono text-[11px] max-w-[280px]">
+                      ${g.mode === 'auto' ? '' : '<option value="">— 請選擇會員 —</option>'}
+                      ${opts.map((m) => `<option value="${C.escapeHtml(m.memberId)}" ${m.memberId === g.suggestedMemberId ? 'selected' : ''}>${C.escapeHtml(memberLabel(m))}</option>`).join('')}
+                    </select>
+                  </td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="px-4 py-3 border-t bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11px] text-slate-600">✅ 唯一符合已預設勾選；同名多位請先選會員再勾選。</span>
+          <div class="flex gap-2">
+            <button type="button" data-z4ml-close="1" class="px-4 py-2 rounded-xl bg-white border hover:bg-slate-100 font-bold">取消</button>
+            <button type="button" id="btnZ4MlApply" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow">🔗 確認歸戶</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelectorAll('[data-z4ml-close]').forEach((b) => { b.onclick = close; });
+    modal.querySelectorAll('[data-z4ml-sel]').forEach((sel) => {
+      sel.onchange = () => {
+        const chk = modal.querySelector(`[data-z4ml-chk="${sel.dataset.z4mlSel}"]`);
+        if (chk) chk.checked = Boolean(sel.value);
+      };
+    });
+    modal.querySelector('#btnZ4MlApply').onclick = async () => {
+      const changed = [];
+      let skipped = 0;
+      groups.forEach((g, gi) => {
+        const chk = modal.querySelector(`[data-z4ml-chk="${gi}"]`);
+        if (!chk || !chk.checked) return;
+        const mid = modal.querySelector(`[data-z4ml-sel="${gi}"]`)?.value || '';
+        const member = g.members.find((m) => String(m.memberId) === mid);
+        if (!member) { skipped++; return; }
+        changed.push(...C.applyMemberToHistoryRows(g.rows, member));
+      });
+      if (!changed.length) {
+        App.toast(skipped ? '⚠️ 已勾選的項目尚未指定會員' : '未勾選任何項目', 'warn');
+        return;
+      }
+      if (!confirm(`確定將 ${changed.length} 筆歷年紀錄歸戶到會員嗎？`)) return;
+      App.State._dataRev = (App.State._dataRev || 0) + 1;
+      await C.TurDB.bulkPut('historyResults', changed);
+      await App.enqueueSync('batchImportHistory', { rows: changed });
+      close();
+      App.toast(`✅ 已完成歸戶 ${changed.length} 筆並同步雲端${skipped ? `（${skipped} 組未指定會員已略過）` : ''}`, 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
   function renderZone4(App) {
     const box = $('#view-zone4');
     if (App.State.currentUser?.role !== 'super_admin') {
@@ -9370,6 +9557,11 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <p class="text-[11px] text-slate-500 mt-0.5">採用統一 18 欄標準 Excel 格式（匯入範本與查詢匯出一致）；完賽狀態為 FINISH / 完賽即點亮前台證書；僅限最高權限管理員操作。</p>
           </div>
           <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm">📥 18 欄標準 Excel 範本</button>
+          ${(() => {
+            const linkGroups = C.buildHistoryMemberLinkCandidates(App.State.historyResults, App.State.members || []);
+            const linkRows = linkGroups.reduce((s, g) => s + g.rows.length, 0);
+            return `<button type="button" id="btnZ4MemberLink" class="px-3 py-1.5 rounded-lg ${linkRows ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-slate-100 text-slate-500 border'} font-bold shadow-sm" title="將會員前匯入、缺身分證之歷年紀錄歸戶到會員，避免同一人被拆成多人">🔗 歷年成績會員歸戶（${linkRows} 筆）</button>`;
+          })()}
         </div>
 
         <details class="rounded-xl border border-amber-300 overflow-hidden">
@@ -9670,6 +9862,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       };
     }
 
+    if ($('#btnZ4MemberLink')) {
+      $('#btnZ4MemberLink').onclick = () => openHistoryMemberLinkModal(App, () => renderZone4(App));
+    }
     $('#btnHisDlXlsx').onclick = async () => {
       const rows = buildHisSampleRows();
       await C.ensureExternalLib('xlsx');
@@ -10789,7 +10984,10 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             localStorage.setItem('TUR_GAS_URL', url);
           }
           App.updateNetworkBadge();
-          App.toast(isSuper ? `✅ GAS 連線測試成功並已儲存！(${res.serverTime})` : `✅ 協會雲端連線正常！(${res.serverTime})`, 'success');
+          const srvTimeDisp = (typeof res.serverTime === 'number' && isFinite(res.serverTime))
+            ? C.formatDateTime(new Date(res.serverTime))
+            : (res.serverTimeText || res.serverTime || '');
+          App.toast(isSuper ? `✅ GAS 連線測試成功並已儲存！(${srvTimeDisp})` : `✅ 協會雲端連線正常！(${srvTimeDisp})`, 'success');
         } catch (err) {
           App.toast(`連線失敗：${err.message}`, 'error');
         }

@@ -1105,6 +1105,11 @@
       </div>
     </div>
 
+    <!-- 本機時間誤差警示條（誤差 ≤ 3 秒自動隱藏；> 3 秒顯示精簡橘／紅底條，不擠壓中央感應區） -->
+    <div id="opClockDriftBanner" class="hidden px-3 py-1.5 rounded-xl border text-[11px] font-black flex items-center justify-between gap-2 shadow-sm">
+      <span id="opClockDriftText" class="min-w-0 truncate"></span>
+    </div>
+
     <!-- 新增棄賽滑落警示條（12 秒背景同步偵測到新 DNF 時浮現約 6 秒，可手動關閉） -->
     <div id="opDnfAlertBanner" class="hidden px-3 py-2 rounded-xl bg-rose-600 text-white border-2 border-amber-300 shadow-lg flex items-center justify-between gap-2 text-xs font-black">
       <div id="opDnfAlertText" class="min-w-0 break-words">🛑 新棄賽通報</div>

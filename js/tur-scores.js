@@ -84,9 +84,10 @@
         groupName: p.groupName || '', name: p.name, gender: p.gender || '', nationality: p.nationality || 'TWN',
         payStatus: p.payStatus || 'UNPAID',
         checkinStatus: String(p.checkinStatus || '').toLowerCase() === 'checked_in' ? 'checked_in' : 'pending',
-        raceStatus: p.raceStatus || 'dns', penaltySeconds: Number(p.penaltySeconds || 0)
+        raceStatus: p.raceStatus || 'dns', penaltySeconds: Number(p.penaltySeconds || 0),
+        customFieldsJson: p.customFieldsJson || ''
       })),
-      timingLogs: (st.timingLogs || []).filter((l) => String(l.stationCode).toUpperCase() !== 'CHECKIN'),
+      timingLogs: (st.timingLogs || []).filter((l) => l && String(l.stationCode || '').trim().toUpperCase() !== 'CHECKIN'),
       allTimingLogs: st.timingLogs || [],
       historyResults: st.historyResults || []
     };
@@ -184,16 +185,18 @@
     const pLen = (data.participants || []).length;
     const eLen = (data.events || []).length;
     const cLen = (App.State.globalConfig || []).length;
+    const mLen = (App.State.members || []).length;
     const lastH = hLen ? `${data.historyResults[hLen - 1]?.historyId || ''}:${data.historyResults[hLen - 1]?.isWarrior800 ? 1 : 0}` : '';
     const lastT = tLen ? (data.timingLogs[tLen - 1]?.logId || '') : '';
-    const cacheKey = `${App.State._dataRev || 0}|${hLen}|${eLen}|${pLen}|${tLen}|${cLen}|${lastH}|${lastT}`;
+    const cacheKey = `${App.State._dataRev || 0}|${hLen}|${eLen}|${pLen}|${tLen}|${cLen}|${mLen}|${lastH}|${lastT}`;
     if (_unifiedHisCache.key === cacheKey && Array.isArray(_unifiedHisCache.rows)) {
       return _unifiedHisCache.rows;
     }
     const rows = C.buildUnifiedHistoryRecords({
       events: data.events, categories: data.categories, stations: data.stations,
       participants: data.participants, timingLogs: data.timingLogs, historyResults: data.historyResults,
-      globalConfig: App.State.globalConfig || []
+      globalConfig: App.State.globalConfig || [],
+      members: App.State.members || []
     });
     _unifiedHisCache = { key: cacheKey, rows };
     return rows;
@@ -1336,8 +1339,10 @@
         const displayName = String(w.name || '').trim();
         const normName = displayName.replace(/[\s\u3000]+/g, '').toUpperCase();
         if (!normName) return;
-        const identity = String(w.certRow?.participant?.memberId || w.certRow?.participant?.idCard || w.idCardHash || '').trim().toUpperCase();
-        const key = identity ? `ID:${identity}` : `NM:${normName}`;
+        // 統一歸戶鍵（tur-core assignUnifiedRunnerKeys）：P: 為身分確認群組、NM: 為僅姓名
+        const rk = String(w.runnerKey || '').trim();
+        const identity = rk.startsWith('P:') ? rk : '';
+        const key = identity || `NM:${normName}`;
         if (!rMap.has(key)) rMap.set(key, { name: displayName, seen: new Set(), recs: [] });
         const bucket = rMap.get(key);
         const recUnique = String(w.recordId || w.bibNumber || '').trim();
