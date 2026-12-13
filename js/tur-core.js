@@ -5339,7 +5339,7 @@
     idRecs.forEach(({ rec, anchor }) => putName(normalizePersonName(rec.name), find(anchor), rec.gender, rec.birthday));
     memberNodes.forEach((mn) => putName(mn.nameKey, find(mn.anchor), mn.gender, mn.birthday));
 
-    // 標記同名同姓疑慮之姓名集合（存在 2 位以上不同身分根節點）
+    // 標記同名同姓之姓名集合（存在 2 位以上不同身分根節點）
     const homonymNames = new Set();
     nameRoots.forEach((roots, nk) => {
       if (roots.size > 1 || (memberNameIdSet.get(nk)?.size || 0) > 1) {
@@ -5347,11 +5347,8 @@
       }
     });
 
-    idRecs.forEach(({ rec, anchor }) => {
-      rec.runnerKey = `P:${find(anchor)}`;
-      const nk = normalizePersonName(rec.name);
-      if (nk && homonymNames.has(nk)) rec.hasHomonymWarning = true;
-    });
+    // 先處理無身分證紀錄，僅記錄「確實存在未歸戶衝突」的姓名（消除全部已有身分證時的假警報）
+    const unresolvedHomonymNames = new Set();
     nameOnly.forEach((rec) => {
       const nk = normalizePersonName(rec.name);
       const fallback = `NM:${nk || String(rec.name || '-').trim()}`;
@@ -5359,7 +5356,10 @@
       // 同名 2 位以上 → 絕不自動併入，並標註同名同姓疑慮提示
       if (!roots || roots.size !== 1 || homonymNames.has(nk)) {
         rec.runnerKey = fallback;
-        if (nk && homonymNames.has(nk)) rec.hasHomonymWarning = true;
+        if (nk && homonymNames.has(nk)) {
+          rec.hasHomonymWarning = true;
+          unresolvedHomonymNames.add(nk);
+        }
         return;
       }
       const [root, info] = [...roots.entries()][0];
@@ -5370,10 +5370,18 @@
       if (genderConflict || birthdayConflict) {
         rec.runnerKey = fallback;
         rec.hasHomonymWarning = true;
+        if (nk) unresolvedHomonymNames.add(nk);
       } else {
         rec.runnerKey = `P:${root}`;
         rec.mergedByName = true;
       }
+    });
+
+    // 已有身分證之紀錄：僅在該姓名尚有未歸戶衝突紀錄時才顯示疑慮提示；若全員皆已補齊身分證則完全不亮警訊
+    idRecs.forEach(({ rec, anchor }) => {
+      rec.runnerKey = `P:${find(anchor)}`;
+      const nk = normalizePersonName(rec.name);
+      if (nk && unresolvedHomonymNames.has(nk)) rec.hasHomonymWarning = true;
     });
     return records;
   }
@@ -10183,7 +10191,7 @@
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost, setAuthTokenProvider,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
     FUN_CERT_QUOTES_DNF, FUN_CERT_QUOTES_DOWNGRADE, getCertKind, pickFunCertQuote,
-    isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, assignUnifiedRunnerKeys, normalizePersonName, sha256HexSync, buildHistoryMemberLinkCandidates, applyMemberToHistoryRows, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
+    isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, assignUnifiedRunnerKeys, normalizePersonName, normalizeGenderCode, sha256HexSync, buildHistoryMemberLinkCandidates, applyMemberToHistoryRows, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, parseHistoryWarrior800Flag, buildHistory18SampleRows, mergeHistoryNameCells, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows, filterHistoryResults, buildHistoryQueryExportData,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,
     getGroupMembers, getGroupLeader, getParticipantGroupRole, summarizeGroupOrders,

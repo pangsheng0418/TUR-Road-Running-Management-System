@@ -9561,50 +9561,115 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     if (existing) existing.remove();
     const modeBadge = {
       auto: '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">唯一符合</span>',
-      ambiguous: '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">同名多位，請指定</span>',
-      conflict: '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">性別／生日不符</span>'
+      ambiguous: '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">⚠️ 同名多位，請逐筆指定</span>',
+      conflict: '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">⚠️ 性別／生日不符，請逐筆核對</span>'
     };
-    const memberLabel = (m) => `[${m.sourceLabel || '會員'}] ${C.maskIdCard(m.idCard)}｜${C.normalizeGenderCode(m.gender) || '-'}｜${C.normalizeExcelDate(m.birthday) || '生日未填'}`;
+    const memberLabel = (m) => `[${m.sourceLabel || '會員'}] ${C.maskIdCard(m.idCard)}｜${C.normalizeGenderCode(m.gender) || '-'}｜${C.normalizeExcelDate(m.birthday) || '生日未填'}${m.city ? `｜${m.city}` : ''}`;
+    const isRowCompatibleWithMember = (row, m) => {
+      const rg = C.normalizeGenderCode(row.gender);
+      const rb = C.normalizeExcelDate(row.birthday) || '';
+      const mg = C.normalizeGenderCode(m.gender);
+      const mb = C.normalizeExcelDate(m.birthday) || '';
+      if (rg && mg && rg !== mg) return false;
+      if (rb && mb && rb !== mb) return false;
+      return Boolean((rg && mg) || (rb && mb));
+    };
+    const issueGroupCount = groups.filter((g) => g.mode !== 'auto').length;
+
     const modal = document.createElement('div');
     modal.id = 'z4MemberLinkModal';
     modal.className = 'fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3 sm:p-4';
     modal.innerHTML = `
-      <div class="bg-white rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-xs">
+      <div class="bg-white rounded-2xl max-w-5xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-xs">
         <div class="px-4 py-3 bg-indigo-900 text-white flex items-center justify-between gap-2">
           <div>
-            <div class="font-black text-sm">🔗 整合無身分證歷年紀錄（比對會員／報名表單）</div>
-            <div class="text-[11px] text-indigo-100">自動掃描 HistoryResults 缺身分證紀錄並比對現有會員與報名表單，一鍵回填加密身分證（不存明碼），消除同人分離。</div>
+            <div class="font-black text-sm">🔗 整合無身分證歷年紀錄（支援同名同姓逐筆拆分歸戶）</div>
+            <div class="text-[11px] text-indigo-100">唯一符合可一鍵整組歸戶；同名多位或性別／生日衝突可依各場日期與組別「逐筆指定」會員，寫入加密身分證後前台「⚠️ 同名同姓疑慮」即自動消除。</div>
           </div>
           <button type="button" data-z4ml-close="1" class="px-2 py-1 rounded-lg hover:bg-white/10 text-base font-bold">✕</button>
         </div>
+        <div class="px-4 py-2 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-z4ml-filter="all" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold">全部（${groups.length} 組）</button>
+            <button type="button" data-z4ml-filter="issues" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-50">⚠️ 僅看同名／衝突（${issueGroupCount} 組）</button>
+          </div>
+          <span class="text-[11px] text-slate-500">未指定會員的單筆紀錄會自動略過，不會誤覆寫。</span>
+        </div>
         <div class="p-3 overflow-y-auto">
           <table class="w-full text-left">
-            <thead class="bg-slate-100 sticky top-0">
-              <tr><th class="p-2 w-8"></th><th class="p-2">姓名</th><th class="p-2">歷年紀錄</th><th class="p-2">狀態</th><th class="p-2">歸戶到會員</th></tr>
+            <thead class="bg-slate-100 sticky top-0 z-10">
+              <tr><th class="p-2 w-8"></th><th class="p-2">姓名</th><th class="p-2">歷年紀錄明細</th><th class="p-2">狀態</th><th class="p-2">歸戶對象（同名支援逐筆拆分）</th></tr>
             </thead>
             <tbody class="divide-y">
               ${groups.map((g, gi) => {
-                const opts = (g.mode === 'conflict' ? g.members : g.compatible);
-                const evList = g.rows.slice(0, 4).map((h) => `${C.escapeHtml(C.normalizeExcelDate(h.eventDate) || h.eventDate || '-')} ${C.escapeHtml(h.eventName || '')}`).join('<br>');
+                if (g.mode === 'auto') {
+                  const opts = g.compatible.length ? g.compatible : g.members;
+                  const evList = g.rows.slice(0, 4).map((h) => `${C.escapeHtml(C.normalizeExcelDate(h.eventDate) || h.eventDate || '-')} ${C.escapeHtml(h.eventName || '')}`).join('<br>');
+                  return `
+                  <tr data-z4ml-group="${gi}" data-z4ml-mode="auto">
+                    <td class="p-2 text-center align-top"><input type="checkbox" data-z4ml-chk="${gi}" checked class="accent-indigo-600" /></td>
+                    <td class="p-2 font-black whitespace-nowrap align-top">${C.escapeHtml(g.name)}</td>
+                    <td class="p-2 text-slate-600 align-top">${g.rows.length} 筆<div class="text-[10px] text-slate-500">${evList}${g.rows.length > 4 ? '<br>…' : ''}</div></td>
+                    <td class="p-2 whitespace-nowrap align-top">${modeBadge.auto}</td>
+                    <td class="p-2 align-top">
+                      <select data-z4ml-sel="${gi}" class="px-2 py-1 border rounded-lg bg-white mono text-[11px] max-w-[320px]">
+                        ${opts.map((m) => `<option value="${C.escapeHtml(m.memberId)}" ${m.memberId === g.suggestedMemberId ? 'selected' : ''}>${C.escapeHtml(memberLabel(m))}</option>`).join('')}
+                      </select>
+                    </td>
+                  </tr>`;
+                }
+                // 同名多位（ambiguous）或衝突（conflict）：展開逐筆拆分指定
                 return `
-                <tr class="${g.mode === 'auto' ? '' : 'bg-amber-50/40'}">
-                  <td class="p-2 text-center"><input type="checkbox" data-z4ml-chk="${gi}" ${g.mode === 'auto' ? 'checked' : ''} class="accent-indigo-600" /></td>
-                  <td class="p-2 font-black whitespace-nowrap">${C.escapeHtml(g.name)}</td>
-                  <td class="p-2 text-slate-600">${g.rows.length} 筆<div class="text-[10px] text-slate-500">${evList}${g.rows.length > 4 ? '<br>…' : ''}</div></td>
-                  <td class="p-2 whitespace-nowrap">${modeBadge[g.mode]}</td>
-                  <td class="p-2">
-                    <select data-z4ml-sel="${gi}" class="px-2 py-1 border rounded-lg bg-white mono text-[11px] max-w-[280px]">
-                      ${g.mode === 'auto' ? '' : '<option value="">— 請選擇會員 —</option>'}
-                      ${opts.map((m) => `<option value="${C.escapeHtml(m.memberId)}" ${m.memberId === g.suggestedMemberId ? 'selected' : ''}>${C.escapeHtml(memberLabel(m))}</option>`).join('')}
-                    </select>
-                  </td>
-                </tr>`;
+                  <tr data-z4ml-group="${gi}" data-z4ml-mode="${g.mode}" class="bg-amber-50/70">
+                    <td class="p-2 text-center align-top"><span class="text-amber-700 font-black">拆分</span></td>
+                    <td class="p-2 font-black whitespace-nowrap align-top text-amber-950">${C.escapeHtml(g.name)}</td>
+                    <td class="p-2 align-top" colspan="2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        ${modeBadge[g.mode]}
+                        <span class="text-[11px] text-slate-600">共 ${g.rows.length} 筆無身分證紀錄，請於下方逐筆指定歸戶會員</span>
+                      </div>
+                    </td>
+                    <td class="p-2 align-top text-right">
+                      <select data-z4ml-bulk="${gi}" class="px-2 py-1 border border-amber-300 rounded-lg bg-white mono text-[11px] max-w-[320px]">
+                        <option value="">⚡ 整組批次套用同一會員（選用）</option>
+                        ${g.members.map((m) => `<option value="${C.escapeHtml(m.memberId)}">${C.escapeHtml(memberLabel(m))}</option>`).join('')}
+                      </select>
+                    </td>
+                  </tr>
+                  ${g.rows.map((h, ri) => {
+                    const rowMeta = [
+                      h.bibNumber ? `#${h.bibNumber}` : '',
+                      C.normalizeGenderCode(h.gender) || '',
+                      C.normalizeExcelDate(h.birthday) || '',
+                      h.city || ''
+                    ].filter(Boolean).join(' · ');
+                    const matchedMembers = g.members.filter((m) => isRowCompatibleWithMember(h, m));
+                    const recId = matchedMembers.length === 1 ? String(matchedMembers[0].memberId) : '';
+                    return `
+                    <tr data-z4ml-group="${gi}" data-z4ml-mode="${g.mode}" class="bg-amber-50/25">
+                      <td class="p-1.5 text-center text-slate-400">↳</td>
+                      <td class="p-1.5 text-[11px] text-slate-500 mono whitespace-nowrap">${C.escapeHtml(C.normalizeExcelDate(h.eventDate) || h.eventDate || '-')}</td>
+                      <td class="p-1.5" colspan="2">
+                        <div class="font-bold text-slate-800">${C.escapeHtml(h.eventName || '-')} <span class="text-slate-500 font-normal">(${C.escapeHtml(h.categoryName || '-')})</span></div>
+                        ${rowMeta ? `<div class="text-[10px] text-slate-500 mono">${C.escapeHtml(rowMeta)}</div>` : ''}
+                      </td>
+                      <td class="p-1.5">
+                        <select data-z4ml-row-sel="${gi}:${ri}" class="w-full px-2 py-1 border border-slate-300 rounded-lg bg-white mono text-[11px] max-w-[340px]">
+                          <option value="">— 略過（暫不歸戶）—</option>
+                          ${g.members.map((m) => {
+                            const isRec = recId && String(m.memberId) === recId;
+                            return `<option value="${C.escapeHtml(m.memberId)}">${isRec ? '★推薦 ' : ''}${C.escapeHtml(memberLabel(m))}</option>`;
+                          }).join('')}
+                        </select>
+                      </td>
+                    </tr>`;
+                  }).join('')}`;
               }).join('')}
             </tbody>
           </table>
         </div>
         <div class="px-4 py-3 border-t bg-slate-50 flex flex-wrap items-center justify-between gap-2">
-          <span class="text-[11px] text-slate-600">✅ 唯一符合已預設勾選；同名多位請先選會員再勾選。</span>
+          <span class="text-[11px] text-slate-600">✅ 「唯一符合」已預設勾選；同名多位請於各場下拉指定對應會員（標有 <b>★推薦</b> 表示性別／生日唯一相符）。</span>
           <div class="flex gap-2">
             <button type="button" data-z4ml-close="1" class="px-4 py-2 rounded-xl bg-white border hover:bg-slate-100 font-bold">取消</button>
             <button type="button" id="btnZ4MlApply" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow">🔗 確認歸戶</button>
@@ -9614,33 +9679,68 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     document.body.appendChild(modal);
     const close = () => modal.remove();
     modal.querySelectorAll('[data-z4ml-close]').forEach((b) => { b.onclick = close; });
+    modal.querySelectorAll('[data-z4ml-filter]').forEach((btn) => {
+      btn.onclick = () => {
+        const mode = btn.dataset.z4mlFilter;
+        modal.querySelectorAll('[data-z4ml-filter]').forEach((b) => {
+          const active = b.dataset.z4mlFilter === mode;
+          b.className = active
+            ? 'px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold'
+            : 'px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-50';
+        });
+        modal.querySelectorAll('tbody tr[data-z4ml-mode]').forEach((tr) => {
+          const hide = mode === 'issues' && tr.dataset.z4mlMode === 'auto';
+          tr.classList.toggle('hidden', hide);
+        });
+      };
+    });
     modal.querySelectorAll('[data-z4ml-sel]').forEach((sel) => {
       sel.onchange = () => {
         const chk = modal.querySelector(`[data-z4ml-chk="${sel.dataset.z4mlSel}"]`);
         if (chk) chk.checked = Boolean(sel.value);
       };
     });
+    modal.querySelectorAll('[data-z4ml-bulk]').forEach((sel) => {
+      sel.onchange = () => {
+        const gi = sel.dataset.z4mlBulk;
+        const val = sel.value;
+        if (!val) return;
+        modal.querySelectorAll(`[data-z4ml-row-sel^="${gi}:"]`).forEach((rSel) => {
+          rSel.value = val;
+        });
+      };
+    });
     modal.querySelector('#btnZ4MlApply').onclick = async () => {
       const changed = [];
       let skipped = 0;
       groups.forEach((g, gi) => {
-        const chk = modal.querySelector(`[data-z4ml-chk="${gi}"]`);
-        if (!chk || !chk.checked) return;
-        const mid = modal.querySelector(`[data-z4ml-sel="${gi}"]`)?.value || '';
-        const member = g.members.find((m) => String(m.memberId) === mid);
-        if (!member) { skipped++; return; }
-        changed.push(...C.applyMemberToHistoryRows(g.rows, member));
+        if (g.mode === 'auto') {
+          const chk = modal.querySelector(`[data-z4ml-chk="${gi}"]`);
+          if (!chk || !chk.checked) return;
+          const mid = modal.querySelector(`[data-z4ml-sel="${gi}"]`)?.value || '';
+          const member = g.members.find((m) => String(m.memberId) === mid);
+          if (!member) { skipped += g.rows.length; return; }
+          changed.push(...C.applyMemberToHistoryRows(g.rows, member));
+        } else {
+          g.rows.forEach((row, ri) => {
+            const mid = modal.querySelector(`[data-z4ml-row-sel="${gi}:${ri}"]`)?.value || '';
+            if (!mid) { skipped++; return; }
+            const member = g.members.find((m) => String(m.memberId) === mid);
+            if (!member) { skipped++; return; }
+            changed.push(...C.applyMemberToHistoryRows([row], member));
+          });
+        }
       });
       if (!changed.length) {
-        App.toast(skipped ? '⚠️ 已勾選的項目尚未指定會員' : '未勾選任何項目', 'warn');
+        App.toast(skipped ? '⚠️ 尚未指定要歸戶的會員' : '未勾選或指定任何項目', 'warn');
         return;
       }
-      if (!confirm(`確定將 ${changed.length} 筆歷年紀錄歸戶到會員嗎？`)) return;
+      if (!confirm(`確定將 ${changed.length} 筆歷年紀錄歸戶到對應會員嗎？`)) return;
       App.State._dataRev = (App.State._dataRev || 0) + 1;
       await C.TurDB.bulkPut('historyResults', changed);
       await App.enqueueSync('batchImportHistory', { rows: changed });
       close();
-      App.toast(`✅ 已完成歸戶 ${changed.length} 筆並同步雲端${skipped ? `（${skipped} 組未指定會員已略過）` : ''}`, 'success');
+      App.toast(`✅ 已完成歸戶 ${changed.length} 筆並同步雲端${skipped ? `（${skipped} 筆未指定已略過）` : ''}`, 'success');
       if (typeof onDone === 'function') onDone();
     };
   }
