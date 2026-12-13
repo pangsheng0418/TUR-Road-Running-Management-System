@@ -76,14 +76,53 @@
     };
   }
 
+  function parseDnfCoords(raw) {
+    const empty = { valid: false, lat: null, lng: null, latLng: '', accuracy: null, formatted: '', mapsUrl: '' };
+    if (!raw) return empty;
+    let lat = NaN, lng = NaN, accuracy = null;
+    if (typeof raw === 'object' && !Array.isArray(raw)) {
+      lat = Number(raw.lat);
+      lng = Number(raw.lng);
+      const acc = Number(raw.accuracy);
+      if (isFinite(acc) && acc > 0) accuracy = Math.round(acc);
+    } else {
+      const s = String(raw).trim();
+      const m = s.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+      if (!m) return empty;
+      lat = Number(m[1]);
+      lng = Number(m[2]);
+      const accM = s.match(/±\s*(\d+(?:\.\d+)?)\s*m/i);
+      if (accM) {
+        const acc = Number(accM[1]);
+        if (isFinite(acc) && acc > 0) accuracy = Math.round(acc);
+      }
+    }
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return empty;
+    const lat6 = lat.toFixed(6);
+    const lng6 = lng.toFixed(6);
+    const latLng = `${lat6},${lng6}`;
+    const formatted = accuracy ? `${latLng} (±${accuracy}m)` : latLng;
+    return {
+      valid: true,
+      lat: Number(lat6),
+      lng: Number(lng6),
+      latLng,
+      accuracy,
+      formatted,
+      mapsUrl: `https://www.google.com/maps?q=${latLng}`
+    };
+  }
+
   function getParticipantDnfInfo(p) {
-    if (!p || typeof p !== 'object') return { isDnf: false, dnfAt: '', dnfNote: '', source: '' };
+    if (!p || typeof p !== 'object') return { isDnf: false, dnfAt: '', dnfNote: '', source: '', dnfCoords: '', gps: parseDnfCoords('') };
     const isDnf = String(p.raceStatus || '').toLowerCase() === 'dnf';
     const cf = parseJsonSafe(p.customFieldsJson, {});
     const d = (cf && typeof cf === 'object' && cf.dnf && typeof cf.dnf === 'object') ? cf.dnf : null;
     let dnfAt = String(d?.dnfAt || '').trim();
     let dnfNote = String(d?.dnfNote || '').trim();
     const source = String(d?.source || '').trim();
+    const dnfCoords = String(p.dnfCoords || d?.dnfCoords || '').trim();
+    const gps = parseDnfCoords(dnfCoords);
     if ((!dnfAt || !dnfNote) && p.remark) {
       const m = String(p.remark).match(/\[棄賽回報 DNF\s*([0-9: -]*)(?:[：:]([^\]]*))?\]/);
       if (m) {
@@ -91,7 +130,7 @@
         if (!dnfNote && m[2]) dnfNote = String(m[2]).trim();
       }
     }
-    return { isDnf, dnfAt, dnfNote, source };
+    return { isDnf, dnfAt, dnfNote, source, dnfCoords: gps.valid ? gps.formatted : '', gps };
   }
 
   function getEventDowngradeConfig(ev) {
@@ -10087,6 +10126,7 @@
     normalizeDietValue,
     isWeakSequentialPassword,
     getParticipantDowngrade,
+    parseDnfCoords,
     getParticipantDnfInfo,
     getEventDowngradeConfig,
     evaluateDowngradeType,

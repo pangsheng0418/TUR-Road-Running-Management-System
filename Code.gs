@@ -30,7 +30,7 @@ const SHEET_SCHEMAS = {
     'diet', 'remark', 'totalAmount', 'addonsDetail',
     'payMethod', 'remittanceLast5', 'merTradeNo', 'payStatus', 'paymentType',
     'tradeNo', 'payInfo', 'paidAt',
-    'chipUid', 'checkinStatus', 'raceStatus', 'penaltySeconds', 'createdAt', 'customFieldsJson', 'memberId'
+    'chipUid', 'checkinStatus', 'raceStatus', 'penaltySeconds', 'createdAt', 'customFieldsJson', 'memberId', 'dnfCoords'
   ],
   Events: [
     'eventId', 'ownerUsername', 'nameZh', 'nameEn', 'organizerZh', 'organizerEn',
@@ -154,7 +154,8 @@ const TEXT_PROTECTED_COLUMNS = {
   payuniMerId: true,
   merId: true,
   hashKey: true,
-  hashIv: true
+  hashIv: true,
+  dnfCoords: true
 };
 
 const NULLABLE_NUMERIC_COLUMNS = {
@@ -1555,7 +1556,14 @@ function sanitizePublicParticipant_(p) {
     if (cf && typeof cf === 'object') {
       const keep = {};
       if (cf.downgrade) keep.downgrade = cf.downgrade;
-      if (cf.dnf) keep.dnf = cf.dnf;
+      if (cf.dnf && typeof cf.dnf === 'object') {
+        // 嚴格隱私隔離：公開端僅保留棄賽時間／文字備註，絕不外洩 GPS 座標
+        keep.dnf = {
+          dnfAt: cf.dnf.dnfAt || '',
+          dnfNote: cf.dnf.dnfNote || '',
+          source: cf.dnf.source || ''
+        };
+      }
       if (Object.keys(keep).length) safeCf = JSON.stringify(keep);
     }
   } catch (_) {}
@@ -2075,9 +2083,10 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
     outMembers = [];
     outParticipants = participants.map(function (p) {
       if (authCtx.e === 'ALL' || String(p.eventId) === String(authCtx.e)) {
-        // 作業員端僅提供賽道感應與核對所需欄位（遮蔽通訊與緊急聯絡敏感個資）
+        // 作業員端僅提供賽道感應、核對與棄賽救援定位所需欄位（遮蔽通訊與緊急聯絡敏感個資）
         return Object.assign(sanitizePublicParticipant_(p), {
-          idCard: p.idCard || ''
+          idCard: p.idCard || '',
+          dnfCoords: p.dnfCoords || ''
         });
       }
       return sanitizePublicParticipant_(p);
@@ -3328,6 +3337,32 @@ function stripDowngradeRemarkServer(remarkStr) {
     .trim();
 }
 
+function parseDnfCoordsServer_(raw) {
+  const empty = { valid: false, latLng: '', accuracy: null, formatted: '', mapsUrl: '' };
+  const s = String(raw || '').trim();
+  if (!s) return empty;
+  const m = s.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) return empty;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return empty;
+  let accuracy = null;
+  const accM = s.match(/±\s*(\d+(?:\.\d+)?)\s*m/i);
+  if (accM) {
+    const a = Number(accM[1]);
+    if (isFinite(a) && a > 0) accuracy = Math.round(a);
+  }
+  const latLng = lat.toFixed(6) + ',' + lng.toFixed(6);
+  const formatted = accuracy ? (latLng + ' (±' + accuracy + 'm)') : latLng;
+  return {
+    valid: true,
+    latLng: latLng,
+    accuracy: accuracy,
+    formatted: formatted,
+    mapsUrl: 'https://www.google.com/maps?q=' + latLng
+  };
+}
+
 function handleReportRunnerDnf(payload, authCtx) {
   const pid = String(payload.participantId || '').trim();
   const evId = String(payload.eventId || '').trim();
@@ -3336,6 +3371,8 @@ function handleReportRunnerDnf(payload, authCtx) {
   const dnfNote = String(payload.dnfNote || payload.note || '').trim().slice(0, 200);
   const dnfAt = String(payload.dnfAt || formatNow()).trim();
   const source = String(payload.source || 'self_service').trim();
+  const parsedGps = parseDnfCoordsServer_(payload.dnfCoords);
+  const dnfCoordsVal = parsedGps.valid ? parsedGps.formatted : '';
 
   const parts = readSheetAsObjects('Participants');
   let target = null;
@@ -3400,12 +3437,14 @@ function handleReportRunnerDnf(payload, authCtx) {
   const dnfTag = '[棄賽回報 DNF ' + dnfAt.slice(11) + (dnfNote ? '：' + dnfNote : '') + ']';
   const nextRemark = cleanRem ? (cleanRem + ' ' + dnfTag) : dnfTag;
 
-  const updRes = handleUpsertRow('Participants', 'participantId', {
+  const updObj = {
     participantId: target.participantId,
     raceStatus: 'dnf',
     remark: nextRemark,
     customFieldsJson: nextCfJson
-  });
+  };
+  if (dnfCoordsVal) updObj.dnfCoords = dnfCoordsVal;
+  const updRes = handleUpsertRow('Participants', 'participantId', updObj);
   if (!updRes.ok) return updRes;
 
   // 若系統啟用自動寄信，寄發棄賽通報給本場活動承辦人信箱（無則退回系統預設信箱）
@@ -3435,6 +3474,7 @@ function handleReportRunnerDnf(payload, authCtx) {
           '• 聯絡電話：' + phone,
           '• 棄賽回報時間：' + dnfAt,
           '• 目前位置／簡要原因：' + (dnfNote || '（未填寫）'),
+          '• 📍 棄賽定位導航：' + (parsedGps.valid ? (parsedGps.mapsUrl + (parsedGps.accuracy ? '（誤差約 ' + parsedGps.accuracy + ' 公尺）' : '')) : '未提供 GPS 定位'),
           '• 該組別應經管制站順序：' + dnfProg.routeText,
           '• 目前最新過站進度（已通過站點）：' + dnfProg.passedText,
           '• 原定下一站：' + dnfProg.nextStationText,
@@ -3454,6 +3494,7 @@ function handleReportRunnerDnf(payload, authCtx) {
           '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">聯絡電話</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-family:monospace;">' + escapeHtmlServer(phone) + '</td></tr>',
           '<tr><td style="padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:bold;">棄賽時間</td><td style="padding:6px 8px;border:1px solid #e2e8f0;font-family:monospace;">' + escapeHtmlServer(dnfAt) + '</td></tr>',
           '<tr><td style="padding:6px 8px;background:#fff1f2;border:1px solid #fecdd3;font-weight:bold;">位置／原因</td><td style="padding:6px 8px;background:#fff1f2;border:1px solid #fecdd3;font-weight:bold;">' + escapeHtmlServer(dnfNote || '（未填寫）') + '</td></tr>',
+          '<tr><td style="padding:6px 8px;background:#f0f9ff;border:1px solid #bae6fd;font-weight:bold;">📍 棄賽定位導航</td><td style="padding:6px 8px;background:#f0f9ff;border:1px solid #bae6fd;">' + (parsedGps.valid ? ('<a href="' + parsedGps.mapsUrl + '" target="_blank" rel="noopener noreferrer" style="color:#0369a1;font-weight:bold;text-decoration:underline;">' + escapeHtmlServer(parsedGps.mapsUrl) + '</a>' + (parsedGps.accuracy ? ' <span style="color:#475569;font-size:12px;">（誤差約 ' + parsedGps.accuracy + ' 公尺）</span>' : '')) : '<span style="color:#64748b;">未提供 GPS 定位</span>') + '</td></tr>',
           '<tr><td style="padding:6px 8px;background:#f0f9ff;border:1px solid #bae6fd;font-weight:bold;">本組應經站點</td><td style="padding:6px 8px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;">' + escapeHtmlServer(dnfProg.routeText) + '</td></tr>',
           '<tr><td style="padding:6px 8px;background:#fffbeb;border:1px solid #fde68a;font-weight:bold;">最新過站進度</td><td style="padding:6px 8px;background:#fffbeb;border:1px solid #fde68a;"><div><b>已通過：</b>' + escapeHtmlServer(dnfProg.passedText) + '</div><div style="margin-top:3px;color:#b45309;"><b>原定下一站：</b>' + escapeHtmlServer(dnfProg.nextStationText) + '</div></td></tr>',
           '</table>',
@@ -3472,6 +3513,7 @@ function handleReportRunnerDnf(payload, authCtx) {
     raceStatus: 'dnf',
     dnfAt: dnfAt,
     dnfNote: dnfNote,
+    dnfCoords: dnfCoordsVal,
     remark: nextRemark,
     customFieldsJson: nextCfJson,
     emailSent: emailSent,

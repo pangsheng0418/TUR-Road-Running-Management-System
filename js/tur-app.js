@@ -967,7 +967,12 @@
                 const curP = State.participants[i];
                 const cf = C.parseJsonSafe(curP.customFieldsJson, {});
                 cf.dnf = { dnfAt: q.payload.dnfAt || '', dnfNote: q.payload.dnfNote || '', source: q.payload.source || 'self_manual' };
-                State.participants[i] = { ...curP, raceStatus: 'dnf', customFieldsJson: JSON.stringify(cf) };
+                State.participants[i] = {
+                  ...curP,
+                  raceStatus: 'dnf',
+                  dnfCoords: q.payload.dnfCoords || curP.dnfCoords || '',
+                  customFieldsJson: JSON.stringify(cf)
+                };
               }
             } else if (q.action === 'registerRunner') {
               const rs = Array.isArray(q.payload?.runners) ? q.payload.runners : (q.payload?.runner ? [q.payload.runner] : []);
@@ -8294,6 +8299,83 @@
     box.classList.remove('hidden');
   }
 
+  function renderSelfDnfGpsStatus(state = null) {
+    const box = $('#selfDnfGpsStatus');
+    const btn = $('#btnSelfDnfGps');
+    if (!box) return;
+    if (!state) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      if (btn) { btn.disabled = false; btn.textContent = '📍 帶入目前 GPS 定位'; }
+      return;
+    }
+    if (state.loading) {
+      if (btn) { btn.disabled = true; btn.textContent = '📡 定位中…'; }
+      box.className = 'mt-1.5 px-2.5 py-1.5 rounded-lg border bg-sky-50 border-sky-300 text-sky-900 text-[11px] font-bold flex items-center gap-1.5';
+      box.textContent = '📡 正在取得衛星定位...（最多等待 8 秒）';
+      return;
+    }
+    if (btn) { btn.disabled = false; btn.textContent = '📍 重新取得定位'; }
+    if (state.error) {
+      box.className = 'mt-1.5 px-2.5 py-1.5 rounded-lg border bg-amber-50 border-amber-300 text-amber-950 text-[11px] font-bold';
+      box.textContent = `⚠️ ${state.error}`;
+      return;
+    }
+    if (state.valid) {
+      const accTxt = state.accuracy ? `（誤差約 ${state.accuracy} 公尺）` : '';
+      box.className = 'mt-1.5 px-2.5 py-1.5 rounded-lg border bg-emerald-50 border-emerald-400 text-emerald-950 text-[11px] font-bold flex flex-wrap items-center justify-between gap-1.5';
+      box.innerHTML = `
+        <span>✅ 已帶入定位${accTxt}</span>
+        <span class="inline-flex items-center gap-1">
+          <a href="${C.escapeHtml(state.mapsUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px]">🗺️ 預覽</a>
+          <button type="button" id="btnClearSelfDnfGps" class="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-black text-[10px]">✕ 清除</button>
+        </span>`;
+      const clrBtn = $('#btnClearSelfDnfGps');
+      if (clrBtn) {
+        clrBtn.onclick = () => {
+          State.selfDnfGps = null;
+          renderSelfDnfGpsStatus(null);
+        };
+      }
+    }
+  }
+
+  function requestSelfDnfGps() {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      State.selfDnfGps = null;
+      renderSelfDnfGpsStatus({ error: '此裝置不支援 GPS 定位，請直接手動填寫目前位置或里程（不影響送出棄賽）' });
+      return;
+    }
+    renderSelfDnfGpsStatus({ loading: true });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const parsed = C.parseDnfCoords({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy
+        });
+        if (!parsed.valid) {
+          State.selfDnfGps = null;
+          renderSelfDnfGpsStatus({ error: '無法取得有效 GPS 座標，請直接手動填寫目前位置或里程' });
+          return;
+        }
+        State.selfDnfGps = parsed;
+        renderSelfDnfGpsStatus(parsed);
+        toast(`✅ 已帶入 GPS 定位${parsed.accuracy ? `（誤差約 ${parsed.accuracy} 公尺）` : ''}`, 'success');
+      },
+      (err) => {
+        State.selfDnfGps = null;
+        const msg = err && err.code === 1
+          ? '未授權 GPS 定位權限，請直接手動填寫目前位置或里程（不影響送出棄賽）'
+          : (err && err.code === 3
+            ? 'GPS 定位逾時（8 秒），請直接手動填寫目前位置或里程（不影響送出棄賽）'
+            : '無法取得 GPS 定位，請直接手動填寫目前位置或里程（不影響送出棄賽）');
+        renderSelfDnfGpsStatus({ error: msg });
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+    );
+  }
+
   async function runSelfDnf(useNfc = true) {
     const evId = getRunnerZoneEventId();
     const box = $('#selfDnfResult');
@@ -8375,9 +8457,11 @@
     }
 
     const dnfAt = C.formatDateTime(C.getSyncedDate());
+    const dnfCoordsVal = State.selfDnfGps?.valid ? State.selfDnfGps.formatted : '';
     const cf = C.parseJsonSafe(target.customFieldsJson, {});
     cf.dnf = { dnfAt, dnfNote: note, source: useNfc ? 'self_nfc' : 'self_manual' };
     target.raceStatus = 'dnf';
+    if (dnfCoordsVal) target.dnfCoords = dnfCoordsVal;
     target.customFieldsJson = JSON.stringify(cf);
     const cleanRem = String(target.remark || '').replace(/\s*\[棄賽回報 DNF[^\]]*\]/g, '').trim();
     const dnfRemark = `[棄賽回報 DNF ${dnfAt.slice(11)}${note ? '：' + note : ''}]`;
@@ -8392,6 +8476,7 @@
       name: target.name,
       dnfAt,
       dnfNote: note,
+      dnfCoords: dnfCoordsVal,
       source: useNfc ? 'self_nfc' : 'self_manual'
     };
     if (isCloudSyncEnabled()) {
@@ -8409,6 +8494,8 @@
       await enqueueSync('reportRunnerDnf', dnfPayload);
     }
 
+    State.selfDnfGps = null;
+    renderSelfDnfGpsStatus(null);
     rebuildIndices(evId);
     Feedback.warn();
     if (box) {
@@ -8417,6 +8504,7 @@
         <div class="font-black text-base text-rose-700">🛑 已完成棄賽回報（DNF）</div>
         <div class="text-xs">選手：<b>${C.escapeHtml(target.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(target.bibNumber || '-')}</b>）｜時間：<span class="mono">${C.escapeHtml(dnfAt.slice(11))}</span></div>
         ${note ? `<div class="text-xs">位置／原因：<b>${C.escapeHtml(note)}</b></div>` : ''}
+        ${dnfCoordsVal ? `<div class="text-xs text-emerald-800 font-bold">📍 已隨通報附帶 GPS 救援定位（僅供承辦人與站點志工救援導航，不公開顯示）</div>` : ''}
         <div class="text-xs">系統已即刻更新賽道管制狀態為 <b>DNF（棄賽）</b>${emailNotified ? '，並已自動寄發棄賽通報給活動承辦人' : ''}，請安全返回會場或於最近補給站等候接駁。</div>`;
       box.classList.remove('hidden');
     }
@@ -8501,7 +8589,7 @@
       .filter((p) => p.eventId === evId && String(p.payStatus || '').toUpperCase() === 'PAID' && String(p.raceStatus || '').toLowerCase() === 'dnf')
       .map((p) => {
         const info = C.getParticipantDnfInfo(p);
-        return { p, catName: catMap.get(p.catId) || '-', dnfAt: info.dnfAt || '', dnfNote: info.dnfNote || '' };
+        return { p, catName: catMap.get(p.catId) || '-', dnfAt: info.dnfAt || '', dnfNote: info.dnfNote || '', dnfCoords: info.dnfCoords || '', gps: info.gps };
       })
       .sort((a, b) => String(b.dnfAt || '').localeCompare(String(a.dnfAt || '')) || String(a.p.bibNumber || '').localeCompare(String(b.p.bibNumber || '')));
   }
@@ -8576,7 +8664,7 @@
       if (isDnf) {
         if (isExpectedCat) {
           const info = C.getParticipantDnfInfo(p);
-          dnf.push({ p, catName: catMap.get(p.catId) || '-', dnfAt: info.dnfAt || '', dnfNote: info.dnfNote || '' });
+          dnf.push({ p, catName: catMap.get(p.catId) || '-', dnfAt: info.dnfAt || '', dnfNote: info.dnfNote || '', dnfCoords: info.dnfCoords || '', gps: info.gps });
         }
         continue;
       }
@@ -8674,7 +8762,8 @@
     const latest = newlyAdded[0];
     const extra = newlyAdded.length > 1 ? `（共新增 ${newlyAdded.length} 筆）` : '';
     const notePart = latest.dnfNote ? `（${latest.dnfNote}）` : '';
-    showOpDnfAlertBanner(`🛑 新棄賽通報：${latest.p.bibNumber || '未配號'} ${latest.p.name}${notePart}${extra}`);
+    const gpsTag = latest.gps?.valid ? ' 📍 含定位' : '';
+    showOpDnfAlertBanner(`🛑 新棄賽通報：${latest.p.bibNumber || '未配號'} ${latest.p.name}${notePart}${extra}${gpsTag}`);
     Feedback.warn();
   }
 
@@ -8694,7 +8783,10 @@
                   <span class="font-black text-slate-900 text-sm">${C.escapeHtml(x.p.name)}</span>
                   <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">${C.escapeHtml(x.catName)}</span>
                 </div>
-                <div class="text-[11px] text-rose-800 font-bold">📍 ${C.escapeHtml(x.dnfNote || '（未填寫位置／原因）')}</div>
+                <div class="text-[11px] text-rose-800 font-bold flex flex-wrap items-center gap-1.5">
+                  <span>📍 ${C.escapeHtml(x.dnfNote || '（未填寫位置／原因）')}</span>
+                  ${x.gps?.valid ? `<a href="${C.escapeHtml(x.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap shadow-xs">📍 地圖導航</a>` : ''}
+                </div>
               </div>
               <span class="mono text-[11px] text-slate-500 shrink-0">${C.escapeHtml(x.dnfAt ? x.dnfAt.slice(11) : '已標記')}</span>
             </div>`).join('')
@@ -9271,7 +9363,10 @@
             <span class="font-bold text-slate-900">${C.escapeHtml(x.p.name)}</span>
             <span class="px-1 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px]">${C.escapeHtml(x.catName)}</span>
           </div>
-          <div class="text-[10px] text-rose-800 font-bold mt-0.5">📍 ${C.escapeHtml(x.dnfNote || '已棄賽（不須等候通過）')}</div>
+          <div class="text-[10px] text-rose-800 font-bold mt-0.5 flex flex-wrap items-center gap-1.5">
+            <span>📍 ${C.escapeHtml(x.dnfNote || '已棄賽（不須等候通過）')}</span>
+            ${x.gps?.valid ? `<a href="${C.escapeHtml(x.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" class="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 地圖導航</a>` : ''}
+          </div>
         </div>
         <span class="mono text-[10px] text-slate-500 shrink-0">${C.escapeHtml(x.dnfAt ? x.dnfAt.slice(11) : 'DNF')}</span>
       </div>`).join('') || '<p class="text-slate-400 text-center py-6">✅ 目前無選手棄賽通報</p>';
@@ -10180,6 +10275,7 @@
     if ($('#btnSelfSimWrite')) $('#btnSelfSimWrite').onclick = () => runSelfWriteAndCheckin(true);
     if ($('#btnSelfNfcQuery')) $('#btnSelfNfcQuery').onclick = () => runSelfQueryChip(false);
     if ($('#btnSelfSimQuery')) $('#btnSelfSimQuery').onclick = () => runSelfQueryChip(true);
+    if ($('#btnSelfDnfGps')) $('#btnSelfDnfGps').onclick = requestSelfDnfGps;
     if ($('#btnSelfNfcDnf')) $('#btnSelfNfcDnf').onclick = () => runSelfDnf(true);
     if ($('#btnSelfManualDnf')) $('#btnSelfManualDnf').onclick = () => runSelfDnf(false);
     if ($('#btnOpOpenDnfModal')) $('#btnOpOpenDnfModal').onclick = openOpDnfListModal;

@@ -5630,6 +5630,12 @@
                       <option value="finished" ${r.participant.raceStatus === 'finished' ? 'selected' : ''}>已完賽</option>
                       <option value="dnf" ${r.participant.raceStatus === 'dnf' ? 'selected' : ''}>🛑 棄賽 (DNF)</option>
                     </select>
+                    ${(() => {
+                      const dInfo = r.status === 'dnf' ? C.getParticipantDnfInfo(r.participant) : null;
+                      return dInfo?.gps?.valid
+                        ? `<a href="${C.escapeHtml(dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(dInfo.dnfCoords)}" class="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 定位</a>`
+                        : '';
+                    })()}
                   </td>
                 </tr>`).join('') || '<tr><td colspan="10" class="p-6 text-center text-slate-400">查無符合條件之選手</td></tr>'
               ) : (filtered.map((r) => {
@@ -5659,7 +5665,12 @@
                       <option value="finished" ${r.participant.raceStatus === 'finished' ? 'selected' : ''}>已完賽</option>
                       <option value="dnf" ${r.participant.raceStatus === 'dnf' ? 'selected' : ''}>🛑 棄賽 (DNF)</option>
                     </select>
-                    <div><button type="button" data-track-downgrade="${r.participant.participantId}" class="px-1.5 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[10px]">${r.downgrade?.isDowngraded ? '↩️ 調整/還原降組' : '⬇️ 賽中降組'}</button></div>
+                    <div><button type="button" data-track-downgrade="${r.participant.participantId}" class="px-1.5 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[10px]">${r.downgrade?.isDowngraded ? '↩️ 調整/還原降組' : '⬇️ 賽中降組'}</button>${(() => {
+                      const dInfo = r.status === 'dnf' ? C.getParticipantDnfInfo(r.participant) : null;
+                      return dInfo?.gps?.valid
+                        ? ` <a href="${C.escapeHtml(dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(dInfo.dnfCoords)}" class="inline-block px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 定位</a>`
+                        : '';
+                    })()}</div>
                   </td>
                   <td class="p-2 mono whitespace-nowrap">
                     <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border ${isCheckinLatest ? 'station-latest-highlight' : (r.checkedIn ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'border-dashed border-slate-300 text-slate-400 hover:border-sky-400')}">
