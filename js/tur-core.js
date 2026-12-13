@@ -2069,7 +2069,94 @@
 
   const DEFAULT_BROCHURE_TEMPLATE = '';
 
-  function buildStandardBrochureTemplate(ev = {}, categories = []) {
+  function getEffectiveEventQuota(ev, categories = []) {
+    const evId = ev?.eventId || '';
+    const evCats = (Array.isArray(categories) ? categories : []).filter((c) => c && (!evId || c.eventId === evId));
+    const catQuotas = evCats.map((c) => Math.max(0, Math.round(Number(c.quota || 0)))).filter((n) => n > 0);
+    const catSum = catQuotas.reduce((s, n) => s + n, 0);
+    const rawMax = Math.max(0, Math.round(Number(ev?.maxQuota || 0)));
+    const totalQuota = catSum > 0 ? catSum : rawMax;
+    return {
+      totalQuota,
+      catSum,
+      rawMax,
+      hasCategoryQuotas: catSum > 0
+    };
+  }
+
+  function maskRunnerNameCircle(name) {
+    const s = String(name || '').trim();
+    if (!s) return '';
+    const chars = Array.from(s);
+    if (chars.length <= 1) return s;
+    if (chars.length === 2) return chars[0] + '○';
+    return chars[0] + '○'.repeat(chars.length - 2) + chars[chars.length - 1];
+  }
+
+  function buildEventShareUrl(eventId, baseUrl = '', extraParams = {}) {
+    const eid = String(eventId || '').trim();
+    if (!eid) return '';
+    let base = String(baseUrl || '').trim();
+    if (!base && typeof global !== 'undefined' && global.location) {
+      if (global.location.protocol === 'http:' || global.location.protocol === 'https:') {
+        base = `${global.location.origin}${global.location.pathname}`;
+      }
+    }
+    if (!base) base = 'https://tur-race-system.vercel.app/';
+    const cleanBase = base.split('#')[0].split('?')[0];
+    const qs = new URLSearchParams();
+    qs.set('event', eid);
+    Object.entries(extraParams || {}).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    return `${cleanBase}?${qs.toString()}`;
+  }
+
+  async function copyOrShareEventLink(ev, { mode = 'copy', baseUrl = '', extraParams = {}, onFeedback = null } = {}) {
+    if (!ev || !ev.eventId) return { ok: false, url: '' };
+    const url = buildEventShareUrl(ev.eventId, baseUrl, extraParams);
+    const title = ev.nameZh || 'TUR 路跑賽事';
+    const text = `🏃 邀請您一起參加「${title}」！點此直達活動頁查看簡章與報名：`;
+    const notify = (msg, tone = 'success') => {
+      if (typeof onFeedback === 'function') onFeedback(msg, tone);
+    };
+    if (mode === 'share' && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, text, url });
+        notify('📤 已開啟系統分享面板！', 'success');
+        return { ok: true, shared: true, url };
+      } catch (err) {
+        if (err && err.name === 'AbortError') return { ok: false, cancelled: true, url };
+      }
+    }
+    let copied = false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch (_) {}
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch (_) {}
+    }
+    if (copied) {
+      notify(`🔗 已複製活動專屬連結（${url}）`, 'success');
+      return { ok: true, copied: true, url };
+    }
+    notify(`🔗 請複製此活動連結：${url}`, 'info');
+    return { ok: true, copied: false, url };
+  }
+
+  function buildStandardBrochureTemplate(ev = {}, categories = [], opts = {}) {
     const nameZh = escapeHtml(ev?.nameZh || '【請填寫活動名稱】');
     const orgZh = escapeHtml(ev?.organizerZh || 'TUR 台灣超級跑者');
     const loc = escapeHtml(ev?.location || '【請填寫活動集合與起終點地點】');
@@ -2078,30 +2165,67 @@
     const regEnd = normalizeExcelDate(ev?.regEnd) || '【請填寫報名截止日】';
     const isLap = ev?.raceType === 'lap_timed';
     const evCats = (Array.isArray(categories) ? categories : []).filter((c) => !ev?.eventId || c.eventId === ev.eventId);
+
+    // 自動帶入承辦人聯絡 Email
+    const users = Array.isArray(opts.users) ? opts.users : [];
+    const ownerUser = ev?.ownerUsername
+      ? users.find((u) => u && String(u.username || '').trim().toLowerCase() === String(ev.ownerUsername || '').trim().toLowerCase())
+      : null;
+    const ownerEmail = String(opts.ownerEmail || ownerUser?.email || '').trim();
+    const ownerDisp = String(ownerUser?.displayName || '').trim();
+    const contactHtml = ownerEmail
+      ? `${ownerDisp ? `${escapeHtml(ownerDisp)} ｜ ` : ''}Email：<a href="mailto:${escapeHtml(ownerEmail)}">${escapeHtml(ownerEmail)}</a>`
+      : '【請填寫承辦人聯絡電話或官方信箱】';
+
+    // 各組別公里數、限時、起跑時間、報名費與名額
     const catListHtml = evCats.length
       ? evCats.map((c) => {
           const spec = isLap
             ? `限時 ${c.timeLimitHours || 12} 小時（每圈 ${Number(ev?.lapDistanceKm || 1)} km）`
             : `${formatDistanceKm(c.distanceKm)} km（限時 ${c.timeLimitHours || 8} 小時）`;
+          const sched = getCategorySchedule(ev, c);
+          const startPart = sched.startStr ? `｜起跑 ${escapeHtml(sched.startStr.slice(0, 16))}` : '';
+          const cutoffPart = sched.cutoffStr ? `｜關門 ${escapeHtml(sched.cutoffStr.slice(0, 16))}` : '';
           const feeTxt = `NT$ ${Number(c.fee || 0).toLocaleString()}${Number(c.earlyBirdFee || 0) > 0 ? `（早鳥 NT$ ${Number(c.earlyBirdFee).toLocaleString()}）` : ''}`;
-          return `<li><b>${escapeHtml(c.name)}</b>：${spec}｜報名費 ${feeTxt}｜名額 ${c.quota || 300} 人</li>`;
+          return `<li><b>${escapeHtml(c.name)}</b>：${spec}${startPart}${cutoffPart}｜報名費 ${feeTxt}｜名額 ${c.quota || 0} 人</li>`;
         }).join('')
       : `<li><b>【請填寫組別名稱，如：50K 超馬組 / 12H 繞圈組】</b>：【請填寫距離或時長】｜報名費 NT$【金額】｜名額【人數】</li>`;
+
+    // 各管制站點明細資料（站名、里程、關門時間）
+    const rawStations = Array.isArray(opts.stations) ? opts.stations : [];
+    const evStations = sortEventStationsDefault(rawStations, ev?.eventId || '')
+      .filter((s) => {
+        const cd = String(s.stationCode || '').trim().toUpperCase();
+        const tp = String(s.stationType || '').trim().toLowerCase();
+        return cd && cd !== 'WRITER' && tp !== 'writer';
+      });
+    const stationListHtml = evStations.length
+      ? `<ul>${evStations.map((s) => {
+          const cd = escapeHtml(String(s.stationCode || '').toUpperCase());
+          const nm = escapeHtml(s.name || cd);
+          const kmTxt = Number(s.distanceKm || 0) > 0 ? `${formatDistanceKm(s.distanceKm)} km` : (cd === 'CHECKIN' ? '起點報到區' : '主會場');
+          const cutTxt = String(s.cutoffTime || '').trim() ? `｜關門時間：<b>${escapeHtml(s.cutoffTime)}</b>` : '';
+          return `<li><b>${cd} ${nm}</b>：里程 ${kmTxt}${cutTxt}</li>`;
+        }).join('')}</ul>`
+      : `<p>【尚未建立管制站點；於「起跑與站點設定」新增站點後再按「帶入標準範本」即可自動帶入各站站名、里程與關門時間】</p>`;
+
+    const effQuota = getEffectiveEventQuota(ev, evCats).totalQuota;
     return [
       `<h3>一、活動主旨</h3>`,
       `<p>為推廣全民長距離路跑與超馬運動風氣，培養跑者挑戰自我與團隊互助精神，特舉辦「<b>${nameZh}</b>」，歡迎各界熱愛跑步之跑友踴躍報名參加。</p>`,
-      `<h3>二、主辦／承辦單位</h3>`,
-      `<ul><li>主辦單位：${orgZh}</li><li>協辦單位：【請填寫協辦或贊助單位，若無可刪除】</li><li>聯絡方式：【請填寫承辦人聯絡電話或官方信箱】</li></ul>`,
+      `<h3>二、主辦／承辦單位與聯絡資訊</h3>`,
+      `<ul><li>主辦單位：${orgZh}</li><li>承辦聯絡資訊：${contactHtml}</li><li>協辦單位：【請填寫協辦或贊助單位，若無可刪除】</li></ul>`,
       `<h3>三、活動日期與地點</h3>`,
-      `<ul><li>比賽日期與起跑時間：<b>${raceStart}</b></li><li>活動地點／會場：<b>${loc}</b></li><li>報名期間：${escapeHtml(regStart)} ～ ${escapeHtml(regEnd)}（額滿提前截止）</li></ul>`,
-      `<h3>四、競賽組別與報名費</h3>`,
+      `<ul><li>比賽日期與起跑時間：<b>${raceStart}</b></li><li>活動地點／會場：<b>${loc}</b></li><li>報名期間：${escapeHtml(regStart)} ～ ${escapeHtml(regEnd)}（總名額上限 ${effQuota > 0 ? `${effQuota} 人` : '依各組名額'}，額滿提前截止）</li></ul>`,
+      `<h3>四、競賽組別、限時與報名費</h3>`,
       `<ul>${catListHtml}</ul>`,
-      `<h3>五、賽道介紹與活動路線</h3>`,
-      `<p>${isLap ? '本賽事採標準繞圈計時賽制，依限時內完成之有效總里程判定名次。' : '本賽事採固定距離計時賽制，依晶片完賽時間判定名次。'}【請填寫起終點動線、折返點、爬升高度、交通管制與路線注意事項；各組專屬路線與軌跡圖連結請於右側「分組設定」填寫】</p>`,
+      `<h3>五、賽道介紹與各管制站點明細</h3>`,
+      `<p>${isLap ? '本賽事採標準繞圈計時賽制，依限時內完成之有效總里程判定名次。' : '本賽事採固定距離計時賽制，依晶片完賽時間判定名次。'}</p>`,
+      stationListHtml,
       `<h3>六、補給站、晶片計時與完賽獎勵</h3>`,
-      `<ul><li>補給配置：【請填寫每隔幾公里設補給站、提供飲水與熱食內容，響應環保建議自備環保杯】</li><li>計時方式：採 TUR 跑管家 NFC 晶片感應計時，請於賽前至首頁「🏃 選手專區」辦理自助寫卡報到或現場領卡。</li><li>完賽禮遇：於限時內完賽者可獲得電子完賽證書（支援官方／客製化照片下載）及【請填寫完賽獎牌／毛巾／餐盒等】。</li></ul>`,
-      `<h3>七、報名須知、退費與保險說明</h3>`,
-      `<ul><li>本活動已投保公共意外責任險，請跑者衡量自身體能狀況參賽，切勿勉強。</li><li>退費辦法：【請填寫報名截止前／後退費比例與手續費規定】</li><li>如遇天災或不可抗力因素延期／停辦，大會將於「跑管家」首頁最新公告發布通知。</li></ul>`
+      `<ul><li>補給配置：各管制站點提供飲水與補給（響應環保建議自備環保杯）。</li><li>計時方式：採 TUR 跑管家 NFC 晶片感應計時，請於賽前至首頁「🏃 選手專區」辦理自助寫卡報到或現場領卡。</li><li>完賽禮遇：於限時內完賽者可獲得電子完賽證書（支援官方／客製化照片下載）及【請填寫完賽獎牌／毛巾／餐盒等】。</li></ul>`,
+      `<h3>七、報名須知、注意事項與保險說明</h3>`,
+      `<ul><li>本活動已投保公共意外責任險，請跑者衡量自身體能狀況參賽，切勿勉強；賽途中不適請即刻於「🏃 選手專區」辦理棄賽回報（DNF）確保安全接駁。</li><li>退費辦法：【請填寫報名截止前／後退費比例與手續費規定】</li><li>如遇天災或不可抗力因素延期／停辦，大會將於「跑管家」首頁最新公告發布通知。</li></ul>`
     ].join('');
   }
 
@@ -3209,6 +3333,154 @@
     const a = Math.sin(dLat / 2) ** 2 +
       Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+  }
+
+  function normalizeTrackPoints(raw) {
+    if (!Array.isArray(raw) || !raw.length) return [];
+    const out = [];
+    let cum = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const item = raw[i];
+      let lat = NaN, lng = NaN, kmVal = null;
+      if (Array.isArray(item) && item.length >= 2) {
+        lat = Number(item[0]);
+        lng = Number(item[1]);
+        if (item.length >= 3 && item[2] !== undefined && item[2] !== null && item[2] !== '') {
+          const k = Number(item[2]);
+          if (isFinite(k) && k >= 0) kmVal = k;
+        }
+      } else if (item && typeof item === 'object') {
+        lat = Number(item.lat);
+        lng = Number(item.lng);
+        const rawK = item.cumKm !== undefined ? item.cumKm : item.km;
+        if (rawK !== undefined && rawK !== null && rawK !== '') {
+          const k = Number(rawK);
+          if (isFinite(k) && k >= 0) kmVal = k;
+        }
+      }
+      if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+      if (kmVal === null) {
+        if (out.length > 0) {
+          cum += haversineDistanceKm(out[out.length - 1].lat, out[out.length - 1].lng, lat, lng);
+        }
+        kmVal = Number(cum.toFixed(2));
+      } else {
+        cum = Math.max(cum, kmVal);
+      }
+      out.push({
+        lat: Number(lat.toFixed(5)),
+        lng: Number(lng.toFixed(5)),
+        km: Number(kmVal.toFixed(2)),
+        cumKm: Number(kmVal.toFixed(2))
+      });
+    }
+    return out;
+  }
+
+  function douglasPeuckerTrack_(pts, eps) {
+    if (pts.length <= 2) return pts.slice();
+    const keep = new Uint8Array(pts.length);
+    keep[0] = 1;
+    keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [s, e] = stack.pop();
+      let maxD = -1;
+      let idx = -1;
+      const ax = pts[s].lng, ay = pts[s].lat;
+      const bx = pts[e].lng, by = pts[e].lat;
+      const dx = bx - ax, dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      for (let i = s + 1; i < e; i++) {
+        const px = pts[i].lng, py = pts[i].lat;
+        let t = lenSq > 0 ? ((px - ax) * dx + (py - ay) * dy) / lenSq : 0;
+        t = Math.max(0, Math.min(1, t));
+        const cx = ax + t * dx;
+        const cy = ay + t * dy;
+        const d = Math.hypot(px - cx, py - cy);
+        if (d > maxD) { maxD = d; idx = i; }
+      }
+      if (maxD > eps && idx > s && idx < e) {
+        keep[idx] = 1;
+        stack.push([s, idx], [idx, e]);
+      }
+    }
+    const res = [];
+    for (let i = 0; i < pts.length; i++) if (keep[i]) res.push(pts[i]);
+    return res;
+  }
+
+  /**
+   * Douglas-Peucker 自動軌跡抽稀與輕量化壓縮
+   * - 先計算原始完整累積里程，再動態壓縮至 400～800 個關鍵轉折點（強制保留起終點）
+   * - 經緯度四捨五入至小數 5 位、里程至小數 2 位，產出精簡二維陣列 [[lat, lng, km], ...]
+   */
+  function compressTrackPoints(rawPts, { minPoints = 400, maxPoints = 800 } = {}) {
+    const clean = [];
+    let cumKm = 0;
+    for (let i = 0; i < (rawPts || []).length; i++) {
+      const item = rawPts[i];
+      const lat = Array.isArray(item) ? Number(item[0]) : Number(item?.lat);
+      const lng = Array.isArray(item) ? Number(item[1]) : Number(item?.lng);
+      if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+      if (clean.length) {
+        const prev = clean[clean.length - 1];
+        if (Math.abs(prev.lat - lat) < 1e-6 && Math.abs(prev.lng - lng) < 1e-6) continue;
+        cumKm += haversineDistanceKm(prev.lat, prev.lng, lat, lng);
+      }
+      clean.push({ lat, lng, km: cumKm });
+    }
+    const rawCount = Array.isArray(rawPts) ? rawPts.length : 0;
+    if (clean.length < 2) {
+      return { rawCount, compressedCount: clean.length, totalKm: 0, points: [], points2d: [], summaryText: `原始 ${rawCount} 點` };
+    }
+    const totalKm = Number(cumKm.toFixed(2));
+    const hiBound = Math.max(2, Math.round(Number(maxPoints) || 800));
+    const loBound = Math.min(hiBound, Math.max(2, Math.round(Number(minPoints) || 400)));
+
+    let selected = clean;
+    if (clean.length > hiBound) {
+      let loEps = 0;
+      let hiEps = 0.00005;
+      while (douglasPeuckerTrack_(clean, hiEps).length > hiBound && hiEps < 1) {
+        hiEps *= 2;
+      }
+      selected = douglasPeuckerTrack_(clean, hiEps);
+      for (let iter = 0; iter < 14; iter++) {
+        if (selected.length >= loBound && selected.length <= hiBound) break;
+        const mid = (loEps + hiEps) / 2;
+        const cand = douglasPeuckerTrack_(clean, mid);
+        if (cand.length > hiBound) {
+          loEps = mid;
+        } else {
+          hiEps = mid;
+          selected = cand;
+        }
+      }
+      if (selected.length > hiBound) {
+        const step = (selected.length - 1) / (hiBound - 1);
+        const sampled = [];
+        for (let i = 0; i < hiBound; i++) {
+          sampled.push(selected[i === hiBound - 1 ? selected.length - 1 : Math.round(i * step)]);
+        }
+        selected = sampled;
+      }
+    }
+
+    const points2d = selected.map((p, idx) => [
+      Number(p.lat.toFixed(5)),
+      Number(p.lng.toFixed(5)),
+      idx === selected.length - 1 ? totalKm : Number(p.km.toFixed(2))
+    ]);
+    const points = points2d.map(([lat, lng, km]) => ({ lat, lng, km, cumKm: km }));
+    return {
+      rawCount,
+      compressedCount: points2d.length,
+      totalKm,
+      points,
+      points2d,
+      summaryText: `原始 ${rawCount.toLocaleString()} 點 → 精簡為 ${points2d.length.toLocaleString()} 點`
+    };
   }
 
   function computeTrackDistances(rawPoints) {
@@ -4932,7 +5204,7 @@
       const eb = (b.elapsedSec !== null && b.elapsedSec !== undefined) ? Number(b.elapsedSec) : 99999999;
       return ea - eb;
     });
-    assignUnifiedRunnerKeys(records, { members });
+    assignUnifiedRunnerKeys(records, { members, participants });
     return records;
   }
 
@@ -4947,7 +5219,7 @@
     return String(name || '').replace(/[\s\u3000]+/g, '').toUpperCase();
   }
 
-  function assignUnifiedRunnerKeys(records = [], { members = [] } = {}) {
+  function assignUnifiedRunnerKeys(records = [], { members = [], participants = [] } = {}) {
     const parent = new Map();
     const find = (x) => {
       if (!parent.has(x)) parent.set(x, x);
@@ -4971,26 +5243,33 @@
       return ks;
     };
 
-    // 會員節點（管理端才有完整會員資料）
+    // 會員＋報名表單節點（支援以現有會員與報名表單之身分證建置歸戶錨點）
     const memberNodes = [];
-    const memberNameCount = new Map();
-    (members || []).forEach((m) => {
-      if (!m) return;
+    const memberNameIdSet = new Map();
+    const registerIdentityPerson = (person) => {
+      if (!person) return;
       const ks = [];
-      const mid = String(m.memberId || '').trim();
+      const mid = String(person.memberId || '').trim();
       if (mid) ks.push(`M:${mid}`);
-      const idUp = String(m.idCard || '').trim().toUpperCase();
+      const idUp = String(person.idCard || '').trim().toUpperCase();
       if (idUp) ks.push(`H:${sha256HexSync(idUp)}`);
-      const nk = normalizePersonName(m.name);
-      if (nk) memberNameCount.set(nk, (memberNameCount.get(nk) || 0) + 1);
+      const nk = normalizePersonName(person.name);
+      if (nk && (idUp || mid)) {
+        if (!memberNameIdSet.has(nk)) memberNameIdSet.set(nk, new Set());
+        memberNameIdSet.get(nk).add(idUp || `M:${mid}`);
+      }
       if (!ks.length) return;
       ks.forEach((k) => find(k));
       for (let i = 1; i < ks.length; i++) union(ks[0], ks[i]);
       memberNodes.push({
         anchor: ks[0], nameKey: nk,
-        gender: normalizeGenderCode(m.gender) || inferGenderFromId(idUp) || '',
-        birthday: normalizeExcelDate(m.birthday) || ''
+        gender: normalizeGenderCode(person.gender) || inferGenderFromId(idUp) || '',
+        birthday: normalizeExcelDate(person.birthday) || ''
       });
+    };
+    (members || []).forEach(registerIdentityPerson);
+    (participants || []).forEach((p) => {
+      if (p && String(p.idCard || '').trim()) registerIdentityPerson(p);
     });
 
     // 紀錄節點
@@ -4998,6 +5277,8 @@
     const nameOnly = [];
     (records || []).forEach((rec) => {
       if (!rec) return;
+      rec.mergedByName = false;
+      rec.hasHomonymWarning = false;
       const ks = keysOf(rec);
       if (!ks.length) { nameOnly.push(rec); return; }
       ks.forEach((k) => find(k));
@@ -5019,14 +5300,27 @@
     idRecs.forEach(({ rec, anchor }) => putName(normalizePersonName(rec.name), find(anchor), rec.gender, rec.birthday));
     memberNodes.forEach((mn) => putName(mn.nameKey, find(mn.anchor), mn.gender, mn.birthday));
 
-    idRecs.forEach(({ rec, anchor }) => { rec.runnerKey = `P:${find(anchor)}`; });
+    // 標記同名同姓疑慮之姓名集合（存在 2 位以上不同身分根節點）
+    const homonymNames = new Set();
+    nameRoots.forEach((roots, nk) => {
+      if (roots.size > 1 || (memberNameIdSet.get(nk)?.size || 0) > 1) {
+        homonymNames.add(nk);
+      }
+    });
+
+    idRecs.forEach(({ rec, anchor }) => {
+      rec.runnerKey = `P:${find(anchor)}`;
+      const nk = normalizePersonName(rec.name);
+      if (nk && homonymNames.has(nk)) rec.hasHomonymWarning = true;
+    });
     nameOnly.forEach((rec) => {
       const nk = normalizePersonName(rec.name);
       const fallback = `NM:${nk || String(rec.name || '-').trim()}`;
       const roots = nk ? nameRoots.get(nk) : null;
-      // 會員庫同名 2 位以上 → 絕不自動併入
-      if (!roots || roots.size !== 1 || (memberNameCount.get(nk) || 0) > 1) {
+      // 同名 2 位以上 → 絕不自動併入，並標註同名同姓疑慮提示
+      if (!roots || roots.size !== 1 || homonymNames.has(nk)) {
         rec.runnerKey = fallback;
+        if (nk && homonymNames.has(nk)) rec.hasHomonymWarning = true;
         return;
       }
       const [root, info] = [...roots.entries()][0];
@@ -5034,33 +5328,60 @@
       const b = normalizeExcelDate(rec.birthday) || '';
       const genderConflict = g && info.genders.size && !info.genders.has(g);
       const birthdayConflict = b && info.birthdays.size && !info.birthdays.has(b);
-      rec.runnerKey = (genderConflict || birthdayConflict) ? fallback : `P:${root}`;
+      if (genderConflict || birthdayConflict) {
+        rec.runnerKey = fallback;
+        rec.hasHomonymWarning = true;
+      } else {
+        rec.runnerKey = `P:${root}`;
+        rec.mergedByName = true;
+      }
     });
     return records;
   }
 
   /**
-   * 歷年成績「會員歸戶」候選清單：找出 idCardHash 空白、但姓名對得到會員之歷年紀錄
+   * 歷年成績「無身分證整合歸戶」候選清單：
+   * 掃描 HistoryResults 中 idCardHash 空白之紀錄，同時比對 Members（會員）與 Participants（報名表單）
    * 回傳依姓名分組：
-   *  - mode 'auto'      ：相容會員恰 1 位（性別／生日不衝突）→ 預設勾選
-   *  - mode 'ambiguous' ：相容會員 2 位以上 → 須管理員手動指定
-   *  - mode 'conflict'  ：有同名會員但性別／生日皆衝突 → 預設不處理，可手動指定
+   *  - mode 'auto'      ：唯一姓名相符且性別／生日不衝突 → 預設勾選
+   *  - mode 'ambiguous' ：同名同姓多位 → 須管理員手動指定
+   *  - mode 'conflict'  ：有同名但性別／生日衝突 → 預設不勾選，可手動指定
    */
-  function buildHistoryMemberLinkCandidates(historyResults = [], members = []) {
-    const memberByName = new Map();
-    (members || []).forEach((m) => {
-      if (!m || !String(m.idCard || '').trim()) return;
-      const nk = normalizePersonName(m.name);
+  function buildHistoryMemberLinkCandidates(historyResults = [], members = [], participants = []) {
+    const personByName = new Map();
+    const seenIdCardByName = new Map();
+    const addCandidatePerson = (raw, sourceLabel) => {
+      if (!raw) return;
+      const idUp = String(raw.idCard || '').trim().toUpperCase();
+      if (!idUp) return;
+      const nk = normalizePersonName(raw.name);
       if (!nk) return;
-      if (!memberByName.has(nk)) memberByName.set(nk, []);
-      memberByName.get(nk).push(m);
+      if (!seenIdCardByName.has(nk)) seenIdCardByName.set(nk, new Set());
+      if (seenIdCardByName.get(nk).has(idUp)) return;
+      seenIdCardByName.get(nk).add(idUp);
+      if (!personByName.has(nk)) personByName.set(nk, []);
+      personByName.get(nk).push({
+        memberId: String(raw.memberId || `REG:${idUp}`),
+        idCard: idUp,
+        name: String(raw.name || '').trim(),
+        gender: normalizeGenderCode(raw.gender) || inferGenderFromId(idUp) || '',
+        birthday: normalizeExcelDate(raw.birthday) || '',
+        sourceLabel
+      });
+    };
+    (members || []).forEach((m) => addCandidatePerson(m, '會員'));
+    (participants || []).forEach((p) => {
+      if (p && String(p.payStatus || '').toUpperCase() !== 'CANCELLED') {
+        addCandidatePerson(p, '報名表單');
+      }
     });
+
     const groups = new Map();
     (historyResults || []).forEach((h) => {
       if (!h || String(h.idCardHash || '').trim()) return;
       const nk = normalizePersonName(h.name);
-      if (!nk || !memberByName.has(nk)) return;
-      if (!groups.has(nk)) groups.set(nk, { nameKey: nk, name: String(h.name || '').trim(), rows: [], members: memberByName.get(nk) });
+      if (!nk || !personByName.has(nk)) return;
+      if (!groups.has(nk)) groups.set(nk, { nameKey: nk, name: String(h.name || '').trim(), rows: [], members: personByName.get(nk) });
       groups.get(nk).rows.push(h);
     });
     const isCompatible = (m, rows) => {
@@ -9772,6 +10093,8 @@
     getDowngradeTargetCategories,
     isLapRaceLockedForRunner,
     haversineDistanceKm,
+    normalizeTrackPoints,
+    compressTrackPoints,
     computeTrackDistances,
     getPointByKm,
     pickHighestCategory,
@@ -9815,7 +10138,7 @@
     formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername, buildAutoStationOperatorUser,
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, validateRunnerBaseFields, sha256Hex,
-    CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, buildStandardBrochureTemplate, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
+    CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, buildStandardBrochureTemplate, getEffectiveEventQuota, maskRunnerNameCircle, buildEventShareUrl, copyOrShareEventLink, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,
     getBannerStyle, resolveBannerAsset, renderBannerVisualLayersHtml, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, sanitizeEventForStorage, sanitizeGlobalConfigForExport, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, getEventPayuniConfig, getPayuniNotifyUrl, checkMultiEventPayuniMerIdConsistency, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost, setAuthTokenProvider,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,

@@ -1512,6 +1512,8 @@
               <span class="mono font-black text-amber-400 text-sm w-8 shrink-0">#${i + 1}</span>
               <span class="font-black text-sm sm:text-base text-white truncate">${C.escapeHtml(sr.name)}</span>
               <span class="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 font-black text-[11px] whitespace-nowrap">${'★'.repeat(Math.min(5, sr.stars))} ${sr.stars} 場</span>
+              ${sr.recs.some((x) => x.mergedByName) ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-200 font-bold text-[10px] whitespace-nowrap" title="已自動合併身分證留空但姓名唯一相符之歷年紀錄">🔗 含歷年姓名歸戶</span>' : ''}
+              ${sr.recs.some((x) => x.hasHomonymWarning) ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold text-[10px] whitespace-nowrap" title="偵測到同名同姓疑慮，無身分證紀錄未自動合併，請以身分證核對">⚠️ 同名同姓疑慮</span>' : ''}
             </div>
             <div class="flex items-center gap-3 mono shrink-0">
               <span class="text-amber-300 font-black text-sm">${C.formatDistanceKm(sr.totalKm)} km</span>

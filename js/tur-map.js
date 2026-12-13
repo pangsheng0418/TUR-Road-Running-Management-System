@@ -391,23 +391,29 @@
       const cfg = C.parseJsonSafe(ev?.routeConfigJson, null);
       if (!cfg || typeof cfg !== 'object') return null;
       let pts = [];
-      if (cfg.polyline) pts = decodePolyline(cfg.polyline);
-      else if (Array.isArray(cfg.points)) pts = cfg.points;
+      if (Array.isArray(cfg.points) && cfg.points.length) {
+        pts = C.normalizeTrackPoints ? C.normalizeTrackPoints(cfg.points) : cfg.points;
+      } else if (cfg.polyline) {
+        pts = decodePolyline(cfg.polyline);
+      }
 
       const rawCatRoutes = (cfg.categoryRoutes && typeof cfg.categoryRoutes === 'object') ? cfg.categoryRoutes : {};
       const categoryRoutes = {};
       Object.entries(rawCatRoutes).forEach(([cid, cr]) => {
         if (!cid || !cr || typeof cr !== 'object') return;
         let cPts = [];
-        if (cr.polyline) cPts = decodePolyline(cr.polyline);
-        else if (Array.isArray(cr.points)) cPts = cr.points;
+        if (Array.isArray(cr.points) && cr.points.length) {
+          cPts = C.normalizeTrackPoints ? C.normalizeTrackPoints(cr.points) : cr.points;
+        } else if (cr.polyline) {
+          cPts = decodePolyline(cr.polyline);
+        }
         if (cPts.length < 2) return;
         const ch = hydratePoints(cPts);
         categoryRoutes[cid] = {
           ...cr,
           catId: cid,
           points: ch.points,
-          routeTotalKm: ch.totalKm,
+          routeTotalKm: Number(cr.routeTotalKm || ch.totalKm || 0),
           bounds: ch.bounds,
           center: ch.bounds ? [Number(ch.bounds.centerLat.toFixed(5)), Number(ch.bounds.centerLng.toFixed(5))] : (cr.center || [25.0726, 121.5335])
         };
@@ -433,49 +439,40 @@
         hasMasterRoute,
         categoryRoutes,
         points: hydrated.points,
-        routeTotalKm: hydrated.totalKm,
+        routeTotalKm: Number(cfg.routeTotalKm || hydrated.totalKm || 0),
         bounds: hydrated.bounds,
         center: cfg.center || (hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : (firstCatRoute?.center || [25.0726, 121.5335]))
       };
     }
 
-    function buildCategoryRouteEntry(rawPts, meta = {}) {
-      const simplified = simplifyPoints(rawPts, 700);
-      if (simplified.length < 2) throw new Error('組別有效軌跡點不足 2 點');
-      const hydrated = hydratePoints(simplified);
-      const polyline = encodePolyline(simplified);
+    function buildCategoryRouteEntry(rawPts, meta = {}, { minPoints = 400, maxPoints = 650 } = {}) {
+      const comp = C.compressTrackPoints
+        ? C.compressTrackPoints(rawPts, { minPoints, maxPoints })
+        : { rawCount: rawPts.length, compressedCount: rawPts.length, totalKm: 0, points: rawPts, points2d: rawPts.map((p) => [Number(p.lat.toFixed(5)), Number(p.lng.toFixed(5)), 0]) };
+      if (comp.points2d.length < 2) throw new Error('組別有效軌跡點不足 2 點');
+      const hydrated = hydratePoints(comp.points);
       return {
         name: String(meta.name || '分組專屬軌跡').trim(),
         source: String(meta.source || 'gpx').trim(),
         color: String(meta.color || '#10b981').trim(),
-        pointCount: simplified.length,
-        rawPointCount: rawPts.length,
-        routeTotalKm: hydrated.totalKm,
+        pointCount: comp.points2d.length,
+        rawPointCount: Number(meta.rawPointCount || comp.rawCount || rawPts.length),
+        routeTotalKm: comp.totalKm || hydrated.totalKm,
         center: hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : [25.0726, 121.5335],
         updatedAt: C.formatDateTime(),
-        polyline
+        points: comp.points2d
       };
     }
 
     function buildEventRouteConfig(rawPts, meta = {}) {
+      const MAX_JSON_CHARS = 25000;
       const hasRawMaster = Array.isArray(rawPts) && rawPts.length >= 2;
       const catRoutesIn = (meta.categoryRoutes && typeof meta.categoryRoutes === 'object') ? meta.categoryRoutes : {};
-      const cleanCatRoutes = {};
-      Object.entries(catRoutesIn).forEach(([cid, cr]) => {
-        if (cid && cr && typeof cr === 'object' && cr.polyline) {
-          cleanCatRoutes[cid] = cr;
-        }
-      });
-      if (!hasRawMaster && !Object.keys(cleanCatRoutes).length) {
+      const cleanCatEntries = Object.entries(catRoutesIn).filter(([cid, cr]) => cid && cr && typeof cr === 'object' && ((Array.isArray(cr.points) && cr.points.length >= 2) || cr.polyline));
+      if (!hasRawMaster && !cleanCatEntries.length) {
         throw new Error('有效軌跡點不足 2 點');
       }
-      const simplified = hasRawMaster ? simplifyPoints(rawPts, 900) : [];
-      if (hasRawMaster && simplified.length < 2 && !Object.keys(cleanCatRoutes).length) {
-        throw new Error('有效軌跡點不足 2 點');
-      }
-      const hydrated = simplified.length >= 2 ? hydratePoints(simplified) : { points: [], totalKm: 0, bounds: null };
-      const polyline = simplified.length >= 2 ? encodePolyline(simplified) : '';
-      const firstCatCenter = Object.values(cleanCatRoutes)[0]?.center || [25.0726, 121.5335];
+
       const auxMarkers = Array.isArray(meta.auxMarkers)
         ? meta.auxMarkers
             .filter((m) => m && String(m.name || '').trim())
@@ -485,21 +482,47 @@
               name: String(m.name || '').trim().slice(0, 40)
             }))
         : [];
-      const out = {
-        version: 3,
-        name: String(meta.name || '賽道主軌跡').trim(),
-        source: String(meta.source || 'gpx').trim(),
-        color: String(meta.color || '#0284c7').trim(),
-        pointCount: simplified.length,
-        rawPointCount: Array.isArray(rawPts) ? rawPts.length : 0,
-        routeTotalKm: hydrated.totalKm,
-        center: hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : firstCatCenter,
-        updatedAt: C.formatDateTime(),
-        auxMarkers,
-        polyline
+
+      const buildWithLimit = (masterMax, catMax) => {
+        const comp = hasRawMaster
+          ? C.compressTrackPoints(rawPts, { minPoints: Math.min(400, masterMax), maxPoints: masterMax })
+          : { rawCount: 0, compressedCount: 0, totalKm: 0, points: [], points2d: [] };
+        const hydrated = comp.points.length >= 2 ? hydratePoints(comp.points) : { points: [], totalKm: 0, bounds: null };
+        const cleanCatRoutes = {};
+        cleanCatEntries.forEach(([cid, cr]) => {
+          const cRawPts = Array.isArray(cr.points) && cr.points.length >= 2
+            ? C.normalizeTrackPoints(cr.points)
+            : decodePolyline(cr.polyline);
+          cleanCatRoutes[cid] = buildCategoryRouteEntry(cRawPts, cr, { minPoints: Math.min(250, catMax), maxPoints: catMax });
+        });
+        const firstCatCenter = Object.values(cleanCatRoutes)[0]?.center || [25.0726, 121.5335];
+        const out = {
+          version: 4,
+          name: String(meta.name || '賽道主軌跡').trim(),
+          source: String(meta.source || 'gpx').trim(),
+          color: String(meta.color || '#0284c7').trim(),
+          pointCount: comp.points2d.length,
+          rawPointCount: Number(meta.rawPointCount || comp.rawCount || 0),
+          routeTotalKm: comp.totalKm || hydrated.totalKm,
+          center: hydrated.bounds ? [Number(hydrated.bounds.centerLat.toFixed(5)), Number(hydrated.bounds.centerLng.toFixed(5))] : firstCatCenter,
+          updatedAt: C.formatDateTime(),
+          auxMarkers,
+          points: comp.points2d
+        };
+        if (Object.keys(cleanCatRoutes).length > 0) {
+          out.categoryRoutes = cleanCatRoutes;
+        }
+        return out;
       };
-      if (Object.keys(cleanCatRoutes).length > 0) {
-        out.categoryRoutes = cleanCatRoutes;
+
+      // 嚴格檢核 JSON 字元數控制在 25,000 字元以內（遠低於 Google 試算表 50,000 字元上限）
+      let masterMax = 800;
+      let catMax = cleanCatEntries.length > 1 ? Math.max(180, Math.floor(600 / cleanCatEntries.length)) : 600;
+      let out = buildWithLimit(masterMax, catMax);
+      for (let tries = 0; tries < 6 && JSON.stringify(out).length > MAX_JSON_CHARS; tries++) {
+        masterMax = Math.max(80, Math.floor(masterMax * 0.65));
+        catMax = Math.max(60, Math.floor(catMax * 0.65));
+        out = buildWithLimit(masterMax, catMax);
       }
       return out;
     }
@@ -2500,9 +2523,12 @@
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-end gap-2">
-          <button type="button" data-am-copy-link class="py-2 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🔗 公開地圖網址</button>
-          <button type="button" data-am-save class="py-2 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存賽道軌跡與全部站點標示</button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div data-am-dirty-banner class="hidden px-3 py-1.5 rounded-xl bg-amber-100 border-2 border-amber-400 text-amber-950 font-black text-xs">⚠️ 有未儲存的路線變更（調整僅於本機即時預覽，請按右側按鈕一次批次上傳）</div>
+          <div class="flex flex-wrap items-center justify-end gap-2 ml-auto">
+            <button type="button" data-am-copy-link class="py-2 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🔗 公開地圖網址</button>
+            <button type="button" data-am-save class="py-2 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存路線與標示設定</button>
+          </div>
         </div>
       </div>`;
 
@@ -2638,7 +2664,20 @@
         };
       });
 
-      // 即時修改晶片站里程 → 立即依 getPointByKm 移動地圖圖釘與標籤
+      // 250ms 防抖本機即時預覽：輸入過程絕不觸發雲端上傳，僅更新預覽地圖與未儲存警示
+      let previewTimer = null;
+      const scheduleLocalPreview = () => {
+        ed.dirty = true;
+        const dirtyBanner = q('[data-am-dirty-banner]');
+        if (dirtyBanner) dirtyBanner.classList.remove('hidden');
+        if (previewTimer) clearTimeout(previewTimer);
+        previewTimer = setTimeout(() => {
+          previewTimer = null;
+          redrawMap(false);
+        }, 250);
+      };
+
+      // 即時修改晶片站里程 → 250ms 防抖依 getPointByKm 移動地圖圖釘與標籤（純本機預覽）
       tbody.querySelectorAll('[data-am-st-km]').forEach((inp) => {
         const applyKm = () => {
           const stObj = App.State.stations.find((x) => x.stationId === inp.dataset.amStKm);
@@ -2652,36 +2691,34 @@
             const pt = Geo.pointAtKm(hydrated.points, nextKm);
             if (pt) { stObj.lat = pt.lat; stObj.lng = pt.lng; }
           }
-          ed.dirty = true;
-          redrawMap(false);
+          scheduleLocalPreview();
         };
         inp.oninput = applyKm;
         inp.onchange = applyKm;
       });
 
-      // 即時修改晶片站顯示名稱 → 立即更新地圖標籤
+      // 即時修改晶片站顯示名稱 → 250ms 防抖更新地圖標籤
       tbody.querySelectorAll('[data-am-st-name]').forEach((inp) => {
         inp.oninput = () => {
           const stObj = App.State.stations.find((x) => x.stationId === inp.dataset.amStName);
-          if (stObj) { stObj.name = inp.value; ed.dirty = true; redrawMap(false); }
+          if (stObj) { stObj.name = inp.value; scheduleLocalPreview(); }
         };
       });
 
       tbody.querySelectorAll('[data-am-cutoff]').forEach((inp) => {
         inp.onchange = () => {
           const stObj = App.State.stations.find((x) => x.stationId === inp.dataset.amCutoff);
-          if (stObj) { stObj.cutoffTime = inp.value.trim(); ed.dirty = true; }
+          if (stObj) { stObj.cutoffTime = inp.value.trim(); scheduleLocalPreview(); }
         };
       });
 
-      // 即時修改輔助標示點里程與名稱
+      // 即時修改輔助標示點里程與名稱（250ms 防抖）
       tbody.querySelectorAll('[data-am-aux-km]').forEach((inp) => {
         const applyAuxKm = () => {
           const i = Number(inp.dataset.amAuxKm);
           if (!ed.auxMarkers[i]) return;
           ed.auxMarkers[i].km = Math.max(0, Number(inp.value || 0));
-          ed.dirty = true;
-          redrawMap(false);
+          scheduleLocalPreview();
         };
         inp.oninput = applyAuxKm;
         inp.onchange = applyAuxKm;
@@ -2691,8 +2728,7 @@
           const i = Number(inp.dataset.amAuxName);
           if (!ed.auxMarkers[i]) return;
           ed.auxMarkers[i].name = inp.value;
-          ed.dirty = true;
-          redrawMap(false);
+          scheduleLocalPreview();
         };
       });
       tbody.querySelectorAll('[data-am-del-aux]').forEach((btn) => {
@@ -2700,6 +2736,8 @@
           const i = Number(btn.dataset.amDelAux);
           ed.auxMarkers.splice(i, 1);
           ed.dirty = true;
+          const dirtyBanner = q('[data-am-dirty-banner]');
+          if (dirtyBanner) dirtyBanner.classList.remove('hidden');
           renderStationList();
           redrawMap(false);
         };
@@ -2708,6 +2746,8 @@
 
     const redrawMap = (shouldFit = false) => {
       refreshTargetControls();
+      const dirtyBanner = q('[data-am-dirty-banner]');
+      if (dirtyBanner) dirtyBanner.classList.toggle('hidden', !ed.dirty);
       if (!uMap || !uMap.map || destroyed) return;
       const activePts = getActivePoints();
       const activeMeta = getActiveMeta();
@@ -2717,8 +2757,9 @@
       if (statsEl) {
         const customCnt = Object.values(ed.catRoutes).filter((x) => x && x.points && x.points.length >= 2).length;
         if (hydratedActive.points.length >= 2) {
-          const polyLen = Geo.encodePolyline(Geo.simplifyPoints(activePts, isEditingMaster() ? 900 : 700)).length;
-          statsEl.textContent = `${isEditingMaster() ? '主軌跡' : (getActiveCatObj()?.name || '分組')} ${hydratedActive.totalKm} km ｜ ${hydratedActive.points.length} 點（約 ${(polyLen / 1024).toFixed(1)} KB）｜ 分組獨立線 ${customCnt} 條 ｜ 輔助標示 ${ed.auxMarkers.length} 點`;
+          const rawCntMeta = Number(activeMeta?.rawPointCount || 0);
+          const ratioTxt = rawCntMeta > hydratedActive.points.length ? `（原始 ${rawCntMeta.toLocaleString()} 點 → 精簡為 ${hydratedActive.points.length.toLocaleString()} 點）` : `（${hydratedActive.points.length} 點）`;
+          statsEl.textContent = `${isEditingMaster() ? '主軌跡' : (getActiveCatObj()?.name || '分組')} ${hydratedActive.totalKm} km ${ratioTxt}｜ 分組獨立線 ${customCnt} 條 ｜ 輔助標示 ${ed.auxMarkers.length} 點`;
         } else if (!isEditingMaster() && hydratedMaster.points.length >= 2) {
           statsEl.textContent = `沿用主軌跡（${hydratedMaster.totalKm} km）｜ 尚未上傳本組專屬 GPX`;
         } else {
@@ -2846,28 +2887,31 @@
       };
     }
 
-    // 綁定檔案匯入（依目前編輯對象寫入主軌跡或分組專屬軌跡）
+    // 綁定檔案匯入（Douglas-Peucker 自動抽稀至 400～800 點，本機即時預覽不自動上傳）
     q('[data-am-file]').onchange = async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
       try {
         const text = await f.text();
         const parsed = Geo.parseGpxOrKml(text, f.name);
-        const maxPts = isEditingMaster() ? 900 : 700;
-        const simplified = Geo.simplifyPoints(parsed.points, maxPts);
+        const maxPts = isEditingMaster() ? 800 : 600;
+        const comp = C.compressTrackPoints
+          ? C.compressTrackPoints(parsed.points, { minPoints: Math.min(400, maxPts), maxPoints: maxPts })
+          : { rawCount: parsed.points.length, compressedCount: parsed.points.length, points: Geo.simplifyPoints(parsed.points, maxPts), summaryText: `共 ${parsed.points.length} 點` };
         const curColor = getActiveMeta().color || (isEditingMaster() ? '#0284c7' : Geo.getCategoryRouteColor(ed.targetId, evCats));
-        setActiveDraft(simplified, {
+        setActiveDraft(comp.points, {
           name: f.name.replace(/\.(gpx|kml|geojson|json)$/i, ''),
           source: parsed.format,
-          color: curColor
+          color: curColor,
+          rawPointCount: comp.rawCount
         });
         ed.dirty = true;
         if (isEditingMaster()) {
           autoPlaceStationsByKm(true);
-          App.toast(`📥 已匯入主軌跡（${parsed.format}）並自動依里程貼合所有站點！`, 'success');
+          App.toast(`📥 已匯入主軌跡（${parsed.format} · ${comp.summaryText}）並自動貼合站點，請按「💾 儲存路線與標示設定」`, 'success');
         } else {
           redrawMap(true);
-          App.toast(`📥 已為「${getActiveCatObj()?.name || '本組'}」匯入專屬 ${parsed.format} 軌跡！記得點「💾 儲存」`, 'success');
+          App.toast(`📥 已為「${getActiveCatObj()?.name || '本組'}」匯入專屬軌跡（${comp.summaryText}），請按「💾 儲存路線與標示設定」`, 'success');
         }
       } catch (err) {
         App.toast(`軌跡匯入失敗：${err.message}`, 'error');
@@ -2948,6 +2992,8 @@
     q('[data-am-auto-place]').onclick = () => autoPlaceStationsByKm(false);
 
     q('[data-am-save]').onclick = async () => {
+      const saveBtn = q('[data-am-save]');
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '⏳ 批次上傳中…'; }
       try {
         const encodedCatRoutes = {};
         Object.entries(ed.catRoutes).forEach(([cid, cr]) => {
@@ -2956,29 +3002,43 @@
           }
         });
         const customCnt = Object.keys(encodedCatRoutes).length;
+        let jsonLen = 0;
         if (ed.masterPoints.length >= 2 || customCnt > 0) {
           const cfgObj = Geo.buildEventRouteConfig(ed.masterPoints, {
             ...ed.masterMeta,
             auxMarkers: ed.auxMarkers,
             categoryRoutes: encodedCatRoutes
           });
-          ev.routeConfigJson = JSON.stringify(cfgObj);
+          const serialized = JSON.stringify(cfgObj);
+          if (serialized.length > 25000) {
+            throw new Error(`軌跡設定檔過大（${serialized.length} 字元，上限 25,000 字元），請減少分組軌跡數量`);
+          }
+          jsonLen = serialized.length;
+          ev.routeConfigJson = serialized;
         } else {
           ev.routeConfigJson = '';
         }
+        // 單次批次寫入本機並合併一次雲端同步
         await C.TurDB.put('events', ev);
-        await App.enqueueSync('saveEvent', { event: ev });
+        await App.enqueueSync('saveEvent', { event: ev }, false);
 
         const sts = getEvStations();
         for (const st of sts) {
           await C.TurDB.put('stations', st);
-          await App.enqueueSync('saveStation', { station: st });
+          await App.enqueueSync('saveStation', { station: st }, false);
+        }
+        if (App.syncPushNow && App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine) {
+          await App.syncPushNow(true);
         }
         ed.dirty = false;
-        App.toast(`✅ 已儲存賽道軌跡${customCnt ? `（含 ${customCnt} 組專屬路線）` : ''}、${sts.length} 個管制站與 ${ed.auxMarkers.length} 個輔助標示點！`, 'success');
+        const dirtyBanner = q('[data-am-dirty-banner]');
+        if (dirtyBanner) dirtyBanner.classList.add('hidden');
+        App.toast(`✅ 已批次儲存路線與標示設定（${jsonLen ? `${jsonLen.toLocaleString()} 字元 · ` : ''}${sts.length} 管制站 · ${ed.auxMarkers.length} 輔助點）！`, 'success');
         if (onSaved) onSaved();
       } catch (err) {
         App.toast(`儲存失敗：${err.message}`, 'error');
+      } finally {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 儲存路線與標示設定'; }
       }
     };
 

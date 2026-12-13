@@ -1273,6 +1273,22 @@
       cmtBtn.textContent = ccDetail.pending > 0 ? `💬 留言 (${ccDetail.pending} 待回)` : `💬 留言 (${ccDetail.total})`;
       cmtBtn.onclick = () => openAdminCommentModal(App, ev);
     }
+    const copyLinkBtn = $('#btnZ1CopyEventLink');
+    if (copyLinkBtn && C.copyOrShareEventLink) {
+      copyLinkBtn.onclick = () => C.copyOrShareEventLink(ev, {
+        mode: 'copy',
+        baseUrl: App.getPublicSiteUrl ? App.getPublicSiteUrl() : '',
+        onFeedback: (msg, tone) => App.toast(msg, tone)
+      });
+    }
+    const shareEvBtn = $('#btnZ1ShareEvent');
+    if (shareEvBtn && C.copyOrShareEventLink) {
+      shareEvBtn.onclick = () => C.copyOrShareEventLink(ev, {
+        mode: 'share',
+        baseUrl: App.getPublicSiteUrl ? App.getPublicSiteUrl() : '',
+        onFeedback: (msg, tone) => App.toast(msg, tone)
+      });
+    }
   }
 
   const _z1RawBannerCache = new Map();
@@ -1889,8 +1905,8 @@
               <input id="z1LapDist" type="number" step="0.05" value="${ev.lapDistanceKm || 0}" ${isLap ? '' : 'disabled'} class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono ${isLap ? 'bg-indigo-50/50 border-indigo-300' : 'bg-slate-100'}" />
             </div>
             <div>
-              <label class="font-bold">總名額 (0=不限)</label>
-              <input id="z1MaxQuota" type="number" value="${ev.maxQuota || 0}" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono" />
+              <label class="font-bold">總名額 (0=不限) <span class="text-[10px] text-sky-700 font-normal">（自動連動各組加總）</span></label>
+              <input id="z1MaxQuota" type="number" value="${C.getEffectiveEventQuota ? C.getEffectiveEventQuota(ev, App.State.categories).totalQuota : (ev.maxQuota || 0)}" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 mono" />
             </div>
             <div>
               <label class="font-bold">主辦單位</label>
@@ -2580,7 +2596,8 @@
       ev.regEnd = `${chain.regEnd} 23:59:59`;
       ev.raceStart = rs.length === 10 ? `${rs} 05:00:00` : rs;
       ev.lapDistanceKm = Number($('#z1LapDist').value || 0);
-      ev.maxQuota = Number($('#z1MaxQuota').value || 0);
+      const effQ = C.getEffectiveEventQuota ? C.getEffectiveEventQuota(ev, App.State.categories) : { hasCategoryQuotas: false, catSum: 0 };
+      ev.maxQuota = effQ.hasCategoryQuotas ? effQ.catSum : Number($('#z1MaxQuota').value || 0);
       ev.organizerZh = $('#z1OrgZh').value.trim();
       if (App.State.currentUser?.role === 'super_admin' && $('#z1OwnerUser')?.value) {
         ev.ownerUsername = $('#z1OwnerUser').value.trim();
@@ -2623,7 +2640,10 @@
           raceType: $('#z1RaceType')?.value || ev.raceType,
           lapDistanceKm: Number($('#z1LapDist')?.value || ev.lapDistanceKm || 0)
         };
-        rtEd.innerHTML = C.buildStandardBrochureTemplate(previewEv, App.State.categories);
+        rtEd.innerHTML = C.buildStandardBrochureTemplate(previewEv, App.State.categories, {
+          stations: App.State.stations,
+          users: App.State.users
+        });
         rtEd.focus();
         App.toast('📄 已套用通用簡章範例！請修改【請填寫...】處後按下方「💾 儲存設定」', 'success');
       };
@@ -2816,14 +2836,24 @@
       }
 
       const syncEarliestEventStartIfNeeded = async () => {
+        let evChanged = false;
         const sched = C.getEventScheduleSummary(ev, App.State.categories);
         if (sched.earliestStartStr && sched.earliestStartStr !== ev.raceStart && sched.isStaggered) {
           const curMs = C.parseDateTime(ev.raceStart)?.getTime();
           if (!curMs || (sched.earliestStartMs !== null && sched.earliestStartMs < curMs)) {
             ev.raceStart = sched.earliestStartStr;
-            await C.TurDB.put('events', ev);
-            await App.enqueueSync('saveEvent', { event: ev });
+            evChanged = true;
           }
+        }
+        // 嚴格連動活動總名額上限＝各組別名額加總
+        const effQ = C.getEffectiveEventQuota ? C.getEffectiveEventQuota(ev, App.State.categories) : null;
+        if (effQ && effQ.hasCategoryQuotas && Number(ev.maxQuota || 0) !== effQ.catSum) {
+          ev.maxQuota = effQ.catSum;
+          evChanged = true;
+        }
+        if (evChanged) {
+          await C.TurDB.put('events', ev);
+          await App.enqueueSync('saveEvent', { event: ev });
         }
       };
 
@@ -7227,7 +7257,18 @@
               ? (isSuper ? '<button type="button" id="btnZ2GoZone4" class="px-3 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">📚 前往專區 4 管理歷屆</button>' : '<span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-bold">👁️ 歷屆唯讀核發</span>')
               : `${(() => {
                   const cc2 = getCommentCountsForEvent(App, ev.eventId);
-                  return `<button type="button" id="btnZ2Comments" class="px-3 py-1.5 rounded-lg ${cc2.pending > 0 ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900'} font-black">${cc2.pending > 0 ? `💬 留言 (${cc2.pending} 待回)` : `💬 留言管理 (${cc2.total})`}</button>`;
+                  const evSchema2 = C.parseJsonSafe(ev?.formSchemaJson, {});
+                  const pruneNote = String(evSchema2?.pruneNote || '').trim();
+                  const raceDt2 = C.parseDateTime(ev?.raceStart || ev?.regEnd || '');
+                  const daysSinceRace = raceDt2 ? Math.floor((C.getSyncedNow() - raceDt2.getTime()) / 86400000) : 0;
+                  const evLogCnt = App.State.timingLogs.filter((l) => l.eventId === ev.eventId).length;
+                  const pruneReminder = (isSuper && !pruneNote && daysSinceRace >= 30 && evLogCnt > 0)
+                    ? `<span class="px-2 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-950 font-black text-[11px]">⏰ 已結案滿 30 天建議瘦身</span>`
+                    : (pruneNote ? `<span class="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 font-bold text-[11px]">✅ ${C.escapeHtml(pruneNote)}</span>` : '');
+                  const pruneBtn = isSuper
+                    ? `<button type="button" id="btnZ2PruneEventLogs" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow-xs">🧹 備份並清除本場晶片明細 (${evLogCnt} 筆)</button>`
+                    : '';
+                  return `${pruneReminder}<button type="button" id="btnZ2Comments" class="px-3 py-1.5 rounded-lg ${cc2.pending > 0 ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900'} font-black">${cc2.pending > 0 ? `💬 留言 (${cc2.pending} 待回)` : `💬 留言管理 (${cc2.total})`}</button>${pruneBtn}`;
                 })()}<button id="btnZ2Reopen" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold">🔓 解鎖退回</button>${(isSuper || String(ev?.ownerUsername || '') === String(App.State.currentUser?.username || '')) ? '<button type="button" id="btnZ2DeleteEvent" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold">🗑️ 刪除活動</button>' : ''}`}
           </div>
         </div>
@@ -7898,6 +7939,58 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     }
     if ($('#btnZ2DeleteEvent') && !isHistoryEv && ev) {
       $('#btnZ2DeleteEvent').onclick = () => openDeleteEventModal(App, ev);
+    }
+    if ($('#btnZ2PruneEventLogs') && isSuper && !isHistoryEv && ev) {
+      $('#btnZ2PruneEventLogs').onclick = async () => {
+        const logCnt = App.State.timingLogs.filter((l) => l.eventId === ev.eventId).length;
+        // 步驟 1：強制先自動下載一份該場次完整 .json 單場備份檔至本機
+        downloadSingleEventBackup(App, ev);
+        // 步驟 2：二次確認視窗
+        const okPrune = confirm(
+          `🧹 已結案活動「單場月結瘦身」確認\n\n` +
+          `✅ 系統已先自動下載「${ev.nameZh}」的完整 .json 單場備份檔至本機。\n\n` +
+          `即將清除本場次之：\n` +
+          `• TimingLogs（晶片感應流水帳，目前本機 ${logCnt} 筆）\n` +
+          `• GroupDrafts / GroupDraftMembers（團報草稿）\n\n` +
+          `🛡️ 嚴格保留：活動主檔 (Events)、組別、站點、選手報名表 (Participants)、活動留言 (EventComments) 與完賽證書功能皆不受影響。\n\n` +
+          `確定執行本場晶片明細瘦身嗎？`
+        );
+        if (!okPrune) return App.toast('已取消瘦身作業（單場備份檔已保留於本機）', 'info');
+
+        const btn = $('#btnZ2PruneEventLogs');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ 雲端瘦身中…'; }
+        try {
+          let cloudDeleted = null;
+          let pruneNote = `已於 ${C.formatDateTime(C.getSyncedDate()).slice(0, 10)} 完成晶片明細瘦身`;
+          if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine) {
+            const res = await C.gasPost(App.State.gasUrl, { action: 'pruneFinishedEventLogs', eventId: ev.eventId }, { timeoutMs: 45000 });
+            if (!res || !res.ok) throw new Error((res && res.error) || '雲端瘦身失敗');
+            cloudDeleted = res.deleted || null;
+            if (res.pruneNote) pruneNote = res.pruneNote;
+          }
+          // 同步清除本機 IndexedDB 之 TimingLogs 並更新活動瘦身註記
+          const rmLogIds = App.State.timingLogs.filter((l) => l.eventId === ev.eventId).map((l) => l.logId);
+          App.State.timingLogs = App.State.timingLogs.filter((l) => l.eventId !== ev.eventId);
+          if (rmLogIds.length) await C.TurDB.bulkRemove('timingLogs', rmLogIds);
+          const sc = C.parseJsonSafe(ev.formSchemaJson, {});
+          sc.prunedAt = pruneNote.match(/\d{4}-\d{2}-\d{2}/)?.[0] || C.formatDateTime(C.getSyncedDate()).slice(0, 10);
+          sc.pruneNote = pruneNote;
+          ev.formSchemaJson = JSON.stringify(sc);
+          await C.TurDB.put('events', ev);
+          App.State._dataRev = (App.State._dataRev || 0) + 1;
+          const delSummary = cloudDeleted
+            ? `清除感應明細 ${cloudDeleted.timingLogs || 0} 筆、團報草稿 ${cloudDeleted.groupDrafts || 0} 筆`
+            : `清除本機感應明細 ${rmLogIds.length} 筆`;
+          App.toast(`🧹 單場月結瘦身完成！${delSummary}（${pruneNote}）`, 'success');
+          renderZone2(App);
+        } catch (err) {
+          App.toast(`⚠️ 單場瘦身失敗：${err?.message || String(err)}`, 'error');
+        } finally {
+          if ($('#btnZ2PruneEventLogs')) {
+            $('#btnZ2PruneEventLogs').disabled = false;
+          }
+        }
+      };
     }
     const duvFilePrefix = safeExportFileName(isHistoryEv ? `${(ev.raceStart || '').slice(0, 10)}_${ev.nameZh}` : (ev.eventId || ev.nameZh));
     $('#btnZ2XlsxFull').onclick = () => export3SheetExcel(App, ev, false, hisCtx);
@@ -9448,9 +9541,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
   const z4Filter = { year: getZ4CurrentYear(), eventName: 'all', onlyW800: false, q: '' };
 
   function openHistoryMemberLinkModal(App, onDone) {
-    const groups = C.buildHistoryMemberLinkCandidates(App.State.historyResults, App.State.members || []);
+    const groups = C.buildHistoryMemberLinkCandidates(App.State.historyResults, App.State.members || [], App.State.participants || []);
     if (!groups.length) {
-      App.toast('✅ 目前沒有需要歸戶的歷年紀錄（缺身分證且姓名對得到會員者）', 'success');
+      App.toast('✅ 目前沒有需要整合歸戶的歷年紀錄（缺身分證且姓名可比對會員／報名表單者）', 'success');
       return;
     }
     const existing = document.getElementById('z4MemberLinkModal');
@@ -9460,7 +9553,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       ambiguous: '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">同名多位，請指定</span>',
       conflict: '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">性別／生日不符</span>'
     };
-    const memberLabel = (m) => `${C.maskIdCard(m.idCard)}｜${C.normalizeGenderCode(m.gender) || '-'}｜${C.normalizeExcelDate(m.birthday) || '生日未填'}｜${m.memberId}`;
+    const memberLabel = (m) => `[${m.sourceLabel || '會員'}] ${C.maskIdCard(m.idCard)}｜${C.normalizeGenderCode(m.gender) || '-'}｜${C.normalizeExcelDate(m.birthday) || '生日未填'}`;
     const modal = document.createElement('div');
     modal.id = 'z4MemberLinkModal';
     modal.className = 'fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3 sm:p-4';
@@ -9468,8 +9561,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       <div class="bg-white rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-xs">
         <div class="px-4 py-3 bg-indigo-900 text-white flex items-center justify-between gap-2">
           <div>
-            <div class="font-black text-sm">🔗 歷年成績會員歸戶</div>
-            <div class="text-[11px] text-indigo-100">將「會員前匯入、缺身分證」的紀錄歸戶到會員。只會寫入加密後身分證（不存明碼）。</div>
+            <div class="font-black text-sm">🔗 整合無身分證歷年紀錄（比對會員／報名表單）</div>
+            <div class="text-[11px] text-indigo-100">自動掃描 HistoryResults 缺身分證紀錄並比對現有會員與報名表單，一鍵回填加密身分證（不存明碼），消除同人分離。</div>
           </div>
           <button type="button" data-z4ml-close="1" class="px-2 py-1 rounded-lg hover:bg-white/10 text-base font-bold">✕</button>
         </div>
@@ -9580,9 +9673,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           </div>
           <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm">📥 18 欄標準 Excel 範本</button>
           ${(() => {
-            const linkGroups = C.buildHistoryMemberLinkCandidates(App.State.historyResults, App.State.members || []);
+            const linkGroups = C.buildHistoryMemberLinkCandidates(App.State.historyResults, App.State.members || [], App.State.participants || []);
             const linkRows = linkGroups.reduce((s, g) => s + g.rows.length, 0);
-            return `<button type="button" id="btnZ4MemberLink" class="px-3 py-1.5 rounded-lg ${linkRows ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-slate-100 text-slate-500 border'} font-bold shadow-sm" title="將會員前匯入、缺身分證之歷年紀錄歸戶到會員，避免同一人被拆成多人">🔗 歷年成績會員歸戶（${linkRows} 筆）</button>`;
+            return `<button type="button" id="btnZ4MemberLink" class="px-3 py-1.5 rounded-lg ${linkRows ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-slate-100 text-slate-500 border'} font-bold shadow-sm" title="自動掃描無身分證歷年紀錄並比對會員與報名表單，一鍵回填身分證歸戶">🔗 整合無身分證歷年紀錄（${linkRows} 筆）</button>`;
           })()}
         </div>
 

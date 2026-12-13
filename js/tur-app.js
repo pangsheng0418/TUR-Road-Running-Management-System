@@ -2870,7 +2870,10 @@
         regStart: `${chain.regStart} 00:00:00`,
         regEnd: `${chain.regEnd} 23:59:59`,
         raceStart: raceStartNorm,
-        maxQuota: Math.max(10, Number($('#hcMaxQuota').value || 500)),
+        maxQuota: (() => {
+          const catSum = hostCreateCats.reduce((s, c) => s + Math.max(0, Number(c.quota || 0)), 0);
+          return catSum > 0 ? catSum : Math.max(10, Number($('#hcMaxQuota').value || 500));
+        })(),
         bannerUrl: isLap ? 'photo-stadium' : 'photo-road',
         brochureText: '',
         formSchemaJson: JSON.stringify(newSchema),
@@ -3360,24 +3363,36 @@
       .filter((e) => e.status === 'finished')
       .sort((a, b) => compareEventByRaceDate(a, b, true));
 
+    const focusedEvId = String(State.focusedEventId || '').trim();
+    const focusedEv = focusedEvId ? State.events.find((e) => e.eventId === focusedEvId) : null;
+    if (focusedEv) {
+      State.publicHomeTab = focusedEv.status === 'finished' ? 'finished' : 'open';
+    }
+    const effectiveFinishedTab = focusedEv ? (focusedEv.status === 'finished') : isFinishedTab;
+
     if ($('#publicHomeTitle')) {
-      $('#publicHomeTitle').textContent = isFinishedTab ? '📦 已結案' : '🏁 開放報名賽事';
+      $('#publicHomeTitle').textContent = focusedEv
+        ? `🎯 ${focusedEv.nameZh}`
+        : (effectiveFinishedTab ? '📦 已結案' : '🏁 開放報名賽事');
     }
     if ($('#btnPubTabOpen')) {
       $('#btnPubTabOpen').textContent = `🏁 開放報名 (${openEvents.length})`;
-      $('#btnPubTabOpen').className = `px-3 py-1 rounded-lg transition ${!isFinishedTab ? 'bg-amber-400 text-slate-950 font-black shadow' : 'text-sky-100 hover:bg-white/10 font-bold'}`;
-      $('#btnPubTabOpen').onclick = () => { State.publicHomeTab = 'open'; renderPublicHome(); };
+      $('#btnPubTabOpen').className = `px-3 py-1 rounded-lg transition ${!effectiveFinishedTab && !focusedEv ? 'bg-amber-400 text-slate-950 font-black shadow' : 'text-sky-100 hover:bg-white/10 font-bold'}`;
+      $('#btnPubTabOpen').onclick = () => { State.focusedEventId = ''; State.publicHomeTab = 'open'; renderPublicHome(); };
     }
     if ($('#btnPubTabFinished')) {
       $('#btnPubTabFinished').textContent = `📦 已結案 (${finishedEvents.length})`;
-      $('#btnPubTabFinished').className = `px-3 py-1 rounded-lg transition ${isFinishedTab ? 'bg-amber-400 text-slate-950 font-black shadow' : 'text-sky-100 hover:bg-white/10 font-bold'}`;
-      $('#btnPubTabFinished').onclick = () => { State.publicHomeTab = 'finished'; renderPublicHome(); };
+      $('#btnPubTabFinished').className = `px-3 py-1 rounded-lg transition ${effectiveFinishedTab && !focusedEv ? 'bg-amber-400 text-slate-950 font-black shadow' : 'text-sky-100 hover:bg-white/10 font-bold'}`;
+      $('#btnPubTabFinished').onclick = () => { State.focusedEventId = ''; State.publicHomeTab = 'finished'; renderPublicHome(); };
     }
 
     const container = $('#publicEventGroups');
-    const targetEvents = isFinishedTab ? finishedEvents : openEvents;
+    const targetEvents = focusedEv ? [focusedEv] : (effectiveFinishedTab ? finishedEvents : openEvents);
     if (!targetEvents.length) {
-      container.innerHTML = `<div class="bg-white p-10 rounded-2xl border text-center text-slate-400">${isFinishedTab ? '目前尚無已結案的活動可供回顧。' : '目前暫無開放報名的賽事。'}</div>`;
+      container.innerHTML = focusedEvId
+        ? `<div class="bg-white p-8 rounded-2xl border text-center space-y-3"><div class="text-slate-600 font-bold">查無指定活動（${C.escapeHtml(focusedEvId)}），可能正在同步雲端資料或活動已下架。</div><button type="button" id="btnPubShowAllEvents" class="px-4 py-2 rounded-xl bg-slate-900 text-amber-300 font-black text-xs">← 瀏覽全部活動</button></div>`
+        : `<div class="bg-white p-10 rounded-2xl border text-center text-slate-400">${effectiveFinishedTab ? '目前尚無已結案的活動可供回顧。' : '目前暫無開放報名的賽事。'}</div>`;
+      if ($('#btnPubShowAllEvents')) $('#btnPubShowAllEvents').onclick = () => { State.focusedEventId = ''; renderPublicHome(); };
       return;
     }
 
@@ -3388,17 +3403,28 @@
       grouped.get(label).push(ev);
     });
 
-    container.innerHTML = [...grouped.entries()].map(([monthLabel, evs]) => `
+    const focusBannerHtml = focusedEv ? `
+      <div class="bg-slate-900 text-white px-4 py-2.5 rounded-2xl border border-sky-500/40 flex flex-wrap items-center justify-between gap-2 text-xs shadow">
+        <div class="font-bold text-sky-200">🎯 單一活動專屬連結直達頁 · <span class="text-amber-300 font-black">${C.escapeHtml(focusedEv.nameZh)}</span></div>
+        <button type="button" id="btnPubShowAllEvents" class="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-black">← 瀏覽全部活動</button>
+      </div>` : '';
+
+    container.innerHTML = focusBannerHtml + [...grouped.entries()].map(([monthLabel, evs]) => `
       <div class="space-y-3">
         <h2 class="font-black text-base text-slate-800 flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full ${isFinishedTab ? 'bg-indigo-500' : 'bg-amber-500'}"></span>${C.escapeHtml(monthLabel)}
+          <span class="w-2.5 h-2.5 rounded-full ${effectiveFinishedTab ? 'bg-indigo-500' : 'bg-amber-500'}"></span>${C.escapeHtml(monthLabel)}
         </h2>
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 ${focusedEv ? 'max-w-xl mx-auto' : 'md:grid-cols-2 lg:grid-cols-3'} gap-4">
           ${evs.map((ev) => {
-            const regCnt = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
-            const paidCnt = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() === 'PAID').length;
-            const quotaTxt = Number(ev.maxQuota) > 0 ? `${regCnt} / ${ev.maxQuota} 人` : `${regCnt} 人（不限額）`;
+            const evActiveParts = State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED');
+            const regCnt = evActiveParts.length;
+            const paidCnt = evActiveParts.filter((p) => String(p.payStatus).toUpperCase() === 'PAID').length;
             const cats = State.categories.filter((c) => c.eventId === ev.eventId);
+            const effQuota = C.getEffectiveEventQuota ? C.getEffectiveEventQuota(ev, cats).totalQuota : Number(ev.maxQuota || 0);
+            const remainTotal = effQuota > 0 ? Math.max(0, effQuota - regCnt) : null;
+            const quotaTxt = effQuota > 0 ? `${regCnt} / ${effQuota} 人（剩 ${remainTotal}）` : `${regCnt} 人（不限額）`;
+            const isBibReady = C.isEventBibConfirmed(ev);
+            const evIsFin = ev.status === 'finished';
             const evPayMode = C.getEventPaymentMode(ev);
             const payBadge = evPayMode === 'ONLINE_PAYUNi'
               ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">💳 線上金流</span>'
@@ -3467,17 +3493,25 @@
                         const stTag = evSched.isStaggered && cs.startStr
                           ? ` · ${evSched.isMultiDay ? cs.startStr.slice(5, 16) : cs.startStr.slice(11, 16)}`
                           : '';
-                        if (isFinishedTab) {
+                        const usedC = evActiveParts.filter((p) => p.catId === c.catId).length;
+                        const qMax = Math.max(0, Number(c.quota || 0));
+                        const qTag = qMax > 0 ? ` · 剩${Math.max(0, qMax - usedC)}/${qMax}` : '';
+                        if (evIsFin) {
                           return `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}${stTag})</span>`;
                         }
                         return pr.isEarlyBird
-                          ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">${C.escapeHtml(c.name)}(${specTxt}${stTag}) <b>$${pr.fee}</b> <span class="line-through text-slate-400 font-normal">$${pr.regularFee}</span></span>`
-                          : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}${stTag}) $${pr.fee}</span>`;
+                          ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">${C.escapeHtml(c.name)}(${specTxt}${stTag}${qTag}) <b>$${pr.fee}</b> <span class="line-through text-slate-400 font-normal">$${pr.regularFee}</span></span>`
+                          : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}${stTag}${qTag}) $${pr.fee}</span>`;
                       }).join('')}
                     </div>
                   </div>
                   <div class="space-y-2">
-                    ${isFinishedTab ? `
+                    ${isBibReady ? `<button type="button" data-open-roster-notice="${ev.eventId}" class="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 text-amber-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs transition">📋 參賽名單與注意事項（已配號公告）</button>` : ''}
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <button type="button" data-copy-ev-link="${ev.eventId}" class="py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 font-bold text-[11px] flex items-center justify-center gap-1 transition">🔗 複製連結</button>
+                      <button type="button" data-share-ev-link="${ev.eventId}" class="py-1.5 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-bold text-[11px] flex items-center justify-center gap-1 transition">📤 分享活動</button>
+                    </div>
+                    ${evIsFin ? `
                       ${album.url ? `<a href="${C.escapeHtml(album.url)}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 hover:from-pink-500 hover:to-rose-400 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow transition">📸 活動剪影相簿 ↗</a>` : ''}
                       <button type="button" data-open-ev-scores="${ev.eventId}" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition">🏆 查看本場成績 / 證書</button>
                       <div class="grid grid-cols-2 gap-1.5">
@@ -3577,6 +3611,29 @@
             }).join('')}
           </div>
         </div>` : '';
+      const evStationsForBrochure = C.sortEventStationsDefault(State.stations, ev.eventId)
+        .filter((s) => {
+          const cd = String(s.stationCode || '').trim().toUpperCase();
+          return cd && cd !== 'WRITER' && String(s.stationType || '').toLowerCase() !== 'writer';
+        });
+      const ownerU = ev.ownerUsername
+        ? (State.users || []).find((u) => u && String(u.username || '').trim().toLowerCase() === String(ev.ownerUsername || '').trim().toLowerCase())
+        : null;
+      const ownerEmailStr = String(ownerU?.email || '').trim();
+      const stationSectionHtml = evStationsForBrochure.length ? `
+        <div class="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
+          <div class="font-black text-slate-900">📍 各管制站點明細（站名／里程／關門時間）</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            ${evStationsForBrochure.map((s) => {
+              const cd = String(s.stationCode || '').toUpperCase();
+              const kmTxt = Number(s.distanceKm || 0) > 0 ? `${C.formatDistanceKm(s.distanceKm)} km` : (cd === 'CHECKIN' ? '起點報到' : '主會場');
+              const cutTxt = String(s.cutoffTime || '').trim() ? ` ｜ 關門 <b>${C.escapeHtml(s.cutoffTime)}</b>` : '';
+              return `<div class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2"><span class="font-bold text-slate-900">${C.escapeHtml(cd)} ${C.escapeHtml(s.name || cd)}</span><span class="mono text-slate-600 text-[11px]">${kmTxt}${cutTxt}</span></div>`;
+            }).join('')}
+          </div>
+          ${ownerEmailStr ? `<div class="pt-1 text-[11px] text-slate-600">📧 承辦聯絡信箱：<a href="mailto:${C.escapeHtml(ownerEmailStr)}" class="text-sky-700 font-bold underline">${C.escapeHtml(ownerEmailStr)}</a></div>` : ''}
+        </div>` : (ownerEmailStr ? `<div class="mt-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">📧 承辦聯絡信箱：<a href="mailto:${C.escapeHtml(ownerEmailStr)}" class="text-sky-700 font-bold underline">${C.escapeHtml(ownerEmailStr)}</a></div>` : '');
+
       const dgCfg = C.getEventDowngradeConfig(ev);
       const dgNoticeHtml = dgCfg.allowDowngradeAfterPaid ? `
         <div class="mt-4 p-3 rounded-xl bg-purple-50 border border-purple-300 text-purple-950 text-xs space-y-1">
@@ -3585,7 +3642,8 @@
           ${dgCfg.allowLateDowngrade ? `<div>• <b>🟡 規定時間後／賽中臨時降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天內至賽前結案前）</b>：改至較短組別，仍紀錄完賽時間並核發降組趣味鼓勵證書，但不列入名次排名。</div>` : ''}
           <div class="text-[11px] text-purple-800">• 降組一律不退報名費差額、保留原號碼布、不可自行升回原組；請由首頁進入「<b>🏃 選手專區 → ⬇️ 申請降組</b>」辦理。</div>
         </div>` : '';
-      $('#brochureModalBody').innerHTML = (html || '<div class="py-6 text-center text-slate-400">主辦單位尚未編輯詳細簡章內容，請洽主辦單位或參閱場次資訊。</div>') + schedTableHtml + routeSectionHtml + dgNoticeHtml;
+      const brochureBodyContent = html || C.buildStandardBrochureTemplate(ev, State.categories, { stations: State.stations, users: State.users });
+      $('#brochureModalBody').innerHTML = brochureBodyContent + schedTableHtml + stationSectionHtml + routeSectionHtml + dgNoticeHtml;
       const goBtn = $('#btnBrochureGoReg');
       const goGrpBtn = $('#btnBrochureGoGroup');
       const openFromBrochure = (mode) => {
@@ -3610,6 +3668,108 @@
       }
       modal.classList.remove('hidden');
     };
+
+    const openEventRosterNoticeModal = (evId) => {
+      const ev = State.events.find((e) => e.eventId === evId);
+      if (!ev) return;
+      const existing = document.getElementById('eventRosterNoticeModal');
+      if (existing) existing.remove();
+
+      const evCats = State.categories
+        .filter((c) => c.eventId === ev.eventId)
+        .sort((a, b) => Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0));
+      const confirmedRunners = State.participants
+        .filter((p) => p.eventId === ev.eventId && String(p.payStatus || '').toUpperCase() === 'PAID' && Boolean(String(p.bibNumber || '').trim()))
+        .sort((a, b) => String(a.bibNumber || '').localeCompare(String(b.bibNumber || ''), undefined, { numeric: true }));
+
+      const byCatHtml = evCats.map((cat) => {
+        const list = confirmedRunners.filter((p) => p.catId === cat.catId);
+        const sched = C.getCategorySchedule(ev, cat);
+        const specTxt = ev.raceType === 'lap_timed' ? `${cat.timeLimitHours || 12}H` : `${C.formatDistanceKm(cat.distanceKm)} km`;
+        return `
+          <div class="rounded-xl border border-slate-200 overflow-hidden">
+            <div class="px-3 py-2 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+              <div class="font-black text-xs sm:text-sm text-amber-300">🏷️ ${C.escapeHtml(cat.name)}（${specTxt}）</div>
+              <div class="text-[11px] text-slate-300 mono">共 ${list.length} 人${sched.startStr ? ` ｜ 起跑 ${C.escapeHtml(sched.startStr.slice(0, 16))}` : ''}</div>
+            </div>
+            <div class="p-2.5 bg-white grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 text-xs">
+              ${list.map((p) => `
+                <div class="px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-1.5">
+                  <span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px]">${C.escapeHtml(p.bibNumber)}</span>
+                  <span class="font-bold text-slate-900 truncate">${C.escapeHtml(C.maskRunnerNameCircle(p.name))}</span>
+                </div>`).join('') || '<div class="col-span-full text-center text-slate-400 py-3">本組尚無已配號選手</div>'}
+            </div>
+          </div>`;
+      }).join('');
+
+      const brochureRaw = C.sanitizeBrochureText(ev.brochureText || '');
+      const notesHtml = brochureRaw
+        ? C.renderBrochureHtml(brochureRaw)
+        : C.buildStandardBrochureTemplate(ev, State.categories, { stations: State.stations, users: State.users });
+
+      const modal = document.createElement('div');
+      modal.id = 'eventRosterNoticeModal';
+      modal.className = 'fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-3 sm:p-4';
+      modal.innerHTML = `
+        <div class="bg-white rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-xs">
+          <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 border-b border-sky-500/40">
+            <div class="min-w-0">
+              <div class="font-black text-sm sm:text-base text-amber-300 truncate">📋 ${C.escapeHtml(ev.nameZh)} — 參賽名單與注意事項</div>
+              <div class="text-[11px] text-slate-300">已配號定案共 ${confirmedRunners.length} 人 · 依個資法姓名中間字以「○」遮蔽</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" id="btnRosterCopyLink" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-bold">🔗 複製名單連結</button>
+              <button type="button" data-roster-close="1" class="px-2 py-1 rounded-lg hover:bg-white/10 text-base font-bold">✕</button>
+            </div>
+          </div>
+          <div class="p-4 overflow-y-auto space-y-4">
+            <div class="space-y-3">${byCatHtml || '<div class="text-center text-slate-400 py-6">尚無已配號名單</div>'}</div>
+            <div class="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-3.5 space-y-2">
+              <div class="font-black text-sm text-amber-950">⚠️ 活動注意事項與報到須知</div>
+              <div class="brochure-rich text-slate-800 leading-relaxed text-xs">${notesHtml}</div>
+            </div>
+          </div>
+          <div class="px-4 py-2.5 border-t bg-slate-50 flex justify-end">
+            <button type="button" data-roster-close="1" class="px-4 py-1.5 rounded-xl bg-slate-900 text-white font-black">關閉</button>
+          </div>
+        </div>`;
+      document.body.appendChild(modal);
+      modal.querySelectorAll('[data-roster-close]').forEach((btn) => { btn.onclick = () => modal.remove(); });
+      modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+      const cpBtn = modal.querySelector('#btnRosterCopyLink');
+      if (cpBtn) {
+        cpBtn.onclick = () => C.copyOrShareEventLink(ev, {
+          mode: 'copy',
+          baseUrl: getPublicSiteUrl(),
+          extraParams: { roster: '1' },
+          onFeedback: (m, t) => toast(m, t)
+        });
+      }
+    };
+
+    if ($('#btnPubShowAllEvents')) {
+      $('#btnPubShowAllEvents').onclick = () => { State.focusedEventId = ''; renderPublicHome(); };
+    }
+    $$('[data-open-roster-notice]').forEach((b) => {
+      b.onclick = () => openEventRosterNoticeModal(b.dataset.openRosterNotice);
+    });
+    $$('[data-copy-ev-link]').forEach((b) => {
+      b.onclick = () => {
+        const targetEv = State.events.find((e) => e.eventId === b.dataset.copyEvLink);
+        if (targetEv) C.copyOrShareEventLink(targetEv, { mode: 'copy', baseUrl: getPublicSiteUrl(), onFeedback: (m, t) => toast(m, t) });
+      };
+    });
+    $$('[data-share-ev-link]').forEach((b) => {
+      b.onclick = () => {
+        const targetEv = State.events.find((e) => e.eventId === b.dataset.shareEvLink);
+        if (targetEv) C.copyOrShareEventLink(targetEv, { mode: 'share', baseUrl: getPublicSiteUrl(), onFeedback: (m, t) => toast(m, t) });
+      };
+    });
+    if (State._autoOpenRosterEventId && State.events.some((e) => e.eventId === State._autoOpenRosterEventId)) {
+      const rEvId = State._autoOpenRosterEventId;
+      State._autoOpenRosterEventId = '';
+      setTimeout(() => openEventRosterNoticeModal(rEvId), 60);
+    }
 
     $$('[data-open-brochure]').forEach((b) => {
       b.onclick = () => openBrochureModal(b.dataset.openBrochure);
@@ -4998,8 +5158,9 @@
       const payMethod = C.getEventPaymentMode(ev);
       if (payMethod === 'MANUAL_ATM' && !/^\d{5}$/.test(last5)) return { ok: false, error: '銀行轉帳必填 5 位純數字末五碼' };
       const activeParts = State.participants.filter((p) => p.eventId === draft.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED');
-      if (Number(ev.maxQuota || 0) > 0 && activeParts.length + members.length > Number(ev.maxQuota)) {
-        return { ok: false, error: '活動總名額不足' };
+      const effEvQuota = C.getEffectiveEventQuota ? C.getEffectiveEventQuota(ev, State.categories).totalQuota : Number(ev.maxQuota || 0);
+      if (effEvQuota > 0 && activeParts.length + members.length > effEvQuota) {
+        return { ok: false, error: `活動總名額不足（上限 ${effEvQuota} 人）` };
       }
       const catMap = new Map(State.categories.filter((c) => c.eventId === draft.eventId).map((c) => [c.catId, c]));
       const catCnts = {};
@@ -12126,8 +12287,32 @@
       }
     };
     applyHashRoute();
+    // 支援單一活動專屬深連結（?event={eventId}，可選 &roster=1 直接開啟參賽名單公告）
+    try {
+      const urlParams = new URLSearchParams(location.search || '');
+      const deepEvId = String(urlParams.get('event') || '').trim();
+      if (deepEvId) {
+        State.focusedEventId = deepEvId;
+        State.activeView = 'public-home';
+        if (urlParams.get('roster') === '1') {
+          State._autoOpenRosterEventId = deepEvId;
+        }
+      }
+    } catch (_) {}
     window.addEventListener('hashchange', () => {
       applyHashRoute();
+    // 支援單一活動專屬深連結（?event={eventId}，可選 &roster=1 直接開啟參賽名單公告）
+    try {
+      const urlParams = new URLSearchParams(location.search || '');
+      const deepEvId = String(urlParams.get('event') || '').trim();
+      if (deepEvId) {
+        State.focusedEventId = deepEvId;
+        State.activeView = 'public-home';
+        if (urlParams.get('roster') === '1') {
+          State._autoOpenRosterEventId = deepEvId;
+        }
+      }
+    } catch (_) {}
       switchView(State.activeView);
       if (State.activeView === 'public-group-hub' && State.groupHub.code) {
         loadGroupDraftPublic(State.groupHub.code, true);

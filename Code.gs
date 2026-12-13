@@ -242,10 +242,114 @@ function normalizeEventRecordServer(ev) {
 }
 
 function maskPayuniSecretServer_(val) {
-  const s = String(val || '').trim();
+  const plain = decryptPayuniSecretValue_(val);
+  const s = String(plain || '').trim();
   if (!s) return '';
   if (s.length <= 4) return '****';
   return '****' + s.slice(-4);
+}
+
+function getPayuniMasterSecretKey_() {
+  const props = PropertiesService.getScriptProperties();
+  const explicitKey = String(props.getProperty('SECRET_ENC_KEY') || '').trim();
+  if (explicitKey) return explicitKey;
+  const fallbackKey = String(props.getProperty('INTERNAL_API_SECRET') || '').trim();
+  if (fallbackKey) return 'TUR_ENC_DERIVED::' + fallbackKey;
+  return 'TUR_ENC_FALLBACK::' + String(ScriptApp.getScriptId ? ScriptApp.getScriptId() : 'TUR_GAS_DEFAULT');
+}
+
+function bytesToHexServer_(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    const v = bytes[i] < 0 ? bytes[i] + 256 : bytes[i];
+    out += (v < 16 ? '0' : '') + v.toString(16);
+  }
+  return out;
+}
+
+function encryptPayuniSecretValue_(plain) {
+  const s = String(plain || '').trim();
+  if (!s) return '';
+  if (s.indexOf('ENC:') === 0) return s;
+  const master = getPayuniMasterSecretKey_();
+  const nonceSeed = Utilities.getUuid() + ':' + Date.now() + ':' + Math.random();
+  const nonceFull = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, nonceSeed, Utilities.Charset.UTF_8);
+  const nonce = nonceFull.slice(0, 12);
+  const nonceHex = bytesToHexServer_(nonce);
+  const plainBytes = Utilities.newBlob(s, 'text/plain', 'p').getBytes();
+  const cipher = [];
+  for (let i = 0; i < plainBytes.length; i += 32) {
+    const blockIdx = Math.floor(i / 32);
+    const ks = Utilities.computeDigest(
+      Utilities.DigestAlgorithm.SHA_256,
+      master + ':CTR:' + nonceHex + ':' + blockIdx,
+      Utilities.Charset.UTF_8
+    );
+    const end = Math.min(plainBytes.length, i + 32);
+    for (let j = i; j < end; j++) {
+      const pb = plainBytes[j] < 0 ? plainBytes[j] + 256 : plainBytes[j];
+      const kb = ks[j - i] < 0 ? ks[j - i] + 256 : ks[j - i];
+      const cb = pb ^ kb;
+      cipher.push(cb > 127 ? cb - 256 : cb);
+    }
+  }
+  const cipherHex = bytesToHexServer_(cipher);
+  const macFull = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    master + ':MAC:' + nonceHex + ':' + cipherHex,
+    Utilities.Charset.UTF_8
+  );
+  const mac = macFull.slice(0, 8);
+  const combined = nonce.concat(cipher, mac);
+  return 'ENC:' + Utilities.base64EncodeWebSafe(combined);
+}
+
+function decryptPayuniSecretValue_(stored) {
+  const s = String(stored || '').trim();
+  if (!s) return '';
+  // 向下相容既有無 ENC: 前綴之舊紀錄
+  if (s.indexOf('ENC:') !== 0) return s;
+  try {
+    const raw = Utilities.base64DecodeWebSafe(s.slice(4));
+    if (!raw || raw.length < 21) return '';
+    const nonce = raw.slice(0, 12);
+    const mac = raw.slice(raw.length - 8);
+    const cipher = raw.slice(12, raw.length - 8);
+    const master = getPayuniMasterSecretKey_();
+    const nonceHex = bytesToHexServer_(nonce);
+    const cipherHex = bytesToHexServer_(cipher);
+    const expectedMac = Utilities.computeDigest(
+      Utilities.DigestAlgorithm.SHA_256,
+      master + ':MAC:' + nonceHex + ':' + cipherHex,
+      Utilities.Charset.UTF_8
+    ).slice(0, 8);
+    let diff = 0;
+    for (let m = 0; m < 8; m++) {
+      const a = mac[m] < 0 ? mac[m] + 256 : mac[m];
+      const b = expectedMac[m] < 0 ? expectedMac[m] + 256 : expectedMac[m];
+      diff |= a ^ b;
+    }
+    if (diff !== 0) return '';
+    const plainBytes = [];
+    for (let i = 0; i < cipher.length; i += 32) {
+      const blockIdx = Math.floor(i / 32);
+      const ks = Utilities.computeDigest(
+        Utilities.DigestAlgorithm.SHA_256,
+        master + ':CTR:' + nonceHex + ':' + blockIdx,
+        Utilities.Charset.UTF_8
+      );
+      const end = Math.min(cipher.length, i + 32);
+      for (let j = i; j < end; j++) {
+        const cb = cipher[j] < 0 ? cipher[j] + 256 : cipher[j];
+        const kb = ks[j - i] < 0 ? ks[j - i] + 256 : ks[j - i];
+        const pb = cb ^ kb;
+        plainBytes.push(pb > 127 ? pb - 256 : pb);
+      }
+    }
+    return Utilities.newBlob(plainBytes).getDataAsString('UTF-8');
+  } catch (_) {
+    return '';
+  }
 }
 
 function stripEventPayuniSecretsInPlace_(ev) {
@@ -911,7 +1015,8 @@ function checkPostActionAuth_(action, payload) {
   const superOnlyActions = {
     deleteMember: true, saveGlobalConfig: true, saveAnnouncement: true, deleteAnnouncement: true,
     batchImportHistory: true, saveHistory: true, deleteHistoryEvent: true, batchDeleteHistoryEvents: true,
-    adminBatchUpdateSheet: true, clearTestSuiteData: true, resetCleanPlatform: true
+    adminBatchUpdateSheet: true, clearTestSuiteData: true, resetCleanPlatform: true,
+    pruneFinishedEventLogs: true
   };
   if (superOnlyActions[act]) {
     return isSuper ? { ok: true, authCtx: authCtx } : deny('🔐 此操作僅限最高管理員執行，請先以管理員身分登入');
@@ -1203,6 +1308,8 @@ function doPost(e) {
         result = handleClearTestSuiteData(); break;
       case 'resetCleanPlatform':
         result = handleResetCleanPlatform(); break;
+      case 'pruneFinishedEventLogs':
+        result = handlePruneFinishedEventLogs(payload, authCheck.authCtx); break;
       default:
         return jsonResponse(result);
     }
@@ -4104,8 +4211,8 @@ function handleSaveEvent(payload, authCtx) {
 
   let finalSec = existingSec;
   if (inKey || inIv) {
-    const nextKey = inKey || (existingSec ? String(existingSec.hashKey || '').trim() : '');
-    const nextIv = inIv || (existingSec ? String(existingSec.hashIv || '').trim() : '');
+    const nextKey = inKey || (existingSec ? decryptPayuniSecretValue_(existingSec.hashKey) : '');
+    const nextIv = inIv || (existingSec ? decryptPayuniSecretValue_(existingSec.hashIv) : '');
     if (!nextKey || !nextIv) {
       return { ok: false, error: '首次設定統一金流須同時填寫 Hash Key（32 碼）與 Hash IV（16 碼）' };
     }
@@ -4118,8 +4225,8 @@ function handleSaveEvent(payload, authCtx) {
     finalSec = {
       eventId: eventId,
       merId: merId,
-      hashKey: nextKey,
-      hashIv: nextIv,
+      hashKey: encryptPayuniSecretValue_(nextKey),
+      hashIv: encryptPayuniSecretValue_(nextIv),
       mode: mode,
       updatedAt: formatNow(),
       updatedBy: updatedBy
@@ -4129,6 +4236,8 @@ function handleSaveEvent(payload, authCtx) {
     finalSec = Object.assign({}, existingSec, {
       merId: merId,
       mode: mode,
+      hashKey: encryptPayuniSecretValue_(decryptPayuniSecretValue_(existingSec.hashKey)),
+      hashIv: encryptPayuniSecretValue_(decryptPayuniSecretValue_(existingSec.hashIv)),
       updatedAt: formatNow(),
       updatedBy: updatedBy
     });
@@ -4263,10 +4372,50 @@ function handleGetPayuniSecret(params) {
     eventId: resolvedEvId,
     eventName: evObj ? String(evObj.nameZh || '') : '',
     merId: resolvedMerId,
-    hashKey: String(matchedSec.hashKey || '').trim(),
-    hashIv: String(matchedSec.hashIv || '').trim(),
+    hashKey: decryptPayuniSecretValue_(matchedSec.hashKey),
+    hashIv: decryptPayuniSecretValue_(matchedSec.hashIv),
     mode: resolvedMode,
     order: orderSummary
+  };
+}
+
+/**
+ * 最高管理員專用：已結案活動單場月結瘦身
+ * 精準清除 TimingLogs、GroupDrafts、GroupDraftMembers 對應 eventId 列；
+ * 嚴格保留 Events、Categories、Stations、Participants、EventComments、HistoryResults。
+ */
+function handlePruneFinishedEventLogs(payload, authCtx) {
+  if (!authCtx || String(authCtx.r || '').toLowerCase() !== 'super_admin') {
+    return { ok: false, code: 'AUTH_REQUIRED', error: '⛔ 僅最高管理員（super_admin）可執行單場月結瘦身' };
+  }
+  const eventId = String((payload && payload.eventId) || '').trim();
+  if (!eventId) return { ok: false, error: '缺少 eventId' };
+  const events = readSheetAsObjects('Events', 'eventId');
+  const ev = events.find(function (e) { return String(e.eventId || '').trim() === eventId; });
+  if (!ev) return { ok: false, error: '找不到指定活動：' + eventId };
+  if (String(ev.status || '').trim().toLowerCase() !== 'finished') {
+    return { ok: false, error: '🔒 僅「已結案 (finished)」活動可執行晶片明細瘦身' };
+  }
+
+  const deleted = {
+    timingLogs: deleteRowsByFieldValue('TimingLogs', 'eventId', eventId),
+    groupDrafts: deleteRowsByFieldValue('GroupDrafts', 'eventId', eventId),
+    groupDraftMembers: deleteRowsByFieldValue('GroupDraftMembers', 'eventId', eventId)
+  };
+  const todayStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Taipei', 'yyyy-MM-dd');
+  const pruneNote = '已於 ' + todayStr + ' 完成晶片明細瘦身';
+  const schema = parseJsonSafeServer(ev.formSchemaJson, {});
+  schema.prunedAt = todayStr;
+  schema.pruneNote = pruneNote;
+  ev.formSchemaJson = JSON.stringify(schema);
+  handleUpsertRow('Events', 'eventId', ev);
+
+  return {
+    ok: true,
+    eventId: eventId,
+    prunedAt: todayStr,
+    pruneNote: pruneNote,
+    deleted: deleted
   };
 }
 
