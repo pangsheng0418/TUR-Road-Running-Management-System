@@ -2016,6 +2016,43 @@
   </div>
 </div>
 
+<!-- 協作式團報：同活動同團長重複開團引導 Modal -->
+<div id="dupLeaderDraftModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden text-xs sm:text-sm">
+    <div class="hud-banner text-white px-5 py-3.5 flex items-center justify-between gap-2 border-b border-amber-400/40">
+      <div>
+        <div class="text-[11px] text-amber-300 font-black">⚠️ 協作團報防呆提醒</div>
+        <h3 class="font-black text-base mt-0.5">同活動每位團長限開一團</h3>
+      </div>
+      <button type="button" id="btnCloseDupLeaderDraft" class="text-slate-300 hover:text-white text-lg px-2 py-0.5 rounded-lg hover:bg-white/10">✕</button>
+    </div>
+    <div class="p-5 space-y-3.5 text-slate-700 leading-relaxed">
+      <div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold text-xs sm:text-sm">
+        您在本場活動已建立過協作團報，同活動限開一團。如需重開，請先進入原團長管理頁點選「🗑️ 取消本次開團」。
+      </div>
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500 font-bold">既有團體名稱</span>
+          <span id="dupDraftGroupName" class="font-black text-slate-900 text-right">-</span>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500 font-bold">既有團報碼</span>
+          <span id="dupDraftGroupCode" class="font-black mono text-sky-700 text-sm">-</span>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500 font-bold">目前已填報人數</span>
+          <span id="dupDraftMemberCount" class="font-bold text-slate-800">-</span>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 gap-2 pt-1">
+        <button type="button" id="btnDupDraftGoLeader" class="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black shadow">👑 進入原團長管理頁</button>
+        <button type="button" id="btnDupDraftCopyLink" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">🔗 複製原團報邀請連結</button>
+      </div>
+      <button type="button" id="btnCloseDupLeaderDraftFooter" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">我知道了</button>
+    </div>
+  </div>
+</div>
+
 <!-- 手動複製分享連結 Fallback Modal -->
 <div id="shareFallbackModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
   <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden text-xs">

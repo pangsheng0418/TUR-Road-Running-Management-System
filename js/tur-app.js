@@ -4970,13 +4970,51 @@
     }
 
     if (action === 'createGroupDraft') {
+      const isActiveDraftSt = (st) => {
+        const s = String(st || 'OPEN').trim().toUpperCase();
+        return s !== 'SUBMITTED' && s !== 'CANCELLED';
+      };
       const ev = State.events.find((e) => e.eventId === params.eventId);
       const win = C.getEventRegistrationWindowStatus(ev);
       if (!win.open) return { ok: false, error: `目前無法開團：${win.label}` };
       const leader = params.leader || {};
       const leaderId = String(leader.idCard || '').trim().toUpperCase();
+
+      // 1. 檢查未結單草稿（同活動、同團長限開一團）
+      const activeEventDrafts = store.drafts.filter((d) => String(d.eventId || '').trim() === String(params.eventId || '').trim() && isActiveDraftSt(d.status));
+      const dupLeaderDraft = activeEventDrafts.find((d) => String(d.leaderIdCard || '').trim().toUpperCase() === leaderId);
+      if (dupLeaderDraft) {
+        const dupCode = String(dupLeaderDraft.groupCode || '').trim().toUpperCase();
+        const memberCount = store.members.filter((m) => String(m.groupCode || '').trim().toUpperCase() === dupCode).length;
+        return {
+          ok: false,
+          errorCode: 'DUPLICATE_LEADER_DRAFT',
+          error: '您在本場活動已建立過協作團報，同活動限開一團。',
+          existingDraft: {
+            groupCode: dupCode,
+            groupName: String(dupLeaderDraft.groupName || '').trim(),
+            eventId: params.eventId,
+            memberCount,
+            status: String(dupLeaderDraft.status || 'OPEN').trim().toUpperCase()
+          },
+          localFallback: true
+        };
+      }
+      // 1B. 連帶防呆：檢查團長是否已加入本場其他未結單團報
+      const activeDraftByCode = new Map(activeEventDrafts.map((d) => [String(d.groupCode || '').trim().toUpperCase(), d]));
+      const joinedOther = store.members.find((m) => activeDraftByCode.has(String(m.groupCode || '').trim().toUpperCase()) && String(m.idCard || '').trim().toUpperCase() === leaderId);
+      if (joinedOther) {
+        const otherDraft = activeDraftByCode.get(String(joinedOther.groupCode || '').trim().toUpperCase());
+        return {
+          ok: false,
+          errorCode: 'DUPLICATE_MEMBER_OTHER_DRAFT',
+          error: `您已加入本場另一未結單團報「${otherDraft.groupName}」（代碼：${otherDraft.groupCode}），請先退出原團草稿才可另行開團`,
+          localFallback: true
+        };
+      }
+      // 2. 檢查已正式報名
       if (isActiveDuplicateIdCard(params.eventId, leaderId)) {
-        return { ok: false, error: `團長身分證 ${C.maskIdCard(leaderId)} 已於本場完成正式報名，不可重複開團` };
+        return { ok: false, errorCode: 'ALREADY_REGISTERED', error: `您已報名本場活動，無法重複開團（身分證 ${C.maskIdCard(leaderId)}）` };
       }
       const yy = String(new Date().getFullYear()).slice(-2);
       const used = new Set([
@@ -5041,6 +5079,29 @@
       }
       if (groupMembers.some((m) => String(m.idCard).toUpperCase() === targetId && (!existing || m.draftMemberId !== existing.draftMemberId))) {
         return { ok: false, error: `身分證 ${C.maskIdCard(targetId)} 已在本團名單內，不可重複加入` };
+      }
+      const otherActiveDraftMap = new Map(
+        store.drafts
+          .filter((d) => {
+            const st = String(d.status || 'OPEN').trim().toUpperCase();
+            return String(d.groupCode || '').trim().toUpperCase() !== gc &&
+              String(d.eventId || '').trim() === String(draft.eventId || '').trim() &&
+              st !== 'SUBMITTED' && st !== 'CANCELLED';
+          })
+          .map((d) => [String(d.groupCode || '').trim().toUpperCase(), d])
+      );
+      const dupOtherMember = store.members.find((m) =>
+        otherActiveDraftMap.has(String(m.groupCode || '').trim().toUpperCase()) &&
+        String(m.idCard || '').trim().toUpperCase() === targetId
+      );
+      if (dupOtherMember) {
+        const otherDraft = otherActiveDraftMap.get(String(dupOtherMember.groupCode || '').trim().toUpperCase());
+        return {
+          ok: false,
+          errorCode: 'DUPLICATE_MEMBER_OTHER_DRAFT',
+          error: `身分證 ${C.maskIdCard(targetId)} 已加入本場另一未結單團報「${otherDraft.groupName}」（代碼：${otherDraft.groupCode}），請先退出原團草稿才可加入新團`,
+          localFallback: true
+        };
       }
       if (isActiveDuplicateIdCard(draft.eventId, targetId)) {
         return { ok: false, error: `身分證 ${C.maskIdCard(targetId)} 已於本場正式報名` };
@@ -5349,6 +5410,61 @@
     if ($('#regConsent')) $('#regConsent').checked = true;
   }
 
+  function openDupLeaderDraftModal(existingDraft, leaderIdCard) {
+    const modal = $('#dupLeaderDraftModal');
+    const gc = String(existingDraft?.groupCode || '').trim().toUpperCase();
+    const gName = String(existingDraft?.groupName || '').trim() || gc;
+    const evId = String(existingDraft?.eventId || State.regEventId || '').trim();
+    const memberCount = Number(existingDraft?.memberCount || 0);
+    const normLeaderId = String(leaderIdCard || '').trim().toUpperCase();
+    const shareUrl = `${location.origin}${location.pathname}#group/${encodeURIComponent(gc)}`;
+
+    if (gc) {
+      saveRecentGroupCode({ groupCode: gc, groupName: gName, eventId: evId, role: 'leader' });
+    }
+    if (!modal) {
+      toast(`⚠️ 您在本場活動已建立過協作團報「${gName}」（${gc}），同活動限開一團。`, 'warn');
+      return;
+    }
+
+    const nameEl = $('#dupDraftGroupName');
+    const codeEl = $('#dupDraftGroupCode');
+    const cntEl = $('#dupDraftMemberCount');
+    if (nameEl) nameEl.textContent = gName;
+    if (codeEl) codeEl.textContent = gc || '-';
+    if (cntEl) cntEl.textContent = memberCount > 0 ? `${memberCount} 人` : '進行中（未結單）';
+
+    const closeModal = () => modal.classList.add('hidden');
+    const closeBtn1 = $('#btnCloseDupLeaderDraft');
+    const closeBtn2 = $('#btnCloseDupLeaderDraftFooter');
+    if (closeBtn1) closeBtn1.onclick = closeModal;
+    if (closeBtn2) closeBtn2.onclick = closeModal;
+    modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+
+    const goLeaderBtn = $('#btnDupDraftGoLeader');
+    if (goLeaderBtn) {
+      goLeaderBtn.onclick = async () => {
+        closeModal();
+        if (!gc) return;
+        State.collabCtx = null;
+        try { history.replaceState(null, '', `${location.pathname}${location.search}#group/${encodeURIComponent(gc)}`); } catch (_) {}
+        switchView('public-group-hub');
+        if (normLeaderId) {
+          await loadGroupDraftLeader(gc, normLeaderId);
+        } else {
+          await loadGroupDraftPublic(gc);
+        }
+      };
+    }
+
+    const copyBtn = $('#btnDupDraftCopyLink');
+    if (copyBtn) {
+      copyBtn.onclick = () => copyTextWithToast(shareUrl, `📋 已複製原團報邀請連結（${gc}）！可直接貼到 LINE 群組`);
+    }
+
+    modal.classList.remove('hidden');
+  }
+
   async function submitCollabForm() {
     const res = validateRegForm();
     if (!res.isValid) {
@@ -5375,6 +5491,10 @@
           leader: res.runner
         }, 'POST');
         if (!apiRes?.ok) {
+          if (apiRes?.errorCode === 'DUPLICATE_LEADER_DRAFT' && apiRes?.existingDraft) {
+            openDupLeaderDraftModal(apiRes.existingDraft, res.runner.idCard);
+            return;
+          }
           toast(`❌ 開團失敗：${apiRes?.error || '未知錯誤'}`, 'error');
           return;
         }
@@ -5821,7 +5941,7 @@
                 </div>`}
 
               <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200">
-                <button type="button" id="btnHubCancelDraft" class="px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-bold">❌ 取消整團草稿</button>
+                <button type="button" id="btnHubCancelDraft" class="px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-bold">🗑️ 取消本次開團</button>
                 <button type="button" id="btnHubSubmitOfficial" ${!canSubmit || quotaWarnings.length ? 'disabled' : ''} class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-sm shadow">
                   ✅ 確認彙整並正式送出團報（共 ${members.length} 人・NT$ ${grandTotal.toLocaleString()}）
                 </button>
@@ -5908,13 +6028,18 @@
       const cancelBtn = document.getElementById('btnHubCancelDraft');
       if (cancelBtn) {
         cancelBtn.onclick = async () => {
-          if (!confirm(`確定要取消整團草稿「${draftMeta.groupName} (${draftMeta.groupCode})」嗎？取消後團員將無法再加入。`)) return;
+          const otherCount = Math.max(0, members.length - 1);
+          const memberWarn = otherCount > 0
+            ? `\n\n⚠️ 特別提醒：目前已有 ${otherCount} 位團員完成草稿填報！取消後原團員資料將作廢，須另行報名或加入其他團報。`
+            : '';
+          const msg = `確定要取消本次開團「${draftMeta.groupName} (${draftMeta.groupCode})」嗎？${memberWarn}\n\n取消後本團狀態將改為「已取消」，您即可於本場活動重新開團。`;
+          if (!confirm(msg)) return;
           const r = await callGroupDraftApi('cancelGroupDraft', {
             groupCode: draftMeta.groupCode,
             leaderIdCard: State.groupHub.leaderIdCard
           }, 'POST');
           if (!r?.ok) return toast(r?.error || '取消失敗', 'error');
-          toast('已取消此團報草稿', 'info');
+          toast('🗑️ 已取消本次開團，您可隨時重新建立團報', 'info');
           await loadGroupDraftLeader(draftMeta.groupCode, State.groupHub.leaderIdCard, true);
         };
       }

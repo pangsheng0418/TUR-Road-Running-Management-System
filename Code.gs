@@ -4810,6 +4810,18 @@ function handleGetGroupDraft(groupCode) {
   return res;
 }
 
+function isActiveGroupDraftStatus_(status) {
+  const st = String(status || 'OPEN').trim().toUpperCase();
+  return st !== 'SUBMITTED' && st !== 'CANCELLED';
+}
+
+function isEffectiveParticipantRow_(p) {
+  if (!p) return false;
+  const paySt = String(p.payStatus || '').trim().toUpperCase();
+  const raceSt = String(p.raceStatus || '').trim().toUpperCase();
+  return paySt !== 'CANCELLED' && paySt !== 'VOID' && raceSt !== 'CANCELLED' && raceSt !== 'VOID';
+}
+
 function handleCreateGroupDraft(payload) {
   const evId = String(payload.eventId || '').trim();
   const groupName = String(payload.groupName || '').trim();
@@ -4827,17 +4839,75 @@ function handleCreateGroupDraft(payload) {
   const leaderEmail = String(leader.email || '').trim();
   if (!leaderId || !leaderEmail) return { ok: false, error: '團長身分證字號與 Email 為必填' };
 
+  // 1. 檢查未結單草稿（GroupDrafts）：同活動、同團長僅允許一個進行中協作團報
+  const existingDrafts = readSheetAsObjects('GroupDrafts', 'groupCode');
+  const activeEventDrafts = existingDrafts.filter(function (d) {
+    return String(d.eventId || '').trim() === evId && isActiveGroupDraftStatus_(d.status);
+  });
+  const dupLeaderDraft = activeEventDrafts.find(function (d) {
+    return String(d.leaderIdCard || '').trim().toUpperCase() === leaderId;
+  });
+  if (dupLeaderDraft) {
+    const dupCode = String(dupLeaderDraft.groupCode || '').trim().toUpperCase();
+    const allDraftMembers = readSheetAsObjects('GroupDraftMembers', 'draftMemberId');
+    const memberCount = allDraftMembers.filter(function (m) {
+      return String(m.groupCode || '').trim().toUpperCase() === dupCode;
+    }).length;
+    return {
+      ok: false,
+      errorCode: 'DUPLICATE_LEADER_DRAFT',
+      error: '您在本場活動已建立過協作團報，同活動限開一團。',
+      existingDraft: {
+        groupCode: dupCode,
+        groupName: String(dupLeaderDraft.groupName || '').trim(),
+        eventId: evId,
+        memberCount: memberCount,
+        status: String(dupLeaderDraft.status || 'OPEN').trim().toUpperCase()
+      }
+    };
+  }
+
+  // 1B. 連帶防呆：檢查該身分證是否已加入本場其他「未結單」團報草稿
+  if (activeEventDrafts.length) {
+    const activeDraftByCode = {};
+    activeEventDrafts.forEach(function (d) {
+      activeDraftByCode[String(d.groupCode || '').trim().toUpperCase()] = d;
+    });
+    const allDraftMembers = readSheetAsObjects('GroupDraftMembers', 'draftMemberId');
+    const joinedOther = allDraftMembers.find(function (m) {
+      const mCode = String(m.groupCode || '').trim().toUpperCase();
+      return Boolean(activeDraftByCode[mCode]) &&
+        String(m.idCard || '').trim().toUpperCase() === leaderId;
+    });
+    if (joinedOther) {
+      const otherDraft = activeDraftByCode[String(joinedOther.groupCode || '').trim().toUpperCase()];
+      return {
+        ok: false,
+        errorCode: 'DUPLICATE_MEMBER_OTHER_DRAFT',
+        error: '您已加入本場另一未結單團報「' + String(otherDraft.groupName || '') + '」（代碼：' + String(otherDraft.groupCode || '') + '），請先退出原團草稿才可另行開團',
+        otherDraft: {
+          groupCode: String(otherDraft.groupCode || '').trim().toUpperCase(),
+          groupName: String(otherDraft.groupName || '').trim()
+        }
+      };
+    }
+  }
+
+  // 2. 檢查已正式報名（Participants）：同活動已有有效報名紀錄不可重複開團
   const existingParts = readSheetAsObjects('Participants', 'participantId');
   const dupOfficial = existingParts.some(function (p) {
     return String(p.eventId || '').trim() === evId &&
       String(p.idCard || '').trim().toUpperCase() === leaderId &&
-      String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
+      isEffectiveParticipantRow_(p);
   });
   if (dupOfficial) {
-    return { ok: false, error: '團長身分證 ' + maskIdCardServer(leaderId) + ' 已於本場完成正式報名，不可重複開團' };
+    return {
+      ok: false,
+      errorCode: 'ALREADY_REGISTERED',
+      error: '您已報名本場活動，無法重複開團（身分證 ' + maskIdCardServer(leaderId) + '）'
+    };
   }
 
-  const existingDrafts = readSheetAsObjects('GroupDrafts', 'groupCode');
   const groupCode = generateUniqueGroupCodeServer(existingDrafts, existingParts);
   const now = formatNow();
   const sc = parseJsonSafeServer(ev.formSchemaJson, {});
@@ -4952,11 +5022,37 @@ function handleUpsertGroupDraftMember(payload) {
     return { ok: false, error: '身分證 ' + maskIdCardServer(targetIdCard) + ' 已在本團名單中，不可重複加入（如需修改請點「修改我的資料」）' };
   }
 
+  // 檢查是否已在同活動的其他「未結單」團報草稿中，避免結單衝突
+  const otherActiveDraftByCode = {};
+  drafts.forEach(function (d) {
+    const code = String(d.groupCode || '').trim().toUpperCase();
+    if (code && code !== gc && String(d.eventId || '').trim() === String(draft.eventId || '').trim() && isActiveGroupDraftStatus_(d.status)) {
+      otherActiveDraftByCode[code] = d;
+    }
+  });
+  const dupOtherDraftMember = allMembers.find(function (m) {
+    const mCode = String(m.groupCode || '').trim().toUpperCase();
+    return Boolean(otherActiveDraftByCode[mCode]) &&
+      String(m.idCard || '').trim().toUpperCase() === targetIdCard;
+  });
+  if (dupOtherDraftMember) {
+    const otherDraft = otherActiveDraftByCode[String(dupOtherDraftMember.groupCode || '').trim().toUpperCase()];
+    return {
+      ok: false,
+      errorCode: 'DUPLICATE_MEMBER_OTHER_DRAFT',
+      error: '身分證 ' + maskIdCardServer(targetIdCard) + ' 已加入本場另一未結單團報「' + String(otherDraft.groupName || '') + '」（代碼：' + String(otherDraft.groupCode || '') + '），請先退出原團草稿才可加入新團',
+      otherDraft: {
+        groupCode: String(otherDraft.groupCode || '').trim().toUpperCase(),
+        groupName: String(otherDraft.groupName || '').trim()
+      }
+    };
+  }
+
   const existingParts = readSheetAsObjects('Participants', 'participantId');
   const dupOfficial = existingParts.some(function (p) {
     return String(p.eventId || '').trim() === String(draft.eventId) &&
       String(p.idCard || '').trim().toUpperCase() === targetIdCard &&
-      String(p.payStatus || '').toUpperCase() !== 'CANCELLED';
+      isEffectiveParticipantRow_(p);
   });
   if (dupOfficial) {
     return { ok: false, error: '身分證 ' + maskIdCardServer(targetIdCard) + ' 已於本場完成正式報名，不可重複報名' };
@@ -5154,8 +5250,8 @@ function handleCancelGroupDraft(payload) {
   if (String(draft.leaderIdCard || '').trim().toUpperCase() !== leaderIdCard) {
     return { ok: false, error: '身分驗證失敗，僅限團長可取消整團草稿' };
   }
-  if (String(draft.status || 'OPEN').toUpperCase() !== 'OPEN') {
-    return { ok: false, error: '本團狀態非募集中，無法取消草稿' };
+  if (!isActiveGroupDraftStatus_(draft.status)) {
+    return { ok: false, error: '本團已送出或已取消，無法重複取消草稿' };
   }
 
   const now = formatNow();
