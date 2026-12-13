@@ -5272,130 +5272,14 @@
     return `INDIV:${sha256HexSync(seed).slice(0, 16)}`;
   }
 
-  function assignUnifiedRunnerKeys(records = [], { members = [], participants = [] } = {}) {
-    const parent = new Map();
-    const find = (x) => {
-      if (!parent.has(x)) parent.set(x, x);
-      let r = x;
-      while (parent.get(r) !== r) r = parent.get(r);
-      let c = x;
-      while (parent.get(c) !== r) { const n = parent.get(c); parent.set(c, r); c = n; }
-      return r;
-    };
-    const union = (a, b) => {
-      const ra = find(a), rb = find(b);
-      if (ra === rb) return;
-      if (ra < rb) parent.set(rb, ra); else parent.set(ra, rb);
-    };
-    const keysOf = (rec) => {
-      const ks = [];
-      const h = normalizeIdCardHash(rec.idCardHash);
-      if (h) ks.push(`H:${h}`);
-      const m = String(rec.memberId || '').trim();
-      if (m) ks.push(`M:${m}`);
-      return ks;
-    };
-
-    // 會員＋報名表單節點（支援以現有會員與報名表單之身分證建置歸戶錨點）
-    const memberNodes = [];
-    const memberNameIdSet = new Map();
-    const registerIdentityPerson = (person) => {
-      if (!person) return;
-      const ks = [];
-      const mid = String(person.memberId || '').trim();
-      if (mid) ks.push(`M:${mid}`);
-      const idUp = String(person.idCard || '').trim().toUpperCase();
-      if (idUp) ks.push(`H:${sha256HexSync(idUp)}`);
-      const nk = normalizePersonName(person.name);
-      if (nk && (idUp || mid)) {
-        if (!memberNameIdSet.has(nk)) memberNameIdSet.set(nk, new Set());
-        memberNameIdSet.get(nk).add(idUp || `M:${mid}`);
-      }
-      if (!ks.length) return;
-      ks.forEach((k) => find(k));
-      for (let i = 1; i < ks.length; i++) union(ks[0], ks[i]);
-      memberNodes.push({
-        anchor: ks[0], nameKey: nk,
-        gender: normalizeGenderCode(person.gender) || inferGenderFromId(idUp) || '',
-        birthday: normalizeExcelDate(person.birthday) || ''
-      });
-    };
-    (members || []).forEach(registerIdentityPerson);
-    (participants || []).forEach((p) => {
-      if (p && String(p.idCard || '').trim()) registerIdentityPerson(p);
-    });
-
-    // 紀錄節點
-    const idRecs = [];
-    const nameOnly = [];
+  function assignUnifiedRunnerKeys(records = []) {
+    // 歷年資料統計改採「同姓名直接合併計算」，不再因身分證有無、不同身分證或性別／生日差異拆分，亦不顯示同名同姓疑慮
     (records || []).forEach((rec) => {
       if (!rec) return;
+      const nk = normalizePersonName(rec.name) || String(rec.name || '-').trim();
+      rec.runnerKey = `NM:${nk}`;
       rec.mergedByName = false;
       rec.hasHomonymWarning = false;
-      const ks = keysOf(rec);
-      if (!ks.length) { nameOnly.push(rec); return; }
-      ks.forEach((k) => find(k));
-      for (let i = 1; i < ks.length; i++) union(ks[0], ks[i]);
-      idRecs.push({ rec, anchor: ks[0] });
-    });
-
-    // 姓名 → 身分群組資訊（性別／生日集合）
-    const nameRoots = new Map();
-    const putName = (nameKey, root, gender, birthday) => {
-      if (!nameKey) return;
-      if (!nameRoots.has(nameKey)) nameRoots.set(nameKey, new Map());
-      const roots = nameRoots.get(nameKey);
-      if (!roots.has(root)) roots.set(root, { genders: new Set(), birthdays: new Set() });
-      const info = roots.get(root);
-      if (gender) info.genders.add(gender);
-      if (birthday) info.birthdays.add(birthday);
-    };
-    idRecs.forEach(({ rec, anchor }) => putName(normalizePersonName(rec.name), find(anchor), rec.gender, rec.birthday));
-    memberNodes.forEach((mn) => putName(mn.nameKey, find(mn.anchor), mn.gender, mn.birthday));
-
-    // 標記同名同姓之姓名集合（存在 2 位以上不同身分根節點）
-    const homonymNames = new Set();
-    nameRoots.forEach((roots, nk) => {
-      if (roots.size > 1 || (memberNameIdSet.get(nk)?.size || 0) > 1) {
-        homonymNames.add(nk);
-      }
-    });
-
-    // 先處理無身分證紀錄，僅記錄「確實存在未歸戶衝突」的姓名（消除全部已有身分證時的假警報）
-    const unresolvedHomonymNames = new Set();
-    nameOnly.forEach((rec) => {
-      const nk = normalizePersonName(rec.name);
-      const fallback = `NM:${nk || String(rec.name || '-').trim()}`;
-      const roots = nk ? nameRoots.get(nk) : null;
-      // 同名 2 位以上 → 絕不自動併入，並標註同名同姓疑慮提示
-      if (!roots || roots.size !== 1 || homonymNames.has(nk)) {
-        rec.runnerKey = fallback;
-        if (nk && homonymNames.has(nk)) {
-          rec.hasHomonymWarning = true;
-          unresolvedHomonymNames.add(nk);
-        }
-        return;
-      }
-      const [root, info] = [...roots.entries()][0];
-      const g = normalizeGenderCode(rec.gender);
-      const b = normalizeExcelDate(rec.birthday) || '';
-      const genderConflict = g && info.genders.size && !info.genders.has(g);
-      const birthdayConflict = b && info.birthdays.size && !info.birthdays.has(b);
-      if (genderConflict || birthdayConflict) {
-        rec.runnerKey = fallback;
-        rec.hasHomonymWarning = true;
-        if (nk) unresolvedHomonymNames.add(nk);
-      } else {
-        rec.runnerKey = `P:${root}`;
-        rec.mergedByName = true;
-      }
-    });
-
-    // 已有身分證之紀錄：僅在該姓名尚有未歸戶衝突紀錄時才顯示疑慮提示；若全員皆已補齊身分證則完全不亮警訊
-    idRecs.forEach(({ rec, anchor }) => {
-      rec.runnerKey = `P:${find(anchor)}`;
-      const nk = normalizePersonName(rec.name);
-      if (nk && unresolvedHomonymNames.has(nk)) rec.hasHomonymWarning = true;
     });
     return records;
   }

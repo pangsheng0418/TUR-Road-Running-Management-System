@@ -1423,23 +1423,17 @@
 
     const drawWarriorsList = () => {
       const q = (S.warSearch || '').trim().toUpperCase();
-      // 先依完整年度彙總壯士個人累計成績，再依搜尋字詞過濾（避免輸入場次名扭曲累計里程），且優先以會員編號／身分證識別防同名錯併或同場漏記
+      // 依正規化姓名直接合併計算累計場次、里程與總時間（同日期＋活動＋組別自動去重）
       const yearScoped = allW.filter((w) => !S.warHallYear || S.warHallYear === 'all' || w.year === S.warHallYear);
       const rMap = new Map();
       yearScoped.forEach((w) => {
         const displayName = String(w.name || '').trim();
         const normName = displayName.replace(/[\s\u3000]+/g, '').toUpperCase();
         if (!normName) return;
-        // 統一歸戶鍵（tur-core assignUnifiedRunnerKeys）：P: 為身分確認群組、NM: 為僅姓名
-        const rk = String(w.runnerKey || '').trim();
-        const identity = rk.startsWith('P:') ? rk : '';
-        const key = identity || `NM:${normName}`;
-        if (!rMap.has(key)) rMap.set(key, { key, normName, name: displayName, seen: new Set(), recs: [] });
+        const key = `NM:${normName}`;
+        if (!rMap.has(key)) rMap.set(key, { name: displayName, seen: new Set(), recs: [] });
         const bucket = rMap.get(key);
-        const recUnique = String(w.recordId || w.bibNumber || '').trim();
-        const evDedupKey = identity
-          ? `${String(w.eventDate || '').trim()}::${String(w.eventName || '').trim()}::${String(w.categoryName || '').trim()}`
-          : `${String(w.eventDate || '').trim()}::${String(w.eventName || '').trim()}::${String(w.categoryName || '').trim()}::${recUnique}`;
+        const evDedupKey = `${String(w.eventDate || '').trim()}::${String(w.eventName || '').trim()}::${String(w.categoryName || '').trim()}`;
         if (bucket.seen.has(evDedupKey)) return;
         bucket.seen.add(evDedupKey);
         bucket.recs.push(w);
@@ -1461,7 +1455,7 @@
           if (name.toUpperCase().includes(q)) return true;
           return recs.some((w) => `${w.year} ${w.eventName} ${w.categoryName}`.toUpperCase().includes(q));
         })
-        .map(({ key, normName, name, recs }) => {
+        .map(({ name, recs }) => {
         const sortedRecs = recs.sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)));
         const totalKm = Number(sortedRecs.reduce((s, r) => s + Number(r.distanceKm || 0), 0).toFixed(3));
         let sumSec = 0;
@@ -1475,20 +1469,8 @@
         });
         const totalSec = validTimeCount > 0 ? sumSec : null;
         const hasFullTime = sortedRecs.length > 0 && validTimeCount === sortedRecs.length;
-        const gCode = sortedRecs.map((r) => C.normalizeGenderCode(r.gender)).find(Boolean) || '';
-        const gText = gCode === 'M' ? '男' : (gCode === 'F' ? '女' : '');
-        const bYear = sortedRecs.map((r) => {
-          const bd = C.normalizeExcelDate(r.birthday) || '';
-          const ym = bd.match(/^(\d{4})/);
-          return ym ? `${ym[1]}年` : '';
-        }).find(Boolean) || '';
-        const cityText = sortedRecs.map((r) => String(r.city || '').trim()).find(Boolean) || '';
         return {
-          key,
-          normName,
           name,
-          isNameOnly: String(key || '').startsWith('NM:'),
-          disambigHint: [gText, bYear].filter(Boolean).join('·') || cityText || '',
           stars: sortedRecs.length,
           totalKm,
           totalSec,
@@ -1508,28 +1490,6 @@
         return b.stars - a.stars;
       });
 
-      // 統計榜單中同名人數，為同名跑者產生去識別化區分標籤（絕不外洩身分證）
-      const nameCountMap = new Map();
-      heroes.forEach((h) => {
-        const nk = h.normName || h.name;
-        nameCountMap.set(nk, (nameCountMap.get(nk) || 0) + 1);
-      });
-      const nameSeqMap = new Map();
-      heroes.forEach((h) => {
-        const nk = h.normName || h.name;
-        if ((nameCountMap.get(nk) || 0) > 1) {
-          const seq = (nameSeqMap.get(nk) || 0) + 1;
-          nameSeqMap.set(nk, seq);
-          if (h.isNameOnly) {
-            h.disambigTag = h.disambigHint ? `未歸戶 · ${h.disambigHint}` : '未歸戶舊紀錄';
-          } else {
-            h.disambigTag = h.disambigHint || `跑者 #${seq}`;
-          }
-        } else {
-          h.disambigTag = '';
-        }
-      });
-
       const totalEntries = heroes.reduce((s, h) => s + h.stars, 0);
       const sumKm = Number(heroes.reduce((s, h) => s + Number(h.totalKm || 0), 0).toFixed(3));
       const sumEl = $('#scWarSummary');
@@ -1545,10 +1505,7 @@
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="mono font-black text-amber-400 text-sm w-8 shrink-0">#${i + 1}</span>
               <span class="font-black text-sm sm:text-base text-white truncate">${C.escapeHtml(sr.name)}</span>
-              ${sr.disambigTag ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-slate-200 font-bold text-[10px] whitespace-nowrap" title="去識別化同名區分標籤">${C.escapeHtml(sr.disambigTag)}</span>` : ''}
               <span class="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 font-black text-[11px] whitespace-nowrap">${'★'.repeat(Math.min(5, sr.stars))} ${sr.stars} 場</span>
-              ${sr.recs.some((x) => x.mergedByName) ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-200 font-bold text-[10px] whitespace-nowrap" title="已自動合併身分證留空但姓名唯一相符之歷年紀錄">🔗 含歷年姓名歸戶</span>' : ''}
-              ${sr.recs.some((x) => x.hasHomonymWarning) ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold text-[10px] whitespace-nowrap" title="此姓名尚有未填身分證之早期紀錄，為避免誤算未自動合併；請聯繫主辦單位於後台協助逐筆歸戶">⚠️ 同名同姓疑慮</span>' : ''}
             </div>
             <div class="flex items-center gap-3 mono shrink-0">
               <span class="text-amber-300 font-black text-sm">${C.formatDistanceKm(sr.totalKm)} km</span>
