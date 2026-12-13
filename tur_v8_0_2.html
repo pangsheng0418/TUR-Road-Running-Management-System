@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.20)</title>
+  <title>跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.21)</title>
   <!-- Google Fonts: Noto Sans TC -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -137,7 +137,7 @@
             <span>跑管家</span>
             <span class="text-tur-gold">| TUR</span>
           </div>
-          <div class="text-[10px] sm:text-xs text-tur-cyan font-medium tracking-wider">v8.0.20 賽事治理引擎</div>
+          <div class="text-[10px] sm:text-xs text-tur-cyan font-medium tracking-wider">v8.0.21 賽事治理引擎</div>
         </div>
       </a>
 
@@ -203,7 +203,7 @@
           <div class="lg:col-span-7 space-y-6 reveal">
             <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-tur-gold/40 text-tur-goldBright text-xs sm:text-sm font-bold tracking-wider">
               <span class="w-2 h-2 rounded-full bg-tur-cyan animate-pulse"></span>
-              TUR 台灣超級跑者協會 · 一體化賽事治理引擎 v8.0.20
+              TUR 台灣超級跑者協會 · 一體化賽事治理引擎 v8.0.21
             </div>
 
             <h1 class="text-3xl sm:text-5xl lg:text-6xl font-black leading-tight tracking-tight">
@@ -1456,6 +1456,34 @@
           <span class="px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-sm font-bold">⚡ 跑者極致流暢體驗</span>
         </div>
 
+        <!-- v8.0.21 最新重大升級亮點 -->
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 max-w-5xl mx-auto mt-8 text-left">
+          <div class="rounded-2xl bg-white/5 border border-sky-400/25 p-4">
+            <div class="font-black text-sm text-sky-300">🕒 雲端自動校時 × 順序防呆</div>
+            <p class="text-xs text-slate-300 mt-1">自動以雲端標準時間補償誤差（&gt;3 秒警示）；紅燈硬性攔截早於鳴槍與時間倒流，舊卡直接覆寫免詢問。</p>
+          </div>
+          <div class="rounded-2xl bg-white/5 border border-rose-400/25 p-4">
+            <div class="font-black text-sm text-rose-300">📍 DNF 選填 GPS 定位導航</div>
+            <p class="text-xs text-slate-300 mt-1">選手棄賽可選填 GPS 座標（8 秒逾時不阻擋、離線相容），通報 Email 與站點一鍵開 Google Maps，公開端嚴格隔離。</p>
+          </div>
+          <div class="rounded-2xl bg-white/5 border border-amber-400/25 p-4">
+            <div class="font-black text-sm text-amber-300">👑 協作團報防重複開團</div>
+            <p class="text-xs text-slate-300 mt-1">同活動每位團長限開一團（自動引導返回原管理頁或複製連結）、攔截團員跨團重複加入、支援單場深連結分享與遮蔽名單。</p>
+          </div>
+          <div class="rounded-2xl bg-white/5 border border-emerald-400/25 p-4">
+            <div class="font-black text-sm text-emerald-300">🗺️ GPX 自動抽稀 × 區間鎖定</div>
+            <p class="text-xs text-slate-300 mt-1">GPX 自動抽稀至 400～800 點秒存；動態地圖推估位置嚴格鎖定實質站點區間，分組進度涵蓋降組、棄賽與完賽率。</p>
+          </div>
+          <div class="rounded-2xl bg-white/5 border border-purple-400/25 p-4">
+            <div class="font-black text-sm text-purple-300">🎉 雙軌獨立開關 × 趣味證書</div>
+            <p class="text-xs text-slate-300 mt-1">承辦人獨立設定賽前／賽中降組；棄賽與臨時降組留存紀錄不計名次，自動核發「棄賽官章／降組官章」趣味鼓勵證書。</p>
+          </div>
+          <div class="rounded-2xl bg-white/5 border border-cyan-400/25 p-4">
+            <div class="font-black text-sm text-cyan-300">🧹 單場月結瘦身 × 金鑰加密</div>
+            <p class="text-xs text-slate-300 mt-1">已結案場次可先強制下載備份再精準清除晶片明細；PAYUNi 金鑰採後端 ENC 靜態加密，歷年成績依姓名直覺合併累計。</p>
+          </div>
+        </div>
+
         <!-- 3 Manuals Cards -->
         <div class="grid sm:grid-cols-3 gap-5 max-w-4xl mx-auto mt-10 text-left">
           <div class="rounded-2xl bg-tur-navyLight border border-tur-cyan/30 p-5">
@@ -1479,9 +1507,9 @@
         <div class="mt-12">
           <a href="#slide-1" onclick="handleNavClick(event, 1)"
             class="inline-flex items-center gap-2 px-8 py-4 rounded-2xl bg-gradient-to-r from-tur-gold to-tur-goldBright text-tur-navy font-black text-base shadow-xl hover:brightness-110 transition">
-            立即體驗跑管家 v8.0.20 PWA
+            立即體驗跑管家 v8.0.21 PWA
           </a>
-          <p class="mt-6 text-xs text-slate-400">© 2026 跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.20)</p>
+          <p class="mt-6 text-xs text-slate-400">© 2026 跑管家 | TUR 台灣超級跑者路跑賽事管理系統 (v8.0.21)</p>
         </div>
       </div>
     </section>
