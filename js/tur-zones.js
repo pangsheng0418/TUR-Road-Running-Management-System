@@ -1851,19 +1851,30 @@
             })()}
             ${(() => {
               const dgCfg = C.getEventDowngradeConfig(ev);
+              const anyOn = dgCfg.allowPreRaceDowngrade || dgCfg.allowLateDowngrade;
+              const statusTxt = dgCfg.allowPreRaceDowngrade && dgCfg.allowLateDowngrade
+                ? '🟢 雙軌全開放'
+                : (dgCfg.allowPreRaceDowngrade ? '🟢 僅開賽前降組' : (dgCfg.allowLateDowngrade ? '🟡 僅開賽中／逾期降組' : '未開放'));
               return `
-                <div class="col-span-2 p-2.5 rounded-xl bg-purple-50 border border-purple-300 space-y-1.5">
+                <div class="col-span-2 p-2.5 rounded-xl bg-purple-50 border border-purple-300 space-y-2">
                   <div class="flex flex-wrap items-center justify-between gap-1">
-                    <label class="inline-flex items-center gap-1.5 font-black text-purple-950 cursor-pointer">
-                      <input id="z1AllowDowngradeAfterPaid" type="checkbox" ${dgCfg.allowDowngradeAfterPaid ? 'checked' : ''} class="accent-purple-600" />
-                      <span>⬇️ 允許已繳費鎖定後之選手於「選手專區」自助申請降組</span>
-                    </label>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${dgCfg.allowDowngradeAfterPaid ? 'bg-purple-700 text-white' : 'bg-slate-200 text-slate-600'}">${dgCfg.allowDowngradeAfterPaid ? '🟢 已開放自助降組' : '未開放'}</span>
+                    <div class="font-black text-purple-950">⬇️ 雙軌自助降組設定（「選手專區」動態顯示）</div>
+                    <span id="z1DowngradeStatusBadge" class="px-2 py-0.5 rounded-full text-[10px] font-black ${anyOn ? 'bg-purple-700 text-white' : 'bg-slate-200 text-slate-600'}">${statusTxt}</span>
                   </div>
-                  <div id="z1DowngradeDeadlineWrap" class="${dgCfg.allowDowngradeAfterPaid ? '' : 'hidden'} flex flex-wrap items-center gap-2 pt-0.5">
-                    <label class="text-[11px] font-bold text-purple-900">賽前降組計名次期限（活動日前 N 天）：</label>
-                    <input id="z1DowngradeDeadlineDays" type="number" min="0" max="90" value="${dgCfg.downgradeDeadlineDays}" class="w-20 px-2 py-1 border border-purple-400 rounded-lg bg-white mono font-black text-center" />
-                    <span class="text-[11px] text-purple-800">天（含當日以上計名次；少於此天數逾期降組不計名次，仍可領完賽證書）</span>
+                  <div class="space-y-1.5 pl-0.5">
+                    <label class="flex items-start gap-1.5 font-bold text-purple-950 cursor-pointer">
+                      <input id="z1AllowPreRaceDowngrade" type="checkbox" ${dgCfg.allowPreRaceDowngrade ? 'checked' : ''} class="accent-emerald-600 mt-0.5" />
+                      <span>🟢 開放「賽前降組（期限內）」<span class="text-[11px] font-normal text-purple-800">（納入新組別計名次）</span></span>
+                    </label>
+                    <div id="z1DowngradeDeadlineWrap" class="${dgCfg.allowPreRaceDowngrade ? '' : 'hidden'} flex flex-wrap items-center gap-2 pl-5">
+                      <label class="text-[11px] font-bold text-purple-900">賽前截止天數（活動日前 N 天）：</label>
+                      <input id="z1DowngradeDeadlineDays" type="number" min="0" max="90" value="${dgCfg.downgradeDeadlineDays}" class="w-20 px-2 py-1 border border-purple-400 rounded-lg bg-white mono font-black text-center" />
+                      <span class="text-[11px] text-purple-800">天（含當日以上屬賽前降組）</span>
+                    </div>
+                    <label class="flex items-start gap-1.5 font-bold text-purple-950 cursor-pointer">
+                      <input id="z1AllowLateDowngrade" type="checkbox" ${dgCfg.allowLateDowngrade ? 'checked' : ''} class="accent-amber-600 mt-0.5" />
+                      <span>🟡 開放「規定時間後降組（含比賽當中臨時降組）」<span class="text-[11px] font-normal text-purple-800">（不列計名次，完賽核發降組趣味證書）</span></span>
+                    </label>
                   </div>
                 </div>`;
             })()}
@@ -2318,12 +2329,19 @@
         if ($('#z1CatEarlyFee')) $('#z1CatEarlyFee').disabled = !on;
       };
     }
-    if ($('#z1AllowDowngradeAfterPaid')) {
-      $('#z1AllowDowngradeAfterPaid').onchange = (e) => {
-        const on = e.target.checked;
-        if ($('#z1DowngradeDeadlineWrap')) $('#z1DowngradeDeadlineWrap').classList.toggle('hidden', !on);
-      };
-    }
+    const syncDowngradeUi = () => {
+      const preOn = Boolean($('#z1AllowPreRaceDowngrade')?.checked);
+      const lateOn = Boolean($('#z1AllowLateDowngrade')?.checked);
+      if ($('#z1DowngradeDeadlineWrap')) $('#z1DowngradeDeadlineWrap').classList.toggle('hidden', !preOn);
+      const b = $('#z1DowngradeStatusBadge');
+      if (b) {
+        const anyOn = preOn || lateOn;
+        b.className = `px-2 py-0.5 rounded-full text-[10px] font-black ${anyOn ? 'bg-purple-700 text-white' : 'bg-slate-200 text-slate-600'}`;
+        b.textContent = preOn && lateOn ? '🟢 雙軌全開放' : (preOn ? '🟢 僅開賽前降組' : (lateOn ? '🟡 僅開賽中／逾期降組' : '未開放'));
+      }
+    };
+    if ($('#z1AllowPreRaceDowngrade')) $('#z1AllowPreRaceDowngrade').onchange = syncDowngradeUi;
+    if ($('#z1AllowLateDowngrade')) $('#z1AllowLateDowngrade').onchange = syncDowngradeUi;
 
     C.attachSmartEventNameTranslator($('#z1NameZh'), $('#z1NameEn'), {
       statusEl: $('#z1NameEnHint'),
@@ -2538,7 +2556,11 @@
       schema.paymentMode = curPayMode;
       schema.earlyBirdEnabled = ebOn;
       schema.earlyBirdEnd = ebEndNorm;
-      schema.allowDowngradeAfterPaid = Boolean($('#z1AllowDowngradeAfterPaid')?.checked);
+      const allowPreDg = Boolean($('#z1AllowPreRaceDowngrade')?.checked);
+      const allowLateDg = Boolean($('#z1AllowLateDowngrade')?.checked);
+      schema.allowPreRaceDowngrade = allowPreDg;
+      schema.allowLateDowngrade = allowLateDg;
+      schema.allowDowngradeAfterPaid = Boolean(allowPreDg || allowLateDg);
       const rawDgDays = Number($('#z1DowngradeDeadlineDays')?.value);
       schema.downgradeDeadlineDays = (!isNaN(rawDgDays) && rawDgDays >= 0) ? Math.min(90, Math.round(rawDgDays)) : 5;
       schema.bankInfo = {

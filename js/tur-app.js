@@ -2264,12 +2264,14 @@
         ['public-lookup', '🔍 報名查詢與修改']
       ];
     } else if (pillar === 'scores') {
-      pills = [
-        ['scores:live', '📊 即時成績'],
-        ['scores:history', '📚 歷年成績'],
-        ['scores:warriors', '🏅 八百壯士'],
-        ['scores:cert', '🏆 完賽證書']
-      ];
+      pills = State.warRoomLiteMode
+        ? []
+        : [
+            ['scores:live', '📊 即時成績'],
+            ['scores:history', '📚 歷年成績'],
+            ['scores:warriors', '🏅 八百壯士'],
+            ['scores:cert', '🏆 完賽證書']
+          ];
     } else if (pillar === 'timing' || pillar === 'runner' || pillar === 'guide') {
       pills = []; // 選手專區、站點執勤與操作須知採單頁專注，無需次級頁籤
     } else if (pillar === 'admin') {
@@ -2358,6 +2360,9 @@
         scanBtn.textContent = '👆 啟動感應';
         scanBtn.classList.remove('nfc-btn-active');
       }
+    }
+    if (viewId !== 'scores') {
+      State.warRoomLiteMode = false;
     }
     State.activeView = viewId;
     saveNavState();
@@ -3576,8 +3581,8 @@
       const dgNoticeHtml = dgCfg.allowDowngradeAfterPaid ? `
         <div class="mt-4 p-3 rounded-xl bg-purple-50 border border-purple-300 text-purple-950 text-xs space-y-1">
           <div class="font-black text-sm">⬇️ 本活動開放「已繳費後自助申請降組」</div>
-          <div>• <b>🟢 賽前降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天含以上）</b>：改至較短組別，列入目標組別總名次與分組名次計算。</div>
-          <div>• <b>🟡 逾期降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天內至賽前結案前）</b>：改至較短組別，仍紀錄完賽時間並可領取完賽證書，但不列入名次排名。</div>
+          ${dgCfg.allowPreRaceDowngrade ? `<div>• <b>🟢 賽前降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天含以上）</b>：改至較短組別，列入目標組別總名次與分組名次計算。</div>` : ''}
+          ${dgCfg.allowLateDowngrade ? `<div>• <b>🟡 規定時間後／賽中臨時降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天內至賽前結案前）</b>：改至較短組別，仍紀錄完賽時間並核發降組趣味鼓勵證書，但不列入名次排名。</div>` : ''}
           <div class="text-[11px] text-purple-800">• 降組一律不退報名費差額、保留原號碼布、不可自行升回原組；請由首頁進入「<b>🏃 選手專區 → ⬇️ 申請降組</b>」辦理。</div>
         </div>` : '';
       $('#brochureModalBody').innerHTML = (html || '<div class="py-6 text-center text-slate-400">主辦單位尚未編輯詳細簡章內容，請洽主辦單位或參閱場次資訊。</div>') + schedTableHtml + routeSectionHtml + dgNoticeHtml;
@@ -7723,17 +7728,22 @@
     const isCloud = isCloudSyncEnabled();
     if (offlineWarn) offlineWarn.classList.toggle('hidden', isCloud);
 
-    // 列出所有尚未結案且承辦人已開啟「允許已繳費自助申請降組」之活動（不受配號鎖定限制）
+    // 依雙軌開關與當前時間動態篩選目前「實際開放」自助降組之活動（未開放者自動隱藏）
     const openDgEvents = State.events
-      .filter((e) => e && String(e.status || '').toLowerCase() !== 'finished' && C.getEventDowngradeConfig(e).allowDowngradeAfterPaid)
+      .filter((e) => {
+        if (!e || String(e.status || '').toLowerCase() === 'finished') return false;
+        const evalNow = C.evaluateDowngradeType(e);
+        return Boolean(evalNow.isAllowedNow);
+      })
       .sort((a, b) => String(a.raceStart || '9999').localeCompare(String(b.raceStart || '9999')));
 
     const prevEvId = sel.value || State.selfDgEventId;
     if (!openDgEvents.length) {
-      sel.innerHTML = '<option value="">目前尚無開放自助申請降組之賽事</option>';
+      sel.innerHTML = '<option value="">目前無符合當前時段開放自助降組之賽事</option>';
       State.selfDgEventId = '';
       State.selfDgVerified = null;
-      ruleBox.innerHTML = '<div class="font-bold text-slate-600">目前沒有開放線上自助申請降組的活動。如需變更組別，請直接聯繫該賽事承辦單位。</div>';
+      ruleBox.className = 'p-3 rounded-xl border bg-slate-50 border-slate-200 text-xs';
+      ruleBox.innerHTML = '<div class="font-bold text-slate-600">目前沒有於此時段開放線上自助申請降組的活動（可能未開放或已逾賽前降組期限）。如需協助請聯繫該賽事承辦單位。</div>';
       if (verifyBox) verifyBox.classList.add('hidden');
       if (runnerCard) runnerCard.classList.add('hidden');
       return;
@@ -7741,7 +7751,7 @@
 
     sel.innerHTML = openDgEvents.map((e) => {
       const dl = C.evaluateDowngradeType(e);
-      const tag = dl.downgradeType === 'pre_race' ? '🟢 賽前計名次' : '🟡 逾期不計名次';
+      const tag = dl.downgradeType === 'pre_race' ? '🟢 賽前計名次' : '🟡 賽中／逾期不計名次';
       return `<option value="${e.eventId}">${C.escapeHtml(e.nameZh)}（${C.escapeHtml(String(e.raceStart || '').slice(0, 10) || '日期待定')}｜${tag}）</option>`;
     }).join('');
     if (prevEvId && openDgEvents.some((e) => e.eventId === prevEvId)) sel.value = prevEvId;
@@ -7750,11 +7760,16 @@
     const ev = openDgEvents.find((e) => e.eventId === State.selfDgEventId) || openDgEvents[0];
     const evalInfo = C.evaluateDowngradeType(ev);
     const isPre = evalInfo.downgradeType === 'pre_race';
+    const openModesTxt = [
+      evalInfo.allowPreRaceDowngrade ? `🟢 賽前降組（活動日前 ${evalInfo.deadlineDays} 天含以上，計名次）` : '',
+      evalInfo.allowLateDowngrade ? '🟡 規定時間後／賽中臨時降組（不計名次，完賽核發趣味證書）' : ''
+    ].filter(Boolean).join(' ｜ ');
     ruleBox.className = `p-3 rounded-xl border text-xs space-y-1 ${isPre ? 'bg-emerald-50 border-emerald-300 text-emerald-950' : 'bg-amber-50 border-amber-300 text-amber-950'}`;
     ruleBox.innerHTML = `
       <div class="font-black text-sm">${C.escapeHtml(evalInfo.badgeText)}</div>
       <div>${C.escapeHtml(evalInfo.ruleSummary)}</div>
-      <div class="text-[11px] opacity-85">活動日：<b>${C.escapeHtml(evalInfo.raceDateStr || '待公告')}</b>${evalInfo.deadlineDateStr ? ` ｜ 賽前計名次截止日：<b>${C.escapeHtml(evalInfo.deadlineDateStr)}</b>（含當日）` : ''} ｜ 僅限降組（較短距離／時數）、不退差額、保留原號碼布。</div>`;
+      <div class="text-[11px] opacity-90">本場開放項目：<b>${C.escapeHtml(openModesTxt)}</b></div>
+      <div class="text-[11px] opacity-85">活動日：<b>${C.escapeHtml(evalInfo.raceDateStr || '待公告')}</b>${evalInfo.allowPreRaceDowngrade && evalInfo.deadlineDateStr ? ` ｜ 賽前計名次截止日：<b>${C.escapeHtml(evalInfo.deadlineDateStr)}</b>（含當日）` : ''} ｜ 僅限降組（較短距離／時數）、不退差額、保留原號碼布。</div>`;
     if (verifyBox) verifyBox.classList.remove('hidden');
 
     if (!State.selfDgVerified || State.selfDgVerified.event?.eventId !== ev.eventId) {

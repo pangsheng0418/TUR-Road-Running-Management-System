@@ -98,13 +98,23 @@
     const schema = parseJsonSafe(ev?.formSchemaJson, {});
     const rawDays = Number(schema?.downgradeDeadlineDays);
     const downgradeDeadlineDays = (!isNaN(rawDays) && rawDays >= 0) ? Math.min(90, Math.round(rawDays)) : 5;
+    const legacyOn = Boolean(schema?.allowDowngradeAfterPaid);
+    // 雙軌獨立開關（向下相容舊活動：若未單獨設定，繼承 legacy allowDowngradeAfterPaid）
+    const allowPreRaceDowngrade = typeof schema?.allowPreRaceDowngrade === 'boolean'
+      ? schema.allowPreRaceDowngrade
+      : legacyOn;
+    const allowLateDowngrade = typeof schema?.allowLateDowngrade === 'boolean'
+      ? schema.allowLateDowngrade
+      : legacyOn;
     return {
-      allowDowngradeAfterPaid: Boolean(schema?.allowDowngradeAfterPaid),
+      allowPreRaceDowngrade,
+      allowLateDowngrade,
+      allowDowngradeAfterPaid: Boolean(allowPreRaceDowngrade || allowLateDowngrade),
       downgradeDeadlineDays
     };
   }
 
-  function evaluateDowngradeType(ev, nowDate = new Date()) {
+  function evaluateDowngradeType(ev, nowDate = getSyncedDate()) {
     const cfg = getEventDowngradeConfig(ev);
     const raceDateStr = normalizeExcelDate(ev?.raceStart || '') || String(ev?.raceStart || '').trim().slice(0, 10);
     const todayStr = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
@@ -122,19 +132,29 @@
     const isPreRace = daysBeforeRace === null ? true : (daysBeforeRace >= cfg.downgradeDeadlineDays);
     const downgradeType = isPreRace ? 'pre_race' : 'late';
     const excludeFromRank = !isPreRace;
+    const isAllowedNow = isPreRace ? cfg.allowPreRaceDowngrade : cfg.allowLateDowngrade;
+    const closedReason = isAllowedNow
+      ? ''
+      : (isPreRace
+        ? '本活動目前未開放「賽前降組（期限內）」，僅開放規定時間後／賽中臨時降組。'
+        : `本活動賽前降組期限（${deadlineDateStr || `活動日前 ${cfg.downgradeDeadlineDays} 天`}）已過，且未開放規定時間後／賽中臨時降組。`);
     return {
       downgradeType,
       excludeFromRank,
+      isAllowedNow,
+      allowPreRaceDowngrade: cfg.allowPreRaceDowngrade,
+      allowLateDowngrade: cfg.allowLateDowngrade,
+      closedReason,
       daysBeforeRace,
       deadlineDays: cfg.downgradeDeadlineDays,
       raceDateStr,
       deadlineDateStr,
       badgeText: isPreRace
         ? `🟢 賽前降組（計名次 · 活動日前 ${cfg.downgradeDeadlineDays} 天含以上）`
-        : `🟡 逾期降組（不計名次 · 距離活動日已少於 ${cfg.downgradeDeadlineDays} 天）`,
+        : `🟡 規定時間後／賽中臨時降組（不計名次 · 距離活動日已少於 ${cfg.downgradeDeadlineDays} 天）`,
       ruleSummary: isPreRace
         ? '目前於賽前計名次期限內：降組後將列入目標組別總名次與分組名次計算。'
-        : '目前已進入逾期降組區間：降組後仍紀錄完賽時間並可領取完賽證書，但不列入總名次與分組名次計算。'
+        : '目前已進入規定時間後／賽中臨時降組區間：降組後仍紀錄完賽時間並核發降組趣味鼓勵證書，但不列入名次計算。'
     };
   }
 
@@ -4428,34 +4448,93 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 6D. 歷年成績與本季完賽歸併引擎 ＋ 證書核發資格嚴格把關（完賽＋已結案＋有效成績）
+   * 6D. 歷年成績與本季完賽歸併引擎 ＋ 證書核發資格（含棄賽／降組趣味鼓勵證書）
    * -------------------------------------------------------------------------- */
+  const FUN_CERT_QUOTES_DNF = [
+    '留得青山在，下次再來把賽道跑爆！',
+    '今天先去吃慶功宴，賽道明天再征服！',
+    '懂得及時收手，才是真正的超馬智者！',
+    '雙腳暫時罷工，但你的勇氣已滿分！',
+    '這不是放棄，是為了下次破紀錄蓄力！',
+    '能站上起跑線，你就已經贏過沙發了！',
+    '賽道太長腿太短，下次換雙火箭鞋來！',
+    '身體比獎牌重要，平安回家才是英雄！',
+    '今日先探路踩點，下屆直接奪冠封王！',
+    '提早下班喝冰啤，也是一種頂級戰術！',
+    '棄賽不可恥，敢挑戰這場比賽就超帥！',
+    '補給站太好吃，決定先收工慢慢享用！',
+    '把遺憾留給今天，把榮耀留給下一場！',
+    '這趟旅程很精彩，未完待續我們再戰！',
+    '英雄不怕中途退場，只怕不敢再出發！',
+    '今天先讓賽道贏一次，下次加倍奉還！'
+  ];
+
+  const FUN_CERT_QUOTES_DOWNGRADE = [
+    '策略性降組，是為了保留實力喝慶功酒！',
+    '懂變通的跑者最聰明，完賽笑容最燦爛！',
+    '少跑幾公里，多賺好幾小時的快樂時光！',
+    '降組不降帥度，順利衝線一樣超霸氣！',
+    '聽從身體的聲音，安全完賽就是大勝利！',
+    '距離短一點沒關係，對跑步的愛一樣滿！',
+    '這叫戰術性調整，把雙腿留給下一戰！',
+    '能屈能伸超馬魂，平安達陣最給力！',
+    '提早進終點拍美照，還能多喝兩碗湯！',
+    '不拼名次只拼快樂，今天跑得超瀟灑！',
+    '人生就像降組，換條路一樣看見好風景！',
+    '保留體力明天不鐵腿，這波操作太神啦！',
+    '降組也能帥氣衝線，這張證書值得炫耀！',
+    '里程縮水沒在怕，完賽成就感不打折！',
+    '聰明配速聰明降組，享受賽道才是王道！',
+    '今日先熱身暖機，下回原組別強勢回歸！'
+  ];
+
+  function getCertKind(row) {
+    if (!row) return 'official';
+    const st = String(row.status || row.participant?.raceStatus || '').trim().toLowerCase();
+    if (st === 'dnf') return 'dnf';
+    const dg = row.downgrade || (row.participant ? getParticipantDowngrade(row.participant) : null);
+    if (row.isUnranked || (dg && dg.isDowngraded && dg.excludeFromRank)) return 'downgrade';
+    return 'official';
+  }
+
+  function pickFunCertQuote(certKind, excludeQuote = '') {
+    const pool = certKind === 'dnf' ? FUN_CERT_QUOTES_DNF : FUN_CERT_QUOTES_DOWNGRADE;
+    const candidates = excludeQuote ? pool.filter((q) => q !== excludeQuote) : pool;
+    const list = candidates.length ? candidates : pool;
+    return list[Math.floor(Math.random() * list.length)] || pool[0];
+  }
+
   function isCertEligible(ev, row) {
-    if (!ev || !row) return { ok: false, reason: '查無活動或選手成績資料' };
+    if (!ev || !row) return { ok: false, certKind: 'official', reason: '查無活動或選手成績資料' };
     const isArchivedHistory = String(ev.eventId || '').startsWith('HIS-EV-');
     const isClosed = isArchivedHistory || String(ev.status || '').toLowerCase() === 'finished';
     if (!isClosed) {
-      return { ok: false, reason: '本活動尚未結案鎖定，須待結案後始開放列印證書' };
+      return { ok: false, certKind: 'official', reason: '本活動尚未結案鎖定，須待結案後始開放列印證書' };
+    }
+    const certKind = getCertKind(row);
+    // 棄賽 (DNF) 選手於活動結案後開放領取專屬「棄賽趣味鼓勵證書」（不計名次）
+    if (certKind === 'dnf') {
+      return { ok: true, certKind: 'dnf', reason: '' };
     }
     if (String(row.status || '').toLowerCase() === 'otl' || (row.raceType !== 'lap_timed' && row.isOvertime === true)) {
-      return { ok: false, reason: '選手超過本組限時關門時間（OTL），不可列印正式完賽證書' };
+      return { ok: false, certKind: 'official', reason: '選手超過本組限時關門時間（OTL），不可列印正式完賽證書' };
     }
     const isFinished = isFinishedStatus(row.status);
     if (!isFinished) {
-      return { ok: false, reason: '選手尚未完賽（DNF / DNS / 進行中），不可列印完賽證書' };
+      return { ok: false, certKind: 'official', reason: '選手尚未完賽（DNS / 進行中），不可列印完賽證書' };
     }
     if (isArchivedHistory) {
       // 歷年匯入紀錄只要完賽狀態為 FINISH / 完賽，即刻開放下載/列印證書
-      return { ok: true, reason: '' };
+      return { ok: true, certKind, reason: '' };
     }
     const isLap = ev.raceType === 'lap_timed' || row.raceType === 'lap_timed';
     const hasResult = isLap
       ? (Number(row.lapCount || 0) > 0 && Number(row.totalDistanceKm || 0) > 0)
       : (row.elapsedSec !== null && row.elapsedSec !== undefined && Number(row.elapsedSec) >= 0);
     if (!hasResult) {
-      return { ok: false, reason: '尚無正式有效完賽成績，無法列印證書' };
+      return { ok: false, certKind, reason: '尚無正式有效完賽成績，無法列印證書' };
     }
-    return { ok: true, reason: '' };
+    return { ok: true, certKind, reason: '' };
   }
 
   function parseDurationToSec(str) {
@@ -7451,12 +7530,24 @@
     // 3. 置中標題與活動名稱（字體放大，留足上緣呼吸空間）
     const isPodium = cfg.layoutId === 'podium';
     const podiumH = isPortrait ? 268 : 254;
+    const certKindStd = getCertKind(row);
+    const isFunCert = certKindStd === 'dnf' || certKindStd === 'downgrade';
+    const funQuoteText = isFunCert
+      ? String(userOpts.funQuote || pickFunCertQuote(certKindStd)).trim()
+      : '';
     ctx.textAlign = 'center';
     let headerY = isPortrait ? 132 : 122;
 
-    ctx.fillStyle = isPodium ? '#0f172a' : pal.accent;
+    ctx.fillStyle = isFunCert
+      ? (certKindStd === 'dnf' ? '#fb7185' : '#a78bfa')
+      : (isPodium ? '#0f172a' : pal.accent);
     ctx.font = `900 ${isPortrait ? 30 : 32}px ${FF}`;
-    ctx.fillText(isCustomRunner ? 'PERSONAL FINISHER CERTIFICATE · 個人客製化完賽證明' : 'OFFICIAL FINISHER CERTIFICATE · 官方完賽證明', cx, headerY, W - 160);
+    const certHeaderLabel = certKindStd === 'dnf'
+      ? 'FUN COURAGE CERTIFICATE · 賽道勇者趣味鼓勵證書'
+      : (certKindStd === 'downgrade'
+        ? 'SMART FINISH CERTIFICATE · 策略降組趣味完賽證書'
+        : (isCustomRunner ? 'PERSONAL FINISHER CERTIFICATE · 個人客製化完賽證明' : 'OFFICIAL FINISHER CERTIFICATE · 官方完賽證明'));
+    ctx.fillText(certHeaderLabel, cx, headerY, W - 160);
     headerY += isPortrait ? 66 : 68;
 
     if (cfg.showEventName) {
@@ -7566,34 +7657,39 @@
 
     const finishStrB = row?.finishTimeText || formatDuration(row?.elapsedSec);
     const cards = [];
-    if (cfg.showPrimaryResult) {
+    if (certKindStd === 'dnf') {
+      cards.push({ label: 'RACE RECORD 參賽紀錄', val: '平安完撤 · 勇氣滿分' });
+      const reachedKm = Number(row?.totalDistanceKm || 0);
       cards.push(ev.raceType === 'lap_timed'
-        ? { label: 'TOTAL DISTANCE 有效里程', val: `${formatDistanceKm(row?.totalDistanceKm || 0)} KM` }
-        : { label: 'OFFICIAL TIME 完賽時間', val: finishStrB });
-    }
-    if (cfg.showSecondaryResult) {
-      cards.push(ev.raceType === 'lap_timed'
-        ? { label: 'LAPS / TIME 有效圈數與時間', val: `${row?.lapCount || 0} 圈 (${finishStrB})` }
-        : { label: 'DISTANCE 完賽里程', val: `${formatDistanceKm(row?.totalDistanceKm ?? cat.distanceKm ?? 0)} KM` });
-    }
-    if (cfg.showOverallRank || cfg.showCatRank) {
-      if (isUnrankedStd) {
-        cards.push({ label: 'RANKING 名次', val: '—' });
-      } else {
+        ? { label: 'LAPS REACHED 實際繞圈', val: `${row?.lapCount || 0} 圈 (${formatDistanceKm(reachedKm)} KM)` }
+        : { label: 'DISTANCE REACHED 實際推進', val: reachedKm > 0 ? `${formatDistanceKm(reachedKm)} KM` : '已站上起跑線' });
+    } else {
+      if (cfg.showPrimaryResult) {
+        cards.push(ev.raceType === 'lap_timed'
+          ? { label: 'TOTAL DISTANCE 有效里程', val: `${formatDistanceKm(row?.totalDistanceKm || 0)} KM` }
+          : { label: 'OFFICIAL TIME 完賽時間', val: finishStrB });
+      }
+      if (cfg.showSecondaryResult) {
+        cards.push(ev.raceType === 'lap_timed'
+          ? { label: 'LAPS / TIME 有效圈數與時間', val: `${row?.lapCount || 0} 圈 (${finishStrB})` }
+          : { label: 'DISTANCE 完賽里程', val: `${formatDistanceKm(row?.totalDistanceKm ?? cat.distanceKm ?? 0)} KM` });
+      }
+      // 棄賽與逾期限／賽中降組一律不顯示名次欄
+      if ((cfg.showOverallRank || cfg.showCatRank) && !isUnrankedStd && !isFunCert) {
         const rParts = [];
         if (cfg.showOverallRank) rParts.push(`總 #${row?.overallRank ?? '-'}`);
         if (cfg.showCatRank) rParts.push(`組 #${row?.catRank ?? '-'}`);
         cards.push({ label: 'RANKING 名次', val: rParts.join(' / ') });
       }
-    }
-    if (cfg.showPace) {
-      cards.push({ label: 'AVG PACE 平均配速', val: row?.avgPace || '--:--' });
-    }
-    if (cfg.showChipTime) {
-      cards.push({ label: 'CHIP TIME 晶片時間', val: row?.chipTimeText || finishStrB });
-    }
-    if (cfg.showGunTime) {
-      cards.push({ label: 'GUN TIME 大會時間', val: row?.gunTimeText || finishStrB });
+      if (cfg.showPace && !isFunCert) {
+        cards.push({ label: 'AVG PACE 平均配速', val: row?.avgPace || '--:--' });
+      }
+      if (cfg.showChipTime && !isFunCert) {
+        cards.push({ label: 'CHIP TIME 晶片時間', val: row?.chipTimeText || finishStrB });
+      }
+      if (cfg.showGunTime && !isFunCert) {
+        cards.push({ label: 'GUN TIME 大會時間', val: row?.gunTimeText || finishStrB });
+      }
     }
 
     const cols = (!isSplitSide && !isPortrait && cards.length === 4) ? 4 : Math.min(2, Math.max(1, cards.length));
@@ -7744,6 +7840,18 @@
     // 10. 下方官方 TUR LOGO ＋ 鋼印 ＋ 最下列（比賽日期 / 主辦單位 / 賽事總監姓名）平均置中
     drawBottomLogoAndFooter(false);
 
+    // 10B. 棄賽 / 降組專屬趣味鼓勵證書：自動繪製大字幽默鼓勵語錄橫幅 ＋ 專屬向量官章
+    if (isFunCert) {
+      const bannerW = Math.min(contentW, isPortrait ? 920 : 1120);
+      const bannerH = isPortrait ? 104 : 96;
+      const bannerY = Math.min(footerGuardY - bannerH - 12, Math.max(curY + 18, footerGuardY - bannerH - 22));
+      drawFunQuoteBanner(ctx, contentCx, bannerY, bannerW, bannerH, certKindStd, funQuoteText, FF);
+      const stampRadius = isPortrait ? 92 : 98;
+      const stampX = isPortrait ? (W - 156) : (W - 188);
+      const stampY = isPortrait ? 278 : 232;
+      drawFunCertStamp(ctx, stampX, stampY, certKindStd, stampRadius, FF);
+    }
+
     // 11. 自由相框模式：相框疊於圖層最上方，方便選手自由拖曳與縮放避開文字
     if (isFreeFrameBuiltin && photoBox) {
       const qCap = String(userOpts.quote || '').trim().slice(0, 40);
@@ -7770,6 +7878,99 @@
     ctx.fillText('TUR 官方認證', 0, -2);
     ctx.font = `700 ${Math.round(radius * 0.21)}px monospace`;
     ctx.fillText('OFFICIAL TIMING', 0, Math.round(radius * 0.28));
+    ctx.restore();
+  }
+
+  function drawFunCertStamp(ctx, cx, cy, certKind, radius = 96, FF = '"Noto Sans TC", sans-serif') {
+    const isDnf = certKind === 'dnf';
+    const mainColor = isDnf ? '#f43f5e' : '#8b5cf6';
+    const subColor = isDnf ? '#fb923c' : '#10b981';
+    const title = isDnf ? '棄賽官章' : '降組官章';
+    const topArc = isDnf ? '★ TUR 認證・平安完撤 ★' : '★ TUR 認證・策略達陣 ★';
+    const eng = isDnf ? 'DNF HERO' : 'SMART FINISH';
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.22);
+
+    // 柔和半透明底圈讓官章在深淺底圖皆清楚醒目
+    ctx.fillStyle = isDnf ? 'rgba(255, 241, 242, 0.90)' : 'rgba(245, 243, 255, 0.90)';
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 外粗環＋內細環＋虛線裝飾環
+    ctx.strokeStyle = mainColor;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 11, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = subColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 官章文字
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = subColor;
+    ctx.font = `900 ${Math.round(radius * 0.16)}px ${FF}`;
+    ctx.fillText(topArc, 0, -Math.round(radius * 0.44), radius * 1.65);
+
+    ctx.fillStyle = mainColor;
+    ctx.font = `900 ${Math.round(radius * 0.36)}px ${FF}`;
+    ctx.fillText(title, 0, 2, radius * 1.65);
+
+    ctx.fillStyle = subColor;
+    ctx.font = `900 ${Math.round(radius * 0.17)}px monospace`;
+    ctx.fillText(eng, 0, Math.round(radius * 0.44), radius * 1.5);
+
+    ctx.restore();
+  }
+
+  function drawFunQuoteBanner(ctx, cx, topY, bannerW, bannerH, certKind, quoteText, FF = '"Noto Sans TC", sans-serif') {
+    if (!quoteText) return;
+    const isDnf = certKind === 'dnf';
+    const x = Math.round(cx - bannerW / 2);
+    ctx.save();
+    const grad = ctx.createLinearGradient(x, topY, x + bannerW, topY + bannerH);
+    if (isDnf) {
+      grad.addColorStop(0, 'rgba(244, 63, 94, 0.90)');
+      grad.addColorStop(1, 'rgba(245, 158, 11, 0.90)');
+    } else {
+      grad.addColorStop(0, 'rgba(124, 58, 237, 0.90)');
+      grad.addColorStop(1, 'rgba(16, 185, 129, 0.90)');
+    }
+    ctx.fillStyle = grad;
+    roundRectPath(ctx, x, topY, bannerW, bannerH, 22);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.lineWidth = 3;
+    roundRectPath(ctx, x, topY, bannerW, bannerH, 22);
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.font = `800 18px ${FF}`;
+    ctx.fillText(isDnf ? '✨ 給賽道勇者的幽默鼓勵 ✨' : '✨ 給策略達陣跑者的幽默鼓勵 ✨', cx, topY + 24, bannerW - 48);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.35)';
+    ctx.shadowBlur = 8;
+    ctx.font = `900 36px ${FF}`;
+    ctx.fillText(`「${quoteText}」`, cx, topY + bannerH - 32, bannerW - 48);
     ctx.restore();
   }
 
@@ -9618,6 +9819,7 @@
     getBannerStyle, resolveBannerAsset, renderBannerVisualLayersHtml, sanitizeSafeUrl, linkifyPlainText, sanitizeBrochureText, sanitizeBrochureHtml, renderBrochureHtml, getTodayDateStr, addDaysDateStr, getAnnouncementStatus, isAnnouncementPinned, sortAnnouncements, getActiveAnnouncements, sanitizeEventForStorage, sanitizeGlobalConfigForExport, normalizeEventData, defaultFormSchema, getEventBankInfo, validateEventDateChain, getEventRegistrationWindowStatus, hasEarlyBirdRegistrations, getEventBibConfirmInfo, isEventBibConfirmed, getEventPaymentMode, getEventPayuniConfig, getPayuniNotifyUrl, checkMultiEventPayuniMerIdConsistency, normalizeEarlyBirdEnd, getEventEarlyBirdConfig, isEarlyBirdActive, getEffectiveCategoryPrice, evaluateEventDeleteEligibility, formatRemainDurationZh, evaluateChipEventStatus, formatChipEventOptionLabel, evaluateStationTimeGuard, defaultCertConfig, parseJsonSafe,
     TurDB, validateGasUrl, isValidGasUrl, buildGasQueryUrl, gasGet, gasPost, setAuthTokenProvider,
     isEventNameWarrior800, resolveHistoryWarrior800, isCategoryWarrior800, isWarrior800Eligible, computeLeaderboard, computeEventProgressAnalytics, evaluateEventStageGates,
+    FUN_CERT_QUOTES_DNF, FUN_CERT_QUOTES_DOWNGRADE, getCertKind, pickFunCertQuote,
     isCertEligible, getHistoryEventSummaries, buildHistoryEventContext, buildUnifiedHistoryRecords, assignUnifiedRunnerKeys, normalizePersonName, sha256HexSync, buildHistoryMemberLinkCandidates, applyMemberToHistoryRows, parseDelimitedTextToMatrix, parseHistory13Rows, parseExternalRosterRows,
     extractHistoryFileMeta, inferDistanceKmFromCategory, normalizeHistoryStatusSmart, isValidFinishTimeStr, parseHistoryWarrior800Flag, buildHistory18SampleRows, mergeHistoryNameCells, detectHistoryHeaderRowIndex, autoMapHistoryColumns, revalidateHistoryImportRow, validateAndBuildHistoryImportRows, summarizeHistoryImportItems, finalizeHistoryImportRows, filterHistoryResults, buildHistoryQueryExportData,
     isBundleOrderCode, generateBundleOrderCode, summarizeBundleOrders,

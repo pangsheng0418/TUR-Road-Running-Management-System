@@ -3397,7 +3397,10 @@ function handleApplySelfDowngrade(payload) {
     const parsed = JSON.parse(String(ev.formSchemaJson || '{}'));
     if (parsed && typeof parsed === 'object') schema = parsed;
   } catch (_) {}
-  if (!schema.allowDowngradeAfterPaid) {
+  const legacyDgOn = Boolean(schema.allowDowngradeAfterPaid);
+  const allowPreRaceDg = typeof schema.allowPreRaceDowngrade === 'boolean' ? schema.allowPreRaceDowngrade : legacyDgOn;
+  const allowLateDg = typeof schema.allowLateDowngrade === 'boolean' ? schema.allowLateDowngrade : legacyDgOn;
+  if (!allowPreRaceDg && !allowLateDg) {
     return { ok: false, error: '本活動未開放選手自助申請降組，請聯繫活動承辦單位' };
   }
 
@@ -3456,6 +3459,12 @@ function handleApplySelfDowngrade(payload) {
     downgradeType = daysBeforeRace >= deadlineDays ? 'pre_race' : 'late';
   }
   const excludeFromRank = downgradeType !== 'pre_race';
+  if (downgradeType === 'pre_race' && !allowPreRaceDg) {
+    return { ok: false, error: '本活動未開放「賽前降組（期限內）」，僅開放規定時間後／賽中臨時降組' };
+  }
+  if (downgradeType === 'late' && !allowLateDg) {
+    return { ok: false, error: '本活動已逾賽前降組期限，且未開放規定時間後／賽中臨時降組，請聯繫活動承辦單位' };
+  }
   const nowStr = formatNow();
 
   let cf = {};

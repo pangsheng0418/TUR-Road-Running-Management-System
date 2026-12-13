@@ -62,6 +62,8 @@
     fullBgCard: true,
     quoteSize: 'md',
     quote: '突破極限，感謝每一站熱情的志工！',
+    funCertQuote: '',
+    funCertRowKey: '',
     certMode: 'official',
     overrideOrient: '',
     overrideLayout: '',
@@ -206,7 +208,11 @@
     const box = $('#view-scores');
     if (!box) return;
     const data = getPublicData(App);
-    const tab = ['live', 'history', 'warriors', 'cert'].includes(App.State.scoreSubTab) ? App.State.scoreSubTab : 'live';
+    const isWarRoomLite = Boolean(S.fromTimingWarRoom && App.State.warRoomLiteMode);
+    if (isWarRoomLite) {
+      App.State.scoreSubTab = 'live';
+    }
+    const tab = isWarRoomLite ? 'live' : (['live', 'history', 'warriors', 'cert'].includes(App.State.scoreSubTab) ? App.State.scoreSubTab : 'live');
     App.State.scoreSubTab = tab;
 
     // 即時賽事頁完全跳過 6000+ 筆歷屆彙整，秒開不卡頓
@@ -227,6 +233,7 @@
   function renderLiveTab(App, box, data) {
     const liveEvents = getLiveEligibleEvents(data);
     const ev = ensureActiveEvent(data, true);
+    const isWarRoomLite = Boolean(S.fromTimingWarRoom && App.State.warRoomLiteMode);
     if (!ev || !liveEvents.length) {
       box.innerHTML = `
         <div class="bg-slate-900 text-slate-200 p-8 sm:p-10 rounded-2xl border border-slate-800 text-center space-y-3">
@@ -234,10 +241,19 @@
           <div class="text-base font-black text-white">目前尚無「已配號進行中」的即時賽事</div>
           <div class="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">即時成績僅顯示進行中且已完成「✅ 確認完成最終配號」之場次；已結案活動請改至「歷年成績」查詢名次或直接下載完賽證書。</div>
           <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
-            <button type="button" id="btnScLiveGoHistory" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">📚 查看歷年／已結案成績</button>
-            <button type="button" id="btnScLiveGoCert" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs">🏆 下載完賽證書</button>
+            ${isWarRoomLite
+              ? `<button type="button" id="btnScEmptyBackRunner" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow">← 返回選手專區</button>`
+              : `<button type="button" id="btnScLiveGoHistory" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">📚 查看歷年／已結案成績</button>
+                 <button type="button" id="btnScLiveGoCert" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs">🏆 下載完賽證書</button>`}
           </div>
         </div>`;
+      if ($('#btnScEmptyBackRunner')) {
+        $('#btnScEmptyBackRunner').onclick = () => {
+          S.fromTimingWarRoom = false;
+          App.State.warRoomLiteMode = false;
+          App.switchView('runner-zone');
+        };
+      }
       if ($('#btnScLiveGoHistory')) {
         $('#btnScLiveGoHistory').onclick = () => { App.State.scoreSubTab = 'history'; App.switchView('scores'); };
       }
@@ -306,12 +322,14 @@
               <button type="button" id="btnScLiveRefresh" class="ml-auto sm:ml-1 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1 whitespace-nowrap">🔄 即時更新</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
-              <select id="scLiveEventSelect" class="bg-slate-950 border border-slate-700 text-amber-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-black max-w-full">
+              ${isWarRoomLite
+                ? `<div class="bg-slate-950 border border-sky-500/40 text-amber-300 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-black max-w-full truncate">🏟️ ${C.escapeHtml(ev.nameZh)}（${paidBibCountByEv.get(ev.eventId) || 0} 人）</div>`
+                : `<select id="scLiveEventSelect" class="bg-slate-950 border border-slate-700 text-amber-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-black max-w-full">
                 ${liveEvents.map((e) => {
                   const cnt = paidBibCountByEv.get(e.eventId) || 0;
                   return `<option value="${C.escapeHtml(e.eventId)}" ${e.eventId === ev.eventId ? 'selected' : ''}>[已配號進行中] ${C.escapeHtml(e.nameZh)} (${cnt}人)</option>`;
                 }).join('')}
-              </select>
+              </select>`}
               ${(() => {
                 const liveSched = C.getEventScheduleSummary(ev, data.categories);
                 const startTxt = liveSched.isMultiDay
@@ -351,6 +369,7 @@
     if ($('#btnScBackTiming')) {
       $('#btnScBackTiming').onclick = () => {
         S.fromTimingWarRoom = false;
+        App.State.warRoomLiteMode = false;
         App.switchView(App.State.currentUser?.role === 'operator' ? 'operator-station' : 'runner-zone');
       };
     }
@@ -370,22 +389,24 @@
         if ($('#btnScLiveRefresh')) { $('#btnScLiveRefresh').disabled = false; $('#btnScLiveRefresh').textContent = '🔄 即時更新'; }
       }
     };
-    $('#scLiveEventSelect').onchange = (e) => {
-      S.activeEventId = e.target.value;
-      S.liveCatFilter = '';
-      S.liveStationFilter = 'all';
-      S.liveStageFilter = 'all';
-      S.selectedRow = null;
-      S.selectedIsExternalCert = false;
-      renderScoresView(App);
-    };
+    if ($('#scLiveEventSelect')) {
+      $('#scLiveEventSelect').onchange = (e) => {
+        S.activeEventId = e.target.value;
+        S.liveCatFilter = '';
+        S.liveStationFilter = 'all';
+        S.liveStageFilter = 'all';
+        S.selectedRow = null;
+        S.selectedIsExternalCert = false;
+        renderScoresView(App);
+      };
+    }
     $$('[data-sc-livesub]').forEach((b) => {
       b.onclick = () => { S.liveSub = b.dataset.scLivesub; renderScoresView(App); };
     });
 
     const subBox = $('#scLiveSubBody');
     if (S.liveSub === 'groups') {
-      renderLiveGroupsSub(subBox, ev, A, evCats);
+      renderLiveGroupsSub(subBox, ev, A, evCats, evSts, scopedData);
     } else if (S.liveSub === 'stations') {
       renderLiveStationsSub(subBox, ev, A, evSts, scopedData, evCats);
     } else if (S.liveSub === 'map' && mapEnabled) {
@@ -420,47 +441,117 @@
     }
   }
 
-  function renderLiveGroupsSub(subBox, ev, A, evCats = []) {
-    // 精簡版各組別即時進度明細：隱藏起訖時間、移除性別及國籍分佈，僅統計已繳費有效名單（人數／報到／報到率）
-    subBox.innerHTML = `
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 text-xs">
-        <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-          <h3 class="font-black text-sm text-amber-300">📊 各組別即時進度明細</h3>
-          <span class="text-slate-400">共 ${A.byCategory.length} 組</span>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left">
-            <thead class="bg-slate-800/80 text-slate-300">
-              <tr>
-                <th class="p-2.5">組別</th>
-                <th class="p-2.5 text-right whitespace-nowrap">人數</th>
-                <th class="p-2.5 text-right whitespace-nowrap">報到</th>
-                <th class="p-2.5 text-right w-36 sm:w-44 whitespace-nowrap">報到率</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-800 mono">
-              ${A.byCategory.map((c) => {
-                const paidCnt = Number(c.paid || 0);
-                const chkCnt = Number(c.checkedIn || 0);
-                const chkRate = paidCnt > 0 ? Math.round((chkCnt / paidCnt) * 100) : 0;
-                return `
-                  <tr class="hover:bg-slate-800/40">
-                    <td class="p-2.5 font-sans font-bold text-white">${C.escapeHtml(c.name)}</td>
-                    <td class="p-2.5 text-right text-amber-300 font-bold">${paidCnt}</td>
-                    <td class="p-2.5 text-right text-indigo-300 font-bold">${chkCnt}</td>
-                    <td class="p-2.5">
-                      <div class="flex items-center justify-end gap-2">
-                        <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden max-w-[96px]">
-                          <div class="h-full bg-emerald-400 rounded-full" style="width:${Math.min(100, chkRate)}%"></div>
-                        </div>
-                        <span class="w-9 text-right font-black text-emerald-300">${chkRate}%</span>
+  function renderLiveGroupsSub(subBox, ev, A, evCats = [], evSts = [], data = null) {
+    const isLap = ev.raceType === 'lap_timed';
+    const runnersByCat = new Map();
+    (A.runners || []).forEach((r) => {
+      const cid = r.participant?.catId || '';
+      if (!runnersByCat.has(cid)) runnersByCat.set(cid, []);
+      runnersByCat.get(cid).push(r);
+    });
+    const catById = new Map((evCats || []).map((c) => [c.catId, c]));
+    const orderedCats = (evCats && evCats.length)
+      ? evCats
+      : (A.byCategory || []).map((c) => ({ catId: c.catId, name: c.name, eventId: ev.eventId }));
+
+    const cardsHtml = orderedCats.map((catObj) => {
+      const cid = catObj.catId;
+      const catRunners = runnersByCat.get(cid) || [];
+      const paidRunners = catRunners.filter((r) => r.isPaid);
+      const paidCnt = paidRunners.length;
+      const checkedCnt = paidRunners.filter((r) => r.isCheckedIn).length;
+      // 僅計算「未按期限申請之臨時／逾期降組」（excludeFromRank === true）
+      const lateDgCnt = paidRunners.filter((r) => {
+        const dg = r.downgrade || (C.getParticipantDowngrade ? C.getParticipantDowngrade(r.participant) : null);
+        return Boolean(dg && dg.isDowngraded && dg.excludeFromRank);
+      }).length;
+      const dnfCnt = paidRunners.filter((r) => r.stage === 'dnf').length;
+      const finishedCnt = paidRunners.filter((r) => r.stage === 'finished').length;
+      const finishDenom = checkedCnt > 0 ? checkedCnt : paidCnt;
+      const finishRate = finishDenom > 0 ? Math.round((finishedCnt / finishDenom) * 100) : 0;
+
+      // 依本組應經管制站動態呈現（不含 CHECKIN 與終點 FINISH，因報到與完賽已獨立成欄）
+      let cpCols = [];
+      if (isLap) {
+        const lapPassedCnt = paidRunners.filter((r) => Number(r.lapCount || 0) > 0).length;
+        cpCols = [{ code: 'LAP', label: '計圈人數', count: lapPassedCnt }];
+      } else {
+        const routeSts = (C.getCategoryStationRoute && evSts.length)
+          ? C.getCategoryStationRoute(catById.get(cid) || catObj, evSts, { includeCheckin: false })
+          : (evSts || []).filter((s) => String(s.stationCode || '').toUpperCase() !== 'CHECKIN');
+        const lastIdx = routeSts.length - 1;
+        cpCols = routeSts
+          .filter((st, idx) => {
+            const cd = String(st.stationCode || '').trim().toUpperCase();
+            if (cd === 'FINISH' || String(st.stationType || '').toLowerCase() === 'finish') return false;
+            if (idx === lastIdx && routeSts.length > 0 && cd === 'FINISH') return false;
+            return true;
+          })
+          .map((st) => {
+            const cd = String(st.stationCode || '').trim().toUpperCase();
+            const passed = paidRunners.filter((r) => {
+              const sp = r.leaderboardRow?.splits;
+              return Boolean(sp && (sp[st.stationCode] || sp[cd]));
+            }).length;
+            return {
+              code: st.stationCode,
+              label: st.name && st.name !== st.stationCode ? `${st.stationCode} ${st.name}` : st.stationCode,
+              count: passed
+            };
+          });
+      }
+
+      return `
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl overflow-hidden">
+          <div class="px-3 py-2 bg-slate-800/70 flex flex-wrap items-center justify-between gap-2">
+            <div class="font-black text-white text-xs sm:text-sm">${C.escapeHtml(catObj.name)}</div>
+            <div class="text-[11px] text-slate-400 mono">
+              ${cpCols.length ? `應經管制點：${C.escapeHtml(cpCols.map((x) => x.code).join(' → '))}` : '直達終點'}
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-900/90 text-slate-400 text-[11px]">
+                <tr>
+                  <th class="px-2.5 py-2 text-right whitespace-nowrap">人數</th>
+                  <th class="px-2.5 py-2 text-right whitespace-nowrap">報到</th>
+                  <th class="px-2.5 py-2 text-right whitespace-nowrap">降組</th>
+                  <th class="px-2.5 py-2 text-right whitespace-nowrap">棄賽</th>
+                  ${cpCols.map((cp) => `<th class="px-2.5 py-2 text-right whitespace-nowrap text-sky-300" title="${C.escapeHtml(cp.label)}">${C.escapeHtml(cp.code)}</th>`).join('')}
+                  <th class="px-2.5 py-2 text-right whitespace-nowrap text-emerald-300">完賽</th>
+                  <th class="px-2.5 py-2 text-right whitespace-nowrap w-32 sm:w-40">完賽率</th>
+                </tr>
+              </thead>
+              <tbody class="mono">
+                <tr class="hover:bg-slate-800/30">
+                  <td class="px-2.5 py-2.5 text-right font-black text-amber-300">${paidCnt}</td>
+                  <td class="px-2.5 py-2.5 text-right font-bold text-indigo-300">${checkedCnt}</td>
+                  <td class="px-2.5 py-2.5 text-right font-bold ${lateDgCnt > 0 ? 'text-purple-300' : 'text-slate-500'}">${lateDgCnt}</td>
+                  <td class="px-2.5 py-2.5 text-right font-bold ${dnfCnt > 0 ? 'text-rose-400' : 'text-slate-500'}">${dnfCnt}</td>
+                  ${cpCols.map((cp) => `<td class="px-2.5 py-2.5 text-right font-bold text-sky-300">${cp.count}</td>`).join('')}
+                  <td class="px-2.5 py-2.5 text-right font-black text-emerald-400">${finishedCnt}</td>
+                  <td class="px-2.5 py-2.5">
+                    <div class="flex items-center justify-end gap-1.5">
+                      <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden max-w-[76px]">
+                        <div class="h-full bg-emerald-400 rounded-full" style="width:${Math.min(100, finishRate)}%"></div>
                       </div>
-                    </td>
-                  </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
+                      <span class="w-9 text-right font-black text-emerald-300">${finishRate}%</span>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }).join('');
+
+    subBox.innerHTML = `
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+          <h3 class="font-black text-sm text-amber-300">📊 各分組即時進度統計</h3>
+          <span class="text-[11px] text-slate-400">共 ${orderedCats.length} 組 · 僅計已繳費有效人數｜降組僅計逾期／賽中臨時降組</span>
         </div>
+        <div class="space-y-2.5">${cardsHtml || '<div class="text-center text-slate-500 py-6">尚無分組統計資料</div>'}</div>
       </div>`;
   }
 
@@ -680,12 +771,12 @@
                 ${dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded ${dg.excludeFromRank ? 'bg-purple-500/20 text-purple-200 border border-purple-400/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'} text-[10px] font-bold">⬇️ ${dg.excludeFromRank ? '降組' : '賽前降組'}（原 ${C.escapeHtml(dg.originalCategory || dg.fromCatName || '')}）</span>` : ''}
               </div>
             </td>
-            <td class="p-2.5">
-              <div class="flex flex-wrap items-center gap-1">
+            <td class="p-1.5 sm:p-2.5">
+              <div class="tur-track-steps-compact flex flex-wrap items-center gap-0.5 sm:gap-1">
                 ${r.steps.map((st, idx) => {
                   const isLatest = idx === latestDoneIdx;
                   const cls = isLatest ? 'station-latest-highlight-dark' : (stepDot[st.state] || stepDot.pending);
-                  return `${idx > 0 ? '<span class="text-slate-600 text-[10px]">→</span>' : ''}<div class="px-2 py-0.5 rounded border text-[10px] ${cls}"><b>${C.escapeHtml(st.label)}</b> <span class="mono opacity-90">${C.escapeHtml(st.detail)}</span></div>`;
+                  return `${idx > 0 ? '<span class="text-slate-600 text-[9px] sm:text-[10px]">→</span>' : ''}<div class="px-1.5 py-0.5 rounded border text-[9px] sm:text-[10px] leading-tight whitespace-nowrap ${cls}"><b>${C.escapeHtml(st.label)}</b> <span class="mono opacity-90">${C.escapeHtml(st.detail)}</span></div>`;
                 }).join('')}
               </div>
             </td>
@@ -696,7 +787,7 @@
             <td class="p-2.5 mono whitespace-nowrap">${r.avgPace}</td>
             <td class="p-2.5 whitespace-nowrap">
               ${chk.ok
-                ? `<button type="button" data-sc-go-cert="${r.participant.participantId}" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black">🏆 證書</button>`
+                ? `<button type="button" data-sc-go-cert="${r.participant.participantId}" class="px-2.5 py-1 rounded-lg ${chk.certKind === 'dnf' ? 'bg-rose-500 hover:bg-rose-400 text-white' : (chk.certKind === 'downgrade' ? 'bg-purple-500 hover:bg-purple-400 text-white' : 'bg-amber-400 hover:bg-amber-300 text-slate-950')} font-black">${chk.certKind === 'dnf' ? '🎭 棄賽趣味證書' : (chk.certKind === 'downgrade' ? '🎭 降組趣味證書' : '🏆 證書')}</button>`
                 : (ev.status !== 'finished' ? '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px]">⏳ 結案後開放</span>' : '<span class="text-slate-600 text-[11px]">須完賽</span>')}
             </td>
           </tr>`;
@@ -1526,10 +1617,22 @@
     if ($('#btnScDlPng')) $('#btnScDlPng').disabled = !canPrint;
     if ($('#btnScDlPdf')) $('#btnScDlPdf').disabled = !canPrint;
     if ($('#scPhotoControls')) $('#scPhotoControls').classList.toggle('hidden', !(canPrint && isCustom && cfg.allowPublicPhotoQuote));
+    const isFunNow = canPrint && (elig.certKind === 'dnf' || elig.certKind === 'downgrade');
+    const curRowSig = `${S.selectedRow?.participant?.participantId || S.selectedRow?.participant?.bibNumber || ''}:${elig.certKind}`;
+    if (isFunNow && (S.funCertRowKey !== curRowSig || !S.funCertQuote)) {
+      S.funCertRowKey = curRowSig;
+      S.funCertQuote = C.pickFunCertQuote ? C.pickFunCertQuote(elig.certKind) : '';
+    }
+    if ($('#btnScFunQuoteReroll')) $('#btnScFunQuoteReroll').classList.toggle('hidden', !isFunNow);
     if ($('#scCertHint')) {
       const modeLabel = effPhotoMode === 'fullbg' ? '全版照片底圖' : (effPhotoMode === 'frame' ? '自由相框' : '圖文並排');
+      const certTitleTag = elig.certKind === 'dnf'
+        ? '🎭 棄賽趣味鼓勵證書（含棄賽官章）'
+        : (elig.certKind === 'downgrade'
+          ? '🎭 降組趣味鼓勵證書（含降組官章）'
+          : (isCustom ? `📸 客製化證書（${modeLabel}）` : '🏛️ 官方證書'));
       $('#scCertHint').textContent = canPrint
-        ? `${isCustom ? `📸 客製化證書（${modeLabel}）` : '🏛️ 官方證書'} · ${cfg.orientation === 'portrait' ? 'A4 直式' : 'A4 橫式'} · ${S.selectedRow?.participant?.name || ''}`
+        ? `${certTitleTag} · ${cfg.orientation === 'portrait' ? 'A4 直式' : 'A4 橫式'} · ${S.selectedRow?.participant?.name || ''}`
         : `🔒 ${elig.reason}`;
     }
 
@@ -1569,7 +1672,8 @@
       fullBgCard: S.fullBgCard,
       quoteSize: S.quoteSize,
       showPhotoGuide: showGuide,
-      quote: isCustom ? S.quote : ''
+      quote: isCustom ? S.quote : '',
+      funQuote: isFunNow ? S.funCertQuote : ''
     });
   }
 
@@ -1731,7 +1835,8 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <h2 class="font-black text-base text-white">🏆 完賽證書下載</h2>
+                <h2 class="font-black text-base text-white">🏆 完賽／趣味鼓勵證書下載</h2>
+                <button type="button" id="btnScFunQuoteReroll" class="hidden px-2.5 py-1 rounded-lg bg-gradient-to-r from-rose-500 to-amber-500 hover:opacity-90 text-white font-black text-[11px] shadow">🎲 換一句幽默鼓勵金句</button>
                 ${(() => {
                   const matchedEv = (data.events || []).find((e) => e.eventId === ev?.eventId || (ev?.nameZh && String(e.nameZh).trim() === String(ev.nameZh).trim())) || ev;
                   const alb = C.getEventPhotoAlbum ? C.getEventPhotoAlbum(matchedEv) : { url: '', label: '' };
@@ -2168,6 +2273,17 @@
         renderCertTab(App, box, data, unifiedHistory);
       };
     }
+    if ($('#btnScFunQuoteReroll')) {
+      $('#btnScFunQuoteReroll').onclick = () => {
+        const targetEv = S.selectedRow?.event || ev;
+        const eligNow = C.isCertEligible(targetEv, S.selectedRow);
+        if (eligNow.certKind === 'dnf' || eligNow.certKind === 'downgrade') {
+          S.funCertQuote = C.pickFunCertQuote(eligNow.certKind, S.funCertQuote);
+          drawCertNow(ev);
+          App.toast(`🎲 已換新鼓勵金句：「${S.funCertQuote}」`, 'info');
+        }
+      };
+    }
     if ($('#btnScResetPhoto')) {
       $('#btnScResetPhoto').onclick = () => {
         resetRunnerPhotoOpts(evCertCfg);
@@ -2313,6 +2429,7 @@
     S.liveStageFilter = 'all';
     S.liveSearch = '';
     S.fromTimingWarRoom = Boolean(opts.fromTimingWarRoom);
+    App.State.warRoomLiteMode = Boolean(opts.fromTimingWarRoom && App.State.currentUser?.role !== 'super_admin' && App.State.currentUser?.role !== 'organizer');
     App.State.scoreSubTab = 'live';
     App.switchView('scores');
   }

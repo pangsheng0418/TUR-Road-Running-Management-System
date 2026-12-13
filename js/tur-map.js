@@ -1058,7 +1058,7 @@
   /* ==========================================================================
    * 4. 晶片感應即時動態推估引擎（完全對齊 TurCore.computeLeaderboard）
    * ========================================================================== */
-  function computeLiveMapModel({ event, categories, stations, participants, timingLogs, mode = 'estimated', nowMs = Date.now(), focusCatId = 'all' }) {
+  function computeLiveMapModel({ event, categories, stations, participants, timingLogs, mode = 'estimated', nowMs = (C.getSyncedNow ? C.getSyncedNow() : Date.now()), focusCatId = 'all' }) {
     const route = Geo.parseEventRouteConfig(event);
     const catRouteMap = (route && route.categoryRoutes && typeof route.categoryRoutes === 'object') ? route.categoryRoutes : {};
     const hasMasterRoute = Boolean(route && Array.isArray(route.points) && route.points.length >= 2);
@@ -1233,7 +1233,7 @@
           const dtSec = (nowMs - lastSensedMs) / 1000;
           stalledMinutes = Math.floor(dtSec / 60);
           const rawInLapKm = dtSec / paceSecPerKm;
-          const maxInLap = Math.max(0.05, lapDist - 0.05);
+          const maxInLap = Math.max(0.05, lapDist - 0.1);
           if (rawInLapKm >= maxInLap) {
             waitingNextStation = true;
             estRouteKm = hasRunnerRoute ? (maxInLap / lapDist) * runnerRouteTotalKm : maxInLap;
@@ -1332,19 +1332,30 @@
             const nextRouteKm = nextStation ? toRunnerRouteKm(nextStation, nextStation.distanceKm) : runnerRouteTotalKm;
 
             if (nextStation && nextRouteKm > lastRouteKm) {
-              const capRouteKm = Math.max(lastRouteKm, nextRouteKm - 0.08);
-              if (rawRouteKm >= capRouteKm) {
+              // 嚴格鎖定於實質站點區間：未感應下一站前，最高封頂停留在「下一站里程 - 0.1 km」
+              const capRouteKm = Math.max(lastRouteKm, nextRouteKm - 0.1);
+              const nextOff = Number(nextStation.distanceKm || nextRouteKm);
+              const capOffKm = Math.max(lastOfficialKm, nextOff - 0.1);
+              if (rawRouteKm >= capRouteKm || rawOfficialKm >= capOffKm) {
                 waitingNextStation = true;
                 estRouteKm = capRouteKm;
-                const nextOff = Number(nextStation.distanceKm || nextRouteKm);
-                estDisplayKm = Number(Math.max(lastOfficialKm, nextOff - 0.08).toFixed(2));
+                estDisplayKm = Number(capOffKm.toFixed(2));
               } else {
                 estRouteKm = rawRouteKm;
-                estDisplayKm = Number(rawOfficialKm.toFixed(2));
+                estDisplayKm = Number(Math.min(capOffKm, rawOfficialKm).toFixed(2));
               }
             } else {
-              estRouteKm = hasRunnerRoute ? Math.min(runnerRouteTotalKm, rawRouteKm) : rawRouteKm;
-              estDisplayKm = Number(Math.min(Number(cat.distanceKm || refTotalKm), rawOfficialKm).toFixed(2));
+              // 無下一站資訊時亦絕不超前於終點（鎖定於終點前 0.1 km，待實際感應完賽）
+              const maxFinRoute = Math.max(lastRouteKm, runnerRouteTotalKm - 0.1);
+              const maxFinOff = Math.max(lastOfficialKm, Number(cat.distanceKm || refTotalKm) - 0.1);
+              if (rawRouteKm >= maxFinRoute || rawOfficialKm >= maxFinOff) {
+                waitingNextStation = true;
+                estRouteKm = hasRunnerRoute ? maxFinRoute : maxFinOff;
+                estDisplayKm = Number(maxFinOff.toFixed(2));
+              } else {
+                estRouteKm = hasRunnerRoute ? Math.min(maxFinRoute, rawRouteKm) : rawRouteKm;
+                estDisplayKm = Number(Math.min(maxFinOff, rawOfficialKm).toFixed(2));
+              }
             }
           } else {
             estRouteKm = lastRouteKm;
@@ -1688,7 +1699,7 @@
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}">
               <span>👆 點擊下方任一選手列，地圖將自動聚焦該選手目前推估軌跡位置並彈出資訊卡</span>
-              <span data-lm-mode-note>動態推估依最新晶片過站＋配速沿軌跡計算（未刷下站前鎖定站前 80m）</span>
+              <span data-lm-mode-note>動態推估嚴格鎖定於實質站點區間（未感應下一站前封頂於站前 0.1 km，待實刷或補登後解鎖）</span>
             </div>
           ` : `
             <div data-lm-linear-fallback class="p-4 rounded-2xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-3"></div>
@@ -1907,7 +1918,7 @@
                 <div class="p-2 rounded-lg ${dark ? 'bg-slate-900' : 'bg-white border'}">
                   <div class="text-[10px] opacity-70">${localState.mode === 'estimated' ? '推估目前進度' : '已確認進度'}</div>
                   <div class="mono font-black text-sky-400 text-sm">${r.estKm} km${model.isLap ? ` (${r.lapCount}圈)` : ''}</div>
-                  <div class="text-[10px] opacity-80 truncate">${r.waitingNextStation ? `⏳ 候刷 ${C.escapeHtml(r.nextStationCode)}` : (r.etaTimeStr ? `預估完賽 ${C.escapeHtml(r.etaTimeStr)}` : (r.status === 'finished' ? '已衝線完賽' : '-'))}</div>
+                  <div class="text-[10px] opacity-80 truncate">${r.waitingNextStation ? `⏳ 尚未感應下一站（${C.escapeHtml(r.nextStationCode || '下站')}）` : (r.etaTimeStr ? `預估完賽 ${C.escapeHtml(r.etaTimeStr)}` : (r.status === 'finished' ? '已衝線完賽' : '-'))}</div>
                 </div>
               </div>
               ${warRoom && r.isStalledAlert ? `<div class="p-1.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-800 font-bold text-[11px]">⚠️ 戰情警示：已超過 ${r.stalledMinutes} 分鐘未過下一站，請確認選手安全或是否遺漏感應。</div>` : ''}`;
@@ -1930,9 +1941,11 @@
           ? '🏁 已抵達終點完賽'
           : (target.status === 'dnf'
             ? '🛑 已通報棄賽 (DNF)'
-            : (target.nextStationCode && target.remainToNextKm !== null
-              ? `距下一站 <b>${C.escapeHtml(target.nextStationCode)} ${C.escapeHtml(target.nextStationName || '')}</b> 剩 <b>${target.remainToNextKm} km</b>`
-              : '持續前進中'));
+            : (target.waitingNextStation
+              ? `⏳ 尚未感應下一站（<b>${C.escapeHtml(target.nextStationCode || '下站')} ${C.escapeHtml(target.nextStationName || '')}</b>），停駐於站前 0.1 km`
+              : (target.nextStationCode && target.remainToNextKm !== null
+                ? `距下一站 <b>${C.escapeHtml(target.nextStationCode)} ${C.escapeHtml(target.nextStationName || '')}</b> 剩 <b>${target.remainToNextKm} km</b>`
+                : '持續前進中')));
         const popupHtml = `
           <div style="font-family:sans-serif;font-size:12px;line-height:1.5;color:#0f172a;min-width:190px;">
             <div style="font-weight:900;font-size:13px;border-bottom:1px solid #e2e8f0;padding-bottom:4px;margin-bottom:4px;">
@@ -1973,34 +1986,40 @@
                 const cls = isLatest
                   ? 'station-latest-highlight-dark'
                   : (st.state === 'done' ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300' : (st.state === 'fail' ? 'bg-rose-500/20 border-rose-500/50 text-rose-300' : 'bg-slate-900 border-slate-700 text-slate-500'));
-                return `<span class="inline-block px-1.5 py-0.5 rounded border text-[10px] ${cls}"><b>${C.escapeHtml(st.label)}</b> <span class="mono">${C.escapeHtml(st.detail)}</span></span>`;
-              }).join('<span class="text-slate-600 mx-0.5">→</span>')
+                return `<span class="inline-block px-1 py-0.5 sm:px-1.5 rounded border text-[9px] sm:text-[10px] leading-tight whitespace-nowrap ${cls}"><b>${C.escapeHtml(st.label)}</b> <span class="mono">${C.escapeHtml(st.detail)}</span></span>`;
+              }).join('<span class="text-slate-600 mx-0.5 text-[9px]">→</span>')
             : `<span class="opacity-75">${C.escapeHtml(r.lastStationCode)} ${C.escapeHtml(r.lastStationTime || '')}</span>`;
-          const remainStr = r.status === 'finished' ? '已完賽' : (r.status === 'dnf' ? 'DNF' : (r.nextStationCode && r.remainToNextKm !== null ? `${r.remainToNextKm}K → ${r.nextStationCode}` : '-'));
+          const remainStr = r.status === 'finished'
+            ? '已完賽'
+            : (r.status === 'dnf'
+              ? 'DNF'
+              : (r.waitingNextStation
+                ? `⏳ 尚未感應 ${r.nextStationCode || '下站'}`
+                : (r.nextStationCode && r.remainToNextKm !== null ? `${r.remainToNextKm}K → ${r.nextStationCode}` : '-')));
           return `
-            <tr data-lm-pick="${C.escapeHtml(r.bib)}" class="cursor-pointer transition ${isFocus
+            <tr data-lm-pick="${C.escapeHtml(r.bib)}" class="tur-track-row-mobile cursor-pointer transition ${isFocus
               ? (dark ? 'bg-amber-500/15' : 'bg-sky-50')
               : (dark ? 'hover:bg-slate-800/60' : 'hover:bg-slate-100')}">
-              <td class="p-2 whitespace-nowrap">
+              <td class="p-1.5 sm:p-2 whitespace-nowrap">
                 <button type="button" data-lm-row-pin="${C.escapeHtml(r.bib)}" class="px-1.5 py-0.5 rounded border text-[11px] font-black ${isPin ? 'bg-amber-400 text-slate-950 border-amber-500' : (dark ? 'border-slate-700 text-slate-400 hover:text-amber-300' : 'border-slate-300 text-slate-500')}" title="釘選追蹤">${isPin ? '⭐' : '☆'}</button>
               </td>
-              <td class="p-2 whitespace-nowrap">
+              <td class="p-1.5 sm:p-2 whitespace-nowrap">
                 <span class="px-1.5 py-0.5 rounded-full border text-[10px] font-bold ${sb.cls}">${sb.txt}</span>
               </td>
-              <td class="p-2 whitespace-nowrap">
-                <span class="px-2 py-0.5 rounded bg-slate-800 border border-amber-400/60 mono font-black text-amber-300 text-xs">${C.escapeHtml(r.bib)}</span>
+              <td class="p-1.5 sm:p-2 whitespace-nowrap">
+                <span class="px-1.5 sm:px-2 py-0.5 rounded bg-slate-800 border border-amber-400/60 mono font-black text-amber-300 text-[11px] sm:text-xs">${C.escapeHtml(r.bib)}</span>
               </td>
-              <td class="p-2 whitespace-nowrap">
-                <div class="font-bold ${dark ? 'text-white' : 'text-slate-900'}">${C.escapeHtml(r.name)}${warRoom && r.isStalledAlert ? ' <span title="長時間未過站">⚠️</span>' : ''}</div>
-                <div class="text-[10px] ${dark ? 'text-slate-400' : 'text-slate-500'} inline-flex items-center gap-1"><span style="width:7px;height:7px;border-radius:999px;background:${r.catColor || '#0ea5e9'};display:inline-block;"></span>${C.escapeHtml(r.catName)}</div>
+              <td class="p-1.5 sm:p-2 whitespace-nowrap">
+                <div class="font-bold text-[11px] sm:text-xs leading-tight ${dark ? 'text-white' : 'text-slate-900'}">${C.escapeHtml(r.name)}${warRoom && r.isStalledAlert ? ' <span title="長時間未過站">⚠️</span>' : ''}</div>
+                <div class="text-[9px] sm:text-[10px] ${dark ? 'text-slate-400' : 'text-slate-500'} inline-flex items-center gap-1"><span style="width:6px;height:6px;border-radius:999px;background:${r.catColor || '#0ea5e9'};display:inline-block;"></span>${C.escapeHtml(r.catName)}</div>
               </td>
-              <td class="p-2"><div class="flex flex-wrap items-center gap-0.5">${stepsHtml}</div></td>
-              <td class="p-2 whitespace-nowrap text-right mono">
+              <td class="p-1.5 sm:p-2"><div class="tur-track-steps-compact flex flex-wrap items-center gap-0.5">${stepsHtml}</div></td>
+              <td class="p-1.5 sm:p-2 whitespace-nowrap text-right mono text-[11px] sm:text-xs">
                 <div class="font-black ${dark ? 'text-sky-300' : 'text-sky-700'}">${r.estKm} km</div>
                 ${model.isLap ? `<div class="text-[10px] opacity-75">${r.lapCount} 圈</div>` : ''}
               </td>
-              <td class="p-2 whitespace-nowrap text-right mono">${C.escapeHtml(r.paceStr)}</td>
-              <td class="p-2 whitespace-nowrap text-right mono text-[11px] ${dark ? 'text-amber-300' : 'text-amber-700'} font-bold">${C.escapeHtml(remainStr)}</td>
+              <td class="p-1.5 sm:p-2 whitespace-nowrap text-right mono text-[11px] sm:text-xs">${C.escapeHtml(r.paceStr)}</td>
+              <td class="p-1.5 sm:p-2 whitespace-nowrap text-right mono text-[10px] sm:text-[11px] ${dark ? 'text-amber-300' : 'text-amber-700'} font-bold">${C.escapeHtml(remainStr)}</td>
             </tr>`;
         }).join('') || '<tr><td colspan="8" class="text-center py-6 opacity-60">無符合篩選條件的選手</td></tr>';
 
@@ -2219,7 +2238,7 @@
         const note = q('[data-lm-mode-note]');
         if (note) {
           note.textContent = localState.mode === 'estimated'
-            ? '動態推估依最新晶片過站＋配速沿軌跡計算（未刷下站前鎖定站前 80m）'
+            ? '動態推估嚴格鎖定於實質站點區間（未感應下一站前封頂於站前 0.1 km，待實刷或補登後解鎖）'
             : '精準過站模式：僅依各管制站點實際刷卡確認人數呈現';
         }
         updateUI(false);
