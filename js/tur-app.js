@@ -1245,7 +1245,7 @@
     const m = getMapSettings();
     const safeGKey = JSON.stringify(String(m.googleMapsApiKey || '').trim());
     const safeProvider = JSON.stringify(String(m.mapProvider || 'auto'));
-    const safeVer = JSON.stringify(C.APP_VERSION || 'v8.0.21');
+    const safeVer = JSON.stringify(C.APP_VERSION || 'v8.0.22');
     return [
       '/**',
       ' * 跑管家｜TUR 台灣超級跑者 路跑賽事管理系統 雲端連線設定檔 (config.js)',
@@ -1928,11 +1928,14 @@
           `}
         </div>
 
-        <!-- 精簡系統版本標記（首頁不堆疊冗長功能介紹連結） -->
+        <!-- 精簡系統版本標記（點擊可展開版本更新紀錄視窗，維持首頁精簡版面） -->
         <div class="pt-0.5 text-center text-[11px] sm:text-xs text-slate-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span class="font-bold">跑管家｜TUR 台灣超級跑者</span>
           <span>·</span>
-          <span id="portalVersionBadge" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-bold mono">${C.escapeHtml(C.APP_VERSION_LABEL || C.APP_VERSION || 'v8.0')}</span>
+          <button type="button" id="portalVersionBadge" title="點擊查看版本更新紀錄" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-200/85 hover:bg-sky-100 hover:text-sky-900 border border-slate-300/70 hover:border-sky-300 text-slate-700 font-bold mono transition cursor-pointer">
+            <span>${C.escapeHtml(C.APP_VERSION_LABEL || C.APP_VERSION || 'v8.0')}</span>
+            <span class="text-[10px] font-sans font-black text-sky-700">📋 更新紀錄</span>
+          </button>
         </div>
       </div>`;
 
@@ -1992,6 +1995,10 @@
       };
     });
 
+    if ($('#portalVersionBadge')) {
+      $('#portalVersionBadge').onclick = () => openVersionChangelogModal();
+    }
+
     $$('[data-enter-pillar]').forEach((btn) => {
       btn.onclick = () => {
         const p = btn.dataset.enterPillar;
@@ -2015,15 +2022,60 @@
     });
   }
 
+  function openVersionChangelogModal() {
+    const modal = $('#versionChangelogModal');
+    if (!modal) return;
+    const sub = $('#verLogModalSub');
+    const body = $('#verLogModalBody');
+    if (sub) sub.textContent = C.APP_VERSION_LABEL || C.APP_VERSION || '';
+    const logs = Array.isArray(C.APP_CHANGELOG) ? C.APP_CHANGELOG : [];
+    if (body) {
+      body.innerHTML = logs.length
+        ? logs.map((entry, idx) => `
+            <div class="rounded-xl border ${idx === 0 ? 'border-sky-300 bg-sky-50/70' : 'border-slate-200 bg-white'} p-3.5 space-y-2 shadow-sm">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-black mono ${idx === 0 ? 'bg-slate-900 text-amber-300' : 'bg-slate-100 text-slate-700'}">${C.escapeHtml(entry.version || '')}</span>
+                  ${idx === 0 ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black">最新</span>' : ''}
+                </div>
+                <span class="text-[11px] text-slate-500 mono">${C.escapeHtml(entry.date || '')}</span>
+              </div>
+              ${entry.title ? `<div class="font-black text-slate-900 text-xs sm:text-sm">${C.escapeHtml(entry.title)}</div>` : ''}
+              <ul class="space-y-1 text-slate-700 leading-relaxed">
+                ${(entry.highlights || []).map((h) => `<li class="flex items-start gap-1.5"><span class="text-sky-600 font-black shrink-0">•</span><span>${C.escapeHtml(h)}</span></li>`).join('')}
+              </ul>
+            </div>`).join('')
+        : '<div class="text-center text-slate-500 py-4">暫無版本更新紀錄</div>';
+    }
+    const close = () => modal.classList.add('hidden');
+    if ($('#btnCloseVerLogModal')) $('#btnCloseVerLogModal').onclick = close;
+    if ($('#btnCloseVerLogModalFooter')) $('#btnCloseVerLogModalFooter').onclick = close;
+    modal.onclick = (e) => { if (e.target === modal) close(); };
+    if ($('#btnVerLogOpenGuide')) {
+      $('#btnVerLogOpenGuide').onclick = () => {
+        close();
+        State.guideSection = 'system';
+        switchView('guide');
+      };
+    }
+    modal.classList.remove('hidden');
+  }
+
   /* --------------------------------------------------------------------------
    * 📖 操作須知（三層導覽：系統功能介紹 / 選手與團長指南 / 承辦人作業手冊）
    * ⚠️ 維護規範：未來每次系統功能更新時，須同步更新這三份操作須知之對應內容，
-   *    並同步維護獨立網頁檔（tur_v8_0_2.html、manual-runner.html、manual-organizer.html）。
+   *    並同步維護獨立網頁檔（manual-runner.html、manual-organizer.html、manual-admin.html）。
    * -------------------------------------------------------------------------- */
   function renderGuideView() {
     const box = $('#view-guide');
     if (!box) return;
     const sec = State.guideSection || '';
+
+    const changelogItems = (Array.isArray(C.APP_CHANGELOG) ? C.APP_CHANGELOG : []).map((entry) => {
+      const head = `${entry.version}（${entry.date}）${entry.title ? `：${entry.title}` : ''}`;
+      const detail = Array.isArray(entry.highlights) && entry.highlights.length ? ` — ${entry.highlights.join('；')}` : '';
+      return `${head}${detail}`;
+    });
 
     const GUIDE_SECTIONS = {
       system: {
@@ -2033,9 +2085,13 @@
         badge: '系統概覽',
         title: '系統功能介紹',
         summary: '跑管家定位、五大核心模組、雲端架構與最新特色一覽',
-        extHref: './tur_v8_0_2.html',
-        extLabel: '開啟完整系統介紹頁 ↗',
+        extHref: '',
+        extLabel: '',
         blocks: [
+          {
+            heading: `🆕 近期版本更新重點（最新 ${C.APP_VERSION || ''}）`,
+            items: changelogItems.length ? changelogItems : ['目前為最新版本。']
+          },
           {
             heading: '🎯 系統定位與特色',
             items: [
@@ -2196,7 +2252,7 @@
               <h1 class="text-lg sm:text-xl font-black truncate">${active.icon} ${C.escapeHtml(active.title)}</h1>
             </div>
           </div>
-          <a href="${C.escapeHtml(active.extHref)}" target="_blank" rel="noopener noreferrer" class="btn-tactile px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-sky-300/50 text-sky-100 font-bold text-xs whitespace-nowrap">${C.escapeHtml(active.extLabel)}</a>
+          ${active.extHref ? `<a href="${C.escapeHtml(active.extHref)}" target="_blank" rel="noopener noreferrer" class="btn-tactile px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-sky-300/50 text-sky-100 font-bold text-xs whitespace-nowrap">${C.escapeHtml(active.extLabel)}</a>` : ''}
         </div>
 
         <div class="flex flex-wrap gap-1.5">

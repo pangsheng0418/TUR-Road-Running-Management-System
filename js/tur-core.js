@@ -7,10 +7,42 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.21';
-  const APP_UPDATED_AT = '2026-12-13 23:00';
-  const APP_ASSET_TAG = '8.0.21-20261213';
+  const APP_VERSION = 'v8.0.22';
+  const APP_UPDATED_AT = '2026-12-14 21:30';
+  const APP_ASSET_TAG = '8.0.22-20261214';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
+  const APP_CHANGELOG = [
+    {
+      version: 'v8.0.22',
+      date: '2026-12-14',
+      title: '首頁版本更新紀錄、操作須知修復與全站快取同步',
+      highlights: [
+        '首頁底部版本標籤支援點擊展開「系統版本與更新紀錄」視窗，保留首頁精簡版面。',
+        '修復「📖 操作須知 → 系統功能介紹」指向舊檔 404 的問題，將最新特色與版本紀錄整合為內嵌頁。',
+        '同步全站 Service Worker 快取（8.0.22-20261214）、設定檔與三份操作手冊版本號。'
+      ]
+    },
+    {
+      version: 'v8.0.21',
+      date: '2026-12-13',
+      title: '資安加密、DNF GPS 定位隔離、順序時間防呆與月結瘦身',
+      highlights: [
+        '新增雲端自動校時補償（誤差 > 3 秒頂部警示）與前後端共用順序時間防呆（validateTimingSequence）。',
+        'DNF 棄賽回報支援選填 GPS 定位（離線可用、8 秒逾時不阻擋）與承辦人一鍵 Google Maps 導航，公開端嚴格剝除座標。',
+        '協作團報限制同活動每位團長限開一團並攔截跨團重複加入；新增 GPX 自動抽稀、單場月結瘦身與歷年姓名智慧歸戶。'
+      ]
+    },
+    {
+      version: 'v8.0.20',
+      date: '2026-12-07',
+      title: '雙軌降組獨立開關、趣味鼓勵證書與站點專屬密碼制',
+      highlights: [
+        '支援獨立開關「賽前降組（計名次）」與「逾期限／賽中臨時降組（不計名次）」，並核發棄賽／降組官章趣味證書。',
+        '站點執勤改採單一活動＋站點專屬密碼免帳號直入設計，搭配本機快取優先極速感應與 12 秒智慧警示。',
+        '強化即時成績戰情室與動態地圖（區間鎖定配速推估、分組進度與漏站稽核）。'
+      ]
+    }
+  ];
   const DIET_OPTIONS = ['葷', '素'];
 
   function normalizeDietValue(val) {
@@ -10047,6 +10079,7 @@
     APP_VERSION,
     APP_UPDATED_AT,
     APP_VERSION_LABEL,
+    APP_CHANGELOG,
     DIET_OPTIONS,
     normalizeDietValue,
     isWeakSequentialPassword,

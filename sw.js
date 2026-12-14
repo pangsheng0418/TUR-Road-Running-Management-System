@@ -4,17 +4,17 @@
  * - 連網一律優先取最新程式，絕不卡舊快取；離線時自動回退本機快取
  * - 完全略過 GAS / 外部網域與非 GET 請求，確保同步與金流/報名不受干擾
  */
-const CACHE_NAME = 'tur-run-manager-v8.0.21-20261213';
+const CACHE_NAME = 'tur-run-manager-v8.0.22-20261214';
 // 僅預快取首屏必備核心檔案（其餘後台/地圖/350KB Logo/手冊與大型橫幅改由 fetch 執行期按需快取，大幅瘦身首屏安裝流量）
 const CORE_ASSETS = [
   './',
   './index.html',
   './public.html',
-  './assets/tailwind.min.css?v=8.0.21-20261213',
-  './config.js?v=8.0.21-20261213',
-  './js/tur-core.js?v=8.0.21-20261213',
-  './js/tur-scores.js?v=8.0.21-20261213',
-  './js/tur-app.js?v=8.0.21-20261213',
+  './assets/tailwind.min.css?v=8.0.22-20261214',
+  './config.js?v=8.0.22-20261214',
+  './js/tur-core.js?v=8.0.22-20261214',
+  './js/tur-scores.js?v=8.0.22-20261214',
+  './js/tur-app.js?v=8.0.22-20261214',
   './manifest.webmanifest?v=6.8-pwa',
   './assets/icon-180.png?v=6.3-icon2',
   './assets/icon-192.png?v=6.3-icon2',
