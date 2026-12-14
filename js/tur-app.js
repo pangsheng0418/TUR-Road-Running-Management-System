@@ -8775,86 +8775,112 @@
     }
   }
 
-  async function runSelfWriteAndCheckin(sim = false) {
+  function resetSelfWriteVerified() {
+    State.selfWriteVerified = null;
+    if ($('#selfWriteVerifiedBox')) $('#selfWriteVerifiedBox').classList.add('hidden');
+  }
+
+  async function verifySelfWriteRunner() {
     const evId = getRunnerZoneEventId();
     const box = $('#selfWriteResult');
+    const vBox = $('#selfWriteVerifiedBox');
+    const vInfo = $('#selfWriteVerifiedInfo');
     if (!evId) return toast('請先選擇場次', 'warn');
     const name = ($('#selfWriteName')?.value || '').trim();
     const idCard = ($('#selfWriteId')?.value || '').trim().toUpperCase();
     if (!name || !idCard) return toast('請輸入姓名與身分證字號', 'warn');
     if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
 
+    const vBtn = $('#btnSelfWriteVerify');
+    const origTxt = vBtn ? vBtn.textContent : '🔍 驗證報名資料';
+    if (vBtn) { vBtn.disabled = true; vBtn.textContent = '⏳ 驗證中…'; }
+    resetSelfWriteVerified();
     if (isCloudSyncEnabled()) {
       showSelfSenseBanner(box, { mode: 'verifying', sub: `${name} · 正在核對報名與繳費狀態` });
     }
 
-    let target = State.participants.find((p) =>
-      p.eventId === evId &&
-      String(p.payStatus || '').toUpperCase() === 'PAID' &&
-      String(p.idCard || '').trim().toUpperCase() === idCard &&
-      String(p.name || '').trim() === name
-    );
-    let runnerSelfToken = '';
-    if (isCloudSyncEnabled()) {
-      try {
-        const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, name, requireName: true }, { timeoutMs: 18000 });
-        if (res && res.ok && res.participant) {
-          if (res.selfToken) {
-            runnerSelfToken = String(res.selfToken);
-            State.selfToken = runnerSelfToken;
+    try {
+      let target = State.participants.find((p) =>
+        p.eventId === evId &&
+        String(p.payStatus || '').toUpperCase() === 'PAID' &&
+        String(p.idCard || '').trim().toUpperCase() === idCard &&
+        String(p.name || '').trim() === name
+      );
+      let runnerSelfToken = '';
+      if (isCloudSyncEnabled()) {
+        try {
+          const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, name, requireName: true }, { timeoutMs: 18000 });
+          if (res && res.ok && res.participant) {
+            if (res.selfToken) {
+              runnerSelfToken = String(res.selfToken);
+              State.selfToken = runnerSelfToken;
+            }
+            mergeVerifiedParticipants([res.participant]);
+            target = State.participants.find((p) => p.participantId === res.participant.participantId);
           }
-          mergeVerifiedParticipants([res.participant]);
-          target = State.participants.find((p) => p.participantId === res.participant.participantId);
-        }
-      } catch (_) {}
-    }
-    if (!target) {
-      Feedback.error();
-      if (box) {
-        box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center';
-        box.textContent = '❌ 資料不符，請洽承辦單位。';
-        box.classList.remove('hidden');
+        } catch (_) {}
       }
-      return toast('資料不符，請洽承辦單位', 'error');
+      if (!target) {
+        Feedback.error();
+        if (box) {
+          box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center';
+          box.textContent = '❌ 資料不符或尚未繳費入帳，請核對後再試或洽承辦單位。';
+          box.classList.remove('hidden');
+        }
+        return toast('資料不符，請洽承辦單位', 'error');
+      }
+
+      State.selfWriteVerified = { eventId: evId, participant: target, selfToken: runnerSelfToken };
+      if (box) box.classList.add('hidden');
+      const cat = State.categories.find((c) => c.catId === target.catId);
+      const isAlreadyChk = String(target.checkinStatus || '').toLowerCase() === 'checked_in';
+      if (vInfo) {
+        vInfo.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-black text-sm text-emerald-950">✅ 身分通過：${C.escapeHtml(target.name)}</span>
+            <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black">號碼布：${C.escapeHtml(target.bibNumber || '待配號')}</span>
+          </div>
+          <div class="text-slate-700 font-bold">組別：${C.escapeHtml(cat?.name || '-')} ｜ 目前狀態：${isAlreadyChk ? '<span class="text-emerald-700">✅ 已報到（可重寫晶片）</span>' : '<span class="text-amber-700">⏳ 尚未報到</span>'}</div>`;
+      }
+      if (vBox) vBox.classList.remove('hidden');
+      Feedback.success();
+      toast(`✅ 驗證通過：${target.bibNumber || ''} ${target.name}，請點下方「📡 點此靠卡寫入並報到」`, 'success');
+    } finally {
+      if (vBtn) { vBtn.disabled = false; vBtn.textContent = origTxt; }
     }
+  }
+
+  async function runSelfWriteAndCheckin(sim = false) {
+    const evId = getRunnerZoneEventId();
+    const box = $('#selfWriteResult');
+    if (!evId) return toast('請先選擇場次', 'warn');
+
+    const ctx = State.selfWriteVerified;
+    if (!ctx || ctx.eventId !== evId || !ctx.participant) {
+      await verifySelfWriteRunner();
+      return;
+    }
+    const target = State.participants.find((p) => p.participantId === ctx.participant.participantId) || ctx.participant;
+    const runnerSelfToken = ctx.selfToken || State.selfToken || '';
 
     let uidVal = target.chipUid || '';
-    let didOverrideChip = false;
-    let clearedConflictOwnerId = '';
     try {
       if (sim) {
         const res = await C.NFC.mockWriteChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber });
         uidVal = C.normalizeChipUid(uidVal || res.nfcUid);
       } else {
         if (!('NDEFReader' in window)) {
-          if (box) box.classList.add('hidden');
           return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬感應測試', 'warn');
         }
+        // 0ms 零網路等待：在同一點擊手勢內立刻啟動單次寫卡（writeChip），免除 15 秒二次回讀卡頓
         setNfcBtnSensing('#btnSelfNfcWrite', true, '📡 請感應晶片');
         showSelfSenseBanner(box, {
           mode: 'waiting',
-          sub: `✅ 身分通過：${target.name}（號碼布 ${target.bibNumber || '待配號'}）｜請將晶片緊貼手機背面感應區`,
+          sub: `${target.name}（號碼布 ${target.bibNumber || '待配號'}）｜請將晶片緊貼手機背面感應區`,
           allowCancel: true
         });
-        toast('📡 請將晶片緊貼手機背面感應區…', 'info');
-        const wRes = typeof C.NFC.writeAndVerifyChip === 'function'
-          ? await C.NFC.writeAndVerifyChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber })
-          : await C.NFC.writeChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber });
-        const hwUid = C.normalizeChipUid(wRes?.nfcUid || '');
-        if (hwUid) {
-          const conflictOwner = C.findChipUidOwner(State.participants, evId, hwUid, target.participantId);
-          if (conflictOwner) {
-            // 免詢問直接解除原持卡選手綁定並覆寫新選手資料
-            conflictOwner.chipUid = '';
-            await C.TurDB.put('participants', conflictOwner);
-            clearedConflictOwnerId = conflictOwner.participantId;
-            didOverrideChip = true;
-          }
-          uidVal = hwUid;
-        } else {
-          // 若裝置無法讀出硬體 UID，絕不偽造假字串 SELF-NFC-*，維持空字串以 NDEF 身分證／號碼布識別
-          uidVal = C.normalizeChipUid(uidVal);
-        }
+        await C.NFC.writeChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber });
+        uidVal = C.normalizeChipUid(uidVal);
       }
     } catch (err) {
       const isCancelled = /取消|abort/i.test(String(err?.message || ''));
@@ -8873,6 +8899,7 @@
       setNfcBtnSensing('#btnSelfNfcWrite', false);
     }
 
+    // 晶片寫入完成瞬間：0ms 立即更新本機狀態與顯示完成卡片（不讓跑者乾等雲端網路）
     target.chipUid = uidVal;
     target.checkinStatus = 'checked_in';
     await C.TurDB.put('participants', target);
@@ -8884,84 +8911,91 @@
         logId: `LOG-${C.getSyncedNow()}-${target.bibNumber}-SELFCHK`, eventId: evId, stationCode: 'CHECKIN',
         bibNumber: target.bibNumber, idCardHash: await C.sha256Hex(target.idCard || ''),
         sensedTime: C.formatDateTime(C.getSyncedDate()), lapCount: 0, operator: 'self_service',
-        source: sim ? 'self_sim' : 'self_nfc', isValid: true, note: didOverrideChip ? '選手自助寫卡報到（已覆寫舊卡）' : '選手自助寫卡報到'
+        source: sim ? 'self_sim' : 'self_nfc', isValid: true, note: '選手自助寫卡報到'
       };
       State.timingLogs.push(chkLog);
       await C.TurDB.put('timingLogs', chkLog);
     }
-
-    // 優先使用該選手專屬 selfToken 即時直傳雲端（不與本機其他舊佇列混批，確保電腦戰情室秒級同步）
-    let cloudSyncedNow = false;
-    let cloudSyncWarn = '';
-    const partUpdates = [];
-    if (clearedConflictOwnerId) partUpdates.push({ participantId: clearedConflictOwnerId, chipUid: '' });
-    partUpdates.push({ participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' });
-
-    const effectiveSelfToken = runnerSelfToken || State.selfToken || '';
-    if (isCloudSyncEnabled() && (effectiveSelfToken || (State.authToken && !State.authExpiredPaused))) {
-      try {
-        const upRes = await C.gasPost(State.gasUrl, {
-          action: 'batchUpdateParticipants',
-          updates: partUpdates,
-          sendMail: false,
-          siteUrl: getPublicSiteUrl(),
-          ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
-        }, { timeoutMs: 20000 });
-        if (upRes && upRes.ok) {
-          if (chkLog) {
-            const logRes = await C.gasPost(State.gasUrl, {
-              action: 'batchUploadLogs',
-              timingLogs: [chkLog],
-              ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
-            }, { timeoutMs: 20000 });
-            if (logRes && logRes.ok) {
-              cloudSyncedNow = true;
-            } else {
-              cloudSyncWarn = (logRes && logRes.error) || '感應紀錄上傳失敗';
-            }
-          } else {
-            cloudSyncedNow = true;
-          }
-        } else {
-          cloudSyncWarn = (upRes && upRes.error) || '雲端更新報到狀態失敗';
-        }
-      } catch (err) {
-        cloudSyncWarn = err?.message || '網路連線逾時';
-      }
-    } else if (isCloudSyncEnabled()) {
-      cloudSyncWarn = '無法取得雲端本人驗證憑證（請檢查網路後重試）';
-    }
-
-    if (!cloudSyncedNow) {
-      if (clearedConflictOwnerId) {
-        await enqueueSync('updateParticipant', { participantId: clearedConflictOwnerId, chipUid: '' }, false);
-      }
-      await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' }, !chkLog);
-      if (chkLog) await enqueueSync('addTimingLog', chkLog, true);
-    }
-
     rebuildIndices(evId);
     Feedback.success();
+
     const cat = State.categories.find((c) => c.catId === target.catId);
-    if (box) {
-      box.className = `p-4 rounded-xl border-2 ${cloudSyncedNow || !isCloudSyncEnabled() ? 'border-emerald-500 bg-emerald-50 text-emerald-950' : 'border-amber-500 bg-amber-50 text-amber-950'} space-y-1`;
+    const renderDoneCard = (syncState, warnMsg = '') => {
+      if (!box) return;
+      const isWarn = syncState === 'warn';
+      box.className = `p-4 rounded-xl border-2 ${isWarn ? 'border-amber-500 bg-amber-50 text-amber-950' : 'border-emerald-500 bg-emerald-50 text-emerald-950'} space-y-1`;
+      const statusLine = syncState === 'syncing'
+        ? '<div class="text-xs font-bold text-sky-700">⏳ 正在即時同步雲端資料庫與戰情室…</div>'
+        : (syncState === 'ok'
+          ? '<div class="text-xs font-bold text-emerald-700">☁️ 雲端資料庫與戰情室已同步更新！</div>'
+          : (syncState === 'offline'
+            ? '<div class="text-xs font-bold text-emerald-700">📴 單機模式已完成寫卡與報到</div>'
+            : `<div class="text-xs font-bold text-amber-800">⚠️ 本機已報到，雲端同步暫時失敗（${C.escapeHtml(warnMsg || '請檢查網路')}）</div>`));
       box.innerHTML = `
-        <div class="font-black text-base ${cloudSyncedNow || !isCloudSyncEnabled() ? 'text-emerald-800' : 'text-amber-900'}">${cloudSyncedNow ? '✅ 已完成自助報到並即時同步至雲端！' : (isCloudSyncEnabled() ? '⚠️ 本機已標記報到，但尚未同步至雲端' : '✅ 資料正確，已完成單機自助報到！')}</div>
+        <div class="font-black text-base ${isWarn ? 'text-amber-900' : 'text-emerald-800'}">✅ 晶片寫入完成，已辦理報到！</div>
         <div class="text-xs">選手姓名：<b>${C.escapeHtml(target.name)}</b></div>
         <div class="text-xs">參賽組別：<b>${C.escapeHtml(cat?.name || '-')}</b></div>
         <div class="text-xs mono">號碼布編號：<b class="text-lg text-indigo-700">${C.escapeHtml(target.bibNumber || '待配號')}</b></div>
-        <div class="text-[11px] ${cloudSyncedNow ? 'text-emerald-700' : 'text-amber-800'} mono">${cloudSyncedNow ? `☁️ 雲端資料庫與戰情室已同步更新（UID: ${C.escapeHtml(target.chipUid || 'NDEF')}）` : `本機已暫存（${C.escapeHtml(cloudSyncWarn || '離線模式')}）`}</div>
-        ${didOverrideChip ? '<div class="text-[11px] font-bold text-emerald-700">✅ 已覆寫並完成報到／寫卡</div>' : ''}`;
+        ${statusLine}`;
       box.classList.remove('hidden');
+    };
+
+    renderDoneCard(isCloudSyncEnabled() ? 'syncing' : 'offline');
+    toast(`✅ 晶片寫入成功！已完成報到（${target.bibNumber || ''} ${target.name}）`, 'success');
+
+    // 背景平行上傳（Promise.all）減少一半等待時間，完成後原地更新卡片底部狀態
+    if (!isCloudSyncEnabled()) {
+      await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' }, !chkLog);
+      if (chkLog) await enqueueSync('addTimingLog', chkLog, true);
+      return;
     }
-    toast(
-      cloudSyncedNow
-        ? `✅ 已完成自助報到並同步雲端（${target.bibNumber} ${target.name}）`
-        : (isCloudSyncEnabled()
-          ? `⚠️ 本機已報到，但雲端上傳暫時失敗（${cloudSyncWarn}），請確認網路後再試`
-          : `✅ 已完成單機自助報到（${target.bibNumber} ${target.name}）`),
-      cloudSyncedNow || !isCloudSyncEnabled() ? 'success' : 'warn'
-    );
+
+    const partUpdates = [{ participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' }];
+    const effectiveSelfToken = runnerSelfToken || State.selfToken || '';
+    if (!(effectiveSelfToken || (State.authToken && !State.authExpiredPaused))) {
+      await enqueueSync('updateParticipant', partUpdates[0], !chkLog);
+      if (chkLog) await enqueueSync('addTimingLog', chkLog, true);
+      renderDoneCard('warn', '缺少本人驗證憑證，請重新驗證');
+      return;
+    }
+
+    const reqs = [
+      C.gasPost(State.gasUrl, {
+        action: 'batchUpdateParticipants',
+        updates: partUpdates,
+        sendMail: false,
+        siteUrl: getPublicSiteUrl(),
+        ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
+      }, { timeoutMs: 20000 })
+    ];
+    if (chkLog) {
+      reqs.push(C.gasPost(State.gasUrl, {
+        action: 'batchUploadLogs',
+        timingLogs: [chkLog],
+        ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
+      }, { timeoutMs: 20000 }));
+    }
+
+    Promise.all(reqs)
+      .then(async (results) => {
+        const upRes = results[0];
+        const logRes = results[1];
+        const upOk = Boolean(upRes && upRes.ok);
+        const logOk = !chkLog || Boolean(logRes && logRes.ok);
+        if (upOk && logOk) {
+          renderDoneCard('ok');
+        } else {
+          if (!upOk) await enqueueSync('updateParticipant', partUpdates[0], false);
+          if (chkLog && !logOk) await enqueueSync('addTimingLog', chkLog, false);
+          const errTxt = (!upOk && upRes?.error) || (!logOk && logRes?.error) || '同步回應異常';
+          renderDoneCard('warn', errTxt);
+        }
+      })
+      .catch(async (err) => {
+        await enqueueSync('updateParticipant', partUpdates[0], false);
+        if (chkLog) await enqueueSync('addTimingLog', chkLog, false);
+        renderDoneCard('warn', err?.message || '網路連線逾時');
+      });
   }
 
   async function runSelfQueryChip(sim = false) {
@@ -11164,6 +11198,10 @@
     if ($('#btnCancelSelfDgConfirm')) $('#btnCancelSelfDgConfirm').onclick = () => $('#selfDgConfirmModal')?.classList.add('hidden');
     if ($('#btnSubmitSelfDgConfirm')) $('#btnSubmitSelfDgConfirm').onclick = submitSelfDowngrade;
 
+    if ($('#btnSelfWriteVerify')) $('#btnSelfWriteVerify').onclick = () => verifySelfWriteRunner();
+    if ($('#selfWriteName')) $('#selfWriteName').oninput = resetSelfWriteVerified;
+    if ($('#selfWriteId')) $('#selfWriteId').oninput = resetSelfWriteVerified;
+    if ($('#runnerZoneEventSelect')) $('#runnerZoneEventSelect').addEventListener('change', resetSelfWriteVerified);
     if ($('#btnSelfNfcWrite')) $('#btnSelfNfcWrite').onclick = () => runSelfWriteAndCheckin(false);
     if ($('#btnSelfSimWrite')) $('#btnSelfSimWrite').onclick = () => runSelfWriteAndCheckin(true);
     if ($('#btnSelfNfcQuery')) $('#btnSelfNfcQuery').onclick = () => runSelfQueryChip(false);
