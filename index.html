@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.22-20261215g" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.22-20261215h" />
   <style>
     :root {
       color-scheme: light;
@@ -1106,14 +1106,10 @@
 
     <!-- D1: WRITER 發卡組（精簡版） -->
     <div id="opWriterPanel" class="hidden space-y-2 max-w-3xl mx-auto">
-      <!-- 1. 頂部精簡場次與統計單條 -->
-      <div class="bg-white outdoor-card rounded-xl border p-2 flex flex-wrap items-center justify-between gap-1.5 text-xs">
-        <div class="flex items-center gap-1.5 min-w-0 flex-1">
-          <select id="writerEventSelect" aria-label="發卡場次" class="flex-1 min-w-[140px] px-2 py-1 border border-indigo-300 rounded-lg font-bold bg-indigo-50/50 text-slate-900 text-xs"></select>
-          <span id="writerRaceStartBadge" class="hidden sm:inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-700 mono text-[11px] font-bold whitespace-nowrap">-</span>
-          <span id="nfcSupportBadge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 whitespace-nowrap shrink-0">偵測中</span>
-        </div>
-        <div id="writerStatsBar" class="flex flex-wrap gap-1 mono font-bold text-[10px] sm:text-[11px]"></div>
+      <!-- 1. 頂部精簡統計單行（場次名稱已顯示於上方黑底標題列，不再重複） -->
+      <div class="bg-white outdoor-card rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 text-xs">
+        <div id="writerStatsBar" class="flex flex-wrap items-center gap-1.5 mono font-bold text-[11px]"></div>
+        <span id="nfcSupportBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 whitespace-nowrap shrink-0">偵測中</span>
       </div>
 
       <!-- 2. 即時大字靠卡提示／完成卡片（比照選手專區，點名單即亮綠底粗框黑大字「📡 請感應晶片」） -->
@@ -1139,6 +1135,11 @@
           <span class="text-[10px] font-normal text-slate-500">點擊展開</span>
         </summary>
         <div class="p-2.5 pt-1.5 space-y-2 border-t border-slate-200 bg-white rounded-b-xl">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-bold text-slate-700 text-[11px]">切換場次：</span>
+            <select id="writerEventSelect" aria-label="切換發卡場次" class="flex-1 min-w-[140px] px-2 py-1 border border-indigo-300 rounded-lg font-bold bg-indigo-50/50 text-slate-900 text-xs"></select>
+            <span id="writerRaceStartBadge" class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 mono text-[10px] font-bold whitespace-nowrap">-</span>
+          </div>
           <div id="writerSelectedCard" class="p-2 rounded-xl bg-slate-50 border border-dashed text-xs text-slate-500">請點選上方名單「📡 寫卡＋報到」</div>
           <div class="flex flex-wrap items-center justify-between gap-1.5">
             <label class="flex items-center gap-1 font-black text-emerald-950 cursor-pointer bg-emerald-50 border border-emerald-300 px-2 py-1 rounded-lg">
@@ -2138,9 +2139,9 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.22-20261215g"></script>
-<script src="js/tur-core.js?v=8.0.22-20261215g"></script>
-<script src="js/tur-scores.js?v=8.0.22-20261215g"></script>
-<script src="js/tur-app.js?v=8.0.22-20261215g"></script>
+<script src="config.js?v=8.0.22-20261215h"></script>
+<script src="js/tur-core.js?v=8.0.22-20261215h"></script>
+<script src="js/tur-scores.js?v=8.0.22-20261215h"></script>
+<script src="js/tur-app.js?v=8.0.22-20261215h"></script>
 </body>
 </html>
