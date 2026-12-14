@@ -5721,7 +5721,7 @@
         if (btn) { btn.disabled = true; btn.textContent = '⏳ 更新中…'; }
         try {
           if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine && App.syncBidirectional) {
-            await App.syncBidirectional(true);
+            await App.syncBidirectional(true, { forceNoCache: true, liteMode: true });
           }
           App.State.z1TrackLastRefresh = C.formatDateTime(C.getSyncedDate()).slice(11);
           z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);

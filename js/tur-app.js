@@ -787,13 +787,14 @@
     'adminBatchUpdateSheet', 'clearTestSuiteData', 'resetCleanPlatform', 'pruneFinishedEventLogs'
   ]);
 
-  function canPushSyncActionNow(action) {
+  function canPushSyncActionNow(action, qItem = null) {
     const act = String(action || '').trim();
     if (PUBLIC_SYNC_ACTIONS.has(act)) return true;
     const hasStaffToken = Boolean(State.authToken) && !State.authExpiredPaused;
     if (!hasStaffToken) {
-      // 未登入工作人員時，僅允許具備有效 selfToken 的選手自助報到項目
-      if (State.selfToken && (act === 'updateParticipant' || act === 'addTimingLog')) return true;
+      // 未登入工作人員或工作人員憑證過期時，仍允許具備有效 selfToken 的選手自助報到項目上傳
+      const selfTk = String((qItem && qItem._selfToken) || State.selfToken || '').trim();
+      if (selfTk && (act === 'updateParticipant' || act === 'addTimingLog')) return true;
       return false;
     }
     const role = String(State.currentUser?.role || '').trim().toLowerCase();
@@ -822,8 +823,8 @@
     }
 
     if (State.authExpiredPaused) {
-      const hasPublicItems = State.syncQueue.some((q) => PUBLIC_SYNC_ACTIONS.has(String(q.action || '').trim()));
-      if (!hasPublicItems) {
+      const hasPushableWhilePaused = State.syncQueue.some((q) => canPushSyncActionNow(q.action, q));
+      if (!hasPushableWhilePaused) {
         if (!silent) {
           toast(`🔐 登入憑證已過期，請重新登入後再同步（本機已完整保留 ${State.syncQueue.length} 筆待傳資料）`, 'warn');
         }
@@ -847,7 +848,7 @@
       let skippedAuthCount = 0;
 
       for (const q of snap) {
-        if (!canPushSyncActionNow(q.action)) {
+        if (!canPushSyncActionNow(q.action, q)) {
           skippedAuthCount++;
           q._lastError = !State.authToken || State.authExpiredPaused
             ? '目前未登入或憑證已過期，需重新登入對應權限帳號'
@@ -8659,11 +8660,15 @@
       String(p.idCard || '').trim().toUpperCase() === idCard &&
       String(p.name || '').trim() === name
     );
-    if ((!target || !State.selfToken) && isCloudSyncEnabled()) {
+    let runnerSelfToken = '';
+    if (isCloudSyncEnabled()) {
       try {
         const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, name, requireName: true }, { timeoutMs: 18000 });
         if (res && res.ok && res.participant) {
-          if (res.selfToken) State.selfToken = String(res.selfToken);
+          if (res.selfToken) {
+            runnerSelfToken = String(res.selfToken);
+            State.selfToken = runnerSelfToken;
+          }
           mergeVerifiedParticipants([res.participant]);
           target = State.participants.find((p) => p.participantId === res.participant.participantId);
         }
@@ -8681,6 +8686,7 @@
 
     let uidVal = target.chipUid || '';
     let didOverrideChip = false;
+    let clearedConflictOwnerId = '';
     try {
       if (sim) {
         const res = await C.NFC.mockWriteChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber });
@@ -8699,7 +8705,7 @@
             // 免詢問直接解除原持卡選手綁定並覆寫新選手資料
             conflictOwner.chipUid = '';
             await C.TurDB.put('participants', conflictOwner);
-            await enqueueSync('updateParticipant', { participantId: conflictOwner.participantId, chipUid: '' });
+            clearedConflictOwnerId = conflictOwner.participantId;
             didOverrideChip = true;
           }
           uidVal = hwUid;
@@ -8718,12 +8724,11 @@
     target.chipUid = uidVal;
     target.checkinStatus = 'checked_in';
     await C.TurDB.put('participants', target);
-    // 自助報到僅更新狀態與計時紀錄，絕不逐筆寄信以節省寄信額度
-    await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' });
     const targetBibU = String(target.bibNumber || '').trim().toUpperCase();
     const hasChk = State.timingLogs.some((l) => l.eventId === evId && String(l.bibNumber || '').trim().toUpperCase() === targetBibU && l.stationCode === 'CHECKIN' && l.isValid !== false);
+    let chkLog = null;
     if (!hasChk && target.bibNumber) {
-      const chkLog = {
+      chkLog = {
         logId: `LOG-${C.getSyncedNow()}-${target.bibNumber}-SELFCHK`, eventId: evId, stationCode: 'CHECKIN',
         bibNumber: target.bibNumber, idCardHash: await C.sha256Hex(target.idCard || ''),
         sensedTime: C.formatDateTime(C.getSyncedDate()), lapCount: 0, operator: 'self_service',
@@ -8731,23 +8736,80 @@
       };
       State.timingLogs.push(chkLog);
       await C.TurDB.put('timingLogs', chkLog);
-      await enqueueSync('addTimingLog', chkLog, true);
     }
+
+    // 優先使用該選手專屬 selfToken 即時直傳雲端（不與本機其他舊佇列混批，確保電腦戰情室秒級同步）
+    let cloudSyncedNow = false;
+    let cloudSyncWarn = '';
+    const partUpdates = [];
+    if (clearedConflictOwnerId) partUpdates.push({ participantId: clearedConflictOwnerId, chipUid: '' });
+    partUpdates.push({ participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' });
+
+    const effectiveSelfToken = runnerSelfToken || State.selfToken || '';
+    if (isCloudSyncEnabled() && (effectiveSelfToken || (State.authToken && !State.authExpiredPaused))) {
+      try {
+        const upRes = await C.gasPost(State.gasUrl, {
+          action: 'batchUpdateParticipants',
+          updates: partUpdates,
+          sendMail: false,
+          siteUrl: getPublicSiteUrl(),
+          ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
+        }, { timeoutMs: 20000 });
+        if (upRes && upRes.ok) {
+          if (chkLog) {
+            const logRes = await C.gasPost(State.gasUrl, {
+              action: 'batchUploadLogs',
+              timingLogs: [chkLog],
+              ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
+            }, { timeoutMs: 20000 });
+            if (logRes && logRes.ok) {
+              cloudSyncedNow = true;
+            } else {
+              cloudSyncWarn = (logRes && logRes.error) || '感應紀錄上傳失敗';
+            }
+          } else {
+            cloudSyncedNow = true;
+          }
+        } else {
+          cloudSyncWarn = (upRes && upRes.error) || '雲端更新報到狀態失敗';
+        }
+      } catch (err) {
+        cloudSyncWarn = err?.message || '網路連線逾時';
+      }
+    } else if (isCloudSyncEnabled()) {
+      cloudSyncWarn = '無法取得雲端本人驗證憑證（請檢查網路後重試）';
+    }
+
+    if (!cloudSyncedNow) {
+      if (clearedConflictOwnerId) {
+        await enqueueSync('updateParticipant', { participantId: clearedConflictOwnerId, chipUid: '' }, false);
+      }
+      await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' }, !chkLog);
+      if (chkLog) await enqueueSync('addTimingLog', chkLog, true);
+    }
+
     rebuildIndices(evId);
     Feedback.success();
     const cat = State.categories.find((c) => c.catId === target.catId);
     if (box) {
-      box.className = 'p-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 space-y-1';
+      box.className = `p-4 rounded-xl border-2 ${cloudSyncedNow || !isCloudSyncEnabled() ? 'border-emerald-500 bg-emerald-50 text-emerald-950' : 'border-amber-500 bg-amber-50 text-amber-950'} space-y-1`;
       box.innerHTML = `
-        <div class="font-black text-base text-emerald-800">✅ 資料正確，已完成自助報到！</div>
+        <div class="font-black text-base ${cloudSyncedNow || !isCloudSyncEnabled() ? 'text-emerald-800' : 'text-amber-900'}">${cloudSyncedNow ? '✅ 已完成自助報到並即時同步至雲端！' : (isCloudSyncEnabled() ? '⚠️ 本機已標記報到，但尚未同步至雲端' : '✅ 資料正確，已完成單機自助報到！')}</div>
         <div class="text-xs">選手姓名：<b>${C.escapeHtml(target.name)}</b></div>
         <div class="text-xs">參賽組別：<b>${C.escapeHtml(cat?.name || '-')}</b></div>
         <div class="text-xs mono">號碼布編號：<b class="text-lg text-indigo-700">${C.escapeHtml(target.bibNumber || '待配號')}</b></div>
-        <div class="text-[11px] text-emerald-700 mono">晶片已寫入並上傳資料庫（UID: ${C.escapeHtml(target.chipUid)}）</div>
+        <div class="text-[11px] ${cloudSyncedNow ? 'text-emerald-700' : 'text-amber-800'} mono">${cloudSyncedNow ? `☁️ 雲端資料庫與戰情室已同步更新（UID: ${C.escapeHtml(target.chipUid || 'NDEF')}）` : `本機已暫存（${C.escapeHtml(cloudSyncWarn || '離線模式')}）`}</div>
         ${didOverrideChip ? '<div class="text-[11px] font-bold text-emerald-700">✅ 已覆寫並完成報到／寫卡</div>' : ''}`;
       box.classList.remove('hidden');
     }
-    toast(`✅ 資料正確，已完成自助報到（${target.bibNumber} ${target.name}）${didOverrideChip ? ' · ✅ 已覆寫並完成報到／寫卡' : ''}`, 'success');
+    toast(
+      cloudSyncedNow
+        ? `✅ 已完成自助報到並同步雲端（${target.bibNumber} ${target.name}）`
+        : (isCloudSyncEnabled()
+          ? `⚠️ 本機已報到，但雲端上傳暫時失敗（${cloudSyncWarn}），請確認網路後再試`
+          : `✅ 已完成單機自助報到（${target.bibNumber} ${target.name}）`),
+      cloudSyncedNow || !isCloudSyncEnabled() ? 'success' : 'warn'
+    );
   }
 
   async function runSelfQueryChip(sim = false) {
@@ -12656,6 +12718,27 @@
         opBgSyncBusy = false;
       }
     }, 12000);
+
+    // 電腦戰情室（專區 1 晶片控台／即時成績）15 秒輕量自動同步（不中斷輸入框與 NFC 感應）
+    let warRoomBgSyncBusy = false;
+    setInterval(async () => {
+      if (warRoomBgSyncBusy) return;
+      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || State.authExpiredPaused) return;
+      const inZ1ChipWarRoom = State.activeView === 'zone1' && State.z1ViewMode === 'detail' && (State.z1ActiveTab === 'chip' || State.z1ActiveTab === 'ops');
+      const inLiveScoresWarRoom = State.activeView === 'scores' && State.scoreSubTab === 'live';
+      if (!inZ1ChipWarRoom && !inLiveScoresWarRoom) return;
+      // 若使用者正在輸入框／下拉選單操作，本輪跳過避免打斷輸入焦點
+      const activeTag = String(document.activeElement?.tagName || '').toUpperCase();
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+      warRoomBgSyncBusy = true;
+      try {
+        await maybeRefreshAuthToken();
+        await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: inLiveScoresWarRoom });
+      } catch (_) {
+      } finally {
+        warRoomBgSyncBusy = false;
+      }
+    }, 15000);
   }
 
   /* --------------------------------------------------------------------------
