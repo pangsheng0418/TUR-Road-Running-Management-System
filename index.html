@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.21-20261213" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.22-20261214b" />
   <style>
     :root {
       color-scheme: light;
@@ -2133,9 +2133,27 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.21-20261213"></script>
-<script src="js/tur-core.js?v=8.0.21-20261213"></script>
-<script src="js/tur-scores.js?v=8.0.21-20261213"></script>
-<script src="js/tur-app.js?v=8.0.21-20261213"></script>
+<!-- 系統版本與更新紀錄 Modal -->
+<div id="versionChangelogModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden text-xs max-h-[85vh] flex flex-col">
+    <div class="bg-slate-950 text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+      <div class="min-w-0">
+        <div id="verLogModalTitle" class="font-black text-sm text-amber-300 truncate">📋 系統版本與更新紀錄</div>
+        <div id="verLogModalSub" class="text-[11px] text-slate-300 mt-0.5 mono"></div>
+      </div>
+      <button type="button" id="btnCloseVerLogModal" class="text-slate-300 hover:text-white text-lg px-2 py-0.5 rounded-lg hover:bg-white/10">✕</button>
+    </div>
+    <div id="verLogModalBody" class="p-4 overflow-y-auto space-y-3 flex-1 bg-slate-50"></div>
+    <div class="px-4 py-2.5 bg-white border-t flex items-center justify-between gap-2 shrink-0">
+      <button type="button" id="btnVerLogOpenGuide" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 font-bold">📖 前往操作須知</button>
+      <button type="button" id="btnCloseVerLogModalFooter" class="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">關閉</button>
+    </div>
+  </div>
+</div>
+
+<script src="config.js?v=8.0.22-20261214b"></script>
+<script src="js/tur-core.js?v=8.0.22-20261214b"></script>
+<script src="js/tur-scores.js?v=8.0.22-20261214b"></script>
+<script src="js/tur-app.js?v=8.0.22-20261214b"></script>
 </body>
 </html>

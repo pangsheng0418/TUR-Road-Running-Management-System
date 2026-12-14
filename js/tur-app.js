@@ -121,6 +121,11 @@
     events: [], categories: [], stations: [], participants: [], timingLogs: [],
     historyResults: [], members: [], users: [], operatorHints: [], globalConfig: [], announcements: [], eventComments: [], syncQueue: [],
     authToken: '',
+    authTokenExp: 0,
+    authExpiredPaused: false,
+    _lastAuthExpiredToastAt: 0,
+    _authExchangePromise: null,
+    _authRefreshInFlight: false,
     selfToken: '',
     lastCloudSyncAt: '',
     publicHomeTab: 'open', // 'open' | 'finished'
@@ -548,19 +553,29 @@
     if (sw) sw.classList.toggle('hidden', !showOfflineSwitch);
 
     const dutyB = $('#opDutySyncBadge');
+    const authPausedLabel = State.authExpiredPaused && State.currentUser?.role && State.currentUser.role !== 'public'
+      ? '🔐 憑證待重登'
+      : label;
+    const effectiveBadgeCls = State.authExpiredPaused && State.currentUser?.role && State.currentUser.role !== 'public'
+      ? 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
+      : badgeCls;
+    const effectiveLightCls = State.authExpiredPaused && State.currentUser?.role && State.currentUser.role !== 'public'
+      ? 'bg-amber-100 text-amber-900 border border-amber-400'
+      : lightBadgeCls;
+    if (b) { b.textContent = authPausedLabel; b.className = `${showSync ? '' : 'hidden '}whitespace-nowrap text-[11px] px-2 py-0.5 rounded-full font-bold ${effectiveBadgeCls}`; }
     if (dutyB) {
-      dutyB.textContent = `${label}${cnt > 0 ? ` · 待傳 ${cnt}` : ''}`;
-      dutyB.className = `px-2.5 py-1.5 rounded-xl font-black ${badgeCls}`;
+      dutyB.textContent = `${authPausedLabel}${cnt > 0 ? ` · 待傳 ${cnt}` : ''}`;
+      dutyB.className = `px-2.5 py-1.5 rounded-xl font-black ${effectiveBadgeCls}`;
     }
     const inlineB = $('#opInlineSyncBadge');
     if (inlineB) {
-      inlineB.textContent = `${label}${cnt > 0 ? ` · 待傳 ${cnt}` : ''}`;
-      inlineB.className = `px-2.5 py-1 rounded-full text-[11px] font-black ${lightBadgeCls}`;
+      inlineB.textContent = `${authPausedLabel}${cnt > 0 ? ` · 待傳 ${cnt}` : ''}`;
+      inlineB.className = `px-2.5 py-1 rounded-full text-[11px] font-black ${effectiveLightCls}`;
     }
     const runnerB = $('#runnerZoneSyncBadge');
     if (runnerB) {
-      runnerB.textContent = `${label}${cnt > 0 ? ` · 待傳 ${cnt}` : ''}`;
-      runnerB.className = `px-2.5 py-0.5 rounded-full text-[11px] font-black ${lightBadgeCls}`;
+      runnerB.textContent = `${authPausedLabel}${cnt > 0 ? ` · 待傳 ${cnt}` : ''}`;
+      runnerB.className = `px-2.5 py-0.5 rounded-full text-[11px] font-black ${effectiveLightCls}`;
     }
 
     const btnOff = $('#btnSyncModeOffline');
@@ -691,11 +706,63 @@
     }
   }
 
+  const PUBLIC_SYNC_ACTIONS = new Set([
+    'registerRunner', 'updateSelfRegistration', 'updateBundleLast5', 'updateGroupLast5',
+    'createGroupDraft', 'upsertGroupDraftMember', 'removeGroupDraftMember', 'cancelGroupDraft', 'submitGroupDraft',
+    'addEventComment', 'updateOrDeleteComment', 'applySelfDowngrade', 'saveMember', 'reportRunnerDnf'
+  ]);
+  const OPERATOR_SYNC_ACTIONS = new Set([
+    'addTimingLog', 'updateParticipant', 'batchUploadLogs', 'batchUpdateParticipants'
+  ]);
+  const SUPER_ONLY_SYNC_ACTIONS = new Set([
+    'deleteMember', 'saveGlobalConfig', 'saveAnnouncement', 'deleteAnnouncement',
+    'batchImportHistory', 'saveHistory', 'deleteHistoryEvent', 'batchDeleteHistoryEvents',
+    'adminBatchUpdateSheet', 'clearTestSuiteData', 'resetCleanPlatform', 'pruneFinishedEventLogs'
+  ]);
+
+  function canPushSyncActionNow(action) {
+    const act = String(action || '').trim();
+    if (PUBLIC_SYNC_ACTIONS.has(act)) return true;
+    const hasStaffToken = Boolean(State.authToken) && !State.authExpiredPaused;
+    if (!hasStaffToken) {
+      // 未登入工作人員時，僅允許具備有效 selfToken 的選手自助報到項目
+      if (State.selfToken && (act === 'updateParticipant' || act === 'addTimingLog')) return true;
+      return false;
+    }
+    const role = String(State.currentUser?.role || '').trim().toLowerCase();
+    if (role === 'super_admin') return true;
+    if (role === 'organizer') return !SUPER_ONLY_SYNC_ACTIONS.has(act);
+    if (role === 'operator') return OPERATOR_SYNC_ACTIONS.has(act);
+    return false;
+  }
+
   async function syncPushNow(silent = false) {
     if (!State.syncQueue.length) { if (!silent) toast('本機無待上傳紀錄，雲端已同步', 'info'); return { ok: true, uploaded: 0 }; }
     if (State.syncMode === 'offline') { if (!silent) toast('目前為 📴 單機離線模式，請先切回 🌐 雲端連線後再同步', 'warn'); return { ok: false, error: '單機離線模式' }; }
     if (!State.gasUrl) { if (!silent) toast(`本機已保存 ${State.syncQueue.length} 筆待同步資料（請於資料庫專區設定 GAS 網址）`, 'warn'); return { ok: false, error: '尚未設定 GAS URL' }; }
     if (!navigator.onLine) { if (!silent) toast('目前離線中，待恢復網路後請點「🔄 立即雙向同步」', 'warn'); return { ok: false, error: '目前為離線狀態' }; }
+
+    // 修復 0ms 快速登入競態：若正在背景換發雲端 Token，先等待換發完成再推送
+    if (State._authExchangePromise) {
+      try { await State._authExchangePromise; } catch (_) {}
+    }
+
+    // 檢查本機 Token 是否已過期，避免明知過期仍重複撞牆
+    if (State.authToken && State.authTokenExp && State.authTokenExp <= Date.now()) {
+      clearStoredAuthTokenOnly();
+      State.authExpiredPaused = true;
+      updateNetworkBadge();
+    }
+
+    if (State.authExpiredPaused) {
+      const hasPublicItems = State.syncQueue.some((q) => PUBLIC_SYNC_ACTIONS.has(String(q.action || '').trim()));
+      if (!hasPublicItems) {
+        if (!silent) {
+          toast(`🔐 登入憑證已過期，請重新登入後再同步（本機已完整保留 ${State.syncQueue.length} 筆待傳資料）`, 'warn');
+        }
+        return { ok: false, error: '登入憑證已過期，請重新登入', authPaused: true, uploaded: 0 };
+      }
+    }
 
     if (syncPromise) {
       syncAgainAfter = true;
@@ -710,8 +777,13 @@
       const hisDelMap = new Map(), hisDelQids = [];
       const hisUpsertMap = new Map(), hisUpsertQids = [];
       const others = [];
+      let skippedAuthCount = 0;
 
       for (const q of snap) {
+        if (!canPushSyncActionNow(q.action)) {
+          skippedAuthCount++;
+          continue;
+        }
         if (q.action === 'addTimingLog') {
           logEntries.push({ qid: q.qid, item: q.payload });
         } else if (q.action === 'updateParticipant' || q.action === 'saveParticipant') {
@@ -745,14 +817,31 @@
         }
       }
 
+      // 若佇列中沒有目前角色有權限推送的項目（例如未登入但本機殘留先前待傳資料），靜默略過不跳警告、不阻擋公開資料拉取
+      const hasPushable = others.length > 0 || hisDelQids.length > 0 || hisUpsertQids.length > 0 || partEntries.length > 0 || logEntries.length > 0;
+      if (!hasPushable) {
+        if (!silent && skippedAuthCount > 0) {
+          toast(`🔐 本機尚有 ${skippedAuthCount} 筆資料需登入對應權限帳號後方可上傳（已安全保留於本機）`, 'warn');
+        }
+        return { ok: true, uploaded: 0, skippedAuth: skippedAuthCount };
+      }
+
       const handleAuthExpired = (res) => {
         if (res && res.code === 'AUTH_REQUIRED') {
-          State.authToken = '';
-          toast('🔐 登入憑證已過期或權限不足，請重新登入後再同步（本機待傳資料已完整保留）', 'warn');
+          clearStoredAuthTokenOnly();
+          State.authExpiredPaused = true;
+          updateNetworkBadge();
+          const nowTs = Date.now();
+          if (!silent || nowTs - State._lastAuthExpiredToastAt > 60000) {
+            State._lastAuthExpiredToastAt = nowTs;
+            toast('🔐 登入憑證已過期，請重新登入後再同步（本機待傳資料已完整保留）', 'warn');
+          }
           return true;
         }
         return false;
       };
+
+      const isForbiddenRes = (res) => Boolean(res && res.code === 'FORBIDDEN');
 
       let uploaded = 0;
       let lastError = '';
@@ -767,6 +856,12 @@
           const res = await C.gasPost(State.gasUrl, body);
           if (!res || !res.ok) {
             const errMsg = (res && res.error) || `同步 ${it.action} 失敗`;
+            if (isForbiddenRes(res)) {
+              // 角色權限不足：保留佇列項目且絕不清空目前登入者的合法憑證，繼續推送其餘項目
+              console.warn('[TUR Sync Forbidden skipped]', it.action, errMsg);
+              if (!silent) toast(`⚠️ 略過無權限項目「${it.action}」（已保留於本機）`, 'warn');
+              continue;
+            }
             if (handleAuthExpired(res)) throw new Error(errMsg);
             // 伺服器明確商業邏輯拒絕（非網路暫時失敗）時，避免毒丸永久卡死整條佇列
             const isBizReject = Boolean(res && res.ok === false && res.error && !/超時|timeout|network|failed to fetch|鎖定|lock/i.test(String(res.error)));
@@ -793,10 +888,14 @@
           const delEvents = [...hisDelMap.values()];
           if (delEvents.length) {
             let res = await C.gasPost(State.gasUrl, { action: 'batchDeleteHistoryEvents', events: delEvents }, { timeoutMs: 60000 });
-            if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
-            if (res && !res.ok && /Unknown POST action/i.test(String(res.error || ''))) {
+            if (isForbiddenRes(res)) {
+              console.warn('[TUR Sync Forbidden skipped] batchDeleteHistoryEvents', res.error);
+            } else if (handleAuthExpired(res)) {
+              throw new Error(res.error || '權限已過期');
+            } else if (res && !res.ok && /Unknown POST action/i.test(String(res.error || ''))) {
               for (const ev of delEvents) {
                 const subRes = await C.gasPost(State.gasUrl, { action: 'deleteHistoryEvent', eventDate: ev.eventDate, eventName: ev.eventName }, { timeoutMs: 60000 });
+                if (isForbiddenRes(subRes)) break;
                 if (handleAuthExpired(subRes)) throw new Error(subRes.error || '權限已過期');
                 if (!subRes || !subRes.ok) throw new Error((subRes && subRes.error) || `刪除歷年活動「${ev.eventName}」失敗`);
                 adoptHistoryVersionFromRes(subRes);
@@ -806,30 +905,40 @@
             } else {
               adoptHistoryVersionFromRes(res);
             }
+            if (isForbiddenRes(res)) {
+              // 無權限刪除歷年成績，保留於本機佇列不刪除
+              hisDelQids.length = 0;
+            }
           }
-          const delQidSet = new Set(hisDelQids);
-          await C.TurDB.bulkRemove('syncQueue', hisDelQids);
-          State.syncQueue = State.syncQueue.filter((x) => !delQidSet.has(x.qid));
-          uploaded += delEvents.length || hisDelQids.length;
-          updateQueueBadge();
+          if (hisDelQids.length) {
+            const delQidSet = new Set(hisDelQids);
+            await C.TurDB.bulkRemove('syncQueue', hisDelQids);
+            State.syncQueue = State.syncQueue.filter((x) => !delQidSet.has(x.qid));
+            uploaded += delEvents.length || hisDelQids.length;
+            updateQueueBadge();
+          }
         }
 
         // 3. 合併執行歷年成績匯入與單筆標示
         if (hisUpsertQids.length) {
           const mergedRows = [...hisUpsertMap.values()];
           const HIS_CHUNK = 1200;
+          let hisForbidden = false;
           for (let i = 0; i < mergedRows.length; i += HIS_CHUNK) {
             const chunk = mergedRows.slice(i, i + HIS_CHUNK);
             const res = await C.gasPost(State.gasUrl, { action: 'batchImportHistory', rows: chunk }, { timeoutMs: 60000 });
+            if (isForbiddenRes(res)) { hisForbidden = true; console.warn('[TUR Sync Forbidden skipped] batchImportHistory', res.error); break; }
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳歷年成績失敗');
             adoptHistoryVersionFromRes(res);
           }
-          const upQidSet = new Set(hisUpsertQids);
-          await C.TurDB.bulkRemove('syncQueue', hisUpsertQids);
-          State.syncQueue = State.syncQueue.filter((x) => !upQidSet.has(x.qid));
-          uploaded += mergedRows.length || hisUpsertQids.length;
-          updateQueueBadge();
+          if (!hisForbidden) {
+            const upQidSet = new Set(hisUpsertQids);
+            await C.TurDB.bulkRemove('syncQueue', hisUpsertQids);
+            State.syncQueue = State.syncQueue.filter((x) => !upQidSet.has(x.qid));
+            uploaded += mergedRows.length || hisUpsertQids.length;
+            updateQueueBadge();
+          }
         }
 
         // 4. 批次更新選手狀態 / 配號 / 晶片（每批 200 筆逐塊斷點清理，避免中途逾時整批重傳）
@@ -861,6 +970,10 @@
               siteUrl: pubSiteUrl,
               ...(State.selfToken ? { selfToken: State.selfToken } : {})
             });
+            if (isForbiddenRes(res)) {
+              console.warn('[TUR Sync Forbidden skipped] batchUpdateParticipants', res.error);
+              break;
+            }
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
             const doneQids = slice.flatMap(([pid]) => qidsByPid.get(pid) || []);
@@ -881,6 +994,10 @@
               timingLogs: chunk,
               ...(State.selfToken ? { selfToken: State.selfToken } : {})
             });
+            if (isForbiddenRes(res)) {
+              console.warn('[TUR Sync Forbidden skipped] batchUploadLogs', res.error);
+              break;
+            }
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳感應紀錄失敗');
             const doneQids = slice.map((e) => e.qid);
@@ -899,9 +1016,11 @@
         else console.warn('[TUR AutoSync error]', lastError);
       } finally {
         syncPromise = null;
-        if (syncAgainAfter && State.syncQueue.length > 0 && isCloudSyncEnabled()) {
+        if (syncAgainAfter && State.syncQueue.length > 0 && isCloudSyncEnabled() && !State.authExpiredPaused) {
           syncAgainAfter = false;
           setTimeout(() => syncPushNow(true), 300);
+        } else {
+          syncAgainAfter = false;
         }
       }
       return lastError ? { ok: false, error: lastError, uploaded } : { ok: true, uploaded };
@@ -1104,12 +1223,22 @@
     if (!State.gasUrl) { if (!silent) toast('尚未設定 GAS 網址（/exec），請先至「後台管理 → 資料庫專區」設定', 'warn'); return; }
     if (!navigator.onLine) { if (!silent) toast('目前裝置無網路連線，請待恢復網路後再同步', 'warn'); return; }
     try {
+      if (State._authExchangePromise) {
+        try { await State._authExchangePromise; } catch (_) {}
+      }
       const tSync0 = performance.now();
       let pushed = 0;
       if (State.syncQueue.length > 0) {
         const pushRes = await syncPushNow(true);
         if (!pushRes.ok) {
-          if (!silent) toast(`⚠️ 上傳本機異動失敗（${pushRes.error}），已中止下載以避免覆蓋本機資料！`, 'error');
+          if (!silent) {
+            toast(
+              pushRes.authPaused
+                ? `🔐 登入憑證已過期，請重新登入後再同步（本機已完整保留 ${State.syncQueue.length} 筆待傳資料）`
+                : `⚠️ 上傳本機異動失敗（${pushRes.error}），已中止下載以避免覆蓋本機資料！`,
+              pushRes.authPaused ? 'warn' : 'error'
+            );
+          }
           return;
         }
         pushed = pushRes.uploaded || 0;
@@ -9935,31 +10064,145 @@
     $('#loginModal').classList.remove('hidden');
   }
 
-  function applySessionLogin(user, opEventId = '', authToken = '') {
+  const AUTH_SESSION_KEY = 'TUR_V3_SESSION';
+  const AUTH_BACKUP_KEY = 'TUR_V3_SESSION_BACKUP';
+
+  function parseAuthTokenExp(token) {
+    try {
+      const raw = String(token || '').trim();
+      if (!raw || raw.indexOf('.') === -1) return 0;
+      const body = raw.split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
+      const pad = body.length % 4 === 0 ? '' : '='.repeat(4 - (body.length % 4));
+      const jsonStr = atob(body + pad);
+      const obj = JSON.parse(jsonStr);
+      return Number(obj && obj.exp) || 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function saveAuthSessionStorage(user, opEventId = '', authToken = '', authTokenExp = 0) {
+    if (!user || !user.username) return;
+    const tok = String(authToken || '').trim();
+    const exp = Number(authTokenExp || 0) || (tok ? parseAuthTokenExp(tok) : 0);
+    const payload = {
+      username: user.username,
+      opEventId: opEventId || '',
+      authToken: tok,
+      authTokenExp: exp,
+      user: {
+        username: user.username,
+        displayName: user.displayName,
+        role: user.role,
+        parentOrganizer: user.parentOrganizer || '',
+        allowedEventId: user.allowedEventId || 'ALL',
+        allowedStation: user.allowedStation || 'ALL',
+        enabled: 1,
+        email: user.email || ''
+      }
+    };
+    const serialized = JSON.stringify(payload);
+    try { sessionStorage.setItem(AUTH_SESSION_KEY, serialized); } catch (_) {}
+    // 方案 A：手機 PWA 切換 App／鎖屏易回收 sessionStorage，對已簽章有效 Token 提供具過期時間之 localStorage 備援（不存密碼）
+    try {
+      if (tok && (!exp || exp > Date.now())) {
+        localStorage.setItem(AUTH_BACKUP_KEY, serialized);
+      } else {
+        localStorage.removeItem(AUTH_BACKUP_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function clearStoredAuthTokenOnly() {
+    State.authToken = '';
+    State.authTokenExp = 0;
+    try {
+      const ss = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY) || 'null');
+      if (ss && typeof ss === 'object') {
+        ss.authToken = '';
+        ss.authTokenExp = 0;
+        sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(ss));
+      }
+    } catch (_) {}
+    try { localStorage.removeItem(AUTH_BACKUP_KEY); } catch (_) {}
+  }
+
+  function clearAuthSessionStorage() {
+    try { sessionStorage.removeItem(AUTH_SESSION_KEY); } catch (_) {}
+    try { localStorage.removeItem(AUTH_BACKUP_KEY); } catch (_) {}
+  }
+
+  function loadAuthSessionStorage() {
+    let saved = null;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(AUTH_SESSION_KEY) || 'null');
+    } catch (_) {}
+    if (!saved || !saved.username) {
+      try {
+        const backup = JSON.parse(localStorage.getItem(AUTH_BACKUP_KEY) || 'null');
+        if (backup && backup.username && backup.authToken) {
+          const exp = Number(backup.authTokenExp || 0) || parseAuthTokenExp(backup.authToken);
+          if (!exp || exp > Date.now()) {
+            saved = { ...backup, authTokenExp: exp };
+            try { sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(saved)); } catch (_) {}
+          } else {
+            localStorage.removeItem(AUTH_BACKUP_KEY);
+          }
+        }
+      } catch (_) {}
+    } else if (saved.authToken) {
+      const exp = Number(saved.authTokenExp || 0) || parseAuthTokenExp(saved.authToken);
+      if (exp && exp <= Date.now()) {
+        // 已明確過期之舊 Token 不再帶入記憶體，避免啟動立刻撞牆
+        saved.authToken = '';
+        saved.authTokenExp = 0;
+        try { sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(saved)); } catch (_) {}
+        try { localStorage.removeItem(AUTH_BACKUP_KEY); } catch (_) {}
+      } else {
+        saved.authTokenExp = exp;
+      }
+    }
+    return saved;
+  }
+
+  async function maybeRefreshAuthToken() {
+    if (State._authRefreshInFlight || State.authExpiredPaused) return;
+    if (!State.authToken || !isCloudSyncEnabled()) return;
+    const exp = Number(State.authTokenExp || 0) || parseAuthTokenExp(State.authToken);
+    if (!exp) return;
+    const leftMs = exp - Date.now();
+    // 僅在尚未過期且剩餘不足 6 小時時背景無感續期
+    if (leftMs <= 0 || leftMs > 6 * 3600 * 1000) return;
+    State._authRefreshInFlight = true;
+    try {
+      const res = await C.gasPost(State.gasUrl, { action: 'refreshAuthToken', authToken: State.authToken }, { timeoutMs: 15000 });
+      if (res && res.ok && res.token) {
+        State.authToken = String(res.token);
+        State.authTokenExp = Number(res.exp || 0) || parseAuthTokenExp(State.authToken);
+        State.authExpiredPaused = false;
+        saveAuthSessionStorage(State.currentUser, State.opEventId, State.authToken, State.authTokenExp);
+      }
+    } catch (_) {
+    } finally {
+      State._authRefreshInFlight = false;
+    }
+  }
+
+  function applySessionLogin(user, opEventId = '', authToken = '', authTokenExp = 0) {
     State.currentUser = user;
-    if (authToken) State.authToken = authToken;
+    if (authToken) {
+      State.authToken = String(authToken);
+      State.authTokenExp = Number(authTokenExp || 0) || parseAuthTokenExp(State.authToken);
+      State.authExpiredPaused = false;
+      State._lastAuthExpiredToastAt = 0;
+    }
     // 承辦人端移除單機／離線模式，一律維持雲端連線
     if (user.role === 'organizer' && State.syncMode === 'offline') {
       State.syncMode = 'cloud';
       try { localStorage.setItem('TUR_SYNC_MODE', 'cloud'); } catch (_) {}
     }
-    try {
-      sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify({
-        username: user.username,
-        opEventId,
-        authToken: State.authToken || '',
-        user: {
-          username: user.username,
-          displayName: user.displayName,
-          role: user.role,
-          parentOrganizer: user.parentOrganizer || '',
-          allowedEventId: user.allowedEventId || 'ALL',
-          allowedStation: user.allowedStation || 'ALL',
-          enabled: 1,
-          email: user.email || ''
-        }
-      }));
-    } catch (_) {}
+    saveAuthSessionStorage(user, opEventId, State.authToken, State.authTokenExp);
+    updateNetworkBadge();
     $('#loginModal').classList.add('hidden');
     if (user.role === 'operator') {
       State.opEventId = opEventId || user.allowedEventId;
@@ -9980,12 +10223,17 @@
   function logoutZeroTrace() {
     if (C.NFC?.isScanning) C.NFC.stopScanning();
     if (C.NFC?.cancelActiveOperation) C.NFC.cancelActiveOperation();
-    sessionStorage.removeItem('TUR_V3_SESSION');
+    clearAuthSessionStorage();
     State.authToken = '';
+    State.authTokenExp = 0;
+    State.authExpiredPaused = false;
+    State._lastAuthExpiredToastAt = 0;
+    State._authExchangePromise = null;
     State.currentUser = { username: 'public', displayName: '民眾 / 跑者', role: 'public', allowedStation: '' };
     State.opEventId = '';
     State.opLockedStation = '';
     State.nfcScanning = false;
+    updateNetworkBadge();
     switchView('portal-home');
     toast('🚪 已安全登出並返回首頁', 'info');
   }
@@ -10546,24 +10794,33 @@
         const localPass = String(pickedSt.passcode || '').trim();
         if (localPass && localPass === pw) {
           $('#opInlinePass').value = '';
-          applySessionLogin(buildVirtualOpUser(), selEvId);
+          const opUser = buildVirtualOpUser();
+          applySessionLogin(opUser, selEvId);
           if (isCloudSyncEnabled()) {
-            C.gasPost(State.gasUrl, { action: 'stationLogin', eventId: selEvId, stationId: pickedSt.stationId, stationCode: stCode, passcode: pw }, { timeoutMs: 18000 })
+            const exchangeP = C.gasPost(State.gasUrl, { action: 'stationLogin', eventId: selEvId, stationId: pickedSt.stationId, stationCode: stCode, passcode: pw }, { timeoutMs: 18000 })
               .then((res) => {
                 if (res && res.ok && res.token) {
-                  State.authToken = res.token;
-                  try {
-                    const ss = JSON.parse(sessionStorage.getItem('TUR_V3_SESSION') || '{}');
-                    ss.authToken = res.token;
-                    sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify(ss));
-                  } catch (_) {}
+                  State.authToken = String(res.token);
+                  State.authTokenExp = Number(res.exp || 0) || parseAuthTokenExp(State.authToken);
+                  State.authExpiredPaused = false;
+                  State._lastAuthExpiredToastAt = 0;
+                  saveAuthSessionStorage(State.currentUser || opUser, selEvId, State.authToken, State.authTokenExp);
+                  updateNetworkBadge();
                   setTimeout(() => syncBidirectional(true), 120);
                 } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
                   toast(`🔒 雲端站點驗證異常：${res.error}`, 'error');
                   logoutZeroTrace();
                 }
               })
-              .catch(() => {});
+              .catch(() => {
+                State.authExpiredPaused = true;
+                updateNetworkBadge();
+                toast('⚠️ 已先以本機快取進入站點，但雲端憑證換發逾時；待網路恢復請重新登入以同步雲端', 'warn');
+              })
+              .finally(() => {
+                if (State._authExchangePromise === exchangeP) State._authExchangePromise = null;
+              });
+            State._authExchangePromise = exchangeP;
           }
           return;
         }
@@ -10581,7 +10838,7 @@
               }, { timeoutMs: 18000 });
               if (res && res.ok && res.user) {
                 $('#opInlinePass').value = '';
-                applySessionLogin(res.user, selEvId, res.token || '');
+                applySessionLogin(res.user, selEvId, res.token || '', res.exp || 0);
                 return;
               }
               if (res && res.error && !/Unknown POST action/i.test(res.error)) {
@@ -10677,22 +10934,30 @@
                 setTimeout(() => toast('⚠️ 提醒：您目前仍使用預設密碼，建議儘速至「專區 3：帳號管理」修改強密碼！', 'warn'), 1200);
               }
               if (isCloudSyncEnabled()) {
-                C.gasPost(State.gasUrl, { action: 'authLogin', username: un, password: pw }, { timeoutMs: 18000 })
+                const exchangeP = C.gasPost(State.gasUrl, { action: 'authLogin', username: un, password: pw }, { timeoutMs: 18000 })
                   .then((res) => {
                     if (res && res.ok && res.token) {
-                      State.authToken = res.token;
-                      try {
-                        const ss = JSON.parse(sessionStorage.getItem('TUR_V3_SESSION') || '{}');
-                        ss.authToken = res.token;
-                        sessionStorage.setItem('TUR_V3_SESSION', JSON.stringify(ss));
-                      } catch (_) {}
+                      State.authToken = String(res.token);
+                      State.authTokenExp = Number(res.exp || 0) || parseAuthTokenExp(State.authToken);
+                      State.authExpiredPaused = false;
+                      State._lastAuthExpiredToastAt = 0;
+                      saveAuthSessionStorage(State.currentUser || localMatched, '', State.authToken, State.authTokenExp);
+                      updateNetworkBadge();
                       setTimeout(() => syncBidirectional(true), 120);
                     } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
                       toast(`🔒 雲端驗證異常：${res.error}`, 'error');
                       logoutZeroTrace();
                     }
                   })
-                  .catch(() => {});
+                  .catch(() => {
+                    State.authExpiredPaused = true;
+                    updateNetworkBadge();
+                    toast('⚠️ 已先以本機快取進入後台，但雲端憑證換發逾時；待網路恢復請重新登入以同步雲端', 'warn');
+                  })
+                  .finally(() => {
+                    if (State._authExchangePromise === exchangeP) State._authExchangePromise = null;
+                  });
+                State._authExchangePromise = exchangeP;
               }
               return;
             }
@@ -10708,7 +10973,7 @@
               if (r === 'operator') return toast('此帳號為「📡 站點執勤」作業員，請由首頁「站點執勤」登入', 'warn');
               if (r !== 'super_admin' && r !== 'organizer') return toast('此帳號無後台登入權限', 'error');
               if (r !== State.loginAdminTab) setLoginTab(r);
-              applySessionLogin(res.user, '', res.token || '');
+              applySessionLogin(res.user, '', res.token || '', res.exp || 0);
               if (res.isDefaultWeakPassword && r === 'super_admin') {
                 setTimeout(() => toast('⚠️ 提醒：您目前仍使用預設密碼，建議儘速至「專區 3：帳號管理」修改強密碼！', 'warn'), 1200);
               }
@@ -12163,8 +12428,11 @@
       if (opBgSyncBusy) return;
       if (State.currentUser?.role !== 'operator' || State.activeView !== 'operator-station') return;
       if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) return;
+      // 若憑證已過期暫停，停止 12 秒背景同步避免無線迴圈跳窗
+      if (State.authExpiredPaused) return;
       opBgSyncBusy = true;
       try {
+        await maybeRefreshAuthToken();
         await syncBidirectional(true);
       } catch (_) {
       } finally {
@@ -12480,15 +12748,22 @@
       await C.TurDB.clearAndFill('users', State.users);
     }
 
-    // 還原工作人員 sessionStorage（含 authToken）
+    // 還原工作人員 sessionStorage（含手機 PWA 有效期間 localStorage 備援與 authToken）
     try {
-      const savedSess = JSON.parse(sessionStorage.getItem('TUR_V3_SESSION') || 'null');
+      const savedSess = loadAuthSessionStorage();
       if (savedSess && savedSess.username) {
-        if (savedSess.authToken) State.authToken = String(savedSess.authToken);
+        if (savedSess.authToken) {
+          State.authToken = String(savedSess.authToken);
+          State.authTokenExp = Number(savedSess.authTokenExp || 0) || parseAuthTokenExp(State.authToken);
+        }
         const sUn = String(savedSess.username || '').trim().toLowerCase();
         const u = State.users.find((x) => String(x.username || '').trim().toLowerCase() === sUn && C.isUserEnabled(x)) || savedSess.user || null;
         if (u) {
           State.currentUser = u;
+          if (!State.authToken && isCloudSyncEnabled()) {
+            // 有登入工作階段但憑證已過期或缺失：標記暫停靜默重推，避免啟動即無限跳窗
+            State.authExpiredPaused = true;
+          }
           if (u.role === 'operator') {
             State.opEventId = savedSess.opEventId || u.allowedEventId;
             State.opLockedStation = u.allowedStation;
