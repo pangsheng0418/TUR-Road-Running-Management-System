@@ -173,21 +173,6 @@
     return { sync, request, release, shouldKeepAwake };
   })();
 
-  let _nfcPassiveGuardActive = false;
-  let _lastPassiveGuardToastAt = 0;
-  let _nfcGestureRetryArmed = false;
-
-  function armOneShotNfcGestureRetry() {
-    if (_nfcGestureRetryArmed || !('NDEFReader' in window)) return;
-    _nfcGestureRetryArmed = true;
-    const onFirstTap = () => {
-      _nfcGestureRetryArmed = false;
-      document.removeEventListener('pointerdown', onFirstTap, true);
-      armAutoNfcForCurrentContext({ fromUserGesture: true });
-    };
-    document.addEventListener('pointerdown', onFirstTap, { capture: true, once: true });
-  }
-
   async function startOperatorNfcScanning({ silent = false } = {}) {
     if (!('NDEFReader' in window)) {
       if (!silent) toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬感應', 'warn');
@@ -196,7 +181,6 @@
     const btn = $('#btnToggleNfcScan');
     const banner = $('#senseResultBanner');
     try {
-      _nfcPassiveGuardActive = false;
       await C.NFC.startScanning(
         (tag) => handleOperatorSense(tag, 'nfc'),
         (err) => toast(err.message, 'error')
@@ -219,63 +203,20 @@
         btn.classList.remove('nfc-btn-active');
       }
       if (!silent) toast(err.message, 'warn');
-      else armOneShotNfcGestureRetry();
       return false;
-    }
-  }
-
-  async function startPassiveNfcGuard() {
-    if (!('NDEFReader' in window)) return false;
-    if (C.NFC?.isBusy || C.NFC?.isScanning || State.nfcScanning) return true;
-    try {
-      await C.NFC.startScanning(
-        () => {
-          const nowTs = Date.now();
-          if (nowTs - _lastPassiveGuardToastAt > 3000) {
-            _lastPassiveGuardToastAt = nowTs;
-            const hint = State.activeView === 'runner-zone'
-              ? '📡 已攔截系統標籤防誤觸：請先點「📡 寫入晶片」或「🔍 感應查卡」按鈕'
-              : '📡 已攔截系統標籤防誤觸：請先點選寫入或讀卡按鈕再靠卡';
-            toast(hint, 'info');
-          }
-        },
-        () => {}
-      );
-      _nfcPassiveGuardActive = true;
-      return true;
-    } catch (_) {
-      _nfcPassiveGuardActive = false;
-      armOneShotNfcGestureRetry();
-      return false;
-    }
-  }
-
-  function stopPassiveNfcGuardIfActive() {
-    if (_nfcPassiveGuardActive) {
-      _nfcPassiveGuardActive = false;
-      if (C.NFC?.isScanning && !State.nfcScanning) {
-        C.NFC.stopScanning();
-      }
     }
   }
 
   function armAutoNfcForCurrentContext({ fromUserGesture = false } = {}) {
     WakeLockMgr.sync();
-    if (!('NDEFReader' in window) || document.hidden || C.NFC?.isBusy) return;
+    // 僅於「計時站點（非 WRITER）」進站點擊時自動啟動正式感應；WRITER 與選手專區絕不啟動被動攔截以免干擾讀寫晶片
+    if (!fromUserGesture || !('NDEFReader' in window) || document.hidden || C.NFC?.isBusy) return;
     if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
       const stCode = String(State.opLockedStation || '').trim().toUpperCase();
-      if (stCode === 'WRITER') {
-        startPassiveNfcGuard();
-      } else if (!State.nfcScanning && !C.NFC.isScanning) {
-        startOperatorNfcScanning({ silent: !fromUserGesture });
+      if (stCode && stCode !== 'WRITER' && !State.nfcScanning && !C.NFC.isScanning) {
+        startOperatorNfcScanning({ silent: true });
       }
-      return;
     }
-    if (State.activeView === 'runner-zone' && (State.selfServiceTab === 'write' || State.selfServiceTab === 'query')) {
-      startPassiveNfcGuard();
-      return;
-    }
-    stopPassiveNfcGuardIfActive();
   }
 
   const State = {
@@ -2880,7 +2821,6 @@
     if (viewId !== 'operator-station' && viewId !== 'runner-zone' && viewId !== 'zone1' && (C.NFC.isScanning || C.NFC.isBusy || State.nfcScanning)) {
       C.NFC.stopScanning();
       C.NFC.cancelActiveOperation();
-      _nfcPassiveGuardActive = false;
       State.nfcScanning = false;
       const scanBtn = $('#btnToggleNfcScan');
       if (scanBtn) {
@@ -8885,7 +8825,6 @@
       return toast(`NFC 寫入失敗：${err.message}`, 'error');
     } finally {
       setNfcBtnSensing('#btnSelfNfcWrite', false);
-      setTimeout(() => armAutoNfcForCurrentContext({ fromUserGesture: false }), 250);
     }
 
     target.chipUid = uidVal;
@@ -9015,7 +8954,6 @@
         return toast(`讀取晶片失敗：${err.message}`, 'error');
       } finally {
         setNfcBtnSensing('#btnSelfNfcQuery', false);
-        setTimeout(() => armAutoNfcForCurrentContext({ fromUserGesture: false }), 250);
       }
     }
     if (!box) return;
@@ -10643,7 +10581,6 @@
   function logoutZeroTrace() {
     if (C.NFC?.isScanning) C.NFC.stopScanning();
     if (C.NFC?.cancelActiveOperation) C.NFC.cancelActiveOperation();
-    _nfcPassiveGuardActive = false;
     WakeLockMgr.release();
     clearAuthSessionStorage();
     State.authToken = '';
@@ -12799,7 +12736,6 @@
       const banner = $('#senseResultBanner');
       if (C.NFC.isScanning || State.nfcScanning) {
         C.NFC.stopScanning();
-        _nfcPassiveGuardActive = false;
         State.nfcScanning = false;
         btn.textContent = '👆 啟動感應';
         btn.classList.remove('nfc-btn-active');
