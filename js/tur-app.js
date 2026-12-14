@@ -8751,6 +8751,30 @@
     }
   }
 
+  function showSelfSenseBanner(boxEl, { mode = 'waiting', sub = '', allowCancel = false } = {}) {
+    if (!boxEl) return;
+    boxEl.classList.remove('hidden');
+    if (mode === 'verifying') {
+      boxEl.className = 'p-4 rounded-xl bg-amber-50 border-2 border-amber-400 text-center text-amber-950 space-y-1 shadow-sm';
+      boxEl.innerHTML = `
+        <div class="text-lg sm:text-xl font-black">⏳ 正在驗證報名資料…</div>
+        ${sub ? `<div class="text-xs font-bold text-amber-800">${C.escapeHtml(sub)}</div>` : ''}`;
+      return;
+    }
+    // 比照站點執勤 #senseResultBanner：綠底粗框黑大字「📡 請感應晶片」
+    boxEl.className = 'p-4 sm:p-5 rounded-xl bg-emerald-200 border-4 border-emerald-600 text-center text-black shadow-lg space-y-1.5';
+    boxEl.innerHTML = `
+      <div class="text-2xl sm:text-3xl font-black text-black">📡 請感應晶片</div>
+      ${sub ? `<div class="text-xs sm:text-sm font-black text-emerald-950">${C.escapeHtml(sub)}</div>` : ''}
+      ${allowCancel ? '<div class="pt-1"><button type="button" data-cancel-self-nfc="1" class="px-3 py-1 rounded-lg bg-slate-900/85 hover:bg-slate-900 text-white text-xs font-black">✕ 取消感應</button></div>' : ''}`;
+    const cancelBtn = boxEl.querySelector('[data-cancel-self-nfc]');
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        if (C.NFC?.cancelActiveOperation) C.NFC.cancelActiveOperation();
+      };
+    }
+  }
+
   async function runSelfWriteAndCheckin(sim = false) {
     const evId = getRunnerZoneEventId();
     const box = $('#selfWriteResult');
@@ -8759,6 +8783,10 @@
     const idCard = ($('#selfWriteId')?.value || '').trim().toUpperCase();
     if (!name || !idCard) return toast('請輸入姓名與身分證字號', 'warn');
     if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
+
+    if (isCloudSyncEnabled()) {
+      showSelfSenseBanner(box, { mode: 'verifying', sub: `${name} · 正在核對報名與繳費狀態` });
+    }
 
     let target = State.participants.find((p) =>
       p.eventId === evId &&
@@ -8798,9 +8826,17 @@
         const res = await C.NFC.mockWriteChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber });
         uidVal = C.normalizeChipUid(uidVal || res.nfcUid);
       } else {
-        if (!('NDEFReader' in window)) return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬感應測試', 'warn');
+        if (!('NDEFReader' in window)) {
+          if (box) box.classList.add('hidden');
+          return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬感應測試', 'warn');
+        }
         setNfcBtnSensing('#btnSelfNfcWrite', true, '📡 請感應晶片');
-        toast('📡 已啟動感應（綠框黑大字），請緊貼晶片寫入並自動回讀驗證…', 'info');
+        showSelfSenseBanner(box, {
+          mode: 'waiting',
+          sub: `✅ 身分通過：${target.name}（號碼布 ${target.bibNumber || '待配號'}）｜請將晶片緊貼手機背面感應區`,
+          allowCancel: true
+        });
+        toast('📡 請將晶片緊貼手機背面感應區…', 'info');
         const wRes = typeof C.NFC.writeAndVerifyChip === 'function'
           ? await C.NFC.writeAndVerifyChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber })
           : await C.NFC.writeChip({ name: target.name, idNumber: target.idCard, bib: target.bibNumber });
@@ -8821,7 +8857,17 @@
         }
       }
     } catch (err) {
+      const isCancelled = /取消|abort/i.test(String(err?.message || ''));
+      if (isCancelled) {
+        if (box) box.classList.add('hidden');
+        return toast('已取消晶片感應', 'info');
+      }
       Feedback.error();
+      if (box) {
+        box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center text-sm';
+        box.textContent = `❌ NFC 寫入失敗：${err.message}`;
+        box.classList.remove('hidden');
+      }
       return toast(`NFC 寫入失敗：${err.message}`, 'error');
     } finally {
       setNfcBtnSensing('#btnSelfNfcWrite', false);
@@ -8932,7 +8978,12 @@
       if (!('NDEFReader' in window)) return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點擊模擬讀卡查詢', 'warn');
       try {
         setNfcBtnSensing('#btnSelfNfcQuery', true, '📡 請感應晶片');
-        toast('📡 已啟動感應（綠框黑大字），請感應晶片…', 'info');
+        showSelfSenseBanner(box, {
+          mode: 'waiting',
+          sub: '請將晶片緊貼手機背面感應區進行查詢',
+          allowCancel: true
+        });
+        toast('📡 請將晶片緊貼手機背面感應區…', 'info');
         const tag = await C.NFC.readSingleTag();
         rawUid = tag.nfcUid || '';
         const idPart = String(tag.parsed?.idNumber || '').trim().toUpperCase();
@@ -8950,7 +9001,17 @@
           } catch (_) {}
         }
       } catch (err) {
+        const isCancelled = /取消|abort/i.test(String(err?.message || ''));
+        if (isCancelled) {
+          if (box) box.classList.add('hidden');
+          return toast('已取消晶片感應', 'info');
+        }
         Feedback.error();
+        if (box) {
+          box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center text-sm';
+          box.textContent = `❌ 讀取晶片失敗：${err.message}`;
+          box.classList.remove('hidden');
+        }
         return toast(`讀取晶片失敗：${err.message}`, 'error');
       } finally {
         setNfcBtnSensing('#btnSelfNfcQuery', false);
@@ -9053,140 +9114,132 @@
     );
   }
 
-  async function runSelfDnf(useNfc = true) {
+  async function runSelfDnf() {
     const evId = getRunnerZoneEventId();
     const box = $('#selfDnfResult');
     if (!evId) return toast('請先選擇場次', 'warn');
+    const name = ($('#selfDnfName')?.value || '').trim();
     const idCard = ($('#selfDnfId')?.value || '').trim().toUpperCase();
     const note = ($('#selfDnfNote')?.value || '').trim();
+    if (!name || !idCard) return toast('請輸入選手姓名與身分證字號', 'warn');
     if (!C.isValidIdCard10(idCard)) return toast('請輸入正確 10 碼身分證字號', 'error');
+
+    const submitBtn = $('#btnSelfSubmitDnf');
+    const origBtnTxt = submitBtn ? submitBtn.textContent : '🛑 驗證身分並送出棄賽回報（DNF）';
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '⏳ 驗證身分中…'; }
 
     let target = State.participants.find((p) =>
       p.eventId === evId &&
       String(p.payStatus || '').toUpperCase() === 'PAID' &&
-      String(p.idCard || '').trim().toUpperCase() === idCard
+      String(p.idCard || '').trim().toUpperCase() === idCard &&
+      String(p.name || '').trim() === name
     );
-    if (!target && isCloudSyncEnabled()) {
-      try {
-        const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, requireName: false }, { timeoutMs: 18000 });
-        if (res && res.ok && res.participant) {
-          if (res.selfToken) State.selfToken = String(res.selfToken);
-          mergeVerifiedParticipants([res.participant]);
-          target = State.participants.find((p) => p.participantId === res.participant.participantId);
-        }
-      } catch (_) {}
-    }
-    if (!target) {
-      Feedback.error();
-      if (box) {
-        box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center';
-        box.textContent = '❌ 查無此身分證字號之本場次參賽紀錄。';
-        box.classList.remove('hidden');
+    try {
+      if (!target && isCloudSyncEnabled()) {
+        try {
+          const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, name, requireName: true }, { timeoutMs: 18000 });
+          if (res && res.ok && res.participant) {
+            if (res.selfToken) State.selfToken = String(res.selfToken);
+            mergeVerifiedParticipants([res.participant]);
+            target = State.participants.find((p) => p.participantId === res.participant.participantId);
+          }
+        } catch (_) {}
       }
-      return toast('查無本場參賽紀錄', 'error');
-    }
-    const evObjDnf = State.events.find((e) => e.eventId === evId);
-    const dnfGuard = C.evaluateStationTimeGuard(evObjDnf, 'DNF', { participant: target, categories: State.categories });
-    if (!dnfGuard.allowed) {
-      Feedback.error();
-      if (box) {
-        box.className = 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 font-black text-center';
-        box.textContent = `🔒 開賽前防呆攔截：${dnfGuard.reason}`;
-        box.classList.remove('hidden');
-      }
-      return toast(`🔒 ${dnfGuard.reason}`, 'error');
-    }
-
-    if (String(target.raceStatus || '').toLowerCase() === 'finished') {
-      Feedback.error();
-      return toast('🏁 您已完成比賽並有正式完賽紀錄，無法透過自助功能覆寫為棄賽（DNF）', 'warn');
-    }
-    if (useNfc) {
-      if (!('NDEFReader' in window)) {
-        return toast('此手機不支援 Web NFC，請改按「🤝 無 NFC 代辦棄賽」或委託志工手機感應', 'warn');
-      }
-      try {
-        setNfcBtnSensing('#btnSelfNfcDnf', true, '📡 請感應晶片');
-        toast('📡 已啟動感應（綠框黑大字），請感應晶片確認棄賽…', 'info');
-        const tag = await C.NFC.readSingleTag();
-        const tagId = String(tag.parsed?.idNumber || '').trim().toUpperCase();
-        const tagBib = String(tag.parsed?.bib || '').trim().toUpperCase();
-        const targetBib = String(target.bibNumber || '').trim().toUpperCase();
-        const uidMatch = Boolean(C.normalizeChipUid(tag.nfcUid) && C.normalizeChipUid(target.chipUid) && C.normalizeChipUid(tag.nfcUid) === C.normalizeChipUid(target.chipUid));
-        // 嚴格正向比對：空白晶片或他人晶片一律攔截
-        const verified = (tagId && tagId === idCard) || (tagBib && targetBib && tagBib === targetBib) || uidMatch;
-        if (!verified) {
-          Feedback.error();
-          return toast('❌ 感應到空白晶片或與輸入身分證不符之晶片，已攔截棄賽操作！', 'error');
-        }
-      } catch (err) {
+      if (!target) {
         Feedback.error();
-        return toast(`NFC 感應失敗：${err.message}`, 'error');
-      } finally {
-        setNfcBtnSensing('#btnSelfNfcDnf', false);
+        if (box) {
+          box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center';
+          box.textContent = '❌ 查無符合「姓名 ＋ 身分證字號」之本場次參賽紀錄，請核對後再試。';
+          box.classList.remove('hidden');
+        }
+        return toast('姓名或身分證字號與報名紀錄不符', 'error');
       }
-    } else {
-      const confirmName = prompt(`🛑 無 NFC 代辦棄賽身分二次驗證\n\n請輸入選手姓名以確認棄賽（號碼布 ${target.bibNumber || '-'}）：`);
-      if (confirmName === null) return;
-      if (String(confirmName || '').trim() !== String(target.name || '').trim()) {
+      const evObjDnf = State.events.find((e) => e.eventId === evId);
+      const dnfGuard = C.evaluateStationTimeGuard(evObjDnf, 'DNF', { participant: target, categories: State.categories });
+      if (!dnfGuard.allowed) {
         Feedback.error();
-        return toast('❌ 輸入之選手姓名與報名紀錄不符，已攔截棄賽操作', 'error');
+        if (box) {
+          box.className = 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 font-black text-center';
+          box.textContent = `🔒 開賽前防呆攔截：${dnfGuard.reason}`;
+          box.classList.remove('hidden');
+        }
+        return toast(`🔒 ${dnfGuard.reason}`, 'error');
       }
-    }
 
-    const dnfAt = C.formatDateTime(C.getSyncedDate());
-    const dnfCoordsVal = State.selfDnfGps?.valid ? State.selfDnfGps.formatted : '';
-    const cf = C.parseJsonSafe(target.customFieldsJson, {});
-    cf.dnf = { dnfAt, dnfNote: note, source: useNfc ? 'self_nfc' : 'self_manual' };
-    target.raceStatus = 'dnf';
-    if (dnfCoordsVal) target.dnfCoords = dnfCoordsVal;
-    target.customFieldsJson = JSON.stringify(cf);
-    const cleanRem = String(target.remark || '').replace(/\s*\[棄賽回報 DNF[^\]]*\]/g, '').trim();
-    const dnfRemark = `[棄賽回報 DNF ${dnfAt.slice(11)}${note ? '：' + note : ''}]`;
-    target.remark = cleanRem ? `${cleanRem} ${dnfRemark}` : dnfRemark;
-    await C.TurDB.put('participants', target);
+      if (String(target.raceStatus || '').toLowerCase() === 'finished') {
+        Feedback.error();
+        return toast('🏁 您已完成比賽並有正式完賽紀錄，無法透過自助功能覆寫為棄賽（DNF）', 'warn');
+      }
 
-    let emailNotified = false;
-    const dnfPayload = {
-      participantId: target.participantId,
-      eventId: evId,
-      idCard: target.idCard,
-      name: target.name,
-      dnfAt,
-      dnfNote: note,
-      dnfCoords: dnfCoordsVal,
-      source: useNfc ? 'self_nfc' : 'self_manual'
-    };
-    if (isCloudSyncEnabled()) {
-      try {
-        const res = await C.gasPost(State.gasUrl, { action: 'reportRunnerDnf', ...dnfPayload }, { timeoutMs: 20000 });
-        if (res && res.ok) {
-          emailNotified = Boolean(res.emailSent);
-        } else {
+      const dnfCoordsVal = State.selfDnfGps?.valid ? State.selfDnfGps.formatted : '';
+      const confirmLines = [
+        '🛑 確認送出棄賽回報（DNF）？',
+        '',
+        `選手姓名：${target.name}`,
+        `號碼布：${target.bibNumber || '-'}`,
+        note ? `位置／原因：${note}` : '',
+        dnfCoordsVal ? `GPS 定位：${dnfCoordsVal}` : '',
+        '',
+        '送出後將即時標示為 DNF 並通報承辦人與各管制站志工。'
+      ].filter((x) => x !== '');
+      if (!confirm(confirmLines.join('\n'))) return;
+
+      if (submitBtn) submitBtn.textContent = '⏳ 送出棄賽通報中…';
+      const dnfAt = C.formatDateTime(C.getSyncedDate());
+      const cf = C.parseJsonSafe(target.customFieldsJson, {});
+      cf.dnf = { dnfAt, dnfNote: note, source: 'self_manual' };
+      target.raceStatus = 'dnf';
+      if (dnfCoordsVal) target.dnfCoords = dnfCoordsVal;
+      target.customFieldsJson = JSON.stringify(cf);
+      const cleanRem = String(target.remark || '').replace(/\s*\[棄賽回報 DNF[^\]]*\]/g, '').trim();
+      const dnfRemark = `[棄賽回報 DNF ${dnfAt.slice(11)}${note ? '：' + note : ''}]`;
+      target.remark = cleanRem ? `${cleanRem} ${dnfRemark}` : dnfRemark;
+      await C.TurDB.put('participants', target);
+
+      let emailNotified = false;
+      const dnfPayload = {
+        participantId: target.participantId,
+        eventId: evId,
+        idCard: target.idCard,
+        name: target.name,
+        dnfAt,
+        dnfNote: note,
+        dnfCoords: dnfCoordsVal,
+        source: 'self_manual'
+      };
+      if (isCloudSyncEnabled()) {
+        try {
+          const res = await C.gasPost(State.gasUrl, { action: 'reportRunnerDnf', ...dnfPayload }, { timeoutMs: 20000 });
+          if (res && res.ok) {
+            emailNotified = Boolean(res.emailSent);
+          } else {
+            await enqueueSync('reportRunnerDnf', dnfPayload);
+          }
+        } catch (_) {
           await enqueueSync('reportRunnerDnf', dnfPayload);
         }
-      } catch (_) {
+      } else {
         await enqueueSync('reportRunnerDnf', dnfPayload);
       }
-    } else {
-      await enqueueSync('reportRunnerDnf', dnfPayload);
-    }
 
-    State.selfDnfGps = null;
-    renderSelfDnfGpsStatus(null);
-    rebuildIndices(evId);
-    Feedback.warn();
-    if (box) {
-      box.className = 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 space-y-1';
-      box.innerHTML = `
-        <div class="font-black text-base text-rose-700">🛑 已完成棄賽回報（DNF）</div>
-        <div class="text-xs">選手：<b>${C.escapeHtml(target.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(target.bibNumber || '-')}</b>）｜時間：<span class="mono">${C.escapeHtml(dnfAt.slice(11))}</span></div>
-        ${note ? `<div class="text-xs">位置／原因：<b>${C.escapeHtml(note)}</b></div>` : ''}
-        ${dnfCoordsVal ? `<div class="text-xs text-emerald-800 font-bold">📍 已隨通報附帶 GPS 救援定位（僅供承辦人與站點志工救援導航，不公開顯示）</div>` : ''}
-        <div class="text-xs">系統已即刻更新賽道管制狀態為 <b>DNF（棄賽）</b>${emailNotified ? '，並已自動寄發棄賽通報給活動承辦人' : ''}，請安全返回會場或於最近補給站等候接駁。</div>`;
-      box.classList.remove('hidden');
+      State.selfDnfGps = null;
+      renderSelfDnfGpsStatus(null);
+      rebuildIndices(evId);
+      Feedback.warn();
+      if (box) {
+        box.className = 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 space-y-1';
+        box.innerHTML = `
+          <div class="font-black text-base text-rose-700">🛑 已完成棄賽回報（DNF）</div>
+          <div class="text-xs">選手：<b>${C.escapeHtml(target.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(target.bibNumber || '-')}</b>）｜時間：<span class="mono">${C.escapeHtml(dnfAt.slice(11))}</span></div>
+          ${note ? `<div class="text-xs">位置／原因：<b>${C.escapeHtml(note)}</b></div>` : ''}
+          ${dnfCoordsVal ? `<div class="text-xs text-emerald-800 font-bold">📍 已隨通報附帶 GPS 救援定位（僅供承辦人與站點志工救援導航，不公開顯示）</div>` : ''}
+          <div class="text-xs">系統已即刻更新賽道管制狀態為 <b>DNF（棄賽）</b>${emailNotified ? '，並已自動寄發棄賽通報給活動承辦人' : ''}，請安全返回會場或於最近補給站等候接駁。</div>`;
+        box.classList.remove('hidden');
+      }
+      toast(`🛑 ${target.bibNumber || ''} ${target.name} 已標示為 DNF（棄賽）`, 'warn');
+    } finally {
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origBtnTxt; }
     }
-    toast(`🛑 ${target.bibNumber || ''} ${target.name} 已標示為 DNF（棄賽）`, 'warn');
   }
 
   function renderOpInlineStationGrid() {
@@ -11116,8 +11169,7 @@
     if ($('#btnSelfNfcQuery')) $('#btnSelfNfcQuery').onclick = () => runSelfQueryChip(false);
     if ($('#btnSelfSimQuery')) $('#btnSelfSimQuery').onclick = () => runSelfQueryChip(true);
     if ($('#btnSelfDnfGps')) $('#btnSelfDnfGps').onclick = requestSelfDnfGps;
-    if ($('#btnSelfNfcDnf')) $('#btnSelfNfcDnf').onclick = () => runSelfDnf(true);
-    if ($('#btnSelfManualDnf')) $('#btnSelfManualDnf').onclick = () => runSelfDnf(false);
+    if ($('#btnSelfSubmitDnf')) $('#btnSelfSubmitDnf').onclick = () => runSelfDnf();
     if ($('#btnOpOpenDnfModal')) $('#btnOpOpenDnfModal').onclick = openOpDnfListModal;
     if ($('#btnCloseOpDnfModal')) $('#btnCloseOpDnfModal').onclick = () => $('#opDnfListModal')?.classList.add('hidden');
     if ($('#btnCloseOpDnfModalFooter')) $('#btnCloseOpDnfModalFooter').onclick = () => $('#opDnfListModal')?.classList.add('hidden');
