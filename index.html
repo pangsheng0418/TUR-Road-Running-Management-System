@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.22-20261215f" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.22-20261215g" />
   <style>
     :root {
       color-scheme: light;
@@ -1122,13 +1122,11 @@
       <!-- 3. 場次選手名單（主畫面唯一主角：點「📡 寫卡＋報到」直接寫入並完成報到） -->
       <div class="bg-white outdoor-card rounded-xl border-2 border-emerald-400 p-2.5 space-y-2">
         <div class="grid grid-cols-12 gap-1.5 text-xs">
-          <input id="writerSearch" type="text" placeholder="搜尋姓名 / 號碼布 / UID" class="col-span-7 px-2.5 py-1.5 border rounded-xl font-bold" />
+          <input id="writerSearch" type="text" placeholder="搜尋姓名 / 號碼布" class="col-span-7 px-2.5 py-1.5 border rounded-xl font-bold" />
           <select id="writerFilter" class="col-span-5 px-2 py-1.5 border rounded-xl bg-slate-50 font-bold">
-            <option value="all">全部已繳費</option>
-            <option value="no_chip">⏳ 未寫卡</option>
-            <option value="has_chip">✅ 已寫卡</option>
-            <option value="unchecked">📋 未報到</option>
-            <option value="checked">🟢 已報到</option>
+            <option value="all">全部名單</option>
+            <option value="unchecked">⏳ 未報到</option>
+            <option value="checked">✅ 已報到</option>
           </select>
         </div>
         <div id="writerSearchList" class="divide-y max-h-[380px] sm:max-h-[460px] overflow-y-auto text-xs"></div>
@@ -2140,9 +2138,9 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.22-20261215f"></script>
-<script src="js/tur-core.js?v=8.0.22-20261215f"></script>
-<script src="js/tur-scores.js?v=8.0.22-20261215f"></script>
-<script src="js/tur-app.js?v=8.0.22-20261215f"></script>
+<script src="config.js?v=8.0.22-20261215g"></script>
+<script src="js/tur-core.js?v=8.0.22-20261215g"></script>
+<script src="js/tur-scores.js?v=8.0.22-20261215g"></script>
+<script src="js/tur-app.js?v=8.0.22-20261215g"></script>
 </body>
 </html>

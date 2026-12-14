@@ -9675,15 +9675,14 @@
           ? `🏁 起跑：${wSched.earliestStartStr || '尚未設定'} 起（分組開跑）`
           : `🏁 起跑：${ev.raceStart || '尚未設定'}`;
       }
-      const chippedCnt = paid.filter((p) => Boolean(p.chipUid)).length;
       const checkedCnt = paid.filter((p) => p.checkinStatus === 'checked_in').length;
-      const chipPct = paid.length ? Math.round((chippedCnt / paid.length) * 100) : 0;
+      const uncheckedCnt = Math.max(0, paid.length - checkedCnt);
       const chkPct = paid.length ? Math.round((checkedCnt / paid.length) * 100) : 0;
       if ($('#writerStatsBar')) {
         $('#writerStatsBar').innerHTML = `
-          <span class="px-2 py-1 rounded bg-slate-100 text-slate-800">已繳配號 ${paid.length} 人</span>
-          <span class="px-2 py-1 rounded bg-sky-100 text-sky-900">已寫卡 ${chippedCnt} (${chipPct}%)</span>
-          <span class="px-2 py-1 rounded bg-emerald-100 text-emerald-900">已報到 ${checkedCnt} (${chkPct}%)</span>`;
+          <span class="px-2 py-1 rounded bg-slate-100 text-slate-800">總人數 ${paid.length}</span>
+          <span class="px-2 py-1 rounded bg-amber-100 text-amber-900">⏳ 未報到 ${uncheckedCnt}</span>
+          <span class="px-2 py-1 rounded bg-emerald-100 text-emerald-900">✅ 已報到 ${checkedCnt} (${chkPct}%)</span>`;
       }
       renderWriterList();
       renderWriterSelected();
@@ -9767,41 +9766,38 @@
     const list = State.participants.filter((p) => {
       if (p.eventId !== State.opEventId) return false;
       if (String(p.payStatus).toUpperCase() !== 'PAID') return false;
-      if (flt === 'no_chip' && p.chipUid) return false;
-      if (flt === 'has_chip' && !p.chipUid) return false;
       if (flt === 'unchecked' && p.checkinStatus === 'checked_in') return false;
       if (flt === 'checked' && p.checkinStatus !== 'checked_in') return false;
       if (!q) return true;
-      return `${p.name} ${p.idCard} ${p.bibNumber} ${p.chipUid || ''} ${catMap.get(p.catId) || ''}`.toUpperCase().includes(q);
+      return `${p.name} ${p.idCard} ${p.bibNumber} ${catMap.get(p.catId) || ''}`.toUpperCase().includes(q);
+    }).sort((a, b) => {
+      // 未報到優先排在最前面，再依號碼布排序
+      const ca = a.checkinStatus === 'checked_in' ? 1 : 0;
+      const cb = b.checkinStatus === 'checked_in' ? 1 : 0;
+      if (ca !== cb) return ca - cb;
+      return String(a.bibNumber || '').localeCompare(String(b.bibNumber || ''), undefined, { numeric: true });
     });
     $('#writerSearchList').innerHTML = list.map((p) => {
       const isPicked = p.participantId === State.selectedWriterPid;
       const isChecked = p.checkinStatus === 'checked_in';
-      const cleanUid = C.normalizeChipUid(p.chipUid);
-      const chipBadge = cleanUid
-        ? `<span class="text-emerald-700 font-bold">✅ UID:${C.escapeHtml(cleanUid)}</span>`
-        : (p.chipWrittenAt || C.isPlaceholderChipUid(p.chipUid) && p.chipUid
-            ? '<span class="text-sky-700 font-bold">📝 NDEF已寫（未綁UID）</span>'
-            : '<span>⏳ 未寫卡</span>');
       return `
-      <div class="py-2.5 px-1.5 flex items-center justify-between gap-2 ${isPicked ? 'bg-indigo-50 rounded-lg' : ''}">
+      <div class="py-2 px-1.5 flex items-center justify-between gap-2 ${isPicked ? 'bg-indigo-50 rounded-lg' : ''}">
         <div class="min-w-0">
           <div class="font-bold flex flex-wrap items-center gap-1">
             <span class="mono">${p.bibNumber || '未配號'}</span>
             <span>${C.escapeHtml(p.name)}</span>
             <span class="px-1 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px]">${C.escapeHtml(catMap.get(p.catId) || '')}</span>
           </div>
-          <div class="text-[10px] text-slate-500 mono mt-0.5 flex flex-wrap items-center gap-1.5">
-            ${chipBadge}
-            <span class="px-1.5 py-0.5 rounded font-sans font-bold ${isChecked ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${isChecked ? '✅ 已報到' : '⏳ 未報到'}</span>
+          <div class="text-[10px] mt-0.5">
+            <span class="px-1.5 py-0.5 rounded font-bold ${isChecked ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${isChecked ? '✅ 已報到' : '⏳ 未報到'}</span>
           </div>
         </div>
         <div class="flex items-center gap-1 shrink-0">
-          <button data-pick-writer="${p.participantId}" class="px-2.5 py-1.5 rounded-lg ${cleanUid || p.chipWrittenAt ? 'bg-sky-600 hover:bg-sky-500' : 'bg-emerald-600 hover:bg-emerald-500'} text-white font-black text-[11px] shadow-xs whitespace-nowrap">${cleanUid || p.chipWrittenAt ? '🔄 重寫晶片' : '📡 寫卡＋報到'}</button>
+          <button data-pick-writer="${p.participantId}" class="px-2.5 py-1.5 rounded-lg ${isChecked ? 'bg-sky-600 hover:bg-sky-500' : 'bg-emerald-600 hover:bg-emerald-500'} text-white font-black text-[11px] shadow-xs whitespace-nowrap">${isChecked ? '🔄 重寫晶片' : '📡 寫卡＋報到'}</button>
           <button data-writer-toggle-chk="${p.participantId}" class="px-2 py-1.5 rounded-lg font-bold text-[11px] whitespace-nowrap ${isChecked ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-800 text-white'}">${isChecked ? '取消報到' : '報到'}</button>
         </div>
       </div>`;
-    }).join('') || '<p class="text-slate-400 text-center py-6">此場次無符合條件之已繳費選手</p>';
+    }).join('') || '<p class="text-slate-400 text-center py-6">此場次無符合條件之選手</p>';
   }
 
   function renderWriterSelected() {
