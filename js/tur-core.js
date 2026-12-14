@@ -9,7 +9,7 @@
 
   const APP_VERSION = 'v8.0.22';
   const APP_UPDATED_AT = '2026-12-14 21:30';
-  const APP_ASSET_TAG = '8.0.22-20261215a';
+  const APP_ASSET_TAG = '8.0.22-20261215b';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const APP_CHANGELOG = [
     {
@@ -9930,9 +9930,10 @@
       async writeChip({ name, idNumber, bib }, { onStep, maxRetries = 1 } = {}) {
         const diag = this.getDiagnostics();
         if (!diag.supported) throw new Error(diag.statusMessage);
+        const hadActive = Boolean(this.isScanning || this.opAbortController);
         this.stopScanning();
         this.cancelActiveOperation();
-        await this._waitSettle(180);
+        if (hadActive) await this._waitSettle(180);
         const targetId = String(idNumber || '').trim().toUpperCase();
         const targetName = String(name || '').trim();
         const targetBib = String(bib || '').trim().toUpperCase();

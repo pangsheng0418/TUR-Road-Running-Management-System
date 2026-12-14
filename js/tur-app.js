@@ -8457,12 +8457,13 @@
 
   function setSelfServiceTab(tab) {
     State.selfServiceTab = ['write', 'query', 'dnf', 'downgrade'].includes(tab) ? tab : 'write';
+    // 僅於頁籤切換樣式時維持單行 4 格精簡按鈕
     $$('[data-self-tab]').forEach((b) => {
       const act = b.dataset.selfTab === State.selfServiceTab;
       const actCls = b.dataset.selfTab === 'downgrade'
         ? 'bg-purple-700 text-white shadow'
         : (b.dataset.selfTab === 'dnf' ? 'bg-rose-600 text-white shadow' : 'bg-emerald-600 text-white shadow');
-      b.className = `py-2 px-2 rounded-xl font-black text-xs sm:text-sm transition ${act ? actCls : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
+      b.className = `py-1.5 px-1 rounded-xl font-black text-[11px] sm:text-sm transition whitespace-nowrap ${act ? actCls : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
     });
     if ($('#selfTabWrite')) $('#selfTabWrite').classList.toggle('hidden', State.selfServiceTab !== 'write');
     if ($('#selfTabQuery')) $('#selfTabQuery').classList.toggle('hidden', State.selfServiceTab !== 'query');
@@ -8793,19 +8794,66 @@
 
     const vBtn = $('#btnSelfWriteVerify');
     const origTxt = vBtn ? vBtn.textContent : '🔍 驗證報名資料';
-    if (vBtn) { vBtn.disabled = true; vBtn.textContent = '⏳ 驗證中…'; }
     resetSelfWriteVerified();
+
+    // 極速路徑：若本機已有該選手完整資料（已繳費），0ms 秒開靠卡按鈕，背景靜默換發 selfToken！
+    const localTarget = State.participants.find((p) =>
+      p.eventId === evId &&
+      String(p.payStatus || '').toUpperCase() === 'PAID' &&
+      String(p.idCard || '').trim().toUpperCase() === idCard &&
+      String(p.name || '').trim() === name
+    );
+
+    const presentVerified = (target, runnerSelfToken = '', tokenPromise = null) => {
+      State.selfWriteVerified = { eventId: evId, participant: target, selfToken: runnerSelfToken, tokenPromise };
+      if (box) box.classList.add('hidden');
+      const cat = State.categories.find((c) => c.catId === target.catId);
+      const isAlreadyChk = String(target.checkinStatus || '').toLowerCase() === 'checked_in';
+      if (vInfo) {
+        vInfo.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <span class="font-black text-xs sm:text-sm text-emerald-950">✅ ${C.escapeHtml(target.name)} <span class="text-slate-600 font-bold">(${C.escapeHtml(cat?.name || '-')})</span></span>
+            <span class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-xs">${C.escapeHtml(target.bibNumber || '待配號')}</span>
+              <span class="text-[11px] font-bold ${isAlreadyChk ? 'text-emerald-700' : 'text-amber-700'}">${isAlreadyChk ? '✅已報到' : '⏳未報到'}</span>
+            </span>
+          </div>`;
+      }
+      if (vBox) {
+        vBox.classList.remove('hidden');
+        try { vBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+      }
+      Feedback.success();
+    };
+
+    if (localTarget) {
+      let tokenPromise = null;
+      if (isCloudSyncEnabled()) {
+        tokenPromise = C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, name, requireName: true }, { timeoutMs: 18000 })
+          .then((res) => {
+            if (res && res.ok && res.selfToken) {
+              const tk = String(res.selfToken);
+              State.selfToken = tk;
+              if (State.selfWriteVerified && State.selfWriteVerified.participant?.participantId === localTarget.participantId) {
+                State.selfWriteVerified.selfToken = tk;
+              }
+              return tk;
+            }
+            return '';
+          })
+          .catch(() => '');
+      }
+      presentVerified(localTarget, '', tokenPromise);
+      return;
+    }
+
+    if (vBtn) { vBtn.disabled = true; vBtn.textContent = '⏳ 驗證中…'; }
     if (isCloudSyncEnabled()) {
       showSelfSenseBanner(box, { mode: 'verifying', sub: `${name} · 正在核對報名與繳費狀態` });
     }
 
     try {
-      let target = State.participants.find((p) =>
-        p.eventId === evId &&
-        String(p.payStatus || '').toUpperCase() === 'PAID' &&
-        String(p.idCard || '').trim().toUpperCase() === idCard &&
-        String(p.name || '').trim() === name
-      );
+      let target = null;
       let runnerSelfToken = '';
       if (isCloudSyncEnabled()) {
         try {
@@ -8823,28 +8871,13 @@
       if (!target) {
         Feedback.error();
         if (box) {
-          box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center';
+          box.className = 'p-3.5 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center';
           box.textContent = '❌ 資料不符或尚未繳費入帳，請核對後再試或洽承辦單位。';
           box.classList.remove('hidden');
         }
         return toast('資料不符，請洽承辦單位', 'error');
       }
-
-      State.selfWriteVerified = { eventId: evId, participant: target, selfToken: runnerSelfToken };
-      if (box) box.classList.add('hidden');
-      const cat = State.categories.find((c) => c.catId === target.catId);
-      const isAlreadyChk = String(target.checkinStatus || '').toLowerCase() === 'checked_in';
-      if (vInfo) {
-        vInfo.innerHTML = `
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="font-black text-sm text-emerald-950">✅ 身分通過：${C.escapeHtml(target.name)}</span>
-            <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black">號碼布：${C.escapeHtml(target.bibNumber || '待配號')}</span>
-          </div>
-          <div class="text-slate-700 font-bold">組別：${C.escapeHtml(cat?.name || '-')} ｜ 目前狀態：${isAlreadyChk ? '<span class="text-emerald-700">✅ 已報到（可重寫晶片）</span>' : '<span class="text-amber-700">⏳ 尚未報到</span>'}</div>`;
-      }
-      if (vBox) vBox.classList.remove('hidden');
-      Feedback.success();
-      toast(`✅ 驗證通過：${target.bibNumber || ''} ${target.name}，請點下方「📡 點此靠卡寫入並報到」`, 'success');
+      presentVerified(target, runnerSelfToken, null);
     } finally {
       if (vBtn) { vBtn.disabled = false; vBtn.textContent = origTxt; }
     }
@@ -8951,33 +8984,38 @@
     }
 
     const partUpdates = [{ participantId: target.participantId, chipUid: target.chipUid, checkinStatus: 'checked_in' }];
-    const effectiveSelfToken = runnerSelfToken || State.selfToken || '';
-    if (!(effectiveSelfToken || (State.authToken && !State.authExpiredPaused))) {
-      await enqueueSync('updateParticipant', partUpdates[0], !chkLog);
-      if (chkLog) await enqueueSync('addTimingLog', chkLog, true);
-      renderDoneCard('warn', '缺少本人驗證憑證，請重新驗證');
-      return;
-    }
+    // 若背景正在換發該選手專屬 selfToken，於背景等待其完成後再送雲端（完全不阻塞前方成功畫面）
+    const runBgCloudUpload = async () => {
+      let effectiveSelfToken = ctx.selfToken || runnerSelfToken || '';
+      if (!effectiveSelfToken && ctx.tokenPromise) {
+        try { effectiveSelfToken = (await ctx.tokenPromise) || ''; } catch (_) {}
+      }
+      if (!effectiveSelfToken) effectiveSelfToken = State.selfToken || '';
+      if (!(effectiveSelfToken || (State.authToken && !State.authExpiredPaused))) {
+        await enqueueSync('updateParticipant', partUpdates[0], !chkLog);
+        if (chkLog) await enqueueSync('addTimingLog', chkLog, true);
+        renderDoneCard('warn', '缺少本人驗證憑證，請重新驗證');
+        return;
+      }
 
-    const reqs = [
-      C.gasPost(State.gasUrl, {
-        action: 'batchUpdateParticipants',
-        updates: partUpdates,
-        sendMail: false,
-        siteUrl: getPublicSiteUrl(),
-        ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
-      }, { timeoutMs: 20000 })
-    ];
-    if (chkLog) {
-      reqs.push(C.gasPost(State.gasUrl, {
-        action: 'batchUploadLogs',
-        timingLogs: [chkLog],
-        ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
-      }, { timeoutMs: 20000 }));
-    }
-
-    Promise.all(reqs)
-      .then(async (results) => {
+      const reqs = [
+        C.gasPost(State.gasUrl, {
+          action: 'batchUpdateParticipants',
+          updates: partUpdates,
+          sendMail: false,
+          siteUrl: getPublicSiteUrl(),
+          ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
+        }, { timeoutMs: 20000 })
+      ];
+      if (chkLog) {
+        reqs.push(C.gasPost(State.gasUrl, {
+          action: 'batchUploadLogs',
+          timingLogs: [chkLog],
+          ...(effectiveSelfToken ? { selfToken: effectiveSelfToken } : {})
+        }, { timeoutMs: 20000 }));
+      }
+      try {
+        const results = await Promise.all(reqs);
         const upRes = results[0];
         const logRes = results[1];
         const upOk = Boolean(upRes && upRes.ok);
@@ -8990,12 +9028,13 @@
           const errTxt = (!upOk && upRes?.error) || (!logOk && logRes?.error) || '同步回應異常';
           renderDoneCard('warn', errTxt);
         }
-      })
-      .catch(async (err) => {
+      } catch (err) {
         await enqueueSync('updateParticipant', partUpdates[0], false);
         if (chkLog) await enqueueSync('addTimingLog', chkLog, false);
         renderDoneCard('warn', err?.message || '網路連線逾時');
-      });
+      }
+    };
+    runBgCloudUpload();
   }
 
   async function runSelfQueryChip(sim = false) {
