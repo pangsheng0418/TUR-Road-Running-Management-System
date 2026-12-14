@@ -11280,6 +11280,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <span class="text-[11px] font-bold text-indigo-600">展開 / 收合</span>
           </summary>
           <div class="pt-3 mt-3 border-t space-y-3">
+            <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-950 leading-relaxed">
+              💡 <b>金流與帳密隔離保護</b>：各活動之統一金流（PAYUNi）商店代號與金鑰已獨立加密存放於 <span class="mono font-bold">EventPayuniSecrets</span>，請由承辦人於「<b>專區 1 → 活動設定</b>」維護；本控制台不讀寫活動金鑰，且存檔 <span class="mono font-bold">Users</span> 時會自動保留原密碼（改密碼請至帳號管理頁）。
+            </div>
             <div class="flex flex-wrap gap-1.5">
               ${Object.keys(storeMap).map((sn) => `<button data-pick-sheet="${sn}" class="px-2.5 py-1.5 rounded-lg font-bold ${directSheetName === sn ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'}">${sn}</button>`).join('')}
             </div>
@@ -11289,13 +11292,20 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                   <tr>${activeTbl.cols.map((c) => `<th class="p-2 mono">${c}</th>`).join('')}</tr>
                 </thead>
                 <tbody class="divide-y">
-                  ${activeTbl.arr.map((row, rIdx) => `
-                    <tr>
-                      ${activeTbl.cols.map((col, cIdx) => `
+                  ${activeTbl.arr.map((row, rIdx) => {
+                    const isLegacyPayuniRow = directSheetName === 'GlobalConfig' && /^(payunimerid|payunihashkey|payunihashiv)$/i.test(String(row.configKey || '').trim());
+                    return `
+                    <tr class="${isLegacyPayuniRow ? 'bg-slate-50/80' : ''}">
+                      ${activeTbl.cols.map((col, cIdx) => {
+                        const isReadonlyCell = cIdx === 0 || (isLegacyPayuniRow && col === 'configValue');
+                        const placeholderAttr = (isLegacyPayuniRow && col === 'configValue') ? ' placeholder="已改由各活動專區 1 獨立設定"' : '';
+                        return `
                         <td class="p-1.5">
-                          <input data-grid-r="${rIdx}" data-grid-c="${col}" value="${C.escapeHtml(row[col] ?? '')}" ${cIdx === 0 ? 'readonly class="w-full px-1.5 py-1 bg-slate-100 rounded mono text-[11px]"' : 'class="w-full px-1.5 py-1 border rounded mono text-[11px] focus:border-indigo-500"'} />
-                        </td>`).join('')}
-                    </tr>`).join('')}
+                          <input data-grid-r="${rIdx}" data-grid-c="${col}" value="${C.escapeHtml(row[col] ?? '')}"${placeholderAttr} ${isReadonlyCell ? 'readonly title="唯讀欄位（各活動金流請至專區 1 設定）" class="w-full px-1.5 py-1 bg-slate-100 text-slate-500 rounded mono text-[11px]"' : 'class="w-full px-1.5 py-1 border rounded mono text-[11px] focus:border-indigo-500"'} />
+                        </td>`;
+                      }).join('')}
+                    </tr>`;
+                  }).join('')}
                 </tbody>
               </table>
             </div>
