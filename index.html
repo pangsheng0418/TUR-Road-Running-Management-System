@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.22-20261215e" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.22-20261215f" />
   <style>
     :root {
       color-scheme: light;
@@ -1105,8 +1105,8 @@
     <div id="opStationSopBanner" class="hidden rounded-xl border text-xs shadow-sm"></div>
 
     <!-- D1: WRITER 發卡組（精簡版） -->
-    <div id="opWriterPanel" class="hidden space-y-2">
-      <!-- 頂部精簡場次與統計單條 -->
+    <div id="opWriterPanel" class="hidden space-y-2 max-w-3xl mx-auto">
+      <!-- 1. 頂部精簡場次與統計單條 -->
       <div class="bg-white outdoor-card rounded-xl border p-2 flex flex-wrap items-center justify-between gap-1.5 text-xs">
         <div class="flex items-center gap-1.5 min-w-0 flex-1">
           <select id="writerEventSelect" aria-label="發卡場次" class="flex-1 min-w-[140px] px-2 py-1 border border-indigo-300 rounded-lg font-bold bg-indigo-50/50 text-slate-900 text-xs"></select>
@@ -1116,17 +1116,33 @@
         <div id="writerStatsBar" class="flex flex-wrap gap-1 mono font-bold text-[10px] sm:text-[11px]"></div>
       </div>
 
-      <!-- 一頁式雙欄（手機：上方即時寫卡橫幅＋下方名單；電腦：左名單＋右控台） -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-2">
-        <!-- 寫卡操作與即時大字靠卡提示（手機 order-1 固定最上方，免往下滑） -->
-        <div class="order-1 lg:order-2 lg:col-span-7 bg-white outdoor-card rounded-xl border p-2.5 space-y-2">
-          <!-- 即時靠卡大字提示橫幅（點選名單「📡 寫卡」即刻展開綠底粗框黑大字「📡 請感應晶片」） -->
-          <div id="writerSenseBanner" class="hidden p-3.5 rounded-xl text-center"></div>
+      <!-- 2. 即時大字靠卡提示／完成卡片（比照選手專區，點名單即亮綠底粗框黑大字「📡 請感應晶片」） -->
+      <div id="writerSenseBanner" class="hidden p-3.5 rounded-xl text-center"></div>
 
-          <div id="writerSelectedCard" class="p-2 rounded-xl bg-slate-50 border border-dashed text-xs text-slate-500">請點選名單「📡 寫卡」直接開始寫入晶片</div>
+      <!-- 3. 場次選手名單（主畫面唯一主角：點「📡 寫卡＋報到」直接寫入並完成報到） -->
+      <div class="bg-white outdoor-card rounded-xl border-2 border-emerald-400 p-2.5 space-y-2">
+        <div class="grid grid-cols-12 gap-1.5 text-xs">
+          <input id="writerSearch" type="text" placeholder="搜尋姓名 / 號碼布 / UID" class="col-span-7 px-2.5 py-1.5 border rounded-xl font-bold" />
+          <select id="writerFilter" class="col-span-5 px-2 py-1.5 border rounded-xl bg-slate-50 font-bold">
+            <option value="all">全部已繳費</option>
+            <option value="no_chip">⏳ 未寫卡</option>
+            <option value="has_chip">✅ 已寫卡</option>
+            <option value="unchecked">📋 未報到</option>
+            <option value="checked">🟢 已報到</option>
+          </select>
+        </div>
+        <div id="writerSearchList" class="divide-y max-h-[380px] sm:max-h-[460px] overflow-y-auto text-xs"></div>
+      </div>
 
-          <!-- 精簡一行工具列：寫卡同步報到 ＋ 快捷重寫／回讀／綁 UID -->
-          <div class="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+      <!-- 4. 進階工具收折（回讀／綁 UID／開關／模擬／Log，平時不佔主畫面） -->
+      <details class="rounded-xl bg-slate-100 border border-slate-300 text-xs">
+        <summary class="px-3 py-1.5 cursor-pointer font-bold text-slate-700 flex items-center justify-between text-[11px]">
+          <span>⚙️ 進階工具（回讀驗證／綁 UID／模擬／寫卡紀錄）</span>
+          <span class="text-[10px] font-normal text-slate-500">點擊展開</span>
+        </summary>
+        <div class="p-2.5 pt-1.5 space-y-2 border-t border-slate-200 bg-white rounded-b-xl">
+          <div id="writerSelectedCard" class="p-2 rounded-xl bg-slate-50 border border-dashed text-xs text-slate-500">請點選上方名單「📡 寫卡＋報到」</div>
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
             <label class="flex items-center gap-1 font-black text-emerald-950 cursor-pointer bg-emerald-50 border border-emerald-300 px-2 py-1 rounded-lg">
               <input id="writerAutoCheckin" type="checkbox" checked />
               <span>寫卡同步報到</span>
@@ -1135,51 +1151,19 @@
               <button type="button" id="btnNfcWriteNtag" class="nfc-action-btn nfc-sense-btn nfc-tone-emerald px-2.5 py-1 rounded-lg font-black text-[11px]">✍️ 寫入</button>
               <button type="button" id="btnNfcVerifyWrite" class="nfc-action-btn nfc-sense-btn nfc-tone-teal px-2 py-1 rounded-lg font-black text-[11px]">✅ 回讀</button>
               <button type="button" id="btnNfcBindUid" class="nfc-action-btn nfc-sense-btn nfc-tone-sky px-2 py-1 rounded-lg font-black text-[11px]">🔗 綁UID</button>
-              <button type="button" id="btnWriterCheckin" class="hidden sm:inline-block px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]">✅ 報到</button>
-              <button type="button" id="btnWriterUncheckin" class="hidden sm:inline-block px-2 py-1 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-bold text-[11px]">↩️ 取消</button>
+              <button type="button" id="btnWriterCheckin" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]">✅ 報到</button>
+              <button type="button" id="btnWriterUncheckin" class="px-2 py-1 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-bold text-[11px]">↩️ 取消</button>
             </div>
           </div>
-
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btnSimWriteNtag" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px]">🧪 模擬寫入</button>
+            <button id="btnSimBindUid" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px]">🧪 模擬綁 UID</button>
+            <button id="btnSimInvalidCard" class="px-2 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px]">🧪 模擬異常卡</button>
+          </div>
           <div id="writerInspectCard" class="hidden p-2 rounded-xl bg-sky-50 border-2 border-sky-400 text-xs space-y-0.5"></div>
-
-          <!-- 模擬測試與寫卡紀錄收折於最下方，不佔手機首屏一頁空間 -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-            <details class="rounded-lg bg-indigo-50/70 border border-indigo-200">
-              <summary class="px-2.5 py-1 cursor-pointer font-bold text-indigo-900 flex items-center justify-between text-[11px]">
-                <span>🧪 模擬測試</span>
-                <span class="text-[10px] font-normal text-indigo-700">展開</span>
-              </summary>
-              <div class="px-2.5 pb-2 pt-1 flex flex-wrap gap-1">
-                <button id="btnSimWriteNtag" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px]">模擬寫入</button>
-                <button id="btnSimBindUid" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px]">模擬綁 UID</button>
-                <button id="btnSimInvalidCard" class="px-2 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px]">模擬異常卡</button>
-              </div>
-            </details>
-            <details class="rounded-lg bg-slate-100 border border-slate-300">
-              <summary class="px-2.5 py-1 cursor-pointer font-bold text-slate-800 flex items-center justify-between text-[11px]">
-                <span>📋 寫卡紀錄 Log</span>
-                <span class="text-[10px] font-normal text-slate-600">展開</span>
-              </summary>
-              <div id="writerLogBox" class="bg-slate-950 text-emerald-400 mono text-[10px] p-2 rounded-b-lg h-24 overflow-y-auto space-y-0.5"></div>
-            </details>
-          </div>
+          <div id="writerLogBox" class="bg-slate-950 text-emerald-400 mono text-[10px] p-2 rounded-lg h-24 overflow-y-auto space-y-0.5"></div>
         </div>
-
-        <!-- 選手名單（手機 order-2 緊貼上方寫卡橫幅，一頁內直接點選即寫卡） -->
-        <div class="order-2 lg:order-1 lg:col-span-5 bg-white outdoor-card rounded-xl border p-2.5 space-y-1.5">
-          <div class="grid grid-cols-12 gap-1.5 text-xs">
-            <input id="writerSearch" type="text" placeholder="搜尋姓名 / 號碼布 / UID" class="col-span-7 px-2.5 py-1.5 border rounded-lg font-bold" />
-            <select id="writerFilter" class="col-span-5 px-2 py-1.5 border rounded-lg bg-slate-50 font-bold">
-              <option value="all">全部已繳費</option>
-              <option value="no_chip">⏳ 未寫卡</option>
-              <option value="has_chip">✅ 已寫卡</option>
-              <option value="unchecked">📋 未報到</option>
-              <option value="checked">🟢 已報到</option>
-            </select>
-          </div>
-          <div id="writerSearchList" class="divide-y max-h-[260px] lg:max-h-[420px] overflow-y-auto text-xs"></div>
-        </div>
-      </div>
+      </details>
     </div>
 
     <!-- D2: CHECKIN / CP / FINISH / LAP 站點感應（高度精簡：一頁免捲動） -->
@@ -2156,9 +2140,9 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.22-20261215e"></script>
-<script src="js/tur-core.js?v=8.0.22-20261215e"></script>
-<script src="js/tur-scores.js?v=8.0.22-20261215e"></script>
-<script src="js/tur-app.js?v=8.0.22-20261215e"></script>
+<script src="config.js?v=8.0.22-20261215f"></script>
+<script src="js/tur-core.js?v=8.0.22-20261215f"></script>
+<script src="js/tur-scores.js?v=8.0.22-20261215f"></script>
+<script src="js/tur-app.js?v=8.0.22-20261215f"></script>
 </body>
 </html>

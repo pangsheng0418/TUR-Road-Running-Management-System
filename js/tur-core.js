@@ -9,7 +9,7 @@
 
   const APP_VERSION = 'v8.0.22';
   const APP_UPDATED_AT = '2026-12-14 21:30';
-  const APP_ASSET_TAG = '8.0.22-20261215e';
+  const APP_ASSET_TAG = '8.0.22-20261215f';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const APP_CHANGELOG = [
     {

@@ -9797,8 +9797,8 @@
           </div>
         </div>
         <div class="flex items-center gap-1 shrink-0">
-          <button data-pick-writer="${p.participantId}" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] shadow-xs">📡 寫卡</button>
-          <button data-writer-toggle-chk="${p.participantId}" class="px-2 py-1 rounded-lg font-bold text-[11px] ${isChecked ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-800 text-white'}">${isChecked ? '取消報到' : '報到'}</button>
+          <button data-pick-writer="${p.participantId}" class="px-2.5 py-1.5 rounded-lg ${cleanUid || p.chipWrittenAt ? 'bg-sky-600 hover:bg-sky-500' : 'bg-emerald-600 hover:bg-emerald-500'} text-white font-black text-[11px] shadow-xs whitespace-nowrap">${cleanUid || p.chipWrittenAt ? '🔄 重寫晶片' : '📡 寫卡＋報到'}</button>
+          <button data-writer-toggle-chk="${p.participantId}" class="px-2 py-1.5 rounded-lg font-bold text-[11px] whitespace-nowrap ${isChecked ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-800 text-white'}">${isChecked ? '取消報到' : '報到'}</button>
         </div>
       </div>`;
     }).join('') || '<p class="text-slate-400 text-center py-6">此場次無符合條件之已繳費選手</p>';
@@ -10042,8 +10042,8 @@
         const ovSuffix = saveRes.overriddenOwner ? ' · ✅ 已覆寫舊卡' : '';
         showChipInspectResult(p, C.normalizeChipUid(p.chipUid), res.raw, { overridden: Boolean(saveRes.overriddenOwner) });
         setWriterSenseBanner('done', {
-          title: `✅ 寫卡完成：${p.bibNumber || ''} ${p.name}`,
-          sub: `${autoChk ? '已同步完成現場報到｜' : ''}可直接點選下一位選手「📡 寫卡」`
+          title: `✅ 寫卡＋報到完成：${p.bibNumber || ''} ${p.name}`,
+          sub: '可直接點選下一位選手「📡 寫卡＋報到」'
         });
         appendWriterLog(`🟢 晶片寫入完成！${p.bibNumber || ''} ${p.name}${autoChk ? '｜已同步報到' : ''}${ovSuffix}`);
         toast(`✅ 寫卡完成：${p.bibNumber || ''} ${p.name}${autoChk ? '（已報到）' : ''}`, 'success');
