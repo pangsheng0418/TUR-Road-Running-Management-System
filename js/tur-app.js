@@ -466,8 +466,75 @@
     const cnt = State.syncQueue.length;
     State.syncQueue = [];
     await C.TurDB.clear('syncQueue');
+    updateQueueBadge();
     updateNetworkBadge();
     return cnt;
+  }
+
+  function formatSyncActionLabel(action) {
+    const map = {
+      addTimingLog: '站點計時感應',
+      updateParticipant: '選手報到／晶片更新',
+      saveParticipant: '選手資料儲存',
+      adjustTimingLog: '感應紀錄修正／取消報到',
+      registerRunner: '選手報名',
+      saveEvent: '活動設定更新',
+      saveCategory: '組別設定更新',
+      saveStation: '站點設定更新',
+      saveUser: '帳號設定更新',
+      saveHistory: '歷年成績更新',
+      batchImportHistory: '批次匯入歷年成績',
+      deleteHistoryEvent: '刪除歷年活動',
+      batchDeleteHistoryEvents: '批次刪除歷年活動'
+    };
+    return map[action] || String(action || '未知動作');
+  }
+
+  function openSyncQueueModal() {
+    const modal = $('#syncQueueModal');
+    const body = $('#syncQueueModalBody');
+    const title = $('#syncQueueModalTitle');
+    const sub = $('#syncQueueModalSub');
+    if (!modal || !body) return;
+    const list = State.syncQueue || [];
+    if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆）`;
+    if (sub) {
+      const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}）${State.authExpiredPaused ? '・🔐 憑證已過期' : ''}`
+        : '目前身分：未登入（民眾／公開模式）';
+      sub.textContent = roleTxt;
+    }
+    if (!list.length) {
+      body.innerHTML = '<div class="py-8 text-center text-emerald-700 font-black">✅ 本機已無待同步資料，與雲端完全一致！</div>';
+    } else {
+      body.innerHTML = `
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold leading-relaxed">
+          以下項目停留在手機本機尚未送出。若為先前測試、已於電腦端人工處理、或不同帳號／場次殘留的舊紀錄，可直接點下方「🗑️ 清除本機舊佇列並以雲端為準」。
+        </div>
+        <div class="space-y-2">
+          ${list.slice(0, 50).map((q, idx) => {
+            const actName = formatSyncActionLabel(q.action);
+            const p = q.payload || {};
+            const targetHint = p.bibNumber
+              ? `號碼布 ${p.bibNumber}${p.stationCode ? ` · ${p.stationCode}` : ''}`
+              : (p.participantId ? `選手 ${p.participantId}` : (p.event?.nameZh || p.log?.bibNumber || ''));
+            const timeStr = q.createdAt ? new Date(q.createdAt).toLocaleString('zh-TW', { hour12: false }) : '';
+            const reason = q._lastError || (!canPushSyncActionNow(q.action)
+              ? (!State.authToken || State.authExpiredPaused ? '目前未登入或憑證已過期' : '目前登入角色無權限上傳此項目')
+              : '等待連線或重試上傳');
+            return `
+              <div class="p-2.5 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-black text-slate-900">${idx + 1}. ${C.escapeHtml(actName)}${targetHint ? ` <span class="text-sky-700 mono">(${C.escapeHtml(String(targetHint))})</span>` : ''}</span>
+                  <span class="text-[10px] text-slate-400 mono shrink-0">${C.escapeHtml(timeStr)}</span>
+                </div>
+                <div class="text-[11px] font-bold text-rose-700">原因：${C.escapeHtml(reason)}</div>
+              </div>`;
+          }).join('')}
+          ${list.length > 50 ? `<div class="text-center text-slate-500 font-bold">…尚有 ${list.length - 50} 筆未展開</div>` : ''}
+        </div>`;
+    }
+    modal.classList.remove('hidden');
   }
 
   function adoptHistoryVersionFromRes(res) {
@@ -782,6 +849,9 @@
       for (const q of snap) {
         if (!canPushSyncActionNow(q.action)) {
           skippedAuthCount++;
+          q._lastError = !State.authToken || State.authExpiredPaused
+            ? '目前未登入或憑證已過期，需重新登入對應權限帳號'
+            : `目前角色（${State.currentUser?.role || 'public'}）無權限上傳此動作`;
           continue;
         }
         if (q.action === 'addTimingLog') {
@@ -858,6 +928,7 @@
             const errMsg = (res && res.error) || `同步 ${it.action} 失敗`;
             if (isForbiddenRes(res)) {
               // 角色權限不足：保留佇列項目且絕不清空目前登入者的合法憑證，繼續推送其餘項目
+              it._lastError = errMsg || '目前登入角色無權限上傳此項目';
               console.warn('[TUR Sync Forbidden skipped]', it.action, errMsg);
               if (!silent) toast(`⚠️ 略過無權限項目「${it.action}」（已保留於本機）`, 'warn');
               continue;
@@ -971,16 +1042,33 @@
               ...(State.selfToken ? { selfToken: State.selfToken } : {})
             });
             if (isForbiddenRes(res)) {
-              console.warn('[TUR Sync Forbidden skipped] batchUpdateParticipants', res.error);
+              const fMsg = res.error || '目前登入角色或場次無權限更新此選手';
+              slice.forEach(([pid]) => {
+                (qidsByPid.get(pid) || []).forEach((qid) => {
+                  const found = State.syncQueue.find((x) => x.qid === qid);
+                  if (found) found._lastError = fMsg;
+                });
+              });
+              console.warn('[TUR Sync Forbidden skipped] batchUpdateParticipants', fMsg);
               break;
             }
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
-            if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
+            if (!res || !res.ok) {
+              const bErr = (res && res.error) || '批次更新選手失敗';
+              slice.forEach(([pid]) => {
+                (qidsByPid.get(pid) || []).forEach((qid) => {
+                  const found = State.syncQueue.find((x) => x.qid === qid);
+                  if (found) found._lastError = bErr;
+                });
+              });
+              throw new Error(bErr);
+            }
             const doneQids = slice.flatMap(([pid]) => qidsByPid.get(pid) || []);
             const doneSet = new Set(doneQids);
             await C.TurDB.bulkRemove('syncQueue', doneQids);
             State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
             uploaded += chunk.length;
+            updateQueueBadge();
           }
         }
         // 5. 最後批次寫入高頻感應紀錄（每批 400 筆逐塊斷點清理，伺服器端依 logId 去重）
@@ -995,27 +1083,43 @@
               ...(State.selfToken ? { selfToken: State.selfToken } : {})
             });
             if (isForbiddenRes(res)) {
-              console.warn('[TUR Sync Forbidden skipped] batchUploadLogs', res.error);
+              const fMsg = res.error || '目前登入角色或場次無權限上傳此感應紀錄';
+              slice.forEach((e) => {
+                const found = State.syncQueue.find((x) => x.qid === e.qid);
+                if (found) found._lastError = fMsg;
+              });
+              console.warn('[TUR Sync Forbidden skipped] batchUploadLogs', fMsg);
               break;
             }
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
-            if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳感應紀錄失敗');
+            if (!res || !res.ok) {
+              const lErr = (res && res.error) || '批次上傳感應紀錄失敗';
+              slice.forEach((e) => {
+                const found = State.syncQueue.find((x) => x.qid === e.qid);
+                if (found) found._lastError = lErr;
+              });
+              throw new Error(lErr);
+            }
             const doneQids = slice.map((e) => e.qid);
             const doneSet = new Set(doneQids);
             await C.TurDB.bulkRemove('syncQueue', doneQids);
             State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
             uploaded += chunk.length;
+            updateQueueBadge();
           }
         }
+        updateQueueBadge();
         updateNetworkBadge();
         if (!silent) toast(`☁️ 上傳完成！共寫入 ${uploaded} 筆至 Google 試算表`, 'success');
       } catch (err) {
         lastError = err.message || String(err);
+        updateQueueBadge();
         updateNetworkBadge();
         if (!silent) toast(`上傳失敗：${lastError}`, 'error');
         else console.warn('[TUR AutoSync error]', lastError);
       } finally {
         syncPromise = null;
+        updateQueueBadge();
         if (syncAgainAfter && State.syncQueue.length > 0 && isCloudSyncEnabled() && !State.authExpiredPaused) {
           syncAgainAfter = false;
           setTimeout(() => syncPushNow(true), 300);
@@ -1050,7 +1154,7 @@
         const hasValidSuper = normalizedUsers.some((u) => u.role === 'super_admin' && C.isUserEnabled(u) && u.passwordHash);
         const finalUsers = hasValidSuper ? normalizedUsers : (State.currentUser?.role === 'super_admin' ? ensureBaseSuperAdmin(normalizedUsers).users : normalizedUsers);
         State.users = finalUsers;
-        dbWrites.push(C.TurDB.clearAndFill('users', finalUsers));
+        dbWrites.push(['users', finalUsers]);
         continue;
       }
       if (k === 'members' && !d[k].length && State.currentUser?.role !== 'super_admin') {
@@ -1263,6 +1367,7 @@
                     : `⚠️ 上傳本機異動失敗（${pushRes.error}），已中止下載以避免覆蓋本機資料！`,
                   pushRes.authPaused ? 'warn' : 'error'
                 );
+                if (State.syncQueue.length > 0) openSyncQueueModal();
               }
               return;
             }
@@ -1305,10 +1410,20 @@
           }
         }
         await applyCloudBootstrap(dataObj, { silent, historySkipped: hisSkipped, historyVersion: serverHisVer, opLightMode: useLiteMode || (isOpDutySync && silent) });
+        updateQueueBadge();
         updateNetworkBadge();
         const sec = ((performance.now() - tSync0) / 1000).toFixed(1);
-        if (!silent) toast(`🔄 雙向同步完成（${sec}s${useLiteMode ? ' · 輕量極速' : (hisSkipped ? ' · 極速增量' : '')}）！${pushed ? `已上傳 ${pushed} 筆，` : ''}已載入最新 ${State.events.length} 場賽事、${State.participants.length} 位選手`, 'success');
+        if (!silent) {
+          const remainCnt = State.syncQueue.length;
+          if (remainCnt > 0) {
+            toast(`⚠️ 已更新雲端資料（${sec}s），但本機仍有 ${remainCnt} 筆待傳項目未能上傳，請檢視明細`, 'warn');
+            openSyncQueueModal();
+          } else {
+            toast(`🔄 雙向同步完成（${sec}s${useLiteMode ? ' · 輕量極速' : (hisSkipped ? ' · 極速增量' : '')}）！${pushed ? `已上傳 ${pushed} 筆，` : ''}已載入最新 ${State.events.length} 場賽事、${State.participants.length} 位選手`, 'success');
+          }
+        }
       } catch (err) {
+        updateQueueBadge();
         if (!silent) toast(`雙向同步失敗：${err.message}`, 'error');
         else console.warn('[TUR AutoSync skipped]', err.message);
       } finally {
@@ -10347,6 +10462,35 @@
     if ($('#btnSyncBidirectional')) $('#btnSyncBidirectional').onclick = () => syncBidirectional(false);
     if ($('#btnSyncUpload')) $('#btnSyncUpload').onclick = () => syncPushNow(false);
     if ($('#btnSyncPull')) $('#btnSyncPull').onclick = () => syncBidirectional(false);
+    if ($('#opDutySyncBadge')) {
+      $('#opDutySyncBadge').style.cursor = 'pointer';
+      $('#opDutySyncBadge').title = '點此檢視本機待同步佇列';
+      $('#opDutySyncBadge').onclick = () => {
+        if (State.syncQueue.length > 0) openSyncQueueModal();
+        else syncBidirectional(false);
+      };
+    }
+    const closeSyncQueueModal = () => $('#syncQueueModal')?.classList.add('hidden');
+    if ($('#btnCloseSyncQueueModal')) $('#btnCloseSyncQueueModal').onclick = closeSyncQueueModal;
+    if ($('#btnCloseSyncQueueFooter')) $('#btnCloseSyncQueueFooter').onclick = closeSyncQueueModal;
+    if ($('#btnSyncQueueRetry')) {
+      $('#btnSyncQueueRetry').onclick = async () => {
+        closeSyncQueueModal();
+        await syncBidirectional(false);
+      };
+    }
+    if ($('#btnSyncQueueClearPull')) {
+      $('#btnSyncQueueClearPull').onclick = async () => {
+        const cnt = State.syncQueue.length;
+        if (!cnt) { closeSyncQueueModal(); return; }
+        if (!confirm(`確定要清除手機本機這 ${cnt} 筆卡住的舊待傳紀錄，並立即以雲端試算表為準重新同步嗎？\n\n（只會清除本機未送出的暫存，絕不影響雲端既有資料）`)) return;
+        await clearSyncQueueLocal();
+        closeSyncQueueModal();
+        if (isCloudSyncEnabled()) {
+          await syncBidirectional(false, { forceNoCache: true, pullEvenIfAuthPaused: true });
+        }
+      };
+    }
 
     if ($('#btnLogoHome')) $('#btnLogoHome').onclick = goPortalHome;
     if ($('#btnBackToPortalHome')) $('#btnBackToPortalHome').onclick = goPortalHome;
