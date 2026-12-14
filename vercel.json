@@ -2,15 +2,18 @@
   "routes": [
     {
       "src": "^/([Cc][Oo][Dd][Ee]\\.gs|manual-admin\\.html|tur_v8_0_2\\.html|package\\.json|.+\\.md)$",
-      "status": 404
+      "status": 404,
+      "dest": "/__blocked_404__"
     },
     {
       "src": "^/(archive|scripts|video-studio)(/.*)?$",
-      "status": 404
+      "status": 404,
+      "dest": "/__blocked_404__"
     },
     {
       "src": "^/.+\\.(gs|mp4|pptx|pdf|log)$",
-      "status": 404
+      "status": 404,
+      "dest": "/__blocked_404__"
     },
     {
       "handle": "filesystem"
