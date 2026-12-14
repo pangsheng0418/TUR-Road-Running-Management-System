@@ -1123,10 +1123,13 @@
         // 若本機已有歷屆資料且保存過版本戳，傳給 GAS 檢查；未異動時直接跳過 6000+ 列歷屆，速度提升 5~10 倍
         queryParams.historyVer = State.historyVersion;
       }
-      // 資安防護：已登入工作人員改用 POST 傳遞 authToken，避免權杖殘留於瀏覽器歷史與代理伺服器 URL 紀錄
-      const res = State.authToken
+      // 資安防護：已登入工作人員優先改用 POST 傳遞 authToken；若雲端 GAS 尚未升版則自動降級回 GET 相容
+      let res = State.authToken
         ? await C.gasPost(State.gasUrl, { ...queryParams, authToken: State.authToken }, { timeoutMs: 28000 })
         : await C.gasGet(State.gasUrl, queryParams, { timeoutMs: 28000 });
+      if (State.authToken && res && !res.ok && /Unknown POST action/i.test(String(res.error || ''))) {
+        res = await C.gasGet(State.gasUrl, { ...queryParams, token: State.authToken }, { timeoutMs: 28000 });
+      }
       if (!res || !res.ok) throw new Error(res?.error || '下載雲端資料失敗');
       let hisSkipped = Boolean(res.historySkipped || isOpDutySync);
       const serverHisVer = String(res.historyVersion || '');
@@ -1166,9 +1169,12 @@
     try {
       toast('⬇️ 正在從雲端抓取全量資料...', 'info');
       const pullParams = { action: 'getBootstrapData', nocache: '1' };
-      const res = State.authToken
+      let res = State.authToken
         ? await C.gasPost(State.gasUrl, { ...pullParams, authToken: State.authToken }, { timeoutMs: 35000 })
         : await C.gasGet(State.gasUrl, pullParams, { timeoutMs: 35000 });
+      if (State.authToken && res && !res.ok && /Unknown POST action/i.test(String(res.error || ''))) {
+        res = await C.gasGet(State.gasUrl, { ...pullParams, token: State.authToken }, { timeoutMs: 35000 });
+      }
       if (!res || !res.ok) throw new Error(res?.error || '拉取失敗');
       State.syncQueue = [];
       await C.TurDB.clear('syncQueue');
