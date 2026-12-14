@@ -971,7 +971,7 @@ function doGet(e) {
 function isSelfCheckinPayloadOnly_(obj) {
   if (!obj || typeof obj !== 'object') return false;
   const allowed = {
-    action: true, siteUrl: true, authToken: true, sendMail: true,
+    action: true, siteUrl: true, authToken: true, selfToken: true, sendMail: true,
     participantId: true, chipUid: true, checkinStatus: true
   };
   const keys = Object.keys(obj);
@@ -982,16 +982,23 @@ function isSelfCheckinPayloadOnly_(obj) {
   return Boolean(String(obj.participantId || '').trim());
 }
 
+function verifySelfRunnerToken_(token) {
+  const ctx = verifyAuthToken_(token);
+  if (!ctx || String(ctx.r || '').trim().toLowerCase() !== 'self_runner') return null;
+  return ctx;
+}
+
 function checkPostActionAuth_(action, payload) {
   const act = String(action || '').trim();
-  // 0. 伺服器端內部專用 API（供 Vercel Serverless 查詢金鑰與付款確認，強制驗證 INTERNAL_API_SECRET）
-  if (act === 'getPayuniSecret' || act === 'payuniConfirm') {
+  // 0. 伺服器端內部專用 API（供 Vercel Serverless 查詢金鑰、輪換單號與付款確認，強制驗證 INTERNAL_API_SECRET）
+  if (act === 'getPayuniSecret' || act === 'payuniConfirm' || act === 'rotatePayuniTradeNo') {
     const provided = (payload && (payload.internalSecret || payload.internalApiSecret || payload.secret)) || '';
     return verifyInternalApiSecret_(provided);
   }
   const authCtx = verifyAuthToken_(payload && payload.authToken);
   // 1. 公開／民眾自助／自有驗證機制之動作（免 staff authToken，但各自 handler 內部強制驗證本人／會員憑證）
   const publicActions = {
+    getBootstrapData: true,
     authLogin: true, stationLogin: true, memberLogin: true, memberForgotPassword: true,
     verifySelfRunner: true, verifyLookupRunner: true,
     registerRunner: true, updateSelfRegistration: true,
@@ -1079,29 +1086,63 @@ function checkPostActionAuth_(action, payload) {
     return isAdminOrOrg ? { ok: true, authCtx: authCtx } : deny('🔐 此操作僅限活動承辦人或管理員執行，請重新登入');
   }
 
-  // 5. 站點作業員以上動作（兼顧選手自助寫卡報到之最小權限白名單）
+  // 5. 站點作業員以上動作（兼顧選手自助寫卡報到之最小權限白名單，強制驗簽 selfToken 防未授權竄改）
   if (act === 'updateParticipant') {
     if (isStaff) return { ok: true, authCtx: authCtx };
-    if (isSelfCheckinPayloadOnly_(payload)) return { ok: true };
-    return deny('🔐 權限不足：修改選手報名或繳費資料須登入工作人員帳號');
+    const selfCtx = verifySelfRunnerToken_(payload && payload.selfToken);
+    if (selfCtx && isSelfCheckinPayloadOnly_(payload)) {
+      const targetPid = String(payload.participantId || '').trim();
+      const isOwnUpdate = targetPid === String(selfCtx.u || '').trim();
+      const isClearConflictChip = String(payload.chipUid || '') === '' && !payload.checkinStatus;
+      if (isOwnUpdate || isClearConflictChip) {
+        return { ok: true, authCtx: selfCtx };
+      }
+    }
+    return deny('🔐 權限不足：修改選手報名或報到晶片資料須登入工作人員帳號或完成選手本人驗證');
   }
   if (act === 'batchUpdateParticipants') {
     if (isStaff) return { ok: true, authCtx: authCtx };
+    const selfCtx = verifySelfRunnerToken_(payload && payload.selfToken);
     const upds = Array.isArray(payload && payload.updates) ? payload.updates : [];
-    if (upds.length > 0 && upds.every(isSelfCheckinPayloadOnly_)) return { ok: true };
-    return deny('🔐 權限不足：批次更新選手資料須登入工作人員帳號');
+    if (selfCtx && upds.length > 0 && upds.every(function (u) {
+      if (!isSelfCheckinPayloadOnly_(u)) return false;
+      const targetPid = String(u.participantId || '').trim();
+      const isOwnUpdate = targetPid === String(selfCtx.u || '').trim();
+      const isClearConflictChip = String(u.chipUid || '') === '' && !u.checkinStatus;
+      return isOwnUpdate || isClearConflictChip;
+    })) {
+      return { ok: true, authCtx: selfCtx };
+    }
+    return deny('🔐 權限不足：批次更新選手資料須登入工作人員帳號或完成選手本人驗證');
   }
   if (act === 'batchUploadLogs') {
     if (isStaff) return { ok: true, authCtx: authCtx };
+    const selfCtx = verifySelfRunnerToken_(payload && payload.selfToken);
     const logs = Array.isArray(payload && payload.timingLogs) ? payload.timingLogs : [];
-    const allSelfCheckin = logs.length > 0 && logs.every(function (l) {
-      return l && String(l.stationCode || '').trim().toUpperCase() === 'CHECKIN' && String(l.operator || '').trim() === 'self_service';
+    const allSelfCheckin = Boolean(selfCtx) && logs.length > 0 && logs.every(function (l) {
+      return l &&
+        String(l.stationCode || '').trim().toUpperCase() === 'CHECKIN' &&
+        String(l.operator || '').trim() === 'self_service' &&
+        String(l.eventId || '').trim() === String(selfCtx.e || '').trim() &&
+        String(l.bibNumber || '').trim().toUpperCase() === String(selfCtx.b || '').trim().toUpperCase();
     });
-    if (allSelfCheckin) return { ok: true };
-    return deny('🔐 權限不足：上傳站點計時感應紀錄須登入站點工作人員帳號');
+    if (allSelfCheckin) return { ok: true, authCtx: selfCtx };
+    return deny('🔐 權限不足：上傳站點計時感應紀錄須登入站點工作人員帳號或完成選手本人驗證');
   }
 
   return isStaff ? { ok: true, authCtx: authCtx } : deny();
+}
+
+function assertExistingRowOwnership_(sheetName, keyField, rowObj, authCtx) {
+  if (!authCtx || String(authCtx.r || '').trim().toLowerCase() === 'super_admin') return { ok: true };
+  const keyVal = String((rowObj && rowObj[keyField]) || '').trim();
+  if (!keyVal) return { ok: true };
+  const rows = readSheetAsObjects(sheetName, keyField);
+  const existing = rows.find(function (r) { return String(r[keyField] || '').trim() === keyVal; });
+  if (existing && existing.eventId) {
+    return assertEventOwnership_(authCtx, existing.eventId);
+  }
+  return { ok: true };
 }
 
 function assertEventOwnership_(authCtx, eventId, opts) {
@@ -1134,6 +1175,7 @@ function assertEventOwnership_(authCtx, eventId, opts) {
 }
 
 const READ_ONLY_POST_ACTIONS_ = {
+  getBootstrapData: true,
   authLogin: true,
   stationLogin: true,
   memberLogin: true,
@@ -1165,6 +1207,14 @@ function doPost(e) {
     let result = { ok: false, error: 'Unknown POST action: ' + action };
 
     switch (action) {
+      case 'getBootstrapData': {
+        const noCache = String(payload.nocache || '') === '1' || payload.nocache === true;
+        const clientHistoryVer = String(payload.historyVer || '').trim();
+        const skipHistory = String(payload.skipHistory || '') === '1' || payload.skipHistory === true;
+        const tok = String(payload.authToken || payload.token || '').trim();
+        result = handleGetBootstrapData(payload.eventId || '', noCache, clientHistoryVer, skipHistory, tok);
+        break;
+      }
       case 'authLogin':
         result = handleAuthLogin(payload); break;
       case 'stationLogin':
@@ -1185,6 +1235,8 @@ function doPost(e) {
         result = handlePayuniConfirm(payload); break;
       case 'getPayuniSecret':
         result = handleGetPayuniSecret(payload); break;
+      case 'rotatePayuniTradeNo':
+        result = handleRotatePayuniTradeNo(payload); break;
       case 'batchUploadLogs':
         result = handleBatchUploadLogs(payload, authCheck.authCtx); break;
       case 'updateParticipant':
@@ -1193,6 +1245,8 @@ function doPost(e) {
         const pObj = payload.participant || payload;
         const ownChk = assertEventOwnership_(authCheck.authCtx, pObj && pObj.eventId);
         if (!ownChk.ok) { result = ownChk; break; }
+        const exOwnChk = assertExistingRowOwnership_('Participants', 'participantId', pObj, authCheck.authCtx);
+        if (!exOwnChk.ok) { result = exOwnChk; break; }
         result = handleUpsertRow('Participants', 'participantId', pObj); break;
       }
       case 'reportRunnerDnf':
@@ -1253,6 +1307,8 @@ function doPost(e) {
         const cObj = payload.category || {};
         const ownChk = assertEventOwnership_(authCheck.authCtx, cObj.eventId);
         if (!ownChk.ok) { result = ownChk; break; }
+        const exOwnChk = assertExistingRowOwnership_('Categories', 'catId', cObj, authCheck.authCtx);
+        if (!exOwnChk.ok) { result = exOwnChk; break; }
         result = handleUpsertRow('Categories', 'catId', cObj); break;
       }
       case 'deleteCategory':
@@ -1261,6 +1317,8 @@ function doPost(e) {
         const sObj = payload.station || {};
         const ownChk = assertEventOwnership_(authCheck.authCtx, sObj.eventId);
         if (!ownChk.ok) { result = ownChk; break; }
+        const exOwnChk = assertExistingRowOwnership_('Stations', 'stationId', sObj, authCheck.authCtx);
+        if (!exOwnChk.ok) { result = exOwnChk; break; }
         result = handleUpsertRow('Stations', 'stationId', sObj); break;
       }
       case 'deleteStation':
@@ -1270,10 +1328,23 @@ function doPost(e) {
         if (authCheck.authCtx && String(authCheck.authCtx.r || '').toLowerCase() === 'organizer') {
           uObj.role = 'operator';
           uObj.parentOrganizer = authCheck.authCtx.u;
-          if (uObj.allowedEventId && uObj.allowedEventId !== 'ALL') {
-            const ownChk = assertEventOwnership_(authCheck.authCtx, uObj.allowedEventId);
-            if (!ownChk.ok) { result = ownChk; break; }
+          const targetAllowedEv = String(uObj.allowedEventId || '').trim();
+          if (!targetAllowedEv || targetAllowedEv.toUpperCase() === 'ALL') {
+            result = { ok: false, error: '🔐 權限隔離：承辦人建立作業員帳號必須指定本人名下單一活動（禁止設為 ALL）' };
+            break;
           }
+          const ownChk = assertEventOwnership_(authCheck.authCtx, targetAllowedEv);
+          if (!ownChk.ok) { result = ownChk; break; }
+        }
+        const rawPw = String((payload && payload.plainPassword) || uObj.passwordHash || '').trim();
+        if (rawPw) {
+          uObj.passwordHash = rawPw.indexOf('sh2$') === 0 ? rawPw : hashPasswordSaltedServer_(rawPw);
+        } else {
+          const allU = readSheetAsObjects('Users', 'username');
+          const exU = allU.find(function (u) {
+            return String(u.username || '').trim().toLowerCase() === String(uObj.username || '').trim().toLowerCase();
+          });
+          if (exU && exU.passwordHash) uObj.passwordHash = exU.passwordHash;
         }
         result = handleUpsertRow('Users', 'username', uObj); break;
       }
@@ -1582,11 +1653,32 @@ function sanitizePublicParticipant_(p) {
     checkinStatus: p.checkinStatus || 'pending',
     raceStatus: p.raceStatus || 'dns',
     penaltySeconds: Number(p.penaltySeconds || 0),
-    chipUid: p.chipUid || '',
+    chipUid: '',
+    hasChip: Boolean(String(p.chipUid || '').trim()),
     createdAt: p.createdAt || '',
     customFieldsJson: safeCf,
     memberId: p.memberId || ''
   };
+}
+
+function opaquePublicIdHash_(rawHash) {
+  const s = String(rawHash || '').trim().toLowerCase();
+  if (!s) return '';
+  return bytesToHex_(Utilities.computeHmacSha256Signature('PUB_ID::' + s, getAuthSecret_()));
+}
+
+function sanitizePublicHistoryRow_(h) {
+  if (!h || typeof h !== 'object') return h;
+  const copy = Object.assign({}, h);
+  copy.idCardHash = opaquePublicIdHash_(h.idCardHash);
+  return copy;
+}
+
+function sanitizePublicTimingLog_(l) {
+  if (!l || typeof l !== 'object') return l;
+  const copy = Object.assign({}, l);
+  copy.idCardHash = '';
+  return copy;
 }
 
 function sanitizePublicGlobalConfig_(list) {
@@ -1906,10 +1998,8 @@ function handleMemberForgotPassword(payload) {
   try { CacheService.getScriptCache().put(rateKey, '1', 3600); } catch (_) {}
   return {
     ok: true,
-    wasReset: wasReset,
-    message: wasReset
-      ? '✅ 已自動產生新密碼並寄至您的註冊信箱（請查收收件匣或垃圾郵件）'
-      : '✅ 已將會員登入密碼寄至您的註冊信箱（請查收收件匣或垃圾郵件）'
+    wasReset: true,
+    message: '✅ 已自動產生臨時新密碼並寄至您的註冊信箱（請查收收件匣或垃圾郵件）'
   };
 }
 
@@ -1934,7 +2024,36 @@ function handleVerifySelfRunner(payload) {
     return true;
   });
   if (!found) return { ok: false, error: '查無符合之已繳費參賽紀錄，請確認資料或洽承辦單位' };
-  return { ok: true, participant: found };
+
+  // 資安防護：僅憑 chipUid 查詢時絕不回傳明文身分證、電話、Email 或緊急聯絡人，防止公開端列舉竊取個資
+  const verifiedByIdCard = Boolean(idCard && String(found.idCard || '').trim().toUpperCase() === idCard);
+  if (!verifiedByIdCard) {
+    return {
+      ok: true,
+      participant: Object.assign(sanitizePublicParticipant_(found), {
+        idCardMasked: maskIdCardServer(found.idCard)
+      })
+    };
+  }
+
+  const selfToken = signAuthToken_({
+    u: String(found.participantId || '').trim(),
+    r: 'self_runner',
+    e: String(found.eventId || '').trim(),
+    b: String(found.bibNumber || '').trim().toUpperCase(),
+    exp: Date.now() + 2 * 3600 * 1000
+  });
+  return {
+    ok: true,
+    selfToken: selfToken,
+    participant: Object.assign(sanitizePublicParticipant_(found), {
+      idCard: found.idCard || '',
+      idCardMasked: maskIdCardServer(found.idCard),
+      chipUid: found.chipUid || '',
+      remark: found.remark || '',
+      customFieldsJson: found.customFieldsJson || ''
+    })
+  };
 }
 
 function handleVerifyLookupRunner(payload) {
@@ -2086,6 +2205,7 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
         // 作業員端僅提供賽道感應、核對與棄賽救援定位所需欄位（遮蔽通訊與緊急聯絡敏感個資）
         return Object.assign(sanitizePublicParticipant_(p), {
           idCard: p.idCard || '',
+          chipUid: p.chipUid || '',
           dnfCoords: p.dnfCoords || ''
         });
       }
@@ -2103,6 +2223,9 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
     outStations = stations.map(sanitizePublicStation_);
   }
 
+  const outHistoryResults = isSuperCtx ? historyResults : historyResults.map(sanitizePublicHistoryRow_);
+  const outTimingLogs = (isSuperCtx || isOrgCtx) ? timingLogs : timingLogs.map(sanitizePublicTimingLog_);
+
   const res = {
     ok: true,
     authScope: scopeTag,
@@ -2113,8 +2236,8 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
       categories: categories,
       stations: outStations,
       participants: outParticipants,
-      timingLogs: timingLogs,
-      historyResults: historyResults,
+      timingLogs: outTimingLogs,
+      historyResults: outHistoryResults,
       members: outMembers,
       users: outUsers,
       operatorHints: operatorHints,
@@ -2130,12 +2253,12 @@ function handleGetBootstrapData(eventId, noCache, clientHistoryVer, skipHistory,
 
 function handleGetHistoryData(noCache) {
   const serverHistoryVer = getHistoryVersion();
-  const cacheKey = 'HIS_V' + serverHistoryVer;
+  const cacheKey = 'HIS_PUB_V' + serverHistoryVer;
   if (!noCache) {
     const cached = getReadCache(cacheKey);
     if (cached) return cached;
   }
-  const historyResults = readSheetAsObjects('HistoryResults', 'historyId');
+  const historyResults = readSheetAsObjects('HistoryResults', 'historyId').map(sanitizePublicHistoryRow_);
   const res = {
     ok: true,
     historyVersion: serverHistoryVer,
@@ -3275,14 +3398,28 @@ function handleUpdateSelfRegistration(payload) {
 function handleUpdateParticipant(payload, authCtx) {
   const pid = String(payload.participantId || '').trim();
   if (!pid) return { ok: false, error: '缺少 participantId' };
-  if (authCtx && String(authCtx.r || '').toLowerCase() !== 'super_admin') {
+  const callerRole = authCtx ? String(authCtx.r || '').trim().toLowerCase() : '';
+  if (callerRole === 'self_runner') {
+    const all = readSheetAsObjects('Participants', 'participantId');
+    const target = all.find(function (p) { return String(p.participantId || '').trim() === pid; });
+    if (!target || String(target.eventId || '').trim() !== String(authCtx.e || '').trim()) {
+      return { ok: false, error: '🔐 權限隔離：自助報到僅可更新本場次參賽晶片狀態' };
+    }
+    const safeSelfPatch = { participantId: pid };
+    if (payload.hasOwnProperty('chipUid') && payload.chipUid !== undefined) safeSelfPatch.chipUid = payload.chipUid;
+    if (pid === String(authCtx.u || '').trim() && payload.hasOwnProperty('checkinStatus') && payload.checkinStatus !== undefined) {
+      safeSelfPatch.checkinStatus = payload.checkinStatus;
+    }
+    return handleUpsertRow('Participants', 'participantId', safeSelfPatch);
+  }
+  if (authCtx && callerRole !== 'super_admin') {
     const all = readSheetAsObjects('Participants', 'participantId');
     const target = all.find(function (p) { return String(p.participantId || '').trim() === pid; });
     const evId = (target && target.eventId) || payload.eventId || '';
     const ownChk = assertEventOwnership_(authCtx, evId, { allowOperator: true });
     if (!ownChk.ok) return ownChk;
     // 作業員僅可更新報到、晶片與賽事狀態，禁止修改金額與付款狀態
-    if (String(authCtx.r || '').toLowerCase() === 'operator') {
+    if (callerRole === 'operator') {
       const safeOpPatch = { participantId: pid };
       ['chipUid', 'checkinStatus', 'raceStatus', 'remark', 'customFieldsJson', 'bibNumber'].forEach(function (k) {
         if (payload.hasOwnProperty(k) && payload[k] !== undefined) safeOpPatch[k] = payload[k];
@@ -4130,9 +4267,10 @@ function handleBatchUpdateParticipants(payload, authCtx) {
     if (id) rowMap[id] = r;
   }
 
-  // 權限隔離：非 super_admin 須檢核每筆目標選手所屬活動權限，且作業員僅可改寫報到／晶片／賽道狀態欄位
+  // 權限隔離：非 super_admin 須檢核每筆目標選手所屬活動權限，且作業員／自助報到僅可改寫最小權限欄位
   const callerRole = authCtx ? String(authCtx.r || '').trim().toLowerCase() : '';
   const opAllowedCols = { participantId: true, chipUid: true, checkinStatus: true, raceStatus: true, remark: true, customFieldsJson: true, bibNumber: true };
+  const selfAllowedCols = { participantId: true, chipUid: true, checkinStatus: true };
   if (authCtx && callerRole !== 'super_admin') {
     const checkedEvs = {};
     for (let i = 0; i < updates.length; i++) {
@@ -4141,6 +4279,12 @@ function handleBatchUpdateParticipants(payload, authCtx) {
       const targetEvId = (pid && rowMap.hasOwnProperty(pid) && evIdx >= 0)
         ? String(values[rowMap[pid]][evIdx] || '').trim()
         : String(upd.eventId || '').trim();
+      if (callerRole === 'self_runner') {
+        if (!targetEvId || targetEvId !== String(authCtx.e || '').trim()) {
+          return { ok: false, error: '🔐 權限隔離：自助報到僅可更新本場次參賽晶片狀態' };
+        }
+        continue;
+      }
       if (targetEvId && !checkedEvs[targetEvId]) {
         const ownChk = assertEventOwnership_(authCtx, targetEvId, { allowOperator: true });
         if (!ownChk.ok) return ownChk;
@@ -4158,6 +4302,10 @@ function handleBatchUpdateParticipants(payload, authCtx) {
     if (rowMap.hasOwnProperty(pid)) {
       const rIdx = rowMap[pid];
       headers.forEach(function (col, cIdx) {
+        if (callerRole === 'self_runner' && !selfAllowedCols[col]) {
+          if (TEXT_PROTECTED_COLUMNS[col]) values[rIdx][cIdx] = formatWriteCell(col, values[rIdx][cIdx]);
+          return;
+        }
         if (callerRole === 'operator' && !opAllowedCols[col]) {
           if (TEXT_PROTECTED_COLUMNS[col]) values[rIdx][cIdx] = formatWriteCell(col, values[rIdx][cIdx]);
           return;
@@ -4169,7 +4317,7 @@ function handleBatchUpdateParticipants(payload, authCtx) {
         }
       });
       dirtyRowsMap[rIdx] = true;
-    } else if (callerRole !== 'operator' && upd.eventId && upd.name) {
+    } else if (callerRole !== 'operator' && callerRole !== 'self_runner' && upd.eventId && upd.name) {
       appends.push(headers.map(function (col) { return formatWriteCell(col, upd[col]); }));
     }
   });
@@ -4419,6 +4567,37 @@ function handleGetPayuniSecret(params) {
     mode: resolvedMode,
     order: orderSummary
   };
+}
+
+/**
+ * 統一金流重試結帳時輪換未付款訂單之 merTradeNo（嚴控 20 碼內），避免 PAYUNi 拒收「商店訂單編號重複」
+ */
+function handleRotatePayuniTradeNo(payload) {
+  const providedSecret = (payload && (payload.internalSecret || payload.internalApiSecret || payload.secret)) || '';
+  const authRes = verifyInternalApiSecret_(providedSecret);
+  if (!authRes.ok) return authRes;
+
+  const orderId = String((payload && (payload.orderId || payload.merTradeNo)) || '').trim().toUpperCase();
+  if (!orderId) return { ok: false, error: '缺少 orderId' };
+
+  const allParts = readSheetAsObjects('Participants', 'participantId');
+  const matched = allParts.filter(function (p) {
+    const st = String(p.payStatus || '').trim().toUpperCase();
+    if (st === 'CANCELLED' || st === 'PAID') return false;
+    const mtn = String(p.merTradeNo || '').trim().toUpperCase();
+    const pid = String(p.participantId || '').trim().toUpperCase();
+    return mtn === orderId || pid === orderId;
+  });
+  if (!matched.length) return { ok: false, error: '查無可輪換單號之未付款訂單' };
+
+  // 產生新 18 碼商店訂單編號（PU + 13位毫秒 + 3位隨機英數，嚴格 <= 20 碼）
+  const rnd = Math.random().toString(36).slice(2, 5).toUpperCase().replace(/[^A-Z0-9]/g, 'X');
+  const newTradeNo = ('PU' + Date.now() + rnd).slice(0, 20);
+  const updates = matched.map(function (p) {
+    return { participantId: p.participantId, merTradeNo: newTradeNo };
+  });
+  handleBatchUpdateParticipants({ updates: updates, sendMail: false });
+  return { ok: true, oldTradeNo: orderId, merTradeNo: newTradeNo, updated: updates.length };
 }
 
 /**
@@ -5795,17 +5974,26 @@ function handleBatchUploadLogs(payload, authCtx) {
   const logs = Array.isArray(payload.timingLogs) ? payload.timingLogs : [];
   if (!logs.length) return { ok: true, inserted: 0 };
 
-  if (authCtx && String(authCtx.r || '').toLowerCase() !== 'super_admin') {
+  const callerRole = authCtx ? String(authCtx.r || '').trim().toLowerCase() : '';
+  if (authCtx && callerRole !== 'super_admin') {
     const checkedEvs = {};
     for (let i = 0; i < logs.length; i++) {
       const l = logs[i] || {};
       const eid = String(l.eventId || '').trim();
+      if (callerRole === 'self_runner') {
+        if (!eid || eid !== String(authCtx.e || '').trim() ||
+            String(l.bibNumber || '').trim().toUpperCase() !== String(authCtx.b || '').trim().toUpperCase() ||
+            String(l.stationCode || '').trim().toUpperCase() !== 'CHECKIN') {
+          return { ok: false, error: '🔐 權限隔離：自助報到僅可寫入本人於本場次之 CHECKIN 紀錄' };
+        }
+        continue;
+      }
       if (eid && !checkedEvs[eid]) {
         const ownChk = assertEventOwnership_(authCtx, eid, { allowOperator: true });
         if (!ownChk.ok) return ownChk;
         checkedEvs[eid] = true;
       }
-      if (String(authCtx.r || '').toLowerCase() === 'operator') {
+      if (callerRole === 'operator') {
         const allowedSt = String(authCtx.s || '').trim().toUpperCase();
         const logSt = String(l.stationCode || '').trim().toUpperCase();
         if (allowedSt && allowedSt !== 'ALL' && logSt && logSt !== allowedSt) {
@@ -5820,29 +6008,56 @@ function handleBatchUploadLogs(payload, authCtx) {
   const lastCol = sheet.getLastColumn();
   const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h || '').trim(); });
   const idIdx = headers.indexOf('logId');
+  const evColIdx = headers.indexOf('eventId');
+
+  // 僅針對本批次涉及的 eventId 做精準篩選，大幅降低高併發鎖定期間之記憶體與序列化成本
+  const batchEvSet = {};
+  logs.forEach(function (l) {
+    const eid = String((l && l.eventId) || '').trim();
+    if (eid) batchEvSet[eid] = true;
+  });
 
   const existingIds = {};
+  const workingLogs = [];
   if (lastRow > 1) {
-    const vals = sheet.getRange(2, idIdx + 1, lastRow - 1, 1).getValues();
-    for (let r = 0; r < vals.length; r++) {
-      const id = String(vals[r][0] || '').trim();
+    const allLogVals = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    for (let r = 0; r < allLogVals.length; r++) {
+      const row = allLogVals[r];
+      const id = idIdx >= 0 ? String(row[idIdx] || '').trim() : '';
       if (id) existingIds[id] = true;
+      const rowEv = evColIdx >= 0 ? String(row[evColIdx] || '').trim() : '';
+      if (rowEv && !batchEvSet[rowEv]) continue;
+      const obj = {};
+      for (let c = 0; c < headers.length; c++) {
+        obj[headers[c]] = coerceReadCell(headers[c], row[c], '');
+      }
+      workingLogs.push(obj);
     }
   }
 
-  // 預載本批次涉及場次之主檔，供 validateTimingSequence 一致把關
+  // 優先讀取短期快取之賽事主檔（Events / Categories / Stations），避免每次感應重複全表反序列化
+  let metaCache = getReadCache('TIMING_META');
+  if (!metaCache) {
+    metaCache = {
+      events: readSheetAsObjects('Events', 'eventId'),
+      categories: readSheetAsObjects('Categories', 'catId'),
+      stations: readSheetAsObjects('Stations', 'stationId')
+    };
+    setReadCache('TIMING_META', metaCache, 60);
+  }
   const eventsById = {};
-  readSheetAsObjects('Events', 'eventId').forEach(function (e) { if (e && e.eventId) eventsById[String(e.eventId).trim()] = e; });
-  const allCats = readSheetAsObjects('Categories', 'catId');
-  const allStations = readSheetAsObjects('Stations', 'stationId');
+  (metaCache.events || []).forEach(function (e) { if (e && e.eventId) eventsById[String(e.eventId).trim()] = e; });
+  const allCats = metaCache.categories || [];
+  const allStations = metaCache.stations || [];
   const allParts = readSheetAsObjects('Participants', 'participantId');
   const partByEvBib = {};
   allParts.forEach(function (p) {
     if (!p || !p.eventId || !p.bibNumber) return;
+    const peid = String(p.eventId).trim();
+    if (!batchEvSet[peid]) return;
     if (String(p.payStatus || '').toUpperCase() !== 'PAID') return;
-    partByEvBib[String(p.eventId).trim() + '::' + String(p.bibNumber).trim().toUpperCase()] = p;
+    partByEvBib[peid + '::' + String(p.bibNumber).trim().toUpperCase()] = p;
   });
-  const workingLogs = readSheetAsObjects('TimingLogs', 'logId');
 
   const toAppend = [];
   const rejected = [];
