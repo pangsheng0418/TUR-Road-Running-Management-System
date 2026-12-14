@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   './',
   './index.html',
   './public.html',
+  './assets/tailwind.min.css?v=8.0.21-20261213',
   './config.js?v=8.0.21-20261213',
   './js/tur-core.js?v=8.0.21-20261213',
   './js/tur-scores.js?v=8.0.21-20261213',

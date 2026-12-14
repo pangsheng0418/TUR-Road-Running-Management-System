@@ -9,14 +9,16 @@
  *  - PUBLIC_SITE_URL      (選填，覆寫預設站點網址供 ReturnURL / NotifyURL 使用)
  *  - PAYUNI_NOTIFY_URL    (選填，覆寫預設 NotifyURL)
  */
-import { buildPayuniUppPayload, fetchPayuniSecretFromGas } from '../lib/payuni.js';
+import { buildPayuniUppPayload, fetchPayuniSecretFromGas, rotatePayuniTradeNoInGas } from '../lib/payuni.js';
 
 function resolveOrigin(req) {
   const configured = String(process.env.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
   if (configured) return configured;
   const proto = String(req.headers?.['x-forwarded-proto'] || 'https').split(',')[0].trim();
-  const host = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim();
-  return host ? `${proto}://${host}` : '';
+  const rawHost = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim();
+  // 防範 Host Header Injection：僅允許合法主機名稱與選填連接埠
+  const safeHost = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ? rawHost : '';
+  return safeHost ? `${proto === 'http' ? 'http' : 'https'}://${safeHost}` : '';
 }
 
 function resolveSafeReturnUrl(requested, origin, orderId) {
@@ -51,9 +53,16 @@ export default async function handler(req, res) {
       return res.status(500).json({ ok: false, error: '伺服器尚未設定 GAS_WEBAPP_URL 或 INTERNAL_API_SECRET' });
     }
 
-    const body = typeof req.body === 'string'
-      ? JSON.parse(req.body || '{}')
-      : (req.body || {});
+    let body = {};
+    if (typeof req.body === 'string') {
+      try {
+        body = JSON.parse(req.body || '{}');
+      } catch (_) {
+        return res.status(400).json({ ok: false, error: '請求 JSON 格式不正確' });
+      }
+    } else {
+      body = req.body || {};
+    }
 
     const eventId = String(body.eventId || '').trim();
     const orderId = String(body.orderId || body.merTradeNo || '').trim();
@@ -112,7 +121,15 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: '訂單金額核對不符，請重新整理頁面後再結帳' });
     }
 
-    const resolvedTradeNo = String(order.merTradeNo || orderId).trim();
+    let resolvedTradeNo = String(order.merTradeNo || orderId).trim();
+    // 若為重試付款或前次取號狀態為 PENDING_PAY，自動輪換新商店單號避免 PAYUNi 拒收「商店訂單編號重複」
+    const shouldRotate = Boolean(body.retry) || String(order.payStatus || '').toUpperCase() === 'PENDING_PAY';
+    if (shouldRotate && resolvedTradeNo) {
+      const rotRes = await rotatePayuniTradeNoInGas({ gasUrl, internalSecret, orderId: resolvedTradeNo });
+      if (rotRes && rotRes.ok && rotRes.merTradeNo) {
+        resolvedTradeNo = String(rotRes.merTradeNo).trim();
+      }
+    }
     if (!resolvedTradeNo || resolvedTradeNo.length > 20) {
       return res.status(400).json({ ok: false, error: '訂單商店編號長度超過統一金流 20 碼上限，請聯繫承辦人重新產生單號' });
     }

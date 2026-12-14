@@ -115,6 +115,7 @@ export default async function handler(req, res) {
     const gasResp = await fetch(gasUrl, {
       method: 'POST',
       redirect: 'follow',
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8500) : undefined,
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'payuniConfirm',

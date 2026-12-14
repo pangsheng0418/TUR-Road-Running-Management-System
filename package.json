@@ -1,7 +1,11 @@
 {
   "name": "tur-race-management-system",
-  "version": "3.0.0",
+  "version": "8.0.21",
   "private": true,
   "type": "module",
-  "description": "TUR All-in-One Race Management System v3.0 (Governance Edition)"
+  "description": "TUR All-in-One Race Management System v8.0.21 (Governance Edition)",
+  "scripts": {
+    "test": "node scripts/verify-system.cjs",
+    "verify": "node scripts/verify-system.cjs"
+  }
 }

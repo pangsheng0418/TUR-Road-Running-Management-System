@@ -121,6 +121,7 @@
     events: [], categories: [], stations: [], participants: [], timingLogs: [],
     historyResults: [], members: [], users: [], operatorHints: [], globalConfig: [], announcements: [], eventComments: [], syncQueue: [],
     authToken: '',
+    selfToken: '',
     lastCloudSyncAt: '',
     publicHomeTab: 'open', // 'open' | 'finished'
     openCommentEventIds: new Set(),
@@ -636,7 +637,7 @@
    * 呼叫 Vercel Serverless `/api/payuni-checkout` 取得加密後之 UPP 表單參數並自動 POST 跳轉付款頁。
    * 前端僅傳遞 eventId / orderId / 金額資訊，絕不觸碰任何金鑰。
    */
-  async function launchPayuniCheckout({ eventId, orderId, amount, prodDesc = '', paymentType = 'CREDIT' }) {
+  async function launchPayuniCheckout({ eventId, orderId, amount, prodDesc = '', paymentType = 'CREDIT', retry = false }) {
     const cleanEvId = String(eventId || '').trim();
     const cleanOrderId = String(orderId || '').trim();
     if (!cleanEvId || !cleanOrderId) {
@@ -657,6 +658,7 @@
           amount: Math.round(Number(amount || 0)),
           prodDesc: String(prodDesc || '').trim().slice(0, 50),
           paymentType: String(paymentType || 'CREDIT').trim().toUpperCase(),
+          retry: Boolean(retry),
           returnUrl
         })
       });
@@ -852,7 +854,13 @@
           for (let i = 0; i < mergedPartList.length; i += PART_CHUNK) {
             const slice = mergedPartList.slice(i, i + PART_CHUNK);
             const chunk = slice.map(([, obj]) => obj);
-            const res = await C.gasPost(State.gasUrl, { action: 'batchUpdateParticipants', updates: chunk, sendMail: false, siteUrl: pubSiteUrl });
+            const res = await C.gasPost(State.gasUrl, {
+              action: 'batchUpdateParticipants',
+              updates: chunk,
+              sendMail: false,
+              siteUrl: pubSiteUrl,
+              ...(State.selfToken ? { selfToken: State.selfToken } : {})
+            });
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) throw new Error((res && res.error) || '批次更新選手失敗');
             const doneQids = slice.flatMap(([pid]) => qidsByPid.get(pid) || []);
@@ -868,7 +876,11 @@
           for (let i = 0; i < logEntries.length; i += LOG_CHUNK) {
             const slice = logEntries.slice(i, i + LOG_CHUNK);
             const chunk = slice.map((e) => e.item);
-            const res = await C.gasPost(State.gasUrl, { action: 'batchUploadLogs', timingLogs: chunk });
+            const res = await C.gasPost(State.gasUrl, {
+              action: 'batchUploadLogs',
+              timingLogs: chunk,
+              ...(State.selfToken ? { selfToken: State.selfToken } : {})
+            });
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) throw new Error((res && res.error) || '批次上傳感應紀錄失敗');
             const doneQids = slice.map((e) => e.qid);
@@ -1104,7 +1116,6 @@
       }
       const isOpDutySync = State.currentUser?.role === 'operator' && State.activeView === 'operator-station';
       const queryParams = silent ? { action: 'getBootstrapData' } : { action: 'getBootstrapData', nocache: '1' };
-      if (State.authToken) queryParams.token = State.authToken;
       if (isOpDutySync) {
         // 執勤作業員完全不需要歷屆 6000+ 列成績，強制跳過歷屆可縮減 80%+ 流量與手機卡頓
         queryParams.skipHistory = '1';
@@ -1112,7 +1123,10 @@
         // 若本機已有歷屆資料且保存過版本戳，傳給 GAS 檢查；未異動時直接跳過 6000+ 列歷屆，速度提升 5~10 倍
         queryParams.historyVer = State.historyVersion;
       }
-      const res = await C.gasGet(State.gasUrl, queryParams, { timeoutMs: 28000 });
+      // 資安防護：已登入工作人員改用 POST 傳遞 authToken，避免權杖殘留於瀏覽器歷史與代理伺服器 URL 紀錄
+      const res = State.authToken
+        ? await C.gasPost(State.gasUrl, { ...queryParams, authToken: State.authToken }, { timeoutMs: 28000 })
+        : await C.gasGet(State.gasUrl, queryParams, { timeoutMs: 28000 });
       if (!res || !res.ok) throw new Error(res?.error || '下載雲端資料失敗');
       let hisSkipped = Boolean(res.historySkipped || isOpDutySync);
       const serverHisVer = String(res.historyVersion || '');
@@ -1152,8 +1166,9 @@
     try {
       toast('⬇️ 正在從雲端抓取全量資料...', 'info');
       const pullParams = { action: 'getBootstrapData', nocache: '1' };
-      if (State.authToken) pullParams.token = State.authToken;
-      const res = await C.gasGet(State.gasUrl, pullParams, { timeoutMs: 35000 });
+      const res = State.authToken
+        ? await C.gasPost(State.gasUrl, { ...pullParams, authToken: State.authToken }, { timeoutMs: 35000 })
+        : await C.gasGet(State.gasUrl, pullParams, { timeoutMs: 35000 });
       if (!res || !res.ok) throw new Error(res?.error || '拉取失敗');
       State.syncQueue = [];
       await C.TurDB.clear('syncQueue');
@@ -8096,6 +8111,7 @@
       try {
         const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: ev.eventId, idCard, name, requireName: true }, { timeoutMs: 18000 });
         if (res && res.ok && res.participant) {
+          if (res.selfToken) State.selfToken = String(res.selfToken);
           mergeVerifiedParticipants([res.participant]);
           target = State.participants.find((p) => p.participantId === res.participant.participantId);
         }
@@ -8275,10 +8291,11 @@
       String(p.idCard || '').trim().toUpperCase() === idCard &&
       String(p.name || '').trim() === name
     );
-    if (!target && isCloudSyncEnabled()) {
+    if ((!target || !State.selfToken) && isCloudSyncEnabled()) {
       try {
         const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, name, requireName: true }, { timeoutMs: 18000 });
         if (res && res.ok && res.participant) {
+          if (res.selfToken) State.selfToken = String(res.selfToken);
           mergeVerifiedParticipants([res.participant]);
           target = State.participants.find((p) => p.participantId === res.participant.participantId);
         }
@@ -8416,7 +8433,7 @@
       box.className = 'p-4 rounded-xl border-2 border-sky-500 bg-sky-50 text-sky-950 space-y-1';
       box.innerHTML = `
         <div class="font-black text-base text-sky-900">✅ 晶片驗證成功：本人參賽卡片</div>
-        <div class="text-xs">姓名：<b>${C.escapeHtml(matched.name)}</b>（身分證：${C.escapeHtml(C.maskIdCard(matched.idCard))}）</div>
+        <div class="text-xs">姓名：<b>${C.escapeHtml(matched.name)}</b>（身分證：${C.escapeHtml(matched.idCardMasked || C.maskIdCard(matched.idCard))}）</div>
         <div class="text-xs">組別：<b>${C.escapeHtml(cat?.name || '-')}</b> ｜ 號碼布：<b class="mono text-indigo-700">${C.escapeHtml(matched.bibNumber || '-')}</b></div>
         <div class="text-xs">目前狀態：<b>${chkTxt}</b> ｜ 賽道狀態：<b>${raceTxt}</b></div>`;
     }
@@ -8517,6 +8534,7 @@
       try {
         const res = await C.gasPost(State.gasUrl, { action: 'verifySelfRunner', eventId: evId, idCard, requireName: false }, { timeoutMs: 18000 });
         if (res && res.ok && res.participant) {
+          if (res.selfToken) State.selfToken = String(res.selfToken);
           mergeVerifiedParticipants([res.participant]);
           target = State.participants.find((p) => p.participantId === res.participant.participantId);
         }
