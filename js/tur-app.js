@@ -8823,7 +8823,6 @@
         vBox.classList.remove('hidden');
         try { vBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
       }
-      Feedback.success();
     };
 
     if (localTarget) {
