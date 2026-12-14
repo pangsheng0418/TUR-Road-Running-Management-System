@@ -1058,17 +1058,18 @@
         continue;
       }
       const rows = k === 'events' ? d[k].map((e) => C.normalizeEventData({ ...e })) : [...d[k]];
-      // 賽道資料防遺失：背景同步拉取舊快照期間若有新 NFC 感應或本機尚未推送異動，一律合併保留，絕不覆蓋洗掉
+      // 賽道資料防遺失：僅合併「目前角色有權限推送」之本機待傳異動，避免未登入或過期殘留舊佇列反蓋雲端最新取消報到狀態
       if (k === 'timingLogs' && State.syncQueue.length > 0) {
         const logById = new Map(rows.map((l) => [String(l.logId || ''), l]));
         State.syncQueue.forEach((q) => {
-          if (q && q.action === 'addTimingLog' && q.payload && q.payload.logId) {
+          if (!q || !canPushSyncActionNow(q.action)) return;
+          if (q.action === 'addTimingLog' && q.payload && q.payload.logId) {
             const lid = String(q.payload.logId);
             if (!logById.has(lid)) {
               logById.set(lid, q.payload);
               rows.push(q.payload);
             }
-          } else if (q && q.action === 'adjustTimingLog' && q.payload?.log && q.payload.log.logId) {
+          } else if (q.action === 'adjustTimingLog' && q.payload?.log && q.payload.log.logId) {
             const adj = q.payload.log;
             const lid = String(adj.logId);
             const idx = rows.findIndex((x) => String(x.logId || '') === lid);
@@ -1083,7 +1084,7 @@
         if (State.syncQueue.length > 0) {
           const partIdxMap = new Map(State.participants.map((x, idx) => [String(x.participantId || ''), idx]));
           State.syncQueue.forEach((q) => {
-            if (!q) return;
+            if (!q || !canPushSyncActionNow(q.action)) return;
             if (q.action === 'updateParticipant' || q.action === 'saveParticipant') {
               const patch = q.action === 'saveParticipant' ? (q.payload?.participant || q.payload) : q.payload;
               const pid = String(patch?.participantId || '');
@@ -1142,9 +1143,8 @@
           });
         }
       }
-      dbWrites.push(C.TurDB.clearAndFill(k, State[k]));
+      dbWrites.push([k, State[k]]);
     }
-    if (dbWrites.length) await Promise.all(dbWrites);
     State.lastCloudSyncAt = C.formatDateTime();
     if (historyVersion) {
       State.historyVersion = String(historyVersion);
@@ -1180,6 +1180,14 @@
       }
     }
     rebuildIndices();
+    // 效能關鍵：IndexedDB 改由背景串行落盤，不阻塞手機端畫面即時刷新（避免等 11 張表寫完才解鎖按鈕）
+    if (dbWrites.length) {
+      const writesSnap = dbWrites.map(([storeK, arr]) => [storeK, Array.isArray(arr) ? [...arr] : []]);
+      idbPersistChain = idbPersistChain
+        .catch(() => {})
+        .then(() => Promise.all(writesSnap.map(([storeK, arr]) => C.TurDB.clearAndFill(storeK, arr))))
+        .catch((e) => console.warn('[TUR IDB background persist warn]', e));
+    }
     // 執勤志工背景 12 秒同步：不中斷目前感應畫面與輸入框，僅局部更新三色狀態膠囊、檢查新棄賽通報、三頁籤名單與展開中的補登下拉
     if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
       const opEv = State.events.find((e) => e.eventId === State.opEventId);
@@ -1213,8 +1221,14 @@
     renderAll();
   }
 
+  let bidirSyncPromise = null;
+  let idbPersistChain = Promise.resolve();
+
   // 步驟 3：🔄 立即雙向同步（先上傳本機異動自動去重，再以歷屆版本戳增量下載雲端最新資料）
-  async function syncBidirectional(silent = false) {
+  async function syncBidirectional(silent = false, opts = {}) {
+    const forceNoCache = Boolean(opts && opts.forceNoCache);
+    const pullEvenIfAuthPaused = Boolean(opts && opts.pullEvenIfAuthPaused);
+    const requestLite = Boolean(opts && opts.liteMode);
     if (State.syncMode === 'offline') {
       if (silent) return;
       if (!confirm('目前為 📴 單機離線模式。\n是否切換至 🌐 雲端連線，並立即執行「🔄 雙向同步（先上傳本機異動，再下載雲端最新資料）」？')) return;
@@ -1222,63 +1236,88 @@
     }
     if (!State.gasUrl) { if (!silent) toast('尚未設定 GAS 網址（/exec），請先至「後台管理 → 資料庫專區」設定', 'warn'); return; }
     if (!navigator.onLine) { if (!silent) toast('目前裝置無網路連線，請待恢復網路後再同步', 'warn'); return; }
-    try {
-      if (State._authExchangePromise) {
-        try { await State._authExchangePromise; } catch (_) {}
-      }
-      const tSync0 = performance.now();
-      let pushed = 0;
-      if (State.syncQueue.length > 0) {
-        const pushRes = await syncPushNow(true);
-        if (!pushRes.ok) {
-          if (!silent) {
-            toast(
-              pushRes.authPaused
-                ? `🔐 登入憑證已過期，請重新登入後再同步（本機已完整保留 ${State.syncQueue.length} 筆待傳資料）`
-                : `⚠️ 上傳本機異動失敗（${pushRes.error}），已中止下載以避免覆蓋本機資料！`,
-              pushRes.authPaused ? 'warn' : 'error'
-            );
-          }
-          return;
-        }
-        pushed = pushRes.uploaded || 0;
-      }
-      const isOpDutySync = State.currentUser?.role === 'operator' && State.activeView === 'operator-station';
-      const queryParams = silent ? { action: 'getBootstrapData' } : { action: 'getBootstrapData', nocache: '1' };
-      if (isOpDutySync) {
-        // 執勤作業員完全不需要歷屆 6000+ 列成績，強制跳過歷屆可縮減 80%+ 流量與手機卡頓
-        queryParams.skipHistory = '1';
-      } else if (State.historyResults.length > 0 && State.historyVersion) {
-        // 若本機已有歷屆資料且保存過版本戳，傳給 GAS 檢查；未異動時直接跳過 6000+ 列歷屆，速度提升 5~10 倍
-        queryParams.historyVer = State.historyVersion;
-      }
-      // 資安防護：已登入工作人員優先改用 POST 傳遞 authToken；若雲端 GAS 尚未升版則自動降級回 GET 相容
-      let res = State.authToken
-        ? await C.gasPost(State.gasUrl, { ...queryParams, authToken: State.authToken }, { timeoutMs: 28000 })
-        : await C.gasGet(State.gasUrl, queryParams, { timeoutMs: 28000 });
-      if (State.authToken && res && !res.ok && /Unknown POST action/i.test(String(res.error || ''))) {
-        res = await C.gasGet(State.gasUrl, { ...queryParams, token: State.authToken }, { timeoutMs: 28000 });
-      }
-      if (!res || !res.ok) throw new Error(res?.error || '下載雲端資料失敗');
-      let hisSkipped = Boolean(res.historySkipped || isOpDutySync);
-      const serverHisVer = String(res.historyVersion || '');
-      const dataObj = res.data || {};
-      // 防呆：非作業員執勤時，若伺服器跳過歷屆但本機無資料，自動補抓一次歷屆全量
-      if (!isOpDutySync && hisSkipped && State.historyResults.length === 0) {
-        const hRes = await C.gasGet(State.gasUrl, { action: 'getHistoryData' }, { timeoutMs: 35000 });
-        if (hRes && hRes.ok && Array.isArray(hRes.historyResults)) {
-          dataObj.historyResults = hRes.historyResults;
-          hisSkipped = false;
-        }
-      }
-      await applyCloudBootstrap(dataObj, { silent, historySkipped: hisSkipped, historyVersion: serverHisVer, opLightMode: isOpDutySync && silent });
-      updateNetworkBadge();
-      const sec = ((performance.now() - tSync0) / 1000).toFixed(1);
-      if (!silent) toast(`🔄 雙向同步完成（${sec}s${hisSkipped ? ' · 極速增量' : ''}）！${pushed ? `已上傳 ${pushed} 筆，` : ''}已載入最新 ${State.events.length} 場賽事、${State.participants.length} 位選手`, 'success');
-    } catch (err) {
-      if (!silent) toast(`雙向同步失敗：${err.message}`, 'error');
-      else console.warn('[TUR AutoSync skipped]', err.message);
+
+    // 併發鎖：防止啟動、登入、12 秒定時器與手動點擊同時多條打 GAS 造成手機塞車
+    if (bidirSyncPromise) {
+      if (silent && !forceNoCache) return bidirSyncPromise;
+      try { await bidirSyncPromise; } catch (_) {}
     }
+
+    const runBidir = async () => {
+      try {
+        if (State._authExchangePromise) {
+          try { await State._authExchangePromise; } catch (_) {}
+        }
+        const tSync0 = performance.now();
+        let pushed = 0;
+        if (State.syncQueue.length > 0) {
+          const pushRes = await syncPushNow(true);
+          if (!pushRes.ok) {
+            if (pushRes.authPaused && pullEvenIfAuthPaused) {
+              // 即時成績等檢視端強制刷新：即使本機有憑證過期暫停佇列，仍允許下載雲端最新戰況（不覆寫本機佇列）
+            } else {
+              if (!silent) {
+                toast(
+                  pushRes.authPaused
+                    ? `🔐 登入憑證已過期，請重新登入後再同步（本機已完整保留 ${State.syncQueue.length} 筆待傳資料）`
+                    : `⚠️ 上傳本機異動失敗（${pushRes.error}），已中止下載以避免覆蓋本機資料！`,
+                  pushRes.authPaused ? 'warn' : 'error'
+                );
+              }
+              return;
+            }
+          } else {
+            pushed = pushRes.uploaded || 0;
+          }
+        }
+        const isOpDutySync = State.currentUser?.role === 'operator' && State.activeView === 'operator-station';
+        const isLiveScoresOnly = State.activeView === 'scores' && State.scoreSubTab === 'live';
+        const useLiteMode = Boolean(requestLite || (isOpDutySync && silent) || (isLiveScoresOnly && forceNoCache));
+        const needsHistoryNow = (State.activeView === 'scores' && State.scoreSubTab !== 'live') || State.activeView === 'zone1' || State.activeView === 'zone4';
+        const queryParams = (silent && !forceNoCache) ? { action: 'getBootstrapData' } : { action: 'getBootstrapData', nocache: '1' };
+        if (useLiteMode) {
+          queryParams.lite = '1';
+          queryParams.skipHistory = '1';
+        } else if (isOpDutySync || (!needsHistoryNow && State.historyResults.length === 0)) {
+          // 執勤作業員與首次開啟非歷屆頁面時，強制先略過 6000+ 列歷屆成績以縮短 80% 同步等待時間
+          queryParams.skipHistory = '1';
+        } else if (State.historyResults.length > 0 && State.historyVersion) {
+          // 若本機已有歷屆資料且保存過版本戳，傳給 GAS 檢查；未異動時直接跳過 6000+ 列歷屆，速度提升 5~10 倍
+          queryParams.historyVer = State.historyVersion;
+        }
+        // 資安防護：已登入工作人員優先改用 POST 傳遞 authToken；若雲端 GAS 尚未升版則自動降級回 GET 相容
+        let res = State.authToken
+          ? await C.gasPost(State.gasUrl, { ...queryParams, authToken: State.authToken }, { timeoutMs: 28000 })
+          : await C.gasGet(State.gasUrl, queryParams, { timeoutMs: 28000 });
+        if (State.authToken && res && !res.ok && /Unknown POST action/i.test(String(res.error || ''))) {
+          res = await C.gasGet(State.gasUrl, { ...queryParams, token: State.authToken }, { timeoutMs: 28000 });
+        }
+        if (!res || !res.ok) throw new Error(res?.error || '下載雲端資料失敗');
+        let hisSkipped = Boolean(res.historySkipped || isOpDutySync || useLiteMode);
+        const serverHisVer = String(res.historyVersion || '');
+        const dataObj = res.data || {};
+        // 僅在真的需要歷屆頁面（歷年成績／八百壯士／證書）且本機無資料時才補抓歷屆全量
+        if (needsHistoryNow && !isOpDutySync && !useLiteMode && hisSkipped && State.historyResults.length === 0) {
+          const hRes = await C.gasGet(State.gasUrl, { action: 'getHistoryData' }, { timeoutMs: 35000 });
+          if (hRes && hRes.ok && Array.isArray(hRes.historyResults)) {
+            dataObj.historyResults = hRes.historyResults;
+            hisSkipped = false;
+          }
+        }
+        await applyCloudBootstrap(dataObj, { silent, historySkipped: hisSkipped, historyVersion: serverHisVer, opLightMode: useLiteMode || (isOpDutySync && silent) });
+        updateNetworkBadge();
+        const sec = ((performance.now() - tSync0) / 1000).toFixed(1);
+        if (!silent) toast(`🔄 雙向同步完成（${sec}s${useLiteMode ? ' · 輕量極速' : (hisSkipped ? ' · 極速增量' : '')}）！${pushed ? `已上傳 ${pushed} 筆，` : ''}已載入最新 ${State.events.length} 場賽事、${State.participants.length} 位選手`, 'success');
+      } catch (err) {
+        if (!silent) toast(`雙向同步失敗：${err.message}`, 'error');
+        else console.warn('[TUR AutoSync skipped]', err.message);
+      } finally {
+        bidirSyncPromise = null;
+      }
+    };
+
+    bidirSyncPromise = runBidir();
+    return bidirSyncPromise;
   }
 
   // 向下相容別名
@@ -2595,6 +2634,29 @@
     else if (v === 'host-ops') renderHostOps();
     else if (v === 'scores') {
       if (global.TurScores?.renderScoresView) global.TurScores.renderScoresView(AppBridge);
+      if (State.scoreSubTab !== 'live' && State.historyResults.length === 0 && isCloudSyncEnabled() && !State._historyLazyLoading) {
+        State._historyLazyLoading = true;
+        C.gasGet(State.gasUrl, { action: 'getHistoryData' }, { timeoutMs: 35000 })
+          .then((hRes) => {
+            if (hRes && hRes.ok && Array.isArray(hRes.historyResults)) {
+              State.historyResults = hRes.historyResults;
+              if (hRes.historyVersion) {
+                State.historyVersion = String(hRes.historyVersion);
+                try { localStorage.setItem('TUR_HISTORY_VER', State.historyVersion); } catch (_) {}
+              }
+              State._dataRev = (State._dataRev || 0) + 1;
+              idbPersistChain = idbPersistChain
+                .catch(() => {})
+                .then(() => C.TurDB.clearAndFill('historyResults', [...State.historyResults]))
+                .catch(() => {});
+              if (State.activeView === 'scores' && global.TurScores?.renderScoresView) {
+                global.TurScores.renderScoresView(AppBridge);
+              }
+            }
+          })
+          .catch(() => {})
+          .finally(() => { State._historyLazyLoading = false; });
+      }
     }
     else if (v === 'runner-zone') renderRunnerZone();
     else if (v === 'operator-station') renderOperatorStation();
@@ -9366,6 +9428,17 @@
     p.checkinStatus = checked ? 'checked_in' : 'pending';
     await C.TurDB.put('participants', p);
     await enqueueSync('updateParticipant', { participantId: p.participantId, checkinStatus: p.checkinStatus });
+    // 取消報到時同步作廢該選手之 CHECKIN 感應紀錄，與電腦戰情室口徑完全一致
+    if (!checked && p.bibNumber) {
+      const bibU = String(p.bibNumber || '').trim().toUpperCase();
+      for (const l of State.timingLogs) {
+        if (l && l.eventId === p.eventId && String(l.bibNumber || '').trim().toUpperCase() === bibU && String(l.stationCode || '').trim().toUpperCase() === 'CHECKIN' && l.isValid !== false) {
+          l.isValid = false;
+          await C.TurDB.put('timingLogs', l);
+          await enqueueSync('adjustTimingLog', { log: l });
+        }
+      }
+    }
     appendWriterLog(`${checked ? '✅ [報到管制] 已標記報到' : '↩️ [報到管制] 已改為未報到'}：${p.bibNumber} ${p.name}`);
     renderOperatorStation();
     toast(`${checked ? '✅ 已完成現場報到' : '↩️ 已取消報到'}：${p.bibNumber} ${p.name}`, checked ? 'success' : 'info');

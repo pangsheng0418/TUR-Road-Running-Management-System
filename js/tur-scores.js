@@ -378,7 +378,7 @@
       if (btn) { btn.disabled = true; btn.textContent = '⏳ 更新中…'; }
       try {
         if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine && App.syncBidirectional) {
-          await App.syncBidirectional(true);
+          await App.syncBidirectional(true, { forceNoCache: true, pullEvenIfAuthPaused: true, liteMode: true });
         }
         S.liveLastUpdated = C.formatDateTime().slice(11);
         renderScoresView(App);
