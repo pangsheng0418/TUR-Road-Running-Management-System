@@ -8541,16 +8541,11 @@
     const ev = openDgEvents.find((e) => e.eventId === State.selfDgEventId) || openDgEvents[0];
     const evalInfo = C.evaluateDowngradeType(ev);
     const isPre = evalInfo.downgradeType === 'pre_race';
-    const openModesTxt = [
-      evalInfo.allowPreRaceDowngrade ? `🟢 賽前降組（活動日前 ${evalInfo.deadlineDays} 天含以上，計名次）` : '',
-      evalInfo.allowLateDowngrade ? '🟡 規定時間後／賽中臨時降組（不計名次，完賽核發趣味證書）' : ''
-    ].filter(Boolean).join(' ｜ ');
-    ruleBox.className = `p-3 rounded-xl border text-xs space-y-1 ${isPre ? 'bg-emerald-50 border-emerald-300 text-emerald-950' : 'bg-amber-50 border-amber-300 text-amber-950'}`;
-    ruleBox.innerHTML = `
-      <div class="font-black text-sm">${C.escapeHtml(evalInfo.badgeText)}</div>
-      <div>${C.escapeHtml(evalInfo.ruleSummary)}</div>
-      <div class="text-[11px] opacity-90">本場開放項目：<b>${C.escapeHtml(openModesTxt)}</b></div>
-      <div class="text-[11px] opacity-85">活動日：<b>${C.escapeHtml(evalInfo.raceDateStr || '待公告')}</b>${evalInfo.allowPreRaceDowngrade && evalInfo.deadlineDateStr ? ` ｜ 賽前計名次截止日：<b>${C.escapeHtml(evalInfo.deadlineDateStr)}</b>（含當日）` : ''} ｜ 僅限降組（較短距離／時數）、不退差額、保留原號碼布。</div>`;
+    const deadlineHint = evalInfo.allowPreRaceDowngrade && evalInfo.deadlineDateStr
+      ? `（賽前計名次截止：${evalInfo.deadlineDateStr}）`
+      : '';
+    ruleBox.className = `px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${isPre ? 'bg-emerald-50 border-emerald-300 text-emerald-950' : 'bg-amber-50 border-amber-300 text-amber-950'}`;
+    ruleBox.innerHTML = `${C.escapeHtml(evalInfo.badgeText)}${C.escapeHtml(deadlineHint)} · 姓名＋身分證認證即可辦理（免感應晶片）`;
     if (verifyBox) verifyBox.classList.remove('hidden');
 
     if (!State.selfDgVerified || State.selfDgVerified.event?.eventId !== ev.eventId) {
@@ -8640,13 +8635,11 @@
     const curSpec = isLap ? `${curCat.timeLimitHours || 0}H 限時` : `${C.formatDistanceKm(curCat.distanceKm)} km`;
     if (summaryEl) {
       summaryEl.innerHTML = `
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="font-black text-sm text-slate-900">✅ 身分驗證通過：${C.escapeHtml(target.name)}</span>
-          <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black">號碼布：${C.escapeHtml(target.bibNumber || '待配號')}</span>
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <span class="font-black text-xs sm:text-sm text-slate-900">✅ ${C.escapeHtml(target.name)} <span class="text-slate-600 font-bold">(${C.escapeHtml(curCat.name)} · ${curSpec})</span></span>
+          <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-xs">${C.escapeHtml(target.bibNumber || '待配號')}</span>
         </div>
-        <div class="text-slate-700">目前組別：<b>${C.escapeHtml(curCat.name)}</b>（${curSpec}）｜已繳金額：<b class="mono">NT$${Number(target.totalAmount || 0).toLocaleString()}</b></div>
-        ${prevDg.isDowngraded ? `<div class="text-purple-800 font-bold">ℹ️ 既有降組紀錄：原「${C.escapeHtml(prevDg.originalCategory)}」→「${C.escapeHtml(curCat.name)}」</div>` : ''}
-        <div class="font-bold ${evalInfo.downgradeType === 'pre_race' ? 'text-emerald-700' : 'text-amber-800'}">判定類型：${C.escapeHtml(evalInfo.badgeText)}</div>`;
+        ${prevDg.isDowngraded ? `<div class="text-[11px] text-purple-800 font-bold">原「${C.escapeHtml(prevDg.originalCategory)}」→「${C.escapeHtml(curCat.name)}」</div>` : ''}`;
     }
     if (targetSel) {
       targetSel.innerHTML = targetCats.map((c) => {
@@ -8655,8 +8648,10 @@
       }).join('');
     }
     if ($('#selfDgNotes')) $('#selfDgNotes').value = '';
-    if (runnerCard) runnerCard.classList.remove('hidden');
-    Feedback.success();
+    if (runnerCard) {
+      runnerCard.classList.remove('hidden');
+      try { runnerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+    }
   }
 
   function openSelfDowngradeConfirmModal() {
@@ -9802,8 +9797,8 @@
           </div>
         </div>
         <div class="flex items-center gap-1 shrink-0">
-          <button data-pick-writer="${p.participantId}" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px]">帶入寫卡</button>
-          <button data-writer-toggle-chk="${p.participantId}" class="px-2 py-1 rounded-lg font-bold text-[11px] ${isChecked ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-600 text-white'}">${isChecked ? '取消報到' : '✅ 報到'}</button>
+          <button data-pick-writer="${p.participantId}" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] shadow-xs">📡 寫卡</button>
+          <button data-writer-toggle-chk="${p.participantId}" class="px-2 py-1 rounded-lg font-bold text-[11px] ${isChecked ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-800 text-white'}">${isChecked ? '取消報到' : '報到'}</button>
         </div>
       </div>`;
     }).join('') || '<p class="text-slate-400 text-center py-6">此場次無符合條件之已繳費選手</p>';
@@ -9901,9 +9896,40 @@
     }, 1200);
   }
 
+  function setWriterSenseBanner(state = 'hide', { title = '', sub = '', allowCancel = false } = {}) {
+    const bn = $('#writerSenseBanner');
+    if (!bn) return;
+    if (state === 'hide') {
+      bn.classList.add('hidden');
+      bn.innerHTML = '';
+      return;
+    }
+    bn.classList.remove('hidden');
+    if (state === 'waiting') {
+      bn.className = 'p-3.5 rounded-xl bg-emerald-200 border-4 border-emerald-600 text-center text-black shadow-lg space-y-1';
+      bn.innerHTML = `
+        <div class="text-xl sm:text-2xl font-black text-black">${C.escapeHtml(title || '📡 請感應晶片')}</div>
+        ${sub ? `<div class="text-xs sm:text-sm font-black text-emerald-950">${C.escapeHtml(sub)}</div>` : ''}
+        ${allowCancel ? '<div class="pt-0.5"><button type="button" data-cancel-writer-nfc="1" class="px-3 py-1 rounded-lg bg-slate-900/85 hover:bg-slate-900 text-white text-xs font-black">✕ 取消</button></div>' : ''}`;
+      const cBtn = bn.querySelector('[data-cancel-writer-nfc]');
+      if (cBtn) cBtn.onclick = () => { if (C.NFC?.cancelActiveOperation) C.NFC.cancelActiveOperation(); };
+    } else if (state === 'done') {
+      bn.className = 'p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-500 text-center text-emerald-950 space-y-0.5';
+      bn.innerHTML = `
+        <div class="text-sm sm:text-base font-black text-emerald-800">${C.escapeHtml(title || '✅ 寫入完成')}</div>
+        ${sub ? `<div class="text-xs font-bold text-emerald-900">${C.escapeHtml(sub)}</div>` : ''}`;
+    } else if (state === 'error') {
+      bn.className = 'p-2.5 rounded-xl bg-rose-50 border-2 border-rose-500 text-center text-rose-900 space-y-0.5';
+      bn.innerHTML = `
+        <div class="text-sm font-black">${C.escapeHtml(title || '❌ 寫入失敗')}</div>
+        ${sub ? `<div class="text-xs font-bold">${C.escapeHtml(sub)}</div>` : ''}`;
+    }
+  }
+
   async function runChipWrite(mode, sim = false) {
     if (C.NFC.isBusy && !sim) {
-      return toast('⏳ NFC 正在等待感應貼靠中，請先完成本次操作或稍候再點擊', 'warn');
+      // 支援直接切換下一位選手寫卡：先自動取消前一次等待再無縫啟動本次操作
+      C.NFC.cancelActiveOperation();
     }
     setActiveWriterBtn(mode);
     const ev = State.events.find((e) => e.eventId === State.opEventId);
@@ -9914,7 +9940,7 @@
     }
     const p = State.idxById.get(State.selectedWriterPid);
     const autoChk = Boolean($('#writerAutoCheckin')?.checked);
-    if (!p) { setActiveWriterBtn(''); return toast('請先從左側場次名單帶入一位選手', 'warn'); }
+    if (!p) { setActiveWriterBtn(''); return toast('請先從名單點選一位選手', 'warn'); }
     if (String(p.payStatus).toUpperCase() !== 'PAID' || !p.bibNumber) {
       Feedback.error();
       setActiveWriterBtn('');
@@ -9922,6 +9948,15 @@
       return toast('🔒 階段 2 防呆管制：未繳費或未配號選手禁止寫入晶片！', 'error');
     }
     if (!sim && !('NDEFReader' in window)) { setActiveWriterBtn(''); return toast('請使用 Android Chrome 或點擊下方模擬按鈕', 'warn'); }
+
+    if (!sim) {
+      const modeTitle = mode === 'verify' ? '📡 請感應晶片（回讀驗證）' : (mode === 'uid' ? '📡 請感應晶片（綁定 UID）' : '📡 請感應晶片');
+      setWriterSenseBanner('waiting', {
+        title: modeTitle,
+        sub: `${p.bibNumber || ''} ${p.name}｜請將晶片緊貼手機背面感應區`,
+        allowCancel: true
+      });
+    }
 
     const applyPostWrite = async (target, rawUidVal, { markWritten = false } = {}) => {
       const cleanUid = C.normalizeChipUid(rawUidVal);
@@ -9997,23 +10032,21 @@
           showChipInspectResult(p, p.chipUid, payload, { overridden: Boolean(saveRes.overriddenOwner) });
           return;
         }
-        // 一鍵寫入並自動回讀驗證 + 擷取真實硬體 UID（絕不再寫入假字串 NDEF-WRITTEN）
-        const res = await C.NFC.writeAndVerifyChip(
+        // 單次靠卡極速寫入（0.3 秒完成，免除 15 秒二次回讀卡頓；如需補綁 UID 可按「✅ 回讀」或「🔗 綁UID」）
+        const res = await C.NFC.writeChip(
           { name: p.name, idNumber: p.idCard, bib: p.bibNumber },
           { onStep: (step) => appendWriterLog(step) }
         );
-        const saveRes = await applyPostWrite(p, res.nfcUid || C.normalizeChipUid(p.chipUid), { markWritten: true });
+        const saveRes = await applyPostWrite(p, C.normalizeChipUid(p.chipUid), { markWritten: true });
         if (saveRes.cancelled) return;
-        const ovSuffix = saveRes.overriddenOwner ? ' · ✅ 已覆寫並完成報到／寫卡' : '';
-        if (res.verified && res.nfcUid) {
-          showChipInspectResult(p, res.nfcUid, res.raw, { overridden: Boolean(saveRes.overriddenOwner) });
-          appendWriterLog(`🟢 寫入＋回讀驗證＋UID 綁定一次完成！UID=${res.nfcUid}${autoChk ? '｜已同步報到' : ''}${ovSuffix}`);
-          toast(`✅ 寫入並完成回讀驗證！UID=${res.nfcUid}${ovSuffix}`, 'success');
-        } else {
-          showChipInspectResult(p, res.nfcUid || C.normalizeChipUid(p.chipUid), res.raw, { overridden: Boolean(saveRes.overriddenOwner) });
-          appendWriterLog(`✅ NDEF 已寫入（${C.maskNdefPayload(res.raw)}）。${res.verifyWarning || '可稍後點「✅ 回讀驗證」補擷取硬體 UID'}${ovSuffix}`);
-          toast(`✅ NDEF 寫入完成！（未回讀 UID 時不寫假值，可再按回讀驗證）${ovSuffix}`, 'success');
-        }
+        const ovSuffix = saveRes.overriddenOwner ? ' · ✅ 已覆寫舊卡' : '';
+        showChipInspectResult(p, C.normalizeChipUid(p.chipUid), res.raw, { overridden: Boolean(saveRes.overriddenOwner) });
+        setWriterSenseBanner('done', {
+          title: `✅ 寫卡完成：${p.bibNumber || ''} ${p.name}`,
+          sub: `${autoChk ? '已同步完成現場報到｜' : ''}可直接點選下一位選手「📡 寫卡」`
+        });
+        appendWriterLog(`🟢 晶片寫入完成！${p.bibNumber || ''} ${p.name}${autoChk ? '｜已同步報到' : ''}${ovSuffix}`);
+        toast(`✅ 寫卡完成：${p.bibNumber || ''} ${p.name}${autoChk ? '（已報到）' : ''}`, 'success');
       } else if (mode === 'uid') {
         if (sim) {
           const newUid = `MF:${Math.random().toString(16).slice(2, 4).toUpperCase()}:AA:11`;
@@ -10037,7 +10070,13 @@
         }
       }
     } catch (err) {
+      const isCancelled = /取消|abort/i.test(String(err?.message || ''));
+      if (isCancelled) {
+        setWriterSenseBanner('hide');
+        return;
+      }
       C.NFC.sound.beepError();
+      setWriterSenseBanner('error', { title: '❌ 寫卡／讀取失敗', sub: err.message });
       appendWriterLog(`🔴 ${mode === 'verify' ? '回讀驗證' : (mode === 'uid' ? 'UID 綁定' : '寫入')}失敗：${err.message}`);
       toast(err.message, 'error');
     } finally {
@@ -12762,12 +12801,18 @@
     C.bindFastInput($('#writerSearch'), renderWriterList, 120);
     if ($('#writerFilter')) $('#writerFilter').onchange = renderWriterList;
     $('#writerSearchList').onclick = (e) => {
-      if (e.target.dataset.pickWriter) {
-        State.selectedWriterPid = e.target.dataset.pickWriter;
+      const pickBtn = e.target.closest ? e.target.closest('[data-pick-writer]') : (e.target.dataset.pickWriter ? e.target : null);
+      const chkBtn = e.target.closest ? e.target.closest('[data-writer-toggle-chk]') : (e.target.dataset.writerToggleChk ? e.target : null);
+      if (pickBtn && pickBtn.dataset.pickWriter) {
+        State.selectedWriterPid = pickBtn.dataset.pickWriter;
         renderWriterSelected();
         renderWriterList();
-      } else if (e.target.dataset.writerToggleChk) {
-        const target = State.idxById.get(e.target.dataset.writerToggleChk);
+        // 支援 Web NFC 時，點選名單「📡 寫卡」即於同一點擊手勢直接啟動寫入，免再多按一次按鈕
+        if ('NDEFReader' in window) {
+          runChipWrite('write', false);
+        }
+      } else if (chkBtn && chkBtn.dataset.writerToggleChk) {
+        const target = State.idxById.get(chkBtn.dataset.writerToggleChk);
         if (target) setWriterRunnerCheckin(target, target.checkinStatus !== 'checked_in');
       }
     };

@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.22-20261215c" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.22-20261215e" />
   <style>
     :root {
       color-scheme: light;
@@ -977,74 +977,49 @@
         <div id="selfQueryResult" class="hidden p-3 rounded-xl border-2 text-sm"></div>
       </div>
 
-      <!-- 子功能 3：棄賽回報（DNF，採姓名＋身分證字號身分認證，免感應晶片） -->
-      <div id="selfTabDnf" class="hidden space-y-2.5">
-        <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-900 font-bold">
-          🛑 本功能採「姓名 ＋ 身分證字號」身分認證（免感應晶片）。送出後將即時標示為 DNF，並自動通報本場活動承辦人信箱及各管制站志工，以利確認安全。
+      <!-- 子功能 3：棄賽回報（DNF，一頁緊湊版：姓名＋身分證認證，免感應晶片） -->
+      <div id="selfTabDnf" class="hidden space-y-2">
+        <div class="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-900 font-bold">
+          🛑 姓名＋身分證認證送出即標示 DNF，並通報承辦人與各站志工（免感應晶片）。
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <div>
-            <label class="block font-bold text-slate-700 mb-0.5">選手姓名 *</label>
-            <input id="selfDnfName" type="text" placeholder="請輸入報名真實姓名" class="w-full px-3 py-2 border rounded-xl text-sm font-bold" />
+        <div class="grid grid-cols-2 gap-1.5">
+          <input id="selfDnfName" type="text" placeholder="選手姓名 *" aria-label="選手姓名" class="w-full px-2.5 py-2 border rounded-xl text-sm font-bold" />
+          <input id="selfDnfId" type="text" maxlength="10" placeholder="身分證字號 *" aria-label="棄賽跑者身分證字號" class="w-full px-2.5 py-2 border rounded-xl text-sm mono uppercase font-bold" />
+        </div>
+        <div class="space-y-1">
+          <div class="flex items-center gap-1.5">
+            <input id="selfDnfNote" type="text" placeholder="位置／原因（選填，例：CP2 抽筋）" aria-label="目前位置或簡要原因" class="flex-1 min-w-0 px-2.5 py-2 border rounded-xl text-sm" />
+            <button type="button" id="btnSelfDnfGps" class="px-2.5 py-2 rounded-xl bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-900 font-black text-xs whitespace-nowrap shrink-0 transition">📍 GPS</button>
           </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-0.5">棄賽跑者身分證字號 *</label>
-            <input id="selfDnfId" type="text" maxlength="10" placeholder="A123456789" class="w-full px-3 py-2 border rounded-xl text-sm mono uppercase font-bold" />
-          </div>
+          <div id="selfDnfGpsStatus" class="hidden px-2.5 py-1 rounded-lg border text-[11px] font-bold flex flex-wrap items-center justify-between gap-1.5"></div>
         </div>
-        <div>
-          <div class="flex items-center justify-between gap-2 mb-0.5">
-            <label class="block font-bold text-slate-700">目前位置／簡要原因（選填）</label>
-            <button type="button" id="btnSelfDnfGps" class="px-2.5 py-0.5 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-900 font-black text-[11px] whitespace-nowrap transition">📍 帶入目前 GPS 定位</button>
-          </div>
-          <input id="selfDnfNote" type="text" placeholder="例：CP2 抽筋退賽／主會場休息區" class="w-full px-3 py-2 border rounded-xl text-sm" />
-          <div id="selfDnfGpsStatus" class="hidden mt-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex flex-wrap items-center justify-between gap-1.5"></div>
-          <div class="mt-1 text-[10px] text-slate-500 leading-snug">※ 僅限您目前與選手同在現場時點擊定位；遠端代辦請留空，改以文字填寫位置即可。</div>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" id="btnSelfSubmitDnf" class="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm shadow">🛑 驗證身分並送出棄賽回報（DNF）</button>
-        </div>
+        <button type="button" id="btnSelfSubmitDnf" class="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm shadow">🛑 驗證身分並送出棄賽（DNF）</button>
         <div id="selfDnfResult" class="hidden p-3 rounded-xl border-2 text-sm"></div>
       </div>
 
-      <!-- 子功能 4：⬇️ 申請降組（僅顯示開放自助降組之未結案活動，不受配號鎖定限制） -->
-      <div id="selfTabDowngrade" class="hidden space-y-3">
-        <div id="selfDgOfflineWarn" class="hidden p-3 rounded-xl bg-amber-50 border-2 border-amber-400 text-amber-950 font-bold text-xs">
-          📴 目前為單機離線模式：自助申請降組須即時同步雲端資料庫並通知承辦人，請切換至🌐雲端連線模式後再申請，或直接聯繫活動承辦單位協助。
+      <!-- 子功能 4：⬇️ 申請降組（一頁緊湊版：姓名＋身分證認證，免感應晶片） -->
+      <div id="selfTabDowngrade" class="hidden space-y-2">
+        <div id="selfDgOfflineWarn" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-400 text-amber-950 font-bold text-[11px]">
+          📴 單機離線模式無法申請降組，請先切換至🌐雲端連線模式。
         </div>
-        <div class="space-y-1">
-          <label class="block font-black text-slate-800">選擇開放自助降組之活動 *</label>
-          <select id="selfDgEventSelect" class="w-full px-3 py-2 border-2 border-purple-300 rounded-xl text-sm font-bold bg-purple-50/40"></select>
-        </div>
-        <div id="selfDgRuleBanner" class="p-3 rounded-xl bg-purple-50 border border-purple-200 text-purple-950 text-xs space-y-1"></div>
+        <select id="selfDgEventSelect" aria-label="選擇開放自助降組之活動" class="w-full px-2.5 py-1.5 border-2 border-purple-300 rounded-xl text-xs sm:text-sm font-bold bg-purple-50/40"></select>
+        <div id="selfDgRuleBanner" class="px-2.5 py-1.5 rounded-lg bg-purple-50 border border-purple-200 text-purple-950 text-[11px]"></div>
 
-        <div id="selfDgVerifyBox" class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-          <div class="sm:col-span-4">
-            <label class="block font-bold text-slate-700 mb-0.5">選手姓名 *</label>
-            <input id="selfDgName" type="text" placeholder="請輸入報名姓名" class="w-full px-3 py-2 border rounded-xl text-sm font-bold" />
-          </div>
-          <div class="sm:col-span-5">
-            <label class="block font-bold text-slate-700 mb-0.5">身分證字號 *</label>
-            <input id="selfDgId" type="text" maxlength="10" placeholder="A123456789" class="w-full px-3 py-2 border rounded-xl text-sm mono uppercase font-bold" />
-          </div>
-          <div class="sm:col-span-3">
-            <button type="button" id="btnSelfDgVerify" class="w-full py-2 px-3 rounded-xl bg-purple-700 hover:bg-purple-600 text-white font-black text-sm shadow">🔍 驗證身分</button>
-          </div>
+        <div id="selfDgVerifyBox" class="grid grid-cols-2 sm:grid-cols-12 gap-1.5 items-center">
+          <input id="selfDgName" type="text" placeholder="選手姓名 *" aria-label="選手姓名" class="sm:col-span-4 w-full px-2.5 py-2 border rounded-xl text-sm font-bold" />
+          <input id="selfDgId" type="text" maxlength="10" placeholder="身分證字號 *" aria-label="身分證字號" class="sm:col-span-5 w-full px-2.5 py-2 border rounded-xl text-sm mono uppercase font-bold" />
+          <button type="button" id="btnSelfDgVerify" class="col-span-2 sm:col-span-3 w-full py-2 px-3 rounded-xl bg-purple-700 hover:bg-purple-600 text-white font-black text-sm shadow">🔍 驗證身分</button>
         </div>
 
-        <div id="selfDgRunnerCard" class="hidden p-3.5 rounded-xl bg-slate-50 border-2 border-purple-300 space-y-3">
-          <div id="selfDgRunnerSummary" class="space-y-1 text-xs"></div>
-          <div class="space-y-1">
-            <label class="block font-black text-purple-950">選擇要降組之目標組別（僅限較短距離／較短時數）*</label>
-            <select id="selfDgTargetCatSelect" class="w-full px-3 py-2 border-2 border-purple-400 rounded-xl text-sm font-bold bg-white"></select>
+        <div id="selfDgRunnerCard" class="hidden p-2.5 rounded-xl bg-slate-50 border-2 border-purple-300 space-y-2">
+          <div id="selfDgRunnerSummary" class="space-y-0.5 text-xs"></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <select id="selfDgTargetCatSelect" aria-label="選擇降組目標組別" class="w-full px-2.5 py-2 border-2 border-purple-400 rounded-xl text-xs sm:text-sm font-bold bg-white"></select>
+            <input id="selfDgNotes" type="text" placeholder="降組原因／備註（選填）" aria-label="降組原因或備註" class="w-full px-2.5 py-2 border rounded-xl text-sm bg-white" />
           </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-0.5">降組原因／備註（選填）</label>
-            <input id="selfDgNotes" type="text" placeholder="例：賽前訓練量調整改跑較短距離" class="w-full px-3 py-2 border rounded-xl text-sm bg-white" />
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <span class="text-[11px] text-slate-600">⚠️ 降組後不退差額、保留原號碼布，且不可自行改回原組。</span>
-            <button type="button" id="btnSelfDgOpenConfirm" class="px-5 py-2.5 rounded-xl bg-purple-700 hover:bg-purple-600 text-white font-black text-sm shadow">⬇️ 下一步：確認申請降組</button>
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <span class="text-[10px] text-slate-600">⚠️ 不退差額、保留原號碼布、不可改回原組。</span>
+            <button type="button" id="btnSelfDgOpenConfirm" class="w-full sm:w-auto px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-600 text-white font-black text-sm shadow">⬇️ 確認申請降組</button>
           </div>
         </div>
 
@@ -1130,25 +1105,71 @@
     <div id="opStationSopBanner" class="hidden rounded-xl border text-xs shadow-sm"></div>
 
     <!-- D1: WRITER 發卡組（精簡版） -->
-    <div id="opWriterPanel" class="hidden space-y-2.5">
-      <div class="bg-white outdoor-card rounded-xl border p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="font-black text-slate-800">🏁 場次：</span>
-          <select id="writerEventSelect" class="px-2.5 py-1 border-2 border-indigo-300 rounded-lg font-bold bg-indigo-50/50 text-slate-900 text-xs"></select>
-          <span id="writerRaceStartBadge" class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 mono text-[11px] font-bold">-</span>
+    <div id="opWriterPanel" class="hidden space-y-2">
+      <!-- 頂部精簡場次與統計單條 -->
+      <div class="bg-white outdoor-card rounded-xl border p-2 flex flex-wrap items-center justify-between gap-1.5 text-xs">
+        <div class="flex items-center gap-1.5 min-w-0 flex-1">
+          <select id="writerEventSelect" aria-label="發卡場次" class="flex-1 min-w-[140px] px-2 py-1 border border-indigo-300 rounded-lg font-bold bg-indigo-50/50 text-slate-900 text-xs"></select>
+          <span id="writerRaceStartBadge" class="hidden sm:inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-700 mono text-[11px] font-bold whitespace-nowrap">-</span>
+          <span id="nfcSupportBadge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 whitespace-nowrap shrink-0">偵測中</span>
         </div>
-        <div id="writerStatsBar" class="flex flex-wrap gap-1.5 mono font-bold text-[11px]"></div>
+        <div id="writerStatsBar" class="flex flex-wrap gap-1 mono font-bold text-[10px] sm:text-[11px]"></div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-        <div class="lg:col-span-5 bg-white outdoor-card rounded-xl border p-3 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="font-bold text-xs">🔎 選手名單</h3>
-            <span id="nfcSupportBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">偵測中</span>
+      <!-- 一頁式雙欄（手機：上方即時寫卡橫幅＋下方名單；電腦：左名單＋右控台） -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-2">
+        <!-- 寫卡操作與即時大字靠卡提示（手機 order-1 固定最上方，免往下滑） -->
+        <div class="order-1 lg:order-2 lg:col-span-7 bg-white outdoor-card rounded-xl border p-2.5 space-y-2">
+          <!-- 即時靠卡大字提示橫幅（點選名單「📡 寫卡」即刻展開綠底粗框黑大字「📡 請感應晶片」） -->
+          <div id="writerSenseBanner" class="hidden p-3.5 rounded-xl text-center"></div>
+
+          <div id="writerSelectedCard" class="p-2 rounded-xl bg-slate-50 border border-dashed text-xs text-slate-500">請點選名單「📡 寫卡」直接開始寫入晶片</div>
+
+          <!-- 精簡一行工具列：寫卡同步報到 ＋ 快捷重寫／回讀／綁 UID -->
+          <div class="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+            <label class="flex items-center gap-1 font-black text-emerald-950 cursor-pointer bg-emerald-50 border border-emerald-300 px-2 py-1 rounded-lg">
+              <input id="writerAutoCheckin" type="checkbox" checked />
+              <span>寫卡同步報到</span>
+            </label>
+            <div class="flex flex-wrap items-center gap-1">
+              <button type="button" id="btnNfcWriteNtag" class="nfc-action-btn nfc-sense-btn nfc-tone-emerald px-2.5 py-1 rounded-lg font-black text-[11px]">✍️ 寫入</button>
+              <button type="button" id="btnNfcVerifyWrite" class="nfc-action-btn nfc-sense-btn nfc-tone-teal px-2 py-1 rounded-lg font-black text-[11px]">✅ 回讀</button>
+              <button type="button" id="btnNfcBindUid" class="nfc-action-btn nfc-sense-btn nfc-tone-sky px-2 py-1 rounded-lg font-black text-[11px]">🔗 綁UID</button>
+              <button type="button" id="btnWriterCheckin" class="hidden sm:inline-block px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]">✅ 報到</button>
+              <button type="button" id="btnWriterUncheckin" class="hidden sm:inline-block px-2 py-1 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-bold text-[11px]">↩️ 取消</button>
+            </div>
           </div>
+
+          <div id="writerInspectCard" class="hidden p-2 rounded-xl bg-sky-50 border-2 border-sky-400 text-xs space-y-0.5"></div>
+
+          <!-- 模擬測試與寫卡紀錄收折於最下方，不佔手機首屏一頁空間 -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-            <input id="writerSearch" type="text" placeholder="姓名 / 號碼布 / UID" class="w-full px-2.5 py-1.5 border rounded-lg" />
-            <select id="writerFilter" class="w-full px-2 py-1.5 border rounded-lg bg-slate-50 font-bold">
+            <details class="rounded-lg bg-indigo-50/70 border border-indigo-200">
+              <summary class="px-2.5 py-1 cursor-pointer font-bold text-indigo-900 flex items-center justify-between text-[11px]">
+                <span>🧪 模擬測試</span>
+                <span class="text-[10px] font-normal text-indigo-700">展開</span>
+              </summary>
+              <div class="px-2.5 pb-2 pt-1 flex flex-wrap gap-1">
+                <button id="btnSimWriteNtag" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px]">模擬寫入</button>
+                <button id="btnSimBindUid" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px]">模擬綁 UID</button>
+                <button id="btnSimInvalidCard" class="px-2 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px]">模擬異常卡</button>
+              </div>
+            </details>
+            <details class="rounded-lg bg-slate-100 border border-slate-300">
+              <summary class="px-2.5 py-1 cursor-pointer font-bold text-slate-800 flex items-center justify-between text-[11px]">
+                <span>📋 寫卡紀錄 Log</span>
+                <span class="text-[10px] font-normal text-slate-600">展開</span>
+              </summary>
+              <div id="writerLogBox" class="bg-slate-950 text-emerald-400 mono text-[10px] p-2 rounded-b-lg h-24 overflow-y-auto space-y-0.5"></div>
+            </details>
+          </div>
+        </div>
+
+        <!-- 選手名單（手機 order-2 緊貼上方寫卡橫幅，一頁內直接點選即寫卡） -->
+        <div class="order-2 lg:order-1 lg:col-span-5 bg-white outdoor-card rounded-xl border p-2.5 space-y-1.5">
+          <div class="grid grid-cols-12 gap-1.5 text-xs">
+            <input id="writerSearch" type="text" placeholder="搜尋姓名 / 號碼布 / UID" class="col-span-7 px-2.5 py-1.5 border rounded-lg font-bold" />
+            <select id="writerFilter" class="col-span-5 px-2 py-1.5 border rounded-lg bg-slate-50 font-bold">
               <option value="all">全部已繳費</option>
               <option value="no_chip">⏳ 未寫卡</option>
               <option value="has_chip">✅ 已寫卡</option>
@@ -1156,43 +1177,7 @@
               <option value="checked">🟢 已報到</option>
             </select>
           </div>
-          <div id="writerSearchList" class="divide-y max-h-[340px] overflow-y-auto text-xs"></div>
-        </div>
-
-        <div class="lg:col-span-7 bg-white outdoor-card rounded-xl border p-3 space-y-2.5">
-          <div id="writerSelectedCard" class="p-2.5 rounded-xl bg-slate-50 border border-dashed text-xs text-slate-500">請從左側點選選手</div>
-
-          <div class="p-2 rounded-xl bg-emerald-50/80 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <label class="flex items-center gap-1.5 font-black text-emerald-950 cursor-pointer">
-              <input id="writerAutoCheckin" type="checkbox" checked />
-              <span>寫卡同步報到</span>
-            </label>
-            <div class="flex gap-1.5">
-              <button type="button" id="btnWriterCheckin" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black">✅ 報到</button>
-              <button type="button" id="btnWriterUncheckin" class="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-bold">↩️ 取消報到</button>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-3 gap-1.5 text-xs">
-            <button id="btnNfcWriteNtag" class="nfc-action-btn nfc-sense-btn nfc-tone-emerald p-2 rounded-xl font-black">✍️ 寫入 NTAG<div class="text-[10px] font-bold opacity-85">啟動感應</div></button>
-            <button id="btnNfcVerifyWrite" class="nfc-action-btn nfc-sense-btn nfc-tone-teal p-2 rounded-xl font-black">✅ 回讀驗證<div class="text-[10px] font-bold opacity-85">啟動感應</div></button>
-            <button id="btnNfcBindUid" class="nfc-action-btn nfc-sense-btn nfc-tone-sky p-2 rounded-xl font-black">🔗 綁定 UID<div class="text-[10px] font-bold opacity-85">啟動感應</div></button>
-          </div>
-
-          <details class="rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs">
-            <summary class="px-3 py-1.5 cursor-pointer font-bold text-indigo-900 flex items-center justify-between">
-              <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-indigo-500">▶</span><span>🧪 模擬測試</span></span>
-              <span class="text-[10px] font-normal text-indigo-700">展開</span>
-            </summary>
-            <div class="px-3 pb-2.5 pt-1 flex flex-wrap gap-1.5">
-              <button id="btnSimWriteNtag" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold">模擬寫入</button>
-              <button id="btnSimBindUid" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold">模擬綁 UID</button>
-              <button id="btnSimInvalidCard" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold">模擬異常卡</button>
-            </div>
-          </details>
-
-          <div id="writerInspectCard" class="hidden p-2.5 rounded-xl bg-sky-50 border-2 border-sky-400 text-xs space-y-1"></div>
-          <div id="writerLogBox" class="bg-slate-950 text-emerald-400 mono text-[11px] p-2.5 rounded-xl h-28 overflow-y-auto space-y-0.5"></div>
+          <div id="writerSearchList" class="divide-y max-h-[260px] lg:max-h-[420px] overflow-y-auto text-xs"></div>
         </div>
       </div>
     </div>
@@ -2171,9 +2156,9 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.22-20261215c"></script>
-<script src="js/tur-core.js?v=8.0.22-20261215c"></script>
-<script src="js/tur-scores.js?v=8.0.22-20261215c"></script>
-<script src="js/tur-app.js?v=8.0.22-20261215c"></script>
+<script src="config.js?v=8.0.22-20261215e"></script>
+<script src="js/tur-core.js?v=8.0.22-20261215e"></script>
+<script src="js/tur-scores.js?v=8.0.22-20261215e"></script>
+<script src="js/tur-app.js?v=8.0.22-20261215e"></script>
 </body>
 </html>
