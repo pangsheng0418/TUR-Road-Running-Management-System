@@ -645,8 +645,8 @@
     if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆未上傳）`;
     if (sub) {
       const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
-        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261223d`
-        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261223d';
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261223e`
+        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261223e';
       sub.textContent = roleTxt;
     }
     if (!list.length) {
@@ -1217,6 +1217,20 @@
     }
 
     const runPush = async () => {
+      // 自動清理作業員本機殘留之冗餘「取消報到 adjustTimingLog」（後端已隨 updateParticipant 自動作廢 CHECKIN）
+      if (String(State.currentUser?.role || '').trim().toLowerCase() === 'operator' && State.syncQueue.length > 0) {
+        const obsoleteQids = State.syncQueue
+          .filter((q) => q && q.action === 'adjustTimingLog' && String(q.payload?.log?.stationCode || '').trim().toUpperCase() === 'CHECKIN' && q.payload?.log?.isValid === false)
+          .map((q) => q.qid);
+        if (obsoleteQids.length) {
+          const obsSet = new Set(obsoleteQids);
+          await C.TurDB.bulkRemove('syncQueue', obsoleteQids);
+          State.syncQueue = State.syncQueue.filter((x) => !obsSet.has(x.qid));
+          updateQueueBadge();
+          updateNetworkBadge();
+          if (!State.syncQueue.length) return { ok: true, uploaded: 0 };
+        }
+      }
       const snap = [...State.syncQueue];
       const logEntries = [];
       const partEntries = [];
@@ -10332,16 +10346,23 @@
     p.checkinStatus = checked ? 'checked_in' : 'pending';
     await C.TurDB.put('participants', p);
     await enqueueSync('updateParticipant', { participantId: p.participantId, checkinStatus: p.checkinStatus });
-    // 取消報到時同步作廢該選手之 CHECKIN 感應紀錄，與電腦戰情室口徑完全一致
+    // 取消報到時同步作廢本機 CHECKIN 感應紀錄（後端 handleBatchUpdateParticipants 已會自動聯動作廢雲端 CHECKIN，作業員不須多送僅限管理員之 adjustTimingLog）
     if (!checked && p.bibNumber) {
       const bibU = String(p.bibNumber || '').trim().toUpperCase();
+      const isAdminOrOrg = State.currentUser?.role === 'super_admin' || State.currentUser?.role === 'organizer';
       for (const l of State.timingLogs) {
         if (l && l.eventId === p.eventId && String(l.bibNumber || '').trim().toUpperCase() === bibU && String(l.stationCode || '').trim().toUpperCase() === 'CHECKIN' && l.isValid !== false) {
           l.isValid = false;
           await C.TurDB.put('timingLogs', l);
-          await enqueueSync('adjustTimingLog', { log: l });
+          if (isAdminOrOrg) {
+            await enqueueSync('adjustTimingLog', { log: l });
+          }
         }
       }
+      setWriterSenseBanner('done', {
+        title: `↩️ 已取消報到：${p.bibNumber} ${p.name}`,
+        sub: '已同步更新為未報到狀態'
+      });
     }
     appendWriterLog(`${checked ? '✅ [報到管制] 已標記報到' : '↩️ [報到管制] 已改為未報到'}：${p.bibNumber} ${p.name}`);
     renderOperatorStation();
@@ -13890,6 +13911,15 @@
             State.opEventId = savedSess.opEventId || u.allowedEventId;
             State.opLockedStation = u.allowedStation;
             State.activeView = 'operator-station';
+            // 啟動時同步自動清理舊版殘留之無權限「取消報到 adjustTimingLog」佇列
+            const obsQids = (State.syncQueue || [])
+              .filter((q) => q && q.action === 'adjustTimingLog' && String(q.payload?.log?.stationCode || '').trim().toUpperCase() === 'CHECKIN' && q.payload?.log?.isValid === false)
+              .map((q) => q.qid);
+            if (obsQids.length) {
+              const obsSet = new Set(obsQids);
+              State.syncQueue = State.syncQueue.filter((x) => !obsSet.has(x.qid));
+              C.TurDB.bulkRemove('syncQueue', obsQids).catch(() => {});
+            }
           } else {
             State.activeView = 'zone1';
           }
