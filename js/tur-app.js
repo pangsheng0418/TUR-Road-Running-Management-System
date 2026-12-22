@@ -464,6 +464,7 @@
   let gasSupportsBatchSyncTiming = true;
   let lastSyncPushError = '';
   let pendingStationAuthRetry = null;
+  let lastOperatorSenseAt = 0;
 
   function scheduleSyncPushRetry() {
     if (syncRetryTimer) return;
@@ -1075,8 +1076,8 @@
     if (role === 'operator') {
       if (!OPERATOR_SYNC_ACTIONS.has(act)) return `目前角色（站點作業員）無權限上傳此項目`;
       const p = qItem && qItem.payload;
+      const allowEv = String(State.currentUser?.allowedEventId || State.opEventId || '').trim();
       if (act === 'addTimingLog' && p) {
-        const allowEv = String(State.currentUser?.allowedEventId || State.opEventId || '').trim();
         const logEv = String(p.eventId || '').trim();
         if (allowEv && allowEv !== 'ALL' && logEv && logEv !== allowEv) {
           return `他場殘留紀錄（此筆屬 ${logEv}，目前執勤場次為 ${allowEv}）`;
@@ -1085,6 +1086,13 @@
         const logSt = String(p.stationCode || '').trim().toUpperCase();
         if (allowSt && allowSt !== 'ALL' && logSt && logSt !== allowSt) {
           return `他站殘留紀錄（此筆為 ${logSt}，目前執勤站點為 ${allowSt}）`;
+        }
+      } else if (act === 'updateParticipant' && p && allowEv && allowEv !== 'ALL') {
+        const pid = String(p.participantId || '').trim();
+        const localP = pid ? State.participants.find((x) => String(x.participantId || '').trim() === pid) : null;
+        const targetEv = String(p.eventId || localP?.eventId || '').trim();
+        if (targetEv && targetEv !== allowEv) {
+          return `他場選手殘留更新（此筆屬 ${targetEv}，目前執勤場次為 ${allowEv}）`;
         }
       }
       return '';
@@ -1210,42 +1218,52 @@
       isSyncPushing = true;
       updateNetworkBadge();
       try {
-        // 1. 先執行建檔與結構寫入（registerRunner / saveEvent / saveCategory 等），確保列已存在於試算表
+        // 1. 先執行建檔與結構寫入（registerRunner / saveEvent / saveCategory 等），但若失敗不阻斷站點感應紀錄上傳
         const mailActions = new Set(['registerRunner', 'updateParticipant', 'updateSelfRegistration', 'updateGroupLast5', 'updateBundleLast5', 'markBundlePaid', 'payuniConfirm', 'saveMember']);
         const pubSiteUrl = getPublicSiteUrl();
+        let othersErrMsg = '';
         for (const it of others) {
-          const body = mailActions.has(it.action)
-            ? { action: it.action, siteUrl: pubSiteUrl, ...it.payload }
-            : { action: it.action, ...it.payload };
-          const res = await C.gasPost(State.gasUrl, body);
-          if (!res || !res.ok) {
-            const errMsg = (res && res.error) || `同步 ${it.action} 失敗`;
-            if (isForbiddenRes(res)) {
-              // 角色權限不足：保留佇列項目且絕不清空目前登入者的合法憑證，繼續推送其餘項目
-              it._lastError = errMsg || '目前登入角色無權限上傳此項目';
-              console.warn('[TUR Sync Forbidden skipped]', it.action, errMsg);
-              if (!silent) toast(`⚠️ 略過無權限項目「${it.action}」（已保留於本機）`, 'warn');
+          try {
+            const body = mailActions.has(it.action)
+              ? { action: it.action, siteUrl: pubSiteUrl, ...it.payload }
+              : { action: it.action, ...it.payload };
+            const res = await C.gasPost(State.gasUrl, body, { timeoutMs: 15000, retries: 0 });
+            if (!res || !res.ok) {
+              const errMsg = (res && res.error) || `同步 ${it.action} 失敗`;
+              if (isForbiddenRes(res)) {
+                it._lastError = errMsg || '目前登入角色無權限上傳此項目';
+                console.warn('[TUR Sync Forbidden skipped]', it.action, errMsg);
+                if (!silent) toast(`⚠️ 略過無權限項目「${it.action}」（已保留於本機）`, 'warn');
+                continue;
+              }
+              if (handleAuthExpired(res)) throw new Error(errMsg);
+              const isBizReject = Boolean(res && res.ok === false && res.error && !/超時|timeout|network|failed to fetch|鎖定|lock/i.test(String(res.error)));
+              const retries = Number(it._retries || 0) + 1;
+              if (isBizReject && (it.action !== 'registerRunner' || /重複報名|已滿|非開放/.test(errMsg) || retries >= 3)) {
+                await C.TurDB.remove('syncQueue', it.qid);
+                State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
+                console.warn('[TUR Sync BizReject removed]', it.action, errMsg);
+                if (!silent) toast(`⚠️ 伺服器拒絕「${it.action}」：${errMsg}`, 'warn');
+                continue;
+              }
+              it._retries = retries;
+              it._lastError = errMsg;
+              C.TurDB.put('syncQueue', it).catch(() => {});
+              if (!partEntries.length && !logEntries.length) throw new Error(errMsg);
+              othersErrMsg = errMsg;
               continue;
             }
-            if (handleAuthExpired(res)) throw new Error(errMsg);
-            // 伺服器明確商業邏輯拒絕（非網路暫時失敗）時，避免毒丸永久卡死整條佇列
-            const isBizReject = Boolean(res && res.ok === false && res.error && !/超時|timeout|network|failed to fetch|鎖定|lock/i.test(String(res.error)));
-            const retries = Number(it._retries || 0) + 1;
-            if (isBizReject && (it.action !== 'registerRunner' || /重複報名|已滿|非開放/.test(errMsg) || retries >= 3)) {
-              await C.TurDB.remove('syncQueue', it.qid);
-              State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
-              console.warn('[TUR Sync BizReject removed]', it.action, errMsg);
-              if (!silent) toast(`⚠️ 伺服器拒絕「${it.action}」：${errMsg}`, 'warn');
-              continue;
-            }
-            it._retries = retries;
+            adoptHistoryVersionFromRes(res);
+            await C.TurDB.remove('syncQueue', it.qid);
+            State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
+            uploaded++;
+          } catch (itErr) {
+            const eMsg = itErr?.message || String(itErr);
+            if (State.authExpiredPaused || (!partEntries.length && !logEntries.length)) throw itErr;
+            it._lastError = eMsg;
             C.TurDB.put('syncQueue', it).catch(() => {});
-            throw new Error(errMsg);
+            othersErrMsg = eMsg;
           }
-          adoptHistoryVersionFromRes(res);
-          await C.TurDB.remove('syncQueue', it.qid);
-          State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
-          uploaded++;
         }
 
         // 2. 合併執行多場歷年活動刪除
@@ -1369,17 +1387,64 @@
           mergedPartList = [...mergedPartMap.entries()];
         }
 
+        const applyPartBatchResult = async (slice, resObj) => {
+          const rejList = Array.isArray(resObj?.rejectedParts)
+            ? resObj.rejectedParts
+            : (Array.isArray(resObj?.rejected) ? resObj.rejected : []);
+          const rejByPid = new Map();
+          rejList.forEach((r) => {
+            const pid = String(r?.participantId || '').trim();
+            if (pid) rejByPid.set(pid, r);
+          });
+          const rawAcc = Array.isArray(resObj?.acceptedPartIds)
+            ? resObj.acceptedPartIds
+            : (Array.isArray(resObj?.acceptedIds) ? resObj.acceptedIds : null);
+          const accSet = rawAcc ? new Set(rawAcc.map((x) => String(x || '').trim())) : null;
+          const doneQids = [];
+          const errToPersist = [];
+          slice.forEach(([pid]) => {
+            const qids = qidsByPid.get(pid) || [];
+            if (rejByPid.has(pid)) {
+              const r = rejByPid.get(pid);
+              qids.forEach((qid) => {
+                const found = State.syncQueue.find((x) => x.qid === qid);
+                if (found) {
+                  found._lastError = r?.error || '伺服器拒絕更新此選手資料';
+                  errToPersist.push(found);
+                }
+              });
+              return;
+            }
+            if (!accSet || accSet.has(pid)) {
+              doneQids.push(...qids);
+            }
+          });
+          if (doneQids.length) {
+            const doneSet = new Set(doneQids);
+            await C.TurDB.bulkRemove('syncQueue', doneQids);
+            State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
+            uploaded += doneQids.length;
+          }
+          if (errToPersist.length) {
+            C.TurDB.bulkPut('syncQueue', errToPersist).catch(() => {});
+          }
+          updateQueueBadge();
+          updateNetworkBadge();
+          return { doneCount: doneQids.length, rejCount: rejList.length };
+        };
+
         let handledCombinedTiming = false;
         if (gasSupportsBatchSyncTiming && mergedPartList.length > 0 && logEntries.length > 0 && mergedPartList.length <= 150 && logEntries.length <= 300) {
           const partChunk = mergedPartList.map(([, obj]) => obj);
           const logChunk = logEntries.map((e) => e.item);
+          // 站點高頻感應採 12 秒快斷（retries:0），避免訊號抖動死鎖 60 秒
           const combRes = await C.gasPost(State.gasUrl, {
             action: 'batchSyncTiming',
             participantUpdates: partChunk,
             timingLogs: logChunk,
             siteUrl: pubSiteUrl,
             ...(State.selfToken ? { selfToken: State.selfToken } : {})
-          });
+          }, { timeoutMs: 12000, retries: 0 });
           if (combRes && !combRes.ok && /Unknown POST action/i.test(String(combRes.error || ''))) {
             // 舊版 GAS 尚未支援 batchSyncTiming，自動降級回兩階段呼叫
             gasSupportsBatchSyncTiming = false;
@@ -1399,12 +1464,8 @@
               });
               handledCombinedTiming = true;
             } else if (combRes && (combRes.ok || combRes.partOk || combRes.logOk)) {
-              if (combRes.partOk) {
-                const donePartQids = mergedPartList.flatMap(([pid]) => qidsByPid.get(pid) || []);
-                const donePartSet = new Set(donePartQids);
-                await C.TurDB.bulkRemove('syncQueue', donePartQids);
-                State.syncQueue = State.syncQueue.filter((x) => !donePartSet.has(x.qid));
-                uploaded += partChunk.length;
+              if (combRes.partOk || (Array.isArray(combRes.acceptedPartIds) && combRes.acceptedPartIds.length > 0) || (Array.isArray(combRes.rejectedParts) && combRes.rejectedParts.length > 0)) {
+                await applyPartBatchResult(mergedPartList, combRes);
               } else if (combRes.partError) {
                 mergedPartList.forEach(([pid]) => {
                   (qidsByPid.get(pid) || []).forEach((qid) => {
@@ -1442,7 +1503,7 @@
           }
         }
 
-        // 4B. 批次更新選手狀態 / 配號 / 晶片（每批 200 筆逐塊斷點清理，避免中途逾時整批重傳）
+        // 4B. 批次更新選手狀態 / 配號 / 晶片（每批 200 筆逐塊斷點清理，支援部分成功，12 秒快斷）
         if (!handledCombinedTiming && mergedPartList.length) {
           const PART_CHUNK = 200;
           for (let i = 0; i < mergedPartList.length; i += PART_CHUNK) {
@@ -1454,7 +1515,7 @@
               sendMail: false,
               siteUrl: pubSiteUrl,
               ...(State.selfToken ? { selfToken: State.selfToken } : {})
-            });
+            }, { timeoutMs: 12000, retries: 0 });
             if (isForbiddenRes(res)) {
               const fMsg = res.error || '目前登入角色或場次無權限更新此選手';
               slice.forEach(([pid]) => {
@@ -1468,6 +1529,12 @@
             }
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) {
+              if (res && Array.isArray(res.rejected) && res.rejected.length > 0) {
+                await applyPartBatchResult(slice, res);
+                if (res.code === 'FORBIDDEN' || res.rejected.every((r) => r.code === 'FORBIDDEN')) {
+                  continue;
+                }
+              }
               const bErr = (res && res.error) || '批次更新選手失敗';
               slice.forEach(([pid]) => {
                 (qidsByPid.get(pid) || []).forEach((qid) => {
@@ -1475,17 +1542,14 @@
                   if (found) found._lastError = bErr;
                 });
               });
-              throw new Error(bErr);
+              if (!logEntries.length) throw new Error(bErr);
+              othersErrMsg = bErr;
+              break;
             }
-            const doneQids = slice.flatMap(([pid]) => qidsByPid.get(pid) || []);
-            const doneSet = new Set(doneQids);
-            await C.TurDB.bulkRemove('syncQueue', doneQids);
-            State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
-            uploaded += chunk.length;
-            updateQueueBadge();
+            await applyPartBatchResult(slice, res);
           }
         }
-        // 5. 最後批次寫入高頻感應紀錄（每批 400 筆逐塊斷點清理，伺服器端依 logId 去重且支援部分成功）
+        // 5. 最後批次寫入高頻感應紀錄（每批 400 筆逐塊斷點清理，伺服器端依 logId 去重且支援部分成功，12 秒快斷）
         if (!handledCombinedTiming && logEntries.length) {
           const LOG_CHUNK = 400;
           for (let i = 0; i < logEntries.length; i += LOG_CHUNK) {
@@ -1495,7 +1559,7 @@
               action: 'batchUploadLogs',
               timingLogs: chunk,
               ...(State.selfToken ? { selfToken: State.selfToken } : {})
-            });
+            }, { timeoutMs: 12000, retries: 0 });
             if (isForbiddenRes(res)) {
               const fMsg = res.error || '目前登入角色或場次無權限上傳此感應紀錄';
               slice.forEach((e) => {
@@ -1716,12 +1780,17 @@
       }
     }
     rebuildIndices();
-    // 效能關鍵：IndexedDB 改由背景串行落盤，不阻塞手機端畫面即時刷新（避免等 11 張表寫完才解鎖按鈕）
+    // 效能關鍵：IndexedDB 改由背景逐表串行落盤（每表間讓出主執行緒，絕不與手機刷卡搶 IndexedDB 鎖）
     if (dbWrites.length) {
       const writesSnap = dbWrites.map(([storeK, arr]) => [storeK, Array.isArray(arr) ? [...arr] : []]);
       idbPersistChain = idbPersistChain
         .catch(() => {})
-        .then(() => Promise.all(writesSnap.map(([storeK, arr]) => C.TurDB.clearAndFill(storeK, arr))))
+        .then(async () => {
+          for (const [storeK, arr] of writesSnap) {
+            await C.TurDB.clearAndFill(storeK, arr);
+            await new Promise((r) => setTimeout(r, 10));
+          }
+        })
         .catch((e) => console.warn('[TUR IDB background persist warn]', e));
     }
     // 執勤志工背景 12 秒同步：不中斷目前感應畫面與輸入框，僅局部更新三色狀態膠囊、檢查新棄賽通報、三頁籤名單與展開中的補登下拉
@@ -10820,6 +10889,7 @@
       lapCount, operator: State.currentUser?.username || 'operator', source, isValid, note
     };
     State.timingLogs.push(log);
+    lastOperatorSenseAt = Date.now();
     State._dataRev = (State._dataRev || 0) + 1;
     if (getZ()?.invalidateZ1Cache) getZ().invalidateZ1Cache();
     const shouldImmediateSync = source !== 'nfc' || Boolean(participantPatch);
@@ -13366,23 +13436,29 @@
       }
     }, 1000);
 
-    // 志工執勤 12 秒背景自動同步（自動拉取最新報到與棄賽 DNF 通報，不中斷 NFC 感應）
+    // 志工執勤 30 秒背景自動同步（自動拉取最新報到與棄賽 DNF 通報；上傳中或剛感應 6 秒內自動讓路，絕不搶頻寬）
     let opBgSyncBusy = false;
     setInterval(async () => {
       if (opBgSyncBusy) return;
       if (State.currentUser?.role !== 'operator' || State.activeView !== 'operator-station') return;
       if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) return;
-      // 若憑證已過期暫停，停止 12 秒背景同步避免無線迴圈跳窗
       if (State.authExpiredPaused) return;
+      // 若正在上傳中或剛刷完卡 6 秒內，本輪讓路給高速感應上傳
+      if (isSyncPushing || (Date.now() - lastOperatorSenseAt < 6000)) return;
       opBgSyncBusy = true;
       try {
         await maybeRefreshAuthToken();
-        await syncBidirectional(true);
+        // 若本機尚有可推送之待同步紀錄，先專心純上傳不綁定下載全表
+        if (State.syncQueue.some((q) => canPushSyncActionNow(q.action, q))) {
+          await syncPushNow(true);
+        } else {
+          await syncBidirectional(true);
+        }
       } catch (_) {
       } finally {
         opBgSyncBusy = false;
       }
-    }, 12000);
+    }, 30000);
 
     // 電腦戰情室（專區 1 晶片控台／即時成績）15 秒輕量自動同步（不中斷輸入框與 NFC 感應）
     let warRoomBgSyncBusy = false;
