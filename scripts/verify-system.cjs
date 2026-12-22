@@ -173,10 +173,15 @@ function stripStringsAndComments(code) {
 // ============================================================================
 // Gate 1: Syntax Check
 // ============================================================================
-runGate('Gate 1: 全專案 JS / SW / Code.gs 語法驗證', () => {
+runGate('Gate 1: 全專案 JS / SW / Code.gs / Serverless 金流 API 語法驗證', () => {
+  const { execFileSync } = require('child_process');
   for (const f of JS_FILES) new Function(sources[f]);
   new Function(swSrc);
   new Function(codeGs);
+  for (const esmRel of ['api/payuni-checkout.js', 'api/payuni-webhook.js', 'lib/payuni.js']) {
+    const abs = path.join(ROOT, esmRel);
+    if (fs.existsSync(abs)) execFileSync(process.execPath, ['--check', abs], { stdio: 'pipe' });
+  }
 });
 
 // ============================================================================

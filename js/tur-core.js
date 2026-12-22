@@ -7,11 +7,21 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.22';
-  const APP_UPDATED_AT = '2026-12-14 21:30';
-  const APP_ASSET_TAG = '8.0.22-20261215h';
+  const APP_VERSION = 'v8.0.23';
+  const APP_UPDATED_AT = '2026-12-23 00:55';
+  const APP_ASSET_TAG = '8.0.23-20261223a';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const APP_CHANGELOG = [
+    {
+      version: 'v8.0.23',
+      date: '2026-12-23',
+      title: '降組距離防呆強化、專區 5 多商戶金流連動與系統瘦身',
+      highlights: [
+        '強化前後端降組判定：支援距離歸零時從組名自動備援解析、專區 1 漏填距離警示與後台降組 Modal 支援繞圈賽。',
+        '專區 5 升級多商戶金流防呆：新增唯讀 Webhook（Notify URL）狀態卡、單場／全庫還原防金流假性開通校驗與自動寄信獨立開關。',
+        '移除已無需求之「6 場隔離測試範本中心」與「試算表直通編輯控制台」，核心模組瘦身約 49 KB。'
+      ]
+    },
     {
       version: 'v8.0.22',
       date: '2026-12-14',
