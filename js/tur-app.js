@@ -458,6 +458,34 @@
   let syncPromise = null;
   let syncAgainAfter = false;
   let batchTimer = null;
+  let isSyncPushing = false;
+  let syncRetryTimer = null;
+  let syncRetryAttempts = 0;
+  let gasSupportsBatchSyncTiming = true;
+  let lastSyncPushError = '';
+  let pendingStationAuthRetry = null;
+
+  function scheduleSyncPushRetry() {
+    if (syncRetryTimer) return;
+    if (!isCloudSyncEnabled() || State.authExpiredPaused || !State.syncQueue.length) return;
+    if (syncRetryAttempts >= 4) return;
+    const delayMs = Math.min(20000, 3000 * Math.pow(2, syncRetryAttempts));
+    syncRetryAttempts++;
+    syncRetryTimer = setTimeout(() => {
+      syncRetryTimer = null;
+      if (isCloudSyncEnabled() && !State.authExpiredPaused && State.syncQueue.length > 0) {
+        syncPushNow(true);
+      }
+    }, delayMs);
+  }
+
+  function resetSyncPushRetry() {
+    syncRetryAttempts = 0;
+    if (syncRetryTimer) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+    }
+  }
 
   function ensureBaseSuperAdmin(usersList) {
     const norm = (Array.isArray(usersList) ? usersList : []).map((u) => C.normalizeUserRecord(u)).filter((u) => u && u.username);
@@ -592,6 +620,17 @@
     return map[action] || String(action || '未知動作');
   }
 
+  async function removeSyncQueueItemLocal(qid) {
+    const cleanQid = String(qid || '').trim();
+    if (!cleanQid) return false;
+    const before = State.syncQueue.length;
+    State.syncQueue = State.syncQueue.filter((x) => x.qid !== cleanQid);
+    await C.TurDB.remove('syncQueue', cleanQid);
+    updateQueueBadge();
+    updateNetworkBadge();
+    return State.syncQueue.length < before;
+  }
+
   function openSyncQueueModal() {
     const modal = $('#syncQueueModal');
     const body = $('#syncQueueModalBody');
@@ -599,10 +638,10 @@
     const sub = $('#syncQueueModalSub');
     if (!modal || !body) return;
     const list = State.syncQueue || [];
-    if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆）`;
+    if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆未上傳）`;
     if (sub) {
       const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
-        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}）${State.authExpiredPaused ? '・🔐 憑證已過期' : ''}`
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${State.authExpiredPaused ? '・🔐 憑證需重新驗證' : ''}`
         : '目前身分：未登入（民眾／公開模式）';
       sub.textContent = roleTxt;
     }
@@ -611,7 +650,7 @@
     } else {
       body.innerHTML = `
         <div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold leading-relaxed">
-          以下項目停留在手機本機尚未送出。若為先前測試、已於電腦端人工處理、或不同帳號／場次殘留的舊紀錄，可直接點下方「🗑️ 清除本機舊佇列並以雲端為準」。
+          以下項目停留在手機本機尚未送出。若僅有少數他站／測試殘留舊紀錄，可點該筆右側「✕ 移除」單筆清除；若要全部放棄重抓，可點下方「🗑️ 清除本機舊佇列並以雲端為準」。
         </div>
         <div class="space-y-2">
           ${list.slice(0, 50).map((q, idx) => {
@@ -621,20 +660,32 @@
               ? `號碼布 ${p.bibNumber}${p.stationCode ? ` · ${p.stationCode}` : ''}`
               : (p.participantId ? `選手 ${p.participantId}` : (p.event?.nameZh || p.log?.bibNumber || ''));
             const timeStr = q.createdAt ? new Date(q.createdAt).toLocaleString('zh-TW', { hour12: false }) : '';
-            const reason = q._lastError || (!canPushSyncActionNow(q.action)
-              ? (!State.authToken || State.authExpiredPaused ? '目前未登入或憑證已過期' : '目前登入角色無權限上傳此項目')
-              : '等待連線或重試上傳');
+            const skipReason = getSyncActionSkipReason(q.action, q);
+            const reason = q._lastError || skipReason || (isSyncPushing ? '正在背景上傳中…' : (navigator.onLine ? '等待排程或點擊重試上傳' : '目前無網路，待恢復連線自動上傳'));
             return `
               <div class="p-2.5 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-1">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="font-black text-slate-900">${idx + 1}. ${C.escapeHtml(actName)}${targetHint ? ` <span class="text-sky-700 mono">(${C.escapeHtml(String(targetHint))})</span>` : ''}</span>
-                  <span class="text-[10px] text-slate-400 mono shrink-0">${C.escapeHtml(timeStr)}</span>
+                  <span class="font-black text-slate-900 min-w-0 truncate">${idx + 1}. ${C.escapeHtml(actName)}${targetHint ? ` <span class="text-sky-700 mono">(${C.escapeHtml(String(targetHint))})</span>` : ''}</span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <span class="text-[10px] text-slate-400 mono">${C.escapeHtml(timeStr)}</span>
+                    <button type="button" data-remove-qid="${C.escapeHtml(q.qid)}" class="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700 font-black text-[10px]">✕ 移除</button>
+                  </div>
                 </div>
                 <div class="text-[11px] font-bold text-rose-700">原因：${C.escapeHtml(reason)}</div>
               </div>`;
           }).join('')}
           ${list.length > 50 ? `<div class="text-center text-slate-500 font-bold">…尚有 ${list.length - 50} 筆未展開</div>` : ''}
         </div>`;
+      body.querySelectorAll('[data-remove-qid]').forEach((btn) => {
+        btn.onclick = async () => {
+          const qid = btn.getAttribute('data-remove-qid');
+          if (!qid) return;
+          if (!confirm('確定要從本機待同步佇列移除此筆紀錄？\n（只會移除本機尚未送出的暫存，不影響雲端資料）')) return;
+          await removeSyncQueueItemLocal(qid);
+          openSyncQueueModal();
+          toast('🗑️ 已移除該筆待同步紀錄', 'info');
+        };
+      });
     }
     modal.classList.remove('hidden');
   }
@@ -654,22 +705,30 @@
     State.syncQueue.push(item);
     await C.TurDB.put('syncQueue', item);
     updateQueueBadge();
+    updateNetworkBadge();
 
     // 📴 單機離線模式或無網路／無 GAS 時，只安全暫存於本機佇列，絕不自動上傳
     if (!isCloudSyncEnabled()) return;
 
-    // 賽道高頻刷卡採 12 秒背景批次合併上傳（不阻塞 <15ms 感應）
+    // 賽道高頻刷卡採 1.5 秒短防抖批次合併上傳（兼顧 <15ms 感應與即時上雲，累積滿 10 筆立即送出）
     if (action === 'addTimingLog' && !immediate) {
+      const pendingLogsCnt = State.syncQueue.filter((q) => q.action === 'addTimingLog').length;
+      if (pendingLogsCnt >= 10) {
+        if (batchTimer) { clearTimeout(batchTimer); batchTimer = null; }
+        syncPushNow(true);
+        return;
+      }
       if (!batchTimer) {
         batchTimer = setTimeout(() => {
           batchTimer = null;
           if (isCloudSyncEnabled()) syncPushNow(true);
-        }, 12000);
+        }, 1500);
       }
       return;
     }
     // 其他批次排入若指定 immediate = false，僅靜默入列，由呼叫端排完後統一呼叫一次 syncPushNow
     if (!immediate) return;
+    if (batchTimer) { clearTimeout(batchTimer); batchTimer = null; }
     syncPushNow(true);
   }
 
@@ -679,15 +738,125 @@
     return role !== 'public' || pillar === 'timing' || pillar === 'admin';
   }
 
+  function updateOpSyncStatusBar() {
+    const cnt = State.syncQueue.length;
+    const isOff = State.syncMode === 'offline';
+    const online = navigator.onLine;
+    const hasUrl = Boolean(State.gasUrl);
+    const authPaused = Boolean(State.authExpiredPaused && State.currentUser?.role && State.currentUser.role !== 'public');
+    const blockedCnt = State.syncQueue.filter((q) => Boolean(getSyncActionSkipReason(q.action, q))).length;
+
+    const bar = $('#opSyncStatusBar');
+    const txtEl = $('#opSyncStatusText');
+    const hintEl = $('#opSyncStatusHint');
+    const actBtn = $('#btnOpSyncStatusAction');
+    const openBtn = $('#btnOpSyncQueueOpen');
+    if (bar && txtEl) {
+      let barCls = 'bg-emerald-50 border-emerald-400 text-emerald-950';
+      let mainText = '🟢 雲端已同步（本機待上傳 0 筆）';
+      let hintText = '';
+      let actLabel = '🔄 立即同步';
+      let actCls = 'bg-emerald-700 hover:bg-emerald-600 text-white';
+
+      if (isOff) {
+        barCls = 'bg-amber-50 border-amber-400 text-amber-950';
+        mainText = cnt > 0
+          ? `📴 單機離線模式：本機待同步佇列 ${cnt} 筆未上傳`
+          : '📴 單機離線模式（感應資料安全暫存於本機）';
+        hintText = cnt > 0 ? '切回「🌐 雲端連線」後即可批次上傳至試算表' : '';
+        actLabel = '🌐 切雲端上傳';
+        actCls = 'bg-amber-600 hover:bg-amber-500 text-white';
+      } else if (!online) {
+        barCls = 'bg-rose-50 border-rose-400 text-rose-950';
+        mainText = cnt > 0
+          ? `🔴 網路斷線暫存中：本機待同步佇列 ${cnt} 筆未上傳`
+          : '🔴 網路斷線中（可繼續離線感應，恢復連線自動補傳）';
+        hintText = '請勿關閉視窗或清除瀏覽器資料，恢復網路後將自動補傳';
+        actLabel = '🔄 重試連線';
+        actCls = 'bg-rose-600 hover:bg-rose-500 text-white';
+      } else if (!hasUrl) {
+        barCls = 'bg-sky-50 border-sky-400 text-sky-950';
+        mainText = `💻 本機模式（未綁定 GAS，待傳 ${cnt} 筆）`;
+        actLabel = '🔄 同步';
+        actCls = 'bg-sky-600 hover:bg-sky-500 text-white';
+      } else if (authPaused) {
+        barCls = 'bg-rose-50 border-rose-500 text-rose-950';
+        mainText = `🔐 雲端憑證需重新驗證：本機待同步佇列 ${cnt} 筆未上傳`;
+        hintText = typeof pendingStationAuthRetry === 'function'
+          ? '點右側「🔐 重新驗證」自動重連雲端，不需重新輸入密碼'
+          : '請重新登入站點後再執行同步，本機紀錄已完整保留';
+        actLabel = typeof pendingStationAuthRetry === 'function' ? '🔐 重新驗證' : '🔄 同步';
+        actCls = 'bg-rose-600 hover:bg-rose-500 text-white';
+      } else if (isSyncPushing && cnt > 0) {
+        barCls = 'bg-sky-50 border-sky-400 text-sky-950';
+        mainText = `🔵 正在上傳至雲端…（本機剩餘 ${cnt} 筆待同步）`;
+        hintText = '背景高速傳輸中，您可繼續感應下一位選手';
+        actLabel = '⏳ 上傳中…';
+        actCls = 'bg-sky-600 text-white opacity-80';
+      } else if (cnt > 0) {
+        barCls = 'bg-amber-100 border-amber-500 text-amber-950';
+        mainText = `🟠 本機待同步佇列：${cnt} 筆未上傳`;
+        if (blockedCnt > 0) {
+          hintText = `其中 ${blockedCnt} 筆屬他站／他場或無權限殘留紀錄，請點右側「📋 查看／清除」處理`;
+        } else if (lastSyncPushError) {
+          hintText = `最近上傳異常：${lastSyncPushError}（系統將自動重試，或點立即上傳）`;
+        } else {
+          hintText = '排隊準備送出至雲端，亦可點右側「☁️ 立即上傳」手動送出';
+        }
+        actLabel = '☁️ 立即上傳';
+        actCls = 'bg-amber-600 hover:bg-amber-500 text-white';
+      }
+
+      bar.className = `px-3 py-2 rounded-xl border-2 ${barCls} flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs transition-colors`;
+      txtEl.textContent = mainText;
+      if (hintEl) {
+        hintEl.textContent = hintText;
+        hintEl.classList.toggle('hidden', !hintText);
+      }
+      if (actBtn) {
+        actBtn.textContent = actLabel;
+        actBtn.className = `px-2.5 py-1 rounded-lg ${actCls} font-black text-[11px] whitespace-nowrap shadow-xs`;
+      }
+      if (openBtn) {
+        openBtn.textContent = `📋 查看／清除 (${cnt})`;
+        openBtn.classList.toggle('hidden', cnt === 0);
+      }
+    }
+
+    const bannerTag = $('#senseBannerSyncTag');
+    if (bannerTag) {
+      if (isOff || !online) {
+        bannerTag.textContent = `📦 已安全暫存本機（目前待傳 ${cnt} 筆，連網後自動上傳）`;
+        bannerTag.className = 'mt-1 text-[11px] font-black text-amber-900';
+      } else if (isSyncPushing && cnt > 0) {
+        bannerTag.textContent = `🔵 正在上傳雲端…（本機剩餘 ${cnt} 筆）`;
+        bannerTag.className = 'mt-1 text-[11px] font-black text-sky-800';
+      } else if (cnt > 0) {
+        bannerTag.textContent = `🟠 本機待同步佇列：${cnt} 筆未上傳`;
+        bannerTag.className = 'mt-1 text-[11px] font-black text-amber-900';
+      } else {
+        bannerTag.textContent = '☁️ 已同步至雲端試算表';
+        bannerTag.className = 'mt-1 text-[11px] font-black text-emerald-700';
+      }
+    }
+  }
+
   function updateQueueBadge() {
     const cnt = State.syncQueue.length;
     const el = $('#pendingQueueCount');
     if (el) el.textContent = cnt;
+    const lbl = $('#syncBtnLabel');
+    if (lbl) {
+      if (isSyncPushing && cnt > 0) lbl.textContent = '🔵 上傳中';
+      else if (cnt > 0) lbl.textContent = '☁️ 待上傳';
+      else lbl.textContent = '☁️ 同步';
+    }
     const btn = $('#btnSyncBidirectional');
     if (btn) {
       const show = shouldShowSyncControls();
-      btn.className = `${show ? '' : 'hidden '}px-2.5 py-1.5 rounded-lg ${cnt > 0 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow' : 'bg-sky-600 hover:bg-sky-500 text-white font-bold'} flex items-center gap-1 whitespace-nowrap`;
+      btn.className = `${show ? '' : 'hidden '}px-2.5 py-1.5 rounded-lg ${isSyncPushing && cnt > 0 ? 'bg-sky-500 text-white font-black shadow' : (cnt > 0 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow' : 'bg-sky-600 hover:bg-sky-500 text-white font-bold')} flex items-center gap-1 whitespace-nowrap`;
     }
+    updateOpSyncStatusBar();
   }
 
   function updateNetworkBadge() {
@@ -889,21 +1058,42 @@
     'adminBatchUpdateSheet', 'resetCleanPlatform', 'pruneFinishedEventLogs'
   ]);
 
-  function canPushSyncActionNow(action, qItem = null) {
+  function getSyncActionSkipReason(action, qItem = null) {
     const act = String(action || '').trim();
-    if (PUBLIC_SYNC_ACTIONS.has(act)) return true;
+    if (PUBLIC_SYNC_ACTIONS.has(act)) return '';
     const hasStaffToken = Boolean(State.authToken) && !State.authExpiredPaused;
     if (!hasStaffToken) {
-      // 未登入工作人員或工作人員憑證過期時，仍允許具備有效 selfToken 的選手自助報到項目上傳
       const selfTk = String((qItem && qItem._selfToken) || State.selfToken || '').trim();
-      if (selfTk && (act === 'updateParticipant' || act === 'addTimingLog')) return true;
-      return false;
+      if (selfTk && (act === 'updateParticipant' || act === 'addTimingLog')) return '';
+      return '目前未登入或雲端憑證未連線／已過期，需重新驗證後才能上傳';
     }
     const role = String(State.currentUser?.role || '').trim().toLowerCase();
-    if (role === 'super_admin') return true;
-    if (role === 'organizer') return !SUPER_ONLY_SYNC_ACTIONS.has(act);
-    if (role === 'operator') return OPERATOR_SYNC_ACTIONS.has(act);
-    return false;
+    if (role === 'super_admin') return '';
+    if (role === 'organizer') {
+      return SUPER_ONLY_SYNC_ACTIONS.has(act) ? '此項目僅限最高管理員上傳' : '';
+    }
+    if (role === 'operator') {
+      if (!OPERATOR_SYNC_ACTIONS.has(act)) return `目前角色（站點作業員）無權限上傳此項目`;
+      const p = qItem && qItem.payload;
+      if (act === 'addTimingLog' && p) {
+        const allowEv = String(State.currentUser?.allowedEventId || State.opEventId || '').trim();
+        const logEv = String(p.eventId || '').trim();
+        if (allowEv && allowEv !== 'ALL' && logEv && logEv !== allowEv) {
+          return `他場殘留紀錄（此筆屬 ${logEv}，目前執勤場次為 ${allowEv}）`;
+        }
+        const allowSt = String(State.currentUser?.allowedStation || State.opLockedStation || '').trim().toUpperCase();
+        const logSt = String(p.stationCode || '').trim().toUpperCase();
+        if (allowSt && allowSt !== 'ALL' && logSt && logSt !== allowSt) {
+          return `他站殘留紀錄（此筆為 ${logSt}，目前執勤站點為 ${allowSt}）`;
+        }
+      }
+      return '';
+    }
+    return `目前角色（${role || 'public'}）無權限上傳此項目`;
+  }
+
+  function canPushSyncActionNow(action, qItem = null) {
+    return !getSyncActionSkipReason(action, qItem);
   }
 
   async function syncPushNow(silent = false) {
@@ -950,11 +1140,10 @@
       let skippedAuthCount = 0;
 
       for (const q of snap) {
-        if (!canPushSyncActionNow(q.action, q)) {
+        const skipReason = getSyncActionSkipReason(q.action, q);
+        if (skipReason) {
           skippedAuthCount++;
-          q._lastError = !State.authToken || State.authExpiredPaused
-            ? '目前未登入或憑證已過期，需重新登入對應權限帳號'
-            : `目前角色（${State.currentUser?.role || 'public'}）無權限上傳此動作`;
+          q._lastError = skipReason;
           continue;
         }
         if (q.action === 'addTimingLog') {
@@ -1018,6 +1207,8 @@
 
       let uploaded = 0;
       let lastError = '';
+      isSyncPushing = true;
+      updateNetworkBadge();
       try {
         // 1. 先執行建檔與結構寫入（registerRunner / saveEvent / saveCategory 等），確保列已存在於試算表
         const mailActions = new Set(['registerRunner', 'updateParticipant', 'updateSelfRegistration', 'updateGroupLast5', 'updateBundleLast5', 'markBundlePaid', 'payuniConfirm', 'saveMember']);
@@ -1115,10 +1306,53 @@
           }
         }
 
-        // 4. 批次更新選手狀態 / 配號 / 晶片（每批 200 筆逐塊斷點清理，避免中途逾時整批重傳）
+        // 4. 整理選手更新，若同時有選手更新與感應紀錄，優先合併為單次 batchSyncTiming（減少 50% GAS 往返與搶鎖時間）
+        const applyLogBatchResult = async (slice, resObj) => {
+          const rejList = Array.isArray(resObj?.rejectedLogs)
+            ? resObj.rejectedLogs
+            : (Array.isArray(resObj?.rejected) ? resObj.rejected : []);
+          const rejByLogId = new Map();
+          rejList.forEach((r) => {
+            const lid = String(r?.logId || '').trim();
+            if (lid) rejByLogId.set(lid, r);
+          });
+          const hasAcceptedList = Array.isArray(resObj?.acceptedLogIds);
+          const accSet = hasAcceptedList ? new Set(resObj.acceptedLogIds.map((x) => String(x || '').trim())) : null;
+          const doneQids = [];
+          const errToPersist = [];
+          slice.forEach((e) => {
+            const lid = String(e.item?.logId || '').trim();
+            if (rejByLogId.has(lid)) {
+              const r = rejByLogId.get(lid);
+              const found = State.syncQueue.find((x) => x.qid === e.qid);
+              if (found) {
+                found._lastError = r?.error || '伺服器拒絕寫入此感應紀錄';
+                errToPersist.push(found);
+              }
+              return;
+            }
+            if (!hasAcceptedList || !lid || accSet.has(lid)) {
+              doneQids.push(e.qid);
+            }
+          });
+          if (doneQids.length) {
+            const doneSet = new Set(doneQids);
+            await C.TurDB.bulkRemove('syncQueue', doneQids);
+            State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
+            uploaded += doneQids.length;
+          }
+          if (errToPersist.length) {
+            C.TurDB.bulkPut('syncQueue', errToPersist).catch(() => {});
+          }
+          updateQueueBadge();
+          updateNetworkBadge();
+          return { doneCount: doneQids.length, rejCount: rejList.length };
+        };
+
+        let mergedPartList = [];
+        const qidsByPid = new Map();
         if (partEntries.length) {
           const mergedPartMap = new Map();
-          const qidsByPid = new Map();
           const emptyQids = [];
           partEntries.forEach(({ qid, item }) => {
             if (!item || !item.participantId) { emptyQids.push(qid); return; }
@@ -1132,7 +1366,84 @@
             await C.TurDB.bulkRemove('syncQueue', emptyQids);
             State.syncQueue = State.syncQueue.filter((x) => !eSet.has(x.qid));
           }
-          const mergedPartList = [...mergedPartMap.entries()];
+          mergedPartList = [...mergedPartMap.entries()];
+        }
+
+        let handledCombinedTiming = false;
+        if (gasSupportsBatchSyncTiming && mergedPartList.length > 0 && logEntries.length > 0 && mergedPartList.length <= 150 && logEntries.length <= 300) {
+          const partChunk = mergedPartList.map(([, obj]) => obj);
+          const logChunk = logEntries.map((e) => e.item);
+          const combRes = await C.gasPost(State.gasUrl, {
+            action: 'batchSyncTiming',
+            participantUpdates: partChunk,
+            timingLogs: logChunk,
+            siteUrl: pubSiteUrl,
+            ...(State.selfToken ? { selfToken: State.selfToken } : {})
+          });
+          if (combRes && !combRes.ok && /Unknown POST action/i.test(String(combRes.error || ''))) {
+            // 舊版 GAS 尚未支援 batchSyncTiming，自動降級回兩階段呼叫
+            gasSupportsBatchSyncTiming = false;
+          } else {
+            if (handleAuthExpired(combRes)) throw new Error(combRes.error || '權限已過期');
+            if (isForbiddenRes(combRes)) {
+              const fMsg = combRes.error || '目前登入角色或場次無權限執行此同步';
+              mergedPartList.forEach(([pid]) => {
+                (qidsByPid.get(pid) || []).forEach((qid) => {
+                  const found = State.syncQueue.find((x) => x.qid === qid);
+                  if (found) found._lastError = fMsg;
+                });
+              });
+              logEntries.forEach((e) => {
+                const found = State.syncQueue.find((x) => x.qid === e.qid);
+                if (found) found._lastError = fMsg;
+              });
+              handledCombinedTiming = true;
+            } else if (combRes && (combRes.ok || combRes.partOk || combRes.logOk)) {
+              if (combRes.partOk) {
+                const donePartQids = mergedPartList.flatMap(([pid]) => qidsByPid.get(pid) || []);
+                const donePartSet = new Set(donePartQids);
+                await C.TurDB.bulkRemove('syncQueue', donePartQids);
+                State.syncQueue = State.syncQueue.filter((x) => !donePartSet.has(x.qid));
+                uploaded += partChunk.length;
+              } else if (combRes.partError) {
+                mergedPartList.forEach(([pid]) => {
+                  (qidsByPid.get(pid) || []).forEach((qid) => {
+                    const found = State.syncQueue.find((x) => x.qid === qid);
+                    if (found) found._lastError = combRes.partError;
+                  });
+                });
+              }
+              if (combRes.logOk || (Array.isArray(combRes.acceptedLogIds) && combRes.acceptedLogIds.length > 0) || (Array.isArray(combRes.rejectedLogs) && combRes.rejectedLogs.length > 0)) {
+                await applyLogBatchResult(logEntries, combRes);
+              } else if (combRes.logError) {
+                logEntries.forEach((e) => {
+                  const found = State.syncQueue.find((x) => x.qid === e.qid);
+                  if (found) found._lastError = combRes.logError;
+                });
+              }
+              handledCombinedTiming = true;
+              if (!combRes.partOk && !combRes.logOk) {
+                throw new Error(combRes.error || combRes.logError || combRes.partError || '站點批次同步失敗');
+              }
+            } else {
+              const cErr = (combRes && combRes.error) || '站點批次同步失敗';
+              mergedPartList.forEach(([pid]) => {
+                (qidsByPid.get(pid) || []).forEach((qid) => {
+                  const found = State.syncQueue.find((x) => x.qid === qid);
+                  if (found) found._lastError = cErr;
+                });
+              });
+              logEntries.forEach((e) => {
+                const found = State.syncQueue.find((x) => x.qid === e.qid);
+                if (found) found._lastError = cErr;
+              });
+              throw new Error(cErr);
+            }
+          }
+        }
+
+        // 4B. 批次更新選手狀態 / 配號 / 晶片（每批 200 筆逐塊斷點清理，避免中途逾時整批重傳）
+        if (!handledCombinedTiming && mergedPartList.length) {
           const PART_CHUNK = 200;
           for (let i = 0; i < mergedPartList.length; i += PART_CHUNK) {
             const slice = mergedPartList.slice(i, i + PART_CHUNK);
@@ -1174,8 +1485,8 @@
             updateQueueBadge();
           }
         }
-        // 5. 最後批次寫入高頻感應紀錄（每批 400 筆逐塊斷點清理，伺服器端依 logId 去重）
-        if (logEntries.length) {
+        // 5. 最後批次寫入高頻感應紀錄（每批 400 筆逐塊斷點清理，伺服器端依 logId 去重且支援部分成功）
+        if (!handledCombinedTiming && logEntries.length) {
           const LOG_CHUNK = 400;
           for (let i = 0; i < logEntries.length; i += LOG_CHUNK) {
             const slice = logEntries.slice(i, i + LOG_CHUNK);
@@ -1196,6 +1507,15 @@
             }
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) {
+              if (res && Array.isArray(res.rejected) && res.rejected.length > 0) {
+                await applyLogBatchResult(slice, res);
+                const lErr = res.error || res.rejected[0]?.error || '部分感應紀錄遭伺服器拒絕';
+                if (res.code === 'FORBIDDEN' || res.rejected.every((r) => r.code === 'FORBIDDEN' || r.code === 'BIZ_REJECT')) {
+                  console.warn('[TUR Sync Partial/Rejected]', lErr);
+                  continue;
+                }
+                throw new Error(lErr);
+              }
               const lErr = (res && res.error) || '批次上傳感應紀錄失敗';
               slice.forEach((e) => {
                 const found = State.syncQueue.find((x) => x.qid === e.qid);
@@ -1203,29 +1523,32 @@
               });
               throw new Error(lErr);
             }
-            const doneQids = slice.map((e) => e.qid);
-            const doneSet = new Set(doneQids);
-            await C.TurDB.bulkRemove('syncQueue', doneQids);
-            State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
-            uploaded += chunk.length;
-            updateQueueBadge();
+            await applyLogBatchResult(slice, res);
           }
         }
+        lastSyncPushError = '';
+        resetSyncPushRetry();
         updateQueueBadge();
         updateNetworkBadge();
         if (!silent) toast(`☁️ 上傳完成！共寫入 ${uploaded} 筆至 Google 試算表`, 'success');
       } catch (err) {
         lastError = err.message || String(err);
+        lastSyncPushError = lastError;
         updateQueueBadge();
         updateNetworkBadge();
         if (!silent) toast(`上傳失敗：${lastError}`, 'error');
         else console.warn('[TUR AutoSync error]', lastError);
+        if (!State.authExpiredPaused && State.syncQueue.some((q) => canPushSyncActionNow(q.action, q))) {
+          scheduleSyncPushRetry();
+        }
       } finally {
+        isSyncPushing = false;
         syncPromise = null;
         updateQueueBadge();
+        updateNetworkBadge();
         if (syncAgainAfter && State.syncQueue.length > 0 && isCloudSyncEnabled() && !State.authExpiredPaused) {
           syncAgainAfter = false;
-          setTimeout(() => syncPushNow(true), 300);
+          setTimeout(() => syncPushNow(true), 250);
         } else {
           syncAgainAfter = false;
         }
@@ -1237,10 +1560,12 @@
     return syncPromise;
   }
 
-  async function applyCloudBootstrap(d, { silent = false, historySkipped = false, historyVersion = '', opLightMode = false } = {}) {
+  async function applyCloudBootstrap(d, { silent = false, historySkipped = false, historyVersion = '', opLightMode = false, scopedEventId = '' } = {}) {
     const keys = opLightMode
       ? ['events', 'categories', 'stations', 'participants', 'timingLogs', 'users', 'globalConfig']
       : ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements', 'eventComments'];
+    const scopedEv = String(scopedEventId || '').trim();
+    const eventScopedTables = new Set(['events', 'categories', 'stations', 'participants', 'timingLogs', 'eventComments']);
     if (Array.isArray(d.operatorHints)) {
       State.operatorHints = d.operatorHints;
     }
@@ -1264,12 +1589,16 @@
         // 公開訪客與非管理員拉取時伺服器刻意回傳空 members（防密碼外洩）
         continue;
       }
-      const rows = k === 'events' ? d[k].map((e) => C.normalizeEventData({ ...e })) : [...d[k]];
+      let rows = k === 'events' ? d[k].map((e) => C.normalizeEventData({ ...e })) : [...d[k]];
+      if (scopedEv && eventScopedTables.has(k) && Array.isArray(State[k]) && State[k].length > 0) {
+        const othersEvRows = State[k].filter((x) => String(x?.eventId || '').trim() !== scopedEv);
+        rows = [...othersEvRows, ...rows];
+      }
       // 賽道資料防遺失：僅合併「目前角色有權限推送」之本機待傳異動，避免未登入或過期殘留舊佇列反蓋雲端最新取消報到狀態
       if (k === 'timingLogs' && State.syncQueue.length > 0) {
         const logById = new Map(rows.map((l) => [String(l.logId || ''), l]));
         State.syncQueue.forEach((q) => {
-          if (!q || !canPushSyncActionNow(q.action)) return;
+          if (!q || !canPushSyncActionNow(q.action, q)) return;
           if (q.action === 'addTimingLog' && q.payload && q.payload.logId) {
             const lid = String(q.payload.logId);
             if (!logById.has(lid)) {
@@ -1291,7 +1620,7 @@
         if (State.syncQueue.length > 0) {
           const partIdxMap = new Map(State.participants.map((x, idx) => [String(x.participantId || ''), idx]));
           State.syncQueue.forEach((q) => {
-            if (!q || !canPushSyncActionNow(q.action)) return;
+            if (!q || !canPushSyncActionNow(q.action, q)) return;
             if (q.action === 'updateParticipant' || q.action === 'saveParticipant') {
               const patch = q.action === 'saveParticipant' ? (q.payload?.participant || q.payload) : q.payload;
               const pid = String(patch?.participantId || '');
@@ -1481,8 +1810,12 @@
         const isOpDutySync = State.currentUser?.role === 'operator' && State.activeView === 'operator-station';
         const isLiveScoresOnly = State.activeView === 'scores' && State.scoreSubTab === 'live';
         const useLiteMode = Boolean(requestLite || (isOpDutySync && silent) || (isLiveScoresOnly && forceNoCache));
+        const scopedEvId = (isOpDutySync && useLiteMode && State.opEventId) ? String(State.opEventId).trim() : '';
         const needsHistoryNow = (State.activeView === 'scores' && State.scoreSubTab !== 'live') || State.activeView === 'zone1' || State.activeView === 'zone4';
         const queryParams = (silent && !forceNoCache) ? { action: 'getBootstrapData' } : { action: 'getBootstrapData', nocache: '1' };
+        if (scopedEvId) {
+          queryParams.eventId = scopedEvId;
+        }
         if (useLiteMode) {
           queryParams.lite = '1';
           queryParams.skipHistory = '1';
@@ -1512,7 +1845,7 @@
             hisSkipped = false;
           }
         }
-        await applyCloudBootstrap(dataObj, { silent, historySkipped: hisSkipped, historyVersion: serverHisVer, opLightMode: useLiteMode || (isOpDutySync && silent) });
+        await applyCloudBootstrap(dataObj, { silent, historySkipped: hisSkipped, historyVersion: serverHisVer, opLightMode: useLiteMode || (isOpDutySync && silent), scopedEventId: scopedEvId });
         updateQueueBadge();
         updateNetworkBadge();
         const sec = ((performance.now() - tSync0) / 1000).toFixed(1);
@@ -10511,11 +10844,12 @@
     if ($('#opSimTestBox')?.open) renderOpSimQuickButtons(ev, stCode, postSnap);
     updateNetworkBadge();
     $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
+    const syncTagHtml = `<div id="senseBannerSyncTag" class="mt-1 text-[11px] font-black text-sky-800">${isCloudSyncEnabled() ? '⏳ 已存本機，同步雲端中…' : `📦 已安全暫存本機（目前待傳 ${State.syncQueue.length} 筆）`}</div>`;
     const hasSoftWarn = Boolean(seqValidation.warnings && seqValidation.warnings.length > 0);
     if (isOffRouteStation) {
       Feedback.warn();
       banner.className = 'p-3.5 rounded-xl bg-amber-100 border-4 border-amber-500 text-center shadow';
-      banner.innerHTML = `<div class="text-xs sm:text-sm font-black text-amber-950">🟡 非本站應經組別（此選手為 ${C.escapeHtml(pCat.name)}）</div><div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs font-bold text-amber-900 mt-0.5">${C.escapeHtml(seqValidation.warningText)}（已保留安全紀錄）</div>`;
+      banner.innerHTML = `<div class="text-xs sm:text-sm font-black text-amber-950">🟡 非本站應經組別（此選手為 ${C.escapeHtml(pCat.name)}）</div><div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs font-bold text-amber-900 mt-0.5">${C.escapeHtml(seqValidation.warningText)}（已保留安全紀錄）</div>${syncTagHtml}`;
       toast(`🟡 ${seqValidation.warningText}`, 'warn');
     } else if (isValid && hasSoftWarn) {
       Feedback.warn();
@@ -10523,17 +10857,18 @@
       banner.innerHTML = `
         <div class="text-xs sm:text-sm font-black text-amber-950">${C.escapeHtml(seqValidation.warningText)}</div>
         <div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>
-        <div class="text-xs font-bold text-amber-900 mt-0.5">✅ 已照常寫入 ${C.escapeHtml(stCode)}（${nowStr.slice(11)}）· ${C.escapeHtml(note)}</div>`;
+        <div class="text-xs font-bold text-amber-900 mt-0.5">✅ 已照常寫入 ${C.escapeHtml(stCode)}（${nowStr.slice(11)}）· ${C.escapeHtml(note)}</div>${syncTagHtml}`;
       toast(`${seqValidation.warningText}（已照常寫入）`, 'warn');
     } else if (isValid) {
       Feedback.success();
       banner.className = 'p-3.5 rounded-xl bg-emerald-100 border-2 border-emerald-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-emerald-800">🟢 ${source === 'manual_fallback' ? '手動補登成功' : '感應成功'} (${C.escapeHtml(stCode)}) · ${nowStr.slice(11)}</div><div class="text-2xl sm:text-3xl font-black text-emerald-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-emerald-800 mt-0.5">${C.escapeHtml(note)}</div>`;
+      banner.innerHTML = `<div class="text-xs font-bold text-emerald-800">🟢 ${source === 'manual_fallback' ? '手動補登成功' : '感應成功'} (${C.escapeHtml(stCode)}) · ${nowStr.slice(11)}</div><div class="text-2xl sm:text-3xl font-black text-emerald-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-emerald-800 mt-0.5">${C.escapeHtml(note)}</div>${syncTagHtml}`;
     } else {
       Feedback.warn();
       banner.className = 'p-3.5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🟡 超時無效圈已留存</div><div class="text-2xl font-black mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-rose-700 mt-0.5">${C.escapeHtml(note)}</div>`;
+      banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🟡 超時無效圈已留存</div><div class="text-2xl font-black mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-rose-700 mt-0.5">${C.escapeHtml(note)}</div>${syncTagHtml}`;
     }
+    updateOpSyncStatusBar();
     scheduleOpStationRefresh();
   }
 
@@ -10773,6 +11108,8 @@
     State.authExpiredPaused = false;
     State._lastAuthExpiredToastAt = 0;
     State._authExchangePromise = null;
+    pendingStationAuthRetry = null;
+    resetSyncPushRetry();
     State.currentUser = { username: 'public', displayName: '民眾 / 跑者', role: 'public', allowedStation: '' };
     State.opEventId = '';
     State.opLockedStation = '';
@@ -10825,6 +11162,30 @@
         if (State.syncQueue.length > 0) openSyncQueueModal();
         else syncBidirectional(false);
       };
+    }
+    if ($('#btnOpSyncStatusAction')) {
+      $('#btnOpSyncStatusAction').onclick = async () => {
+        if (State.authExpiredPaused && typeof pendingStationAuthRetry === 'function') {
+          toast('🔐 正在重新驗證雲端站點憑證…', 'info');
+          await pendingStationAuthRetry();
+          return;
+        }
+        if (State.syncMode === 'offline') {
+          setSyncMode('cloud', true);
+        }
+        resetSyncPushRetry();
+        if (State.syncQueue.length > 0) {
+          const pushRes = await syncPushNow(false);
+          if (State.syncQueue.length > 0 && (!pushRes || !pushRes.ok)) {
+            openSyncQueueModal();
+          }
+        } else {
+          await syncBidirectional(false);
+        }
+      };
+    }
+    if ($('#btnOpSyncQueueOpen')) {
+      $('#btnOpSyncQueueOpen').onclick = () => openSyncQueueModal();
     }
     const closeSyncQueueModal = () => $('#syncQueueModal')?.classList.add('hidden');
     if ($('#btnCloseSyncQueueModal')) $('#btnCloseSyncQueueModal').onclick = closeSyncQueueModal;
@@ -11373,30 +11734,37 @@
           const opUser = buildVirtualOpUser();
           applySessionLogin(opUser, selEvId);
           if (isCloudSyncEnabled()) {
-            const exchangeP = C.gasPost(State.gasUrl, { action: 'stationLogin', eventId: selEvId, stationId: pickedSt.stationId, stationCode: stCode, passcode: pw }, { timeoutMs: 18000 })
-              .then((res) => {
-                if (res && res.ok && res.token) {
-                  State.authToken = String(res.token);
-                  State.authTokenExp = Number(res.exp || 0) || parseAuthTokenExp(State.authToken);
-                  State.authExpiredPaused = false;
-                  State._lastAuthExpiredToastAt = 0;
-                  saveAuthSessionStorage(State.currentUser || opUser, selEvId, State.authToken, State.authTokenExp);
+            const runStationExchange = () => {
+              const exchangeP = C.gasPost(State.gasUrl, { action: 'stationLogin', eventId: selEvId, stationId: pickedSt.stationId, stationCode: stCode, passcode: pw }, { timeoutMs: 18000 })
+                .then((res) => {
+                  if (res && res.ok && res.token) {
+                    pendingStationAuthRetry = null;
+                    State.authToken = String(res.token);
+                    State.authTokenExp = Number(res.exp || 0) || parseAuthTokenExp(State.authToken);
+                    State.authExpiredPaused = false;
+                    State._lastAuthExpiredToastAt = 0;
+                    saveAuthSessionStorage(State.currentUser || opUser, selEvId, State.authToken, State.authTokenExp);
+                    updateNetworkBadge();
+                    setTimeout(() => syncBidirectional(true), 120);
+                  } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
+                    pendingStationAuthRetry = null;
+                    toast(`🔒 雲端站點驗證異常：${res.error}`, 'error');
+                    logoutZeroTrace();
+                  }
+                })
+                .catch(() => {
+                  State.authExpiredPaused = true;
+                  pendingStationAuthRetry = runStationExchange;
                   updateNetworkBadge();
-                  setTimeout(() => syncBidirectional(true), 120);
-                } else if (res && res.error && !/Unknown POST action/i.test(res.error)) {
-                  toast(`🔒 雲端站點驗證異常：${res.error}`, 'error');
-                  logoutZeroTrace();
-                }
-              })
-              .catch(() => {
-                State.authExpiredPaused = true;
-                updateNetworkBadge();
-                toast('⚠️ 已先以本機快取進入站點，但雲端憑證換發逾時；待網路恢復請重新登入以同步雲端', 'warn');
-              })
-              .finally(() => {
-                if (State._authExchangePromise === exchangeP) State._authExchangePromise = null;
-              });
-            State._authExchangePromise = exchangeP;
+                  toast('⚠️ 已先以本機快取進入站點，雲端憑證換發逾時；網路恢復或點同步狀態條將自動重試', 'warn');
+                })
+                .finally(() => {
+                  if (State._authExchangePromise === exchangeP) State._authExchangePromise = null;
+                });
+              State._authExchangePromise = exchangeP;
+              return exchangeP;
+            };
+            runStationExchange();
           }
           return;
         }
@@ -12950,7 +13318,12 @@
     });
 
     window.addEventListener('online', () => {
+      resetSyncPushRetry();
       updateNetworkBadge();
+      if (isCloudSyncEnabled() && State.authExpiredPaused && typeof pendingStationAuthRetry === 'function') {
+        pendingStationAuthRetry();
+        return;
+      }
       if (isCloudSyncEnabled() && State.syncQueue.length > 0) syncPushNow(true);
     });
     window.addEventListener('offline', updateNetworkBadge);

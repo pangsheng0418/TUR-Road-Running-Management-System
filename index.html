@@ -393,7 +393,7 @@
       </div>
       <!-- 步驟 2 & 3：待上傳筆數與立即雙向同步（僅於工作人員／計時／後台顯示） -->
       <button type="button" id="btnSyncBidirectional" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold flex items-center gap-1 whitespace-nowrap" title="先上傳本機異動（自動去重），再下載雲端最新資料">
-        <span>☁️ 同步</span><span class="bg-slate-950/60 px-1.5 rounded-full mono">(<span id="pendingQueueCount">0</span>)</span>
+        <span id="syncBtnLabel">☁️ 同步</span><span class="bg-slate-950/60 px-1.5 rounded-full mono">(<span id="pendingQueueCount">0</span>)</span>
       </button>
       <button type="button" id="btnSyncUpload" class="hidden"></button>
       <button type="button" id="btnSyncPull" class="hidden"></button>
@@ -1087,6 +1087,18 @@
         <span id="opWakeLockBadge" class="hidden px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black text-[11px] whitespace-nowrap" title="執勤畫面已啟用螢幕常亮防休眠">🔆 防休眠</span>
         <button type="button" id="btnOpOpenDnfModal" class="hidden px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px]">🛑 棄賽 0</button>
         <div id="opClockBox" class="px-2 py-1 rounded-lg bg-slate-800 mono text-sm font-black text-amber-400">00:00:00</div>
+      </div>
+    </div>
+
+    <!-- 站點同步狀態清楚提示條（即時顯示雲端已同步／上傳中／本機待同步佇列 N 筆未上傳，並提供一鍵上傳與檢視清除入口） -->
+    <div id="opSyncStatusBar" class="px-3 py-2 rounded-xl border-2 bg-emerald-50 border-emerald-400 text-emerald-950 flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs transition-colors">
+      <div class="min-w-0 flex-1 space-y-0.5">
+        <div id="opSyncStatusText" class="font-black text-xs sm:text-sm leading-snug">🟢 雲端已同步（本機待上傳 0 筆）</div>
+        <div id="opSyncStatusHint" class="hidden text-[11px] font-bold opacity-90 leading-snug"></div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="btnOpSyncStatusAction" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-black text-[11px] whitespace-nowrap shadow-xs">🔄 立即同步</button>
+        <button type="button" id="btnOpSyncQueueOpen" class="hidden px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-amber-500 text-amber-950 font-black text-[11px] whitespace-nowrap shadow-xs">📋 查看／清除</button>
       </div>
     </div>
 
