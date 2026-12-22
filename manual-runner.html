@@ -187,6 +187,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
   <nav class="toc" aria-label="章節目錄">
     <h2>📑 章節快速導覽</h2>
     <ul>
+      <li><a href="#r0">⚡ 選手 7 步驟速查總覽（附 LINE 懶人包）</a></li>
       <li><a href="#r1">1. 快速上手與手機安裝 App</a></li>
       <li><a href="#r2">2. 會員登入與線上報名方式</a></li>
       <li><a href="#r3">3. 協作式線上團報 3 步驟（團長／團員）</a></li>
@@ -203,6 +204,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
     <details class="toc-mobile">
       <summary>📑 展開章節快速導覽目錄</summary>
       <ul>
+        <li><a href="#r0">⚡ 選手 7 步驟速查總覽（附 LINE 懶人包）</a></li>
         <li><a href="#r1">1. 快速上手與手機安裝 App</a></li>
         <li><a href="#r2">2. 會員登入與線上報名方式</a></li>
         <li><a href="#r3">3. 協作式線上團報 3 步驟（團長／團員）</a></li>
@@ -225,6 +227,29 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
         <span class="pill">支援即時地圖・自助報到・證書下載</span>
       </div>
     </div>
+
+    <!-- Section 0: 7-Step Quickstart -->
+    <section class="card" id="r0">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
+        <h2 style="margin:0;">⚡ 選手操作 7 步驟速查總覽（一步一步照著做）</h2>
+        <button type="button" id="btnCopyLineGuide" class="btn-fs" style="background:#059669;color:#fff;border-color:#047857;padding:6px 12px;cursor:pointer;">📋 一鍵複製 LINE 跑團懶人包</button>
+      </div>
+      <p style="margin-top:4px;">從賽前報名到完賽領證書，只要照著以下 7 個步驟操作即可輕鬆完成：</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:14%;">階段</th><th style="width:22%;">操作步驟</th><th>重點說明</th></tr></thead>
+          <tbody>
+            <tr><td><b>步驟 1</b><br>賽前準備</td><td><b>📲 加到手機桌面</b></td><td>Android 用 Chrome 點「安裝 App」；iPhone 用 Safari 點「分享 → 加入主畫面」。</td></tr>
+            <tr><td><b>步驟 2</b><br>建立帳號</td><td><b>👤 註冊／登入會員</b></td><td>僅報名與留言需登入（查成績／載證書免登入）；註冊一次即可自動帶入個資。</td></tr>
+            <tr><td><b>步驟 3</b><br>線上報名</td><td><b>📝 個人／協作團報／聯報</b></td><td>選組別並依場次付款（🏦 銀行轉帳填末 5 碼，或 💳 統一金流秒速入帳配號）；團報支援團長開團、團員自助填報。</td></tr>
+            <tr><td><b>步驟 4</b><br>賽前查改</td><td><b>🔍 查詢與修改</b></td><td>點「活動報名 → 查詢與修改」，輸入身分證＋序號開啟 <b>45 分鐘修改視窗</b>；配號後可核對遮蔽名單。</td></tr>
+            <tr><td><b>步驟 5</b><br>比賽當天</td><td><b>🏃 選手專區四大自助</b></td><td>① <b>✍️ 寫卡報到</b>（Android NFC 貼卡秒報到；iPhone 至櫃檯由志工協助）<br>② <b>🔍 查晶片</b>（貼卡核對號碼布與姓名）<br>③ <b>⬇️ 降組</b>（免刷卡；期限內計名次、逾期限／賽中不計名次發趣味證書）<br>④ <b>🛑 棄賽 DNF</b>（免刷卡；本人現場可帶入 GPS 定位，親友代辦請留空）</td></tr>
+            <tr><td><b>步驟 6</b><br>賽道追蹤</td><td><b>⚡ 即時戰情室 ＆ 地圖</b></td><td>免登入即可看各組報到／過站／完賽率；地圖支援分組分色切換與釘選親友追蹤。</td></tr>
+            <tr><td><b>步驟 7</b><br>賽後珍藏</td><td><b>🏆 歷年成績 ＆ 客製證書</b></td><td>歷年成績選「全年度」輸入姓名部分字查詢；證書支援 3 種個人照片排版、40 字感言與 PNG／PDF 下載（棄賽與降組亦有專屬官章趣味證書）。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <!-- Section 1 -->
     <section class="card" id="r1">
@@ -511,6 +536,34 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
     applyFs(localStorage.getItem(KEY_FS)||'normal');
     applyHc(localStorage.getItem(KEY_HC)==='1');
   }catch(_){applyFs('normal');}
+  const btnLine=document.getElementById('btnCopyLineGuide');
+  if(btnLine){
+    btnLine.addEventListener('click',async()=>{
+      const txt=[
+        '🏃【跑管家 v8.0.23 選手操作 7 步驟懶人包】',
+        '免下載 App 商店，手機瀏覽器就能從報名一路用到領證書！',
+        '',
+        '① 加到桌面：Android 用 Chrome「安裝 App」；iPhone 用 Safari「分享→加入主畫面」',
+        '② 會員登入：點右上角「👤 會員」註冊一次，日後報名自動帶入個資（查成績／領證書免登入）',
+        '③ 線上報名：支援個人、協作線上團報（免收紙本個資）與多場聯報；銀行轉帳填末 5 碼，統一金流秒速入帳配號',
+        '④ 查詢修改：點「活動報名→🔍 查詢與修改」，輸入身分證＋序號可於 45 分鐘內修改聯絡資料或補填末 5 碼',
+        '⑤ 比賽當天「🏃 選手專區」：',
+        '  • ✍️ 寫卡報到：Android 開 NFC 靠卡秒完成（iPhone 請至報到櫃檯由志工協助）',
+        '  • ⬇️ 申請降組：免刷卡，姓名＋身分證即可自助降組（期限內計名次；逾期限／賽中不計名次發趣味證書）',
+        '  • 🛑 棄賽回報：免刷卡回報 DNF，本人現場可選填 GPS 定位助收容車導航（親友代辦請勿點定位）',
+        '⑥ 賽中追蹤：免登入進「⚡ 賽道戰情室」看即時名次、分組進度與動態地圖（可釘選親友）',
+        '⑦ 賽後證書：「🏆 成績查詢→歷年成績」選全年度輸姓名部分字即可查詢，並下載官方／3 模式照片證書（PNG／PDF）！'
+      ].join('\n');
+      try{
+        await navigator.clipboard.writeText(txt);
+        const old=btnLine.textContent;
+        btnLine.textContent='✅ 已複製！直接貼到 LINE 群組';
+        setTimeout(()=>{btnLine.textContent=old;},2500);
+      }catch(_){
+        prompt('請全選複製以下 LINE 懶人包文字：',txt);
+      }
+    });
+  }
 })();
 </script>
 </body>
