@@ -886,7 +886,7 @@
   const SUPER_ONLY_SYNC_ACTIONS = new Set([
     'deleteMember', 'saveGlobalConfig', 'saveAnnouncement', 'deleteAnnouncement',
     'batchImportHistory', 'saveHistory', 'deleteHistoryEvent', 'batchDeleteHistoryEvents',
-    'adminBatchUpdateSheet', 'clearTestSuiteData', 'resetCleanPlatform', 'pruneFinishedEventLogs'
+    'adminBatchUpdateSheet', 'resetCleanPlatform', 'pruneFinishedEventLogs'
   ]);
 
   function canPushSyncActionNow(action, qItem = null) {
@@ -1603,6 +1603,7 @@
     ];
     let okCnt = 0;
     let totalRows = 0;
+    let payuniMissingEvents = [];
     toast(`📤 正在強制推送本機全 ${pairs.length} 張資料表至雲端試算表...`, 'info');
     try {
       for (const [sheetName, rows] of pairs) {
@@ -1613,13 +1614,30 @@
           mode: 'replace'
         });
         if (!res || !res.ok) throw new Error(`${sheetName} 寫入失敗：${res?.error || '未知錯誤'}`);
+        if (sheetName === 'Events' && Array.isArray(res.payuniMissingEvents)) {
+          payuniMissingEvents = res.payuniMissingEvents;
+        }
         okCnt++;
         totalRows += Number(res.updatedRows || 0);
+      }
+      if (payuniMissingEvents.length > 0) {
+        const missingIds = new Set(payuniMissingEvents.map((m) => String(m.eventId || '').trim()));
+        for (const evItem of State.events) {
+          if (missingIds.has(String(evItem.eventId || '').trim())) {
+            evItem.payuniConfigured = false;
+            await C.TurDB.put('events', evItem);
+          }
+        }
       }
       State.syncQueue = [];
       await C.TurDB.clear('syncQueue');
       updateNetworkBadge();
+      renderAll();
       toast(`📤 強制推送完成！已覆寫雲端全部 ${okCnt}/${pairs.length} 張表（共 ${totalRows} 列）`, 'success');
+      if (payuniMissingEvents.length > 0) {
+        const listTxt = payuniMissingEvents.map((m) => `• ${m.nameZh || m.eventId} (${m.eventId}${m.ownerUsername ? `｜承辦：${m.ownerUsername}` : ''})`).join('\n');
+        alert(`⚠️ 雲端金鑰校驗提醒\n\n以下 ${payuniMissingEvents.length} 場統一金流活動在雲端 EventPayuniSecrets 查無有效金鑰，系統已自動將其 payuniConfigured 重置為 false：\n\n${listTxt}\n\n請通知各承辦人前往「專區 1 → 階段 1」重新輸入 HashKey / HashIV 後再開放收款。`);
+      }
     } catch (err) {
       toast(`強制推送中斷（已完成 ${okCnt}/${pairs.length} 表）：${err.message}`, 'error');
     }
@@ -3944,7 +3962,6 @@
                   <div class="relative z-10 flex justify-between items-start text-[11px]">
                     <div class="flex flex-wrap gap-1">
                       <span class="px-2 py-0.5 rounded-full bg-black/50 font-bold backdrop-blur-xs">${ev.raceType === 'lap_timed' ? '🔁 繞圈計時賽' : '🏃 距離賽'}</span>
-                      ${C.isTestSuiteId(ev.eventId) ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">🧪 測試</span>' : ''}
                     </div>
                     ${winBadge}
                   </div>
@@ -13307,9 +13324,7 @@
         await C.TurDB.clearAndFill('users', State.users);
       }
     } else if (!State.events.length || isUntouchedOldSeed) {
-      const baseSeed = C.buildFull5EventsSeed();
-      const { merged } = C.mergeTestSuiteIntoState(baseSeed);
-      const fullInit = { ...baseSeed, ...merged };
+      const fullInit = C.buildFull5EventsSeed();
       for (const k of Object.keys(fullInit)) {
         State[k] = fullInit[k];
         await C.TurDB.clearAndFill(k, fullInit[k]);

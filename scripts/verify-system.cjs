@@ -888,5 +888,94 @@ runGate('Gate 12: 降組目標篩選與距離歸零名稱備援防呆（前端 T
   assert.strictEqual(gsCtx.getEffectiveCategoryDistanceKmServer_({ name: '未設距離組', distanceKm: 0 }), 0);
 });
 
+// ============================================================================
+// Gate 13: Zone 5 Multi-Merchant PAYUNi Integration & Security Guards
+// ============================================================================
+runGate('Gate 13: 專區 5 多商戶金流連動、單場／全庫還原防假性開通、黑名單防呆與測試範本移除', () => {
+  const C = ctx.TurCore;
+  // 13.1 確認「全功能隔離測試範本中心」已徹底移除
+  assert.strictEqual(typeof C.buildTestSuite6Stages, 'undefined', 'buildTestSuite6Stages must be removed from TurCore');
+  assert.strictEqual(sources['tur-zones.js'].includes('btnZ5SeedTestSuite'), false, 'Zone 5 must not contain btnZ5SeedTestSuite');
+  assert.strictEqual(sources['tur-zones.js'].includes('btnZ5ClearTestSuite'), false, 'Zone 5 must not contain btnZ5ClearTestSuite');
+
+  // 13.2 專區 5 唯讀 Webhook 狀態卡、自動寄信開關與直通編輯 UI 移除檢查
+  assert.ok(sources['tur-zones.js'].includes('id="z5PayuniNotifyUrlCode"'), 'Zone 5 must render read-only Notify URL status card');
+  assert.ok(sources['tur-zones.js'].includes('id="z5AutoSendEmail"'), 'Zone 5 must provide standalone autoSendEmail toggle');
+  assert.strictEqual(sources['tur-zones.js'].includes('btnZ5DirectBatchSave'), false, 'Zone 5 direct sheet editor UI must be removed');
+
+  // 13.3 後端 Code.gs：不分大小寫攔截 EventPayuniSecrets、單場還原回傳 payuniKeyMissing、批次更新 Events 校驗金鑰
+  const writtenMap = {};
+  const gsCtx = { Date, Math, JSON, Number, String, Boolean, Array, Object, RegExp, Error, console, Utilities: {}, Session: { getScriptTimeZone: () => 'Asia/Taipei' } };
+  vm.createContext(gsCtx);
+  vm.runInContext(codeGs, gsCtx, { filename: 'Code.gs' });
+
+  // 不分大小寫攔截 EventPayuniSecrets
+  assert.strictEqual(gsCtx.handleAdminBatchUpdateSheet({ sheetName: 'EventPayuniSecrets', rows: [] }).ok, false);
+  assert.strictEqual(gsCtx.handleAdminBatchUpdateSheet({ sheetName: 'eventpayunisecrets', rows: [] }).ok, false);
+  assert.strictEqual(gsCtx.handleAdminBatchUpdateSheet({ sheetName: 'EVENTPAYUNISECRETS', rows: [] }).ok, false);
+
+  // Stub sheet I/O for handleRestoreSingleEvent & handleAdminBatchUpdateSheet('Events')
+  gsCtx.readSheetAsObjects = (sheetName) => {
+    if (sheetName === 'Events') return [];
+    if (sheetName === 'EventPayuniSecrets') return [{ eventId: 'EV-HAS-KEY', merId: 'U999', hashKey: '12345678901234567890123456789012', hashIv: '1234567890123456', mode: 'production' }];
+    return [];
+  };
+  gsCtx.deleteRowsByFieldValue = () => 0;
+  gsCtx.handleUpsertRow = (sheetName, kf, obj) => { writtenMap[sheetName] = obj; return { ok: true }; };
+  gsCtx.handleBatchAppendRows = () => ({ ok: true });
+  const sheetSchemas = vm.runInContext('SHEET_SCHEMAS', gsCtx);
+  gsCtx.ensureSheet = (sheetName) => ({
+    getLastRow: () => 1,
+    getLastColumn: () => sheetSchemas[sheetName].length,
+    getRange: (r, c, nr, nc) => ({
+      getValues: () => [sheetSchemas[sheetName].slice(0, nc)],
+      clearContent: () => {},
+      setValues: (m) => { writtenMap[sheetName + '_matrix'] = m; }
+    })
+  });
+
+  // 單場還原缺金鑰：強制 payuniConfigured=false + payuniKeyMissing=true
+  const resMissing = gsCtx.handleRestoreSingleEvent({
+    event: {
+      eventId: 'EV-NO-KEY', ownerUsername: 'org1', nameZh: '測試缺金鑰賽事',
+      formSchemaJson: JSON.stringify({ paymentMode: 'ONLINE_PAYUNi' }),
+      payuniMerId: 'U12345678', payuniMode: 'production', payuniConfigured: true,
+      payuniHashKey: 'SHOULD_BE_STRIPPED'
+    },
+    categories: [], stations: [], participants: [], timingLogs: []
+  }, { u: 'admin', r: 'super_admin' });
+  assert.strictEqual(resMissing.ok, true);
+  assert.strictEqual(resMissing.payuniConfigured, false, 'Missing secret must reset payuniConfigured to false');
+  assert.strictEqual(resMissing.payuniKeyMissing, true, 'Missing secret must return payuniKeyMissing=true');
+  assert.strictEqual('payuniHashKey' in writtenMap.Events, false, 'Plaintext payuniHashKey must be stripped');
+
+  // 單場還原有金鑰：維持 payuniConfigured=true + payuniKeyMissing=false
+  const resOk = gsCtx.handleRestoreSingleEvent({
+    event: {
+      eventId: 'EV-HAS-KEY', ownerUsername: 'org1', nameZh: '測試有金鑰賽事',
+      formSchemaJson: JSON.stringify({ paymentMode: 'ONLINE_PAYUNi' }),
+      payuniMerId: 'U999', payuniMode: 'production', payuniConfigured: false
+    },
+    categories: [], stations: [], participants: [], timingLogs: []
+  }, { u: 'admin', r: 'super_admin' });
+  assert.strictEqual(resOk.ok, true);
+  assert.strictEqual(resOk.payuniConfigured, true, 'Existing valid secret must keep payuniConfigured=true');
+  assert.strictEqual(resOk.payuniKeyMissing, false, 'Existing valid secret must return payuniKeyMissing=false');
+
+  // 全庫覆蓋推送 Events：自動校驗 EventPayuniSecrets 並回報缺少金鑰之活動
+  const batchRes = gsCtx.handleAdminBatchUpdateSheet({
+    sheetName: 'Events',
+    mode: 'replace',
+    rows: [
+      { eventId: 'EV-HAS-KEY', nameZh: '有金鑰', ownerUsername: 'org1', formSchemaJson: JSON.stringify({ paymentMode: 'ONLINE_PAYUNi' }), payuniMerId: 'U999', payuniConfigured: true },
+      { eventId: 'EV-NO-KEY', nameZh: '缺金鑰', ownerUsername: 'org2', formSchemaJson: JSON.stringify({ paymentMode: 'ONLINE_PAYUNi' }), payuniMerId: 'U888', payuniConfigured: true },
+      { eventId: 'EV-ATM', nameZh: '銀行轉帳', ownerUsername: 'org3', formSchemaJson: JSON.stringify({ paymentMode: 'MANUAL_ATM' }), payuniConfigured: false }
+    ]
+  });
+  assert.strictEqual(batchRes.ok, true);
+  assert.strictEqual(Array.isArray(batchRes.payuniMissingEvents), true);
+  assert.deepStrictEqual(Array.from(batchRes.payuniMissingEvents, (x) => x.eventId), ['EV-NO-KEY'], 'Batch Events update must flag only PAYUNi events missing secrets');
+});
+
 console.log(`\n🎉 ALL ${results.length} VERIFICATION GATES PASSED!`);
 process.exit(0);

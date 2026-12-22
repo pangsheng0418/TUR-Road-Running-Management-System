@@ -789,7 +789,6 @@
                     <div class="flex flex-wrap items-center justify-between gap-1 text-[10px]">
                       <div class="flex flex-wrap gap-1">
                         <span class="px-2 py-0.5 rounded-full bg-black/55 font-bold">${ev.raceType === 'lap_timed' ? '🔁 繞圈賽' : '🏃 距離賽'}</span>
-                        ${C.isTestSuiteId(ev.eventId) ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">🧪 測試</span>' : ''}
                       </div>
                       <span class="px-2 py-0.5 rounded-full font-black ${sm.cls}">${sm.label}</span>
                     </div>
@@ -871,7 +870,7 @@
               return `
               <div class="p-3 rounded-xl border bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 transition flex items-center justify-between gap-2">
                 <button type="button" data-lobby-open-z2="${fev.eventId}" class="flex-1 min-w-0 text-left">
-                  <div class="font-black text-slate-900 truncate">${C.isTestSuiteId(fev.eventId) ? '🧪 ' : ''}${C.escapeHtml(fev.nameZh)}</div>
+                  <div class="font-black text-slate-900 truncate">${C.escapeHtml(fev.nameZh)}</div>
                   <div class="text-[10px] text-slate-500 mono mt-0.5">${fev.raceType === 'lap_timed' ? '繞圈賽' : '距離賽'}${isSuper ? ` · 承辦 ${C.escapeHtml(fev.ownerUsername || '-')}` : ''}</div>
                 </button>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -1249,7 +1248,7 @@
     if (!managed.some((e) => e.eventId === App.State.z1EventId)) {
       App.State.z1EventId = managed[0].eventId;
     }
-    sel.innerHTML = managed.map((e) => `<option value="${e.eventId}" ${e.eventId === App.State.z1EventId ? 'selected' : ''}>${C.isTestSuiteId(e.eventId) ? '🧪 ' : ''}${C.escapeHtml(e.nameZh)}${isSuper ? `（承辦：${C.escapeHtml(e.ownerUsername || '-')}）` : ''}</option>`).join('');
+    sel.innerHTML = managed.map((e) => `<option value="${e.eventId}" ${e.eventId === App.State.z1EventId ? 'selected' : ''}>${C.escapeHtml(e.nameZh)}${isSuper ? `（承辦：${C.escapeHtml(e.ownerUsername || '-')}）` : ''}</option>`).join('');
     const ev = managed.find((e) => e.eventId === App.State.z1EventId);
 
     z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'score', 'ops']);
@@ -7307,7 +7306,7 @@
         <div class="flex flex-wrap items-center gap-2">
           <label class="font-bold text-slate-600 shrink-0">選擇核發場次：</label>
           <select id="z2EventSelect" class="flex-1 min-w-[240px] px-3 py-1.5 border-2 border-slate-300 rounded-lg font-bold text-sm bg-white">
-            ${selectLive.length ? `<optgroup label="🔒 系統內已結案活動（${selectLive.length} 場）">${selectLive.map((e) => `<option value="${C.escapeHtml(e.eventId)}" ${e.eventId === App.State.z2EventId ? 'selected' : ''}>${C.isTestSuiteId(e.eventId) ? '🧪 ' : ''}[已結案] ${C.escapeHtml((C.normalizeExcelDate(e.raceStart || e.regStart) || '').slice(0, 10))} ${C.escapeHtml(e.nameZh)}</option>`).join('')}</optgroup>` : ''}
+            ${selectLive.length ? `<optgroup label="🔒 系統內已結案活動（${selectLive.length} 場）">${selectLive.map((e) => `<option value="${C.escapeHtml(e.eventId)}" ${e.eventId === App.State.z2EventId ? 'selected' : ''}>[已結案] ${C.escapeHtml((C.normalizeExcelDate(e.raceStart || e.regStart) || '').slice(0, 10))} ${C.escapeHtml(e.nameZh)}</option>`).join('')}</optgroup>` : ''}
             ${selectHis.length ? `<optgroup label="📚 已匯入歷屆活動（${selectHis.length} 場）">${selectHis.map((h) => `<option value="${C.escapeHtml(h.key)}" ${h.key === App.State.z2EventId ? 'selected' : ''}>[歷屆] ${C.escapeHtml(h.eventDate)} ${C.escapeHtml(h.eventName)}（完賽 ${h.finishedCount} 人）</option>`).join('')}</optgroup>` : ''}
           </select>
         </div>
@@ -10974,32 +10973,20 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
   /* --------------------------------------------------------------------------
    * 專區 5：🗄️ 資料庫與系統設定（分層隔離備份／還原 ＋ 最高管理員二次密碼防護）
    * -------------------------------------------------------------------------- */
-  let directSheetName = 'GlobalConfig';
-
   function renderZone5(App) {
     const curUser = App.State.currentUser;
     const isSuper = curUser?.role === 'super_admin';
     const isOrg = curUser?.role === 'organizer';
     const box = $('#view-zone5');
 
-    const storeMap = {
-      GlobalConfig: { arr: App.State.globalConfig, store: 'globalConfig', cols: ['configKey', 'configValue', 'description'] },
-      Events: { arr: App.State.events, store: 'events', cols: ['eventId', 'ownerUsername', 'nameZh', 'raceType', 'status', 'raceStart', 'maxQuota'] },
-      Categories: { arr: App.State.categories, store: 'categories', cols: ['catId', 'eventId', 'name', 'distanceKm', 'timeLimitHours', 'fee', 'earlyBirdFee', 'bibPrefix', 'quota', 'isWarrior800'] },
-      Stations: { arr: App.State.stations, store: 'stations', cols: ['stationId', 'eventId', 'stationCode', 'name', 'distanceKm', 'stationType'] },
-      Participants: { arr: App.State.participants, store: 'participants', cols: ['participantId', 'eventId', 'bibNumber', 'name', 'nationality', 'payMethod', 'payStatus', 'totalAmount', 'chipUid'] },
-      Announcements: { arr: App.State.announcements || [], store: 'announcements', cols: ['newsId', 'publishDate', 'expireDate', 'title', 'isPinned', 'publisherName', 'publisherUsername', 'linkUrl'] },
-      Users: { arr: App.State.users, store: 'users', cols: ['username', 'displayName', 'role', 'parentOrganizer', 'allowedStation', 'enabled'] }
-    };
-    const activeTbl = storeMap[directSheetName] || storeMap.GlobalConfig;
+    const autoSendEmailCfg = (App.State.globalConfig || []).find((g) => g.configKey === 'autoSendEmail');
+    const autoSendEmailOn = autoSendEmailCfg ? String(autoSendEmailCfg.configValue ?? '1').trim() !== '0' : true;
 
     const isOfflineMode = App.State.syncMode === 'offline';
     const hasCloudUrl = C.isValidGasUrl(App.State.gasUrl);
     const friendlyCloudStatusText = isOfflineMode
       ? '⚪ 單機離線模式'
       : (hasCloudUrl ? '🟢 已連線至協會雲端' : '🟡 雲端模式（尚未綁定雲端來源）');
-    const testStats = C.countTestSuiteStats(App.State);
-    const realEventCount = (App.State.events || []).filter((e) => !C.isTestSuiteRecord('events', e)).length;
     const singleBackupEvents = isSuper
       ? [...App.State.events]
       : (isOrg ? App.State.events.filter((e) => e.ownerUsername === curUser.username) : []);
@@ -11120,7 +11107,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         </div>
 
         <div class="pt-3 border-t space-y-2">
-          <div class="font-black text-slate-800">📧 跑者通知信公開網頁網址（自動附於報名成功與匯款入帳 Email）</div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-black text-slate-800">📧 跑者通知信公開網頁網址（自動附於報名成功與匯款入帳 Email）</div>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border-2 cursor-pointer font-black text-[11px] ${autoSendEmailOn ? 'bg-emerald-50 border-emerald-400 text-emerald-900' : 'bg-slate-100 border-slate-300 text-slate-600'}">
+              <input id="z5AutoSendEmail" type="checkbox" ${autoSendEmailOn ? 'checked' : ''} class="w-3.5 h-3.5 accent-emerald-600" />
+              <span>${autoSendEmailOn ? '🟢 自動寄信：開啟' : '⚪ 自動寄信：已暫停'}</span>
+            </label>
+          </div>
           <div class="flex flex-wrap gap-2 items-center">
             <input id="z5SiteUrl" value="${C.escapeHtml(App.getPublicSiteUrl ? App.getPublicSiteUrl() : 'https://running-beta-ten.vercel.app/')}" placeholder="https://running-beta-ten.vercel.app/" class="flex-1 min-w-[240px] px-3 py-2 border rounded-lg mono bg-slate-50" />
             <button type="button" id="btnZ5UseCurUrl" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border text-slate-700 font-bold">📍 帶入目前網址</button>
@@ -11189,6 +11182,38 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         </div>`;
       })() : ''}
 
+      ${isSuper ? (() => {
+        const notifyUrl = C.getPayuniNotifyUrl(App.getPublicSiteUrl ? App.getPublicSiteUrl() : '');
+        const payuniEvents = (App.State.events || []).filter((e) => C.getEventPaymentMode(e) === 'ONLINE_PAYUNi');
+        const configuredCnt = payuniEvents.filter((e) => C.getEventPayuniConfig(e).configured).length;
+        const missingCnt = Math.max(0, payuniEvents.length - configuredCnt);
+        return `
+        <!-- （一之二）統一金流（PAYUNi）多商戶系統唯讀狀態卡（取代舊版全站 MerID/HashKey 輸入框） -->
+        <div class="bg-white p-4 rounded-2xl border-2 border-teal-300 shadow-sm space-y-2.5 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-teal-100 pb-2">
+            <div>
+              <h3 class="font-black text-sm text-teal-950">💳 統一金流 Webhook（Notify URL）系統狀態卡（唯讀）</h3>
+              <p class="text-[11px] text-slate-600 mt-0.5">本平台已升級為<b>多商戶模式</b>，各活動收款金鑰請由承辦人於「<b>專區 1 → 階段 1</b>」各自綁定；舊版 GlobalConfig 全站金流欄位已降級唯讀。</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 border border-teal-300 font-black">多商戶活動 ${payuniEvents.length} 場</span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 font-black">✅ 已綁金鑰 ${configuredCnt}</span>
+              ${missingCnt > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-black">⚠️ 待補金鑰 ${missingCnt}</span>` : ''}
+            </div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-teal-50/70 border border-teal-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="text-[11px] font-black text-teal-950 mb-0.5">🔗 全站共用 Webhook（Notify URL）</div>
+              <code id="z5PayuniNotifyUrlCode" class="block px-2 py-1 rounded bg-white border border-teal-200 mono text-[11px] text-slate-800 break-all select-all">${C.escapeHtml(notifyUrl)}</code>
+            </div>
+            <button type="button" id="btnZ5CopyPayuniNotify" data-notify-url="${C.escapeHtml(notifyUrl)}" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black shadow-sm shrink-0">📋 一鍵複製 Notify URL</button>
+          </div>
+          <div class="text-[11px] text-slate-600 leading-relaxed">
+            🛡️ 金鑰安全隔離：所有活動之 <span class="mono font-bold">HashKey / HashIV</span> 獨立存放於雲端第 14 張表 <span class="mono font-bold">EventPayuniSecrets</span>，絕不納入備份檔且禁止通用批次介面讀寫。
+          </div>
+        </div>`;
+      })() : ''}
+
       ${(isSuper || isOrg) ? `
         <!-- （二）單一活動分層隔離備份（承辦人可下載單案備份；JSON 還原僅限最高管理員） -->
         <div class="bg-white p-4 rounded-2xl border-2 border-sky-300 shadow-sm space-y-3 text-xs">
@@ -11213,68 +11238,6 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       ` : ''}
 
       ${isSuper ? `
-        <!-- （二之一）全功能隔離測試範本中心（最高權責管理員限定；TEST-* 專屬前綴嚴格隔離正式承辦人資料） -->
-        <div class="bg-white p-4 rounded-2xl border-2 border-violet-300 shadow-sm space-y-3 text-xs">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-violet-100 pb-2.5">
-            <div>
-              <h3 class="font-black text-sm text-violet-950">🧪 全功能隔離測試範本中心（最高管理員限定）</h3>
-              <p class="text-[11px] text-slate-600 mt-0.5">涵蓋「距離賽 × 3 階段」＋「計圈賽 × 3 階段」共 <b>6 場活動、60 名選手</b>與獨立測試帳號，嚴格以 <code class="mono bg-violet-50 px-1 rounded text-violet-800">TEST-* / test_*</code> 隔離，<b>絕不影響任何承辦人正式資料（目前正式活動：${realEventCount} 場）</b>。</p>
-            </div>
-            <span class="px-2.5 py-1 rounded-full font-black text-[11px] ${testStats.events > 0 ? 'bg-violet-100 text-violet-900 border border-violet-300' : 'bg-slate-100 text-slate-600 border border-slate-200'}">
-              ${testStats.events > 0 ? `已載入 ${testStats.events} 場測試活動` : '尚未載入測試範本'}
-            </span>
-          </div>
-
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mono">
-            <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200">測試活動：<b>${testStats.events}</b> 場</div>
-            <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200">測試選手：<b>${testStats.participants}</b> 人</div>
-            <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200">測試計時：<b>${testStats.timingLogs}</b> 筆</div>
-            <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200">測試帳號：<b>${testStats.users}</b> 組</div>
-          </div>
-
-          <div class="flex flex-wrap gap-2 items-center">
-            <button type="button" id="btnZ5SeedTestSuite" class="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-black shadow">🚀 一鍵建立 6 場測試範本（60 人）</button>
-            <button type="button" id="btnZ5ClearTestSuite" ${testStats.total > 0 ? '' : 'disabled'} class="px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 disabled:opacity-40 border border-amber-400 text-amber-950 font-black">🧹 一鍵清除測試範本（保留承辦人正式資料）</button>
-          </div>
-
-          <details class="rounded-xl border border-violet-200 bg-violet-50/40 p-2.5">
-            <summary class="cursor-pointer font-black text-violet-900 flex items-center justify-between">
-              <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-violet-500">▶</span><span>📋 檢視 6 場測試活動情境與專屬測試帳號清單</span></span>
-              <span class="text-[11px] font-bold text-violet-600">展開 / 收合</span>
-            </summary>
-            <div class="mt-2.5 pt-2.5 border-t border-violet-200 space-y-2.5 text-[11px]">
-              <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                  <thead class="bg-violet-900 text-white">
-                    <tr>
-                      <th class="p-1.5">活動代碼</th>
-                      <th class="p-1.5">賽制與階段</th>
-                      <th class="p-1.5">人數／組別</th>
-                      <th class="p-1.5">涵蓋示範情境</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y bg-white">
-                    <tr><td class="p-1.5 mono font-bold">TEST-DIST-REG</td><td class="p-1.5 font-bold text-emerald-700">距離賽 ① 報名中</td><td class="p-1.5">10 人（100K/50K）</td><td class="p-1.5">早鳥＋加購＋自訂欄位、個人已繳×3、團報 GRP-TEST-01×3、聯合報名 BND-TEST-01×1、未繳×2、取消×1</td></tr>
-                    <tr><td class="p-1.5 mono font-bold">TEST-DIST-LIVE</td><td class="p-1.5 font-bold text-amber-700">距離賽 ② 晶片進行中</td><td class="p-1.5">10 人（100K/50K）</td><td class="p-1.5">已鎖報名配號、6H 前開跑；含完賽×2、賽中降組完賽×1、在途過 CP2/CP1×4、已報到×1、DNF×1、DNS×1</td></tr>
-                    <tr><td class="p-1.5 mono font-bold">TEST-DIST-DONE</td><td class="p-1.5 font-bold text-sky-700">距離賽 ③ 已結案</td><td class="p-1.5">10 人（100K/50K）</td><td class="p-1.5">八百壯士 100K×4（含 USA/JPN 外籍）、50K×3、降組 Non-competitive×1、DNF×1、DNS×1、自訂證書底圖</td></tr>
-                    <tr><td class="p-1.5 mono font-bold">TEST-LAP-REG</td><td class="p-1.5 font-bold text-emerald-700">計圈賽 ① 報名中</td><td class="p-1.5">10 人（12H/6H）</td><td class="p-1.5">每圈 2.0 km 早鳥開啟、個人已繳×3、團報 GRP-TEST-02×3（待整團入帳）、聯合報名 BND-TEST-01×1、未繳×2、取消×1</td></tr>
-                    <tr><td class="p-1.5 mono font-bold">TEST-LAP-LIVE</td><td class="p-1.5 font-bold text-amber-700">計圈賽 ② 晶片進行中</td><td class="p-1.5">10 人（12H/6H）</td><td class="p-1.5">每圈 2.0 km、4H 前開跑；高圈數 15–22 圈×5（含手動補圈）、中段 9–12 圈×2、已報到 0 圈×1、DNF 6 圈×1、DNS×1</td></tr>
-                    <tr><td class="p-1.5 mono font-bold">TEST-LAP-DONE</td><td class="p-1.5 font-bold text-sky-700">計圈賽 ③ 已結案</td><td class="p-1.5">10 人（12H/6H）</td><td class="p-1.5">每圈 5.0 km、12H 破百 K 八百壯士×4（含 1 筆逾時超時圈）、6H×3、原 12H 降 6H 降組×1、DNF×1、DNS×1</td></tr>
-                  </tbody>
-                </table>
-              </div>
-              <div class="p-2 rounded-lg bg-white border border-violet-200 leading-relaxed">
-                <b class="text-violet-950">🔑 專屬測試帳號（清除範本時一併移除）：</b>
-                <span class="mono">test_org_demo</span>（測試承辦人／密碼 <code class="mono font-bold">test1234</code>）、
-                <span class="mono">test_op_dist_writer</span>（距離賽②寫卡）、
-                <span class="mono">test_op_dist_cp1</span>（距離賽② CP1）、
-                <span class="mono">test_op_dist_fin</span>（距離賽②終點）、
-                <span class="mono">test_op_lap_main</span>（計圈賽②繞圈主拱門），站點作業員密碼皆為 <code class="mono font-bold">1234</code>。
-              </div>
-            </div>
-          </details>
-        </div>
-
         <!-- （三）全站完整備份與高風險覆蓋／清空（僅最高管理員限定＋二次密碼防護） -->
         <div class="bg-white p-4 rounded-2xl border-2 border-rose-200 shadow-sm space-y-3 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
@@ -11294,47 +11257,6 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <button type="button" id="btnZ5ClearAll" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black shadow">🗑️ 清空全站活動並重建預設帳號（需二次密碼）</button>
           </div>
         </div>
-
-        <details class="bg-white p-4 rounded-2xl border-2 border-indigo-300 shadow-sm text-xs">
-          <summary class="cursor-pointer font-black text-sm text-indigo-950 flex items-center justify-between">
-            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-indigo-500">▶</span><span>🛡️ 進階：試算表直通編輯控制台</span></span>
-            <span class="text-[11px] font-bold text-indigo-600">展開 / 收合</span>
-          </summary>
-          <div class="pt-3 mt-3 border-t space-y-3">
-            <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-950 leading-relaxed">
-              💡 <b>金流與帳密隔離保護</b>：各活動之統一金流（PAYUNi）商店代號與金鑰已獨立加密存放於 <span class="mono font-bold">EventPayuniSecrets</span>，請由承辦人於「<b>專區 1 → 活動設定</b>」維護；本控制台不讀寫活動金鑰，且存檔 <span class="mono font-bold">Users</span> 時會自動保留原密碼（改密碼請至帳號管理頁）。
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${Object.keys(storeMap).map((sn) => `<button data-pick-sheet="${sn}" class="px-2.5 py-1.5 rounded-lg font-bold ${directSheetName === sn ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'}">${sn}</button>`).join('')}
-            </div>
-            <div class="overflow-x-auto max-h-80 border rounded-xl">
-              <table class="w-full text-left">
-                <thead class="bg-slate-900 text-white sticky top-0">
-                  <tr>${activeTbl.cols.map((c) => `<th class="p-2 mono">${c}</th>`).join('')}</tr>
-                </thead>
-                <tbody class="divide-y">
-                  ${activeTbl.arr.map((row, rIdx) => {
-                    const isLegacyPayuniRow = directSheetName === 'GlobalConfig' && /^(payunimerid|payunihashkey|payunihashiv)$/i.test(String(row.configKey || '').trim());
-                    return `
-                    <tr class="${isLegacyPayuniRow ? 'bg-slate-50/80' : ''}">
-                      ${activeTbl.cols.map((col, cIdx) => {
-                        const isReadonlyCell = cIdx === 0 || (isLegacyPayuniRow && col === 'configValue');
-                        const placeholderAttr = (isLegacyPayuniRow && col === 'configValue') ? ' placeholder="已改由各活動專區 1 獨立設定"' : '';
-                        return `
-                        <td class="p-1.5">
-                          <input data-grid-r="${rIdx}" data-grid-c="${col}" value="${C.escapeHtml(row[col] ?? '')}"${placeholderAttr} ${isReadonlyCell ? 'readonly title="唯讀欄位（各活動金流請至專區 1 設定）" class="w-full px-1.5 py-1 bg-slate-100 text-slate-500 rounded mono text-[11px]"' : 'class="w-full px-1.5 py-1 border rounded mono text-[11px] focus:border-indigo-500"'} />
-                        </td>`;
-                      }).join('')}
-                    </tr>`;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>
-            <div class="flex justify-end">
-              <button id="btnZ5DirectBatchSave" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow">💾 儲存並同步</button>
-            </div>
-          </div>
-        </details>
       ` : ``}`;
     }
 
@@ -11386,6 +11308,19 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         const u = `${window.location.origin}${String(window.location.pathname || '/').replace(/index\.html$/i, '')}`;
         if ($('#z5SiteUrl')) $('#z5SiteUrl').value = u.endsWith('/') ? u : (u + '/');
         App.toast('已帶入目前瀏覽器網址，請點「💾 儲存網址」套用至雲端', 'info');
+      };
+    }
+    if ($('#z5AutoSendEmail')) {
+      $('#z5AutoSendEmail').onchange = async (e) => {
+        const val = e.target.checked ? '1' : '0';
+        const rec = { configKey: 'autoSendEmail', configValue: val, description: '報名與入帳確認自動寄信開關 (1=開/0=關)', updatedAt: C.formatDateTime() };
+        const idx = (App.State.globalConfig || []).findIndex((g) => g.configKey === 'autoSendEmail');
+        if (idx >= 0) App.State.globalConfig[idx] = rec;
+        else App.State.globalConfig.push(rec);
+        await C.TurDB.put('globalConfig', rec);
+        await App.enqueueSync('saveGlobalConfig', { items: [rec] });
+        renderZone5(App);
+        App.toast(val === '1' ? '📧 已開啟全站自動寄發通知信' : '📧 已暫停全站自動寄發通知信', 'success');
       };
     }
     if ($('#btnZ5SaveSiteUrl')) {
@@ -11466,6 +11401,18 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       };
     }
 
+    if ($('#btnZ5CopyPayuniNotify')) {
+      $('#btnZ5CopyPayuniNotify').onclick = async () => {
+        const url = $('#btnZ5CopyPayuniNotify').dataset.notifyUrl || C.getPayuniNotifyUrl(App.getPublicSiteUrl ? App.getPublicSiteUrl() : '');
+        try {
+          await navigator.clipboard.writeText(url);
+          App.toast(`📋 已複製全站統一金流 Notify URL：${url}`, 'success');
+        } catch (_) {
+          prompt('請複製全站統一金流 Notify URL：', url);
+        }
+      };
+    }
+
     if ($('#btnZ5PullOnly')) $('#btnZ5PullOnly').onclick = () => App.syncPullOnlyFromCloud();
     if ($('#btnZ5ForcePushAll')) $('#btnZ5ForcePushAll').onclick = () => App.syncForcePushAllToCloud();
     if ($('#btnZ5CopyConfigJs')) {
@@ -11539,10 +11486,14 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           const logs = Array.isArray(data.timingLogs) ? data.timingLogs.filter((l) => l.eventId === evId) : [];
           if (!confirm(`確定還原單場活動「${data.event.nameZh || evId}」？\n\n將還原該場活動：組別 ${cats.length} / 站點 ${sts.length} / 選手 ${parts.length} / 計時 ${logs.length}\n\n🛡️ 隔離保護：會員資料庫、其他場次活動與歷年成績完全不受影響。`)) return;
 
-          const restoredEv = { ...data.event };
+          const restoredEv = C.sanitizeEventForStorage({ ...data.event });
           if (!isSuper) restoredEv.ownerUsername = curUser.username;
+          const usesPayuni = C.getEventPaymentMode(restoredEv) === 'ONLINE_PAYUNi' ||
+            Boolean(data.event.payuniConfigured) ||
+            Boolean(String(restoredEv.payuniMerId || '').trim());
+          let payuniKeyMissing = false;
 
-          // 若目前為雲端連線，同步寫回 Google 試算表並做伺服器端歸屬權限校驗；離線則排入待傳佇列防下次拉取覆蓋
+          // 若目前為雲端連線，同步寫回 Google 試算表並做伺服器端歸屬權限與金鑰校驗；離線則排入待傳佇列並保守重置金流狀態
           const restorePayload = {
             event: restoredEv,
             categories: cats,
@@ -11559,7 +11510,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             if (!res || !res.ok) {
               return App.toast(`🔒 雲端還原失敗：${res?.error || '伺服器未確認寫入'}`, 'error');
             }
+            restoredEv.payuniConfigured = Boolean(res.payuniConfigured);
+            payuniKeyMissing = Boolean(res.payuniKeyMissing);
           } else {
+            if (usesPayuni) {
+              restoredEv.payuniConfigured = false;
+              payuniKeyMissing = true;
+            }
             await App.enqueueSync('restoreSingleEvent', restorePayload, false);
           }
 
@@ -11584,7 +11541,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           invalidateZ1Cache();
           App.rebuildIndices();
           App.renderAll();
-          App.toast(`✅ 已完成單場活動「${restoredEv.nameZh}」隔離還原（會員與其他場次均完整保留）`, 'success');
+          if (payuniKeyMissing) {
+            const keyWarnMsg = '✅ 活動資料已還原！基於資安考量，備份檔未包含金流金鑰，請前往「專區 1 → 階段 1」重新輸入 HashKey / HashIV 後再開放收款。';
+            App.toast(keyWarnMsg, 'warn');
+            alert(keyWarnMsg);
+          } else {
+            App.toast(`✅ 已完成單場活動「${restoredEv.nameZh}」隔離還原（會員與其他場次均完整保留）`, 'success');
+          }
         } catch (err) {
           App.toast(`單場活動還原失敗：${err.message}`, 'error');
         }
@@ -11592,190 +11555,6 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     }
 
     if (isSuper) {
-      const btnSeedTest = $('#btnZ5SeedTestSuite');
-      if (btnSeedTest) {
-        btnSeedTest.onclick = async () => {
-          const hasCloud = Boolean(App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine);
-          const realEvCnt = (App.State.events || []).filter((e) => !C.isTestSuiteRecord('events', e)).length;
-          const ok = confirm(
-            `確定要建立（或重置更新）6 場全流程隔離測試範本（共 60 名選手）？\n\n` +
-            `• 包含：距離賽 ×3（報名中／進行中／已結案）＋計圈賽 ×3（報名中／進行中／已結案）\n` +
-            `• 專屬測試帳號：test_org_demo 與 4 組站點作業員\n` +
-            `• 🛡️ 隔離保證：您現有的 ${realEvCnt} 場正式活動、正式選手、會員與歷屆成績 100% 完整保留不受影響。\n` +
-            `• 執行範圍：${hasCloud ? '本機資料庫 ＋ 雲端 Google 試算表（安全 Upsert 寫入）' : '純本機資料庫（單機離線模式）'}`
-          );
-          if (!ok) return;
-
-          btnSeedTest.disabled = true;
-          const prevLabel = btnSeedTest.textContent;
-          btnSeedTest.textContent = '⏳ 正在建立 6 場測試範本…';
-          try {
-            const { suite, merged } = C.mergeTestSuiteIntoState(App.State);
-            const cleanedQueue = (App.State.syncQueue || []).filter((q) => !C.isTestSuiteSyncQueueItem(q));
-            const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'users'];
-            stores.forEach((st) => { App.State[st] = merged[st]; });
-            App.State.syncQueue = cleanedQueue;
-            await Promise.all([
-              ...stores.map((st) => C.TurDB.clearAndFill(st, App.State[st])),
-              C.TurDB.clearAndFill('syncQueue', App.State.syncQueue)
-            ]);
-
-            let cloudMsg = '（純本機模式）';
-            if (hasCloud) {
-              App.toast('☁️ 正在將 6 場測試範本安全寫入雲端試算表（僅更新 TEST-*，不動正式資料）…', 'info');
-              try {
-                // 先清雲端殘留 TEST-* 再逐表 Upsert，避免舊手動測試殘留且不覆寫任何正式列
-                await C.gasPost(App.State.gasUrl, { action: 'clearTestSuiteData' });
-                const sheetPairs = [
-                  ['Events', suite.events],
-                  ['Categories', suite.categories],
-                  ['Stations', suite.stations],
-                  ['Participants', suite.participants],
-                  ['TimingLogs', suite.timingLogs],
-                  ['Users', suite.users]
-                ];
-                for (const [sheetName, rows] of sheetPairs) {
-                  if (!rows || !rows.length) continue;
-                  const res = await C.gasPost(App.State.gasUrl, {
-                    action: 'adminBatchUpdateSheet', sheetName, rows, mode: 'upsert'
-                  });
-                  if (!res || !res.ok) throw new Error(`${sheetName}: ${res?.error || '雲端寫入失敗'}`);
-                }
-                cloudMsg = '（☁️ 本機與雲端已同步建立，正式活動資料 100% 保留！）';
-              } catch (err) {
-                cloudMsg = `（⚠️ 本機已建立，但雲端同步異常：${err.message}）`;
-              }
-            }
-
-            App.State._dataRev = (App.State._dataRev || 0) + 1;
-            invalidateZ1Cache();
-            App.rebuildIndices();
-            App.renderAll();
-            App.toast(`🧪 已建立 6 場測試範本（${suite.participants.length} 名選手／${suite.timingLogs.length} 筆計時／${suite.users.length} 組測試帳號）${cloudMsg}`, 'success');
-          } catch (err) {
-            App.toast(`建立測試範本失敗：${err.message}`, 'error');
-          } finally {
-            btnSeedTest.disabled = false;
-            btnSeedTest.textContent = prevLabel;
-          }
-        };
-      }
-
-      const btnClearTest = $('#btnZ5ClearTestSuite');
-      if (btnClearTest) {
-        btnClearTest.onclick = async () => {
-          const stats = C.countTestSuiteStats(App.State);
-          const testQueueCnt = (App.State.syncQueue || []).filter((q) => C.isTestSuiteSyncQueueItem(q)).length;
-          if (stats.total === 0 && testQueueCnt === 0) {
-            return App.toast('目前沒有任何測試範本資料可清除', 'info');
-          }
-          const hasCloud = Boolean(App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine);
-          const realEvCnt = (App.State.events || []).filter((e) => !C.isTestSuiteRecord('events', e)).length;
-          const ok = confirm(
-            `確定要一鍵清除所有測試範本資料？\n\n` +
-            `將清除（僅限 TEST-*／test_* 隔離範圍，含試用期間新增於測試活動內的紀錄）：\n` +
-            `• 測試活動：${stats.events} 場\n` +
-            `• 測試選手：${stats.participants} 人\n` +
-            `• 測試計時：${stats.timingLogs} 筆\n` +
-            `• 測試帳號：${stats.users} 組\n\n` +
-            `🛡️ 完整保留：全部 ${realEvCnt} 場正式活動、承辦人帳號、會員庫與歷屆成績皆絲毫不受影響。\n` +
-            `執行範圍：${hasCloud ? '本機資料庫 ＋ 雲端 Google 試算表' : '純本機資料庫（單機離線模式）'}`
-          );
-          if (!ok) return;
-
-          btnClearTest.disabled = true;
-          const prevLabel = btnClearTest.textContent;
-          btnClearTest.textContent = '⏳ 正在清除測試範本…';
-          try {
-            const { cleaned, totalRemoved } = C.stripTestSuiteFromState(App.State);
-            const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'users', 'syncQueue'];
-            stores.forEach((st) => { App.State[st] = cleaned[st]; });
-            await Promise.all(stores.map((st) => C.TurDB.clearAndFill(st, App.State[st])));
-
-            if (C.isTestSuiteId(App.State.z1EventId)) App.State.z1EventId = '';
-            if (C.isTestSuiteId(App.State.z2EventId)) App.State.z2EventId = '';
-
-            let cloudMsg = '（純本機模式）';
-            if (hasCloud) {
-              App.toast('☁️ 正在同步清除雲端測試範本（保留所有正式承辦人資料）…', 'info');
-              try {
-                const res = await C.gasPost(App.State.gasUrl, { action: 'clearTestSuiteData' });
-                if (res && res.ok) cloudMsg = `（☁️ 雲端已清除 ${res.totalDeleted ?? res.totalRemoved ?? 0} 筆測試資料，正式活動完全保留！）`;
-                else cloudMsg = `（⚠️ 雲端清除回報：${res?.error || '失敗'}）`;
-              } catch (err) {
-                cloudMsg = `（⚠️ 本機已清除，雲端清除失敗：${err.message}）`;
-              }
-            }
-
-            App.State._dataRev = (App.State._dataRev || 0) + 1;
-            invalidateZ1Cache();
-            App.rebuildIndices();
-            App.renderAll();
-            App.toast(`🧹 已清除全部測試範本（共 ${totalRemoved} 筆測試紀錄），正式承辦人活動完整保留！${cloudMsg}`, 'success');
-          } catch (err) {
-            App.toast(`清除測試範本失敗：${err.message}`, 'error');
-          } finally {
-            btnClearTest.disabled = false;
-            btnClearTest.textContent = prevLabel;
-          }
-        };
-      }
-
-      $$('[data-pick-sheet]').forEach((b) => { b.onclick = () => { directSheetName = b.dataset.pickSheet; renderZone5(App); }; });
-
-      $('#btnZ5DirectBatchSave').onclick = async () => {
-        const numCols = new Set(['distanceKm', 'timeLimitHours', 'fee', 'earlyBirdFee', 'quota', 'maxQuota', 'totalAmount']);
-        const boolCols = new Set(['isWarrior800', 'isPinned', 'isValid']);
-        // 先於複本驗證，避免編輯 Users 時不小心把所有 super_admin 停用造成鎖死
-        const draftRows = activeTbl.arr.map((row) => ({ ...row }));
-        let invalidNumMsg = '';
-        $$('[data-grid-r]').forEach((inp) => {
-          const r = Number(inp.dataset.gridR);
-          const col = inp.dataset.gridC;
-          if (!draftRows[r]) return;
-          let v = inp.value;
-          if (col === 'enabled') v = C.isUserEnabled(v) ? 1 : 0;
-          else if (numCols.has(col)) {
-            const n = Number(String(v || '').trim() || 0);
-            if (!Number.isFinite(n)) invalidNumMsg = `第 ${r + 1} 列欄位 ${col} 須為有效數字`;
-            v = Number.isFinite(n) ? n : 0;
-          }
-          else if (boolCols.has(col)) v = String(v).trim().toLowerCase() === 'true' || v === '1';
-          draftRows[r][col] = v;
-        });
-        if (invalidNumMsg) return App.toast(`⚠️ ${invalidNumMsg}`, 'error');
-        App.State._dataRev = (App.State._dataRev || 0) + 1;
-        if (directSheetName === 'Users') {
-          const normalized = draftRows.map((u) => C.normalizeUserRecord(u));
-          const activeSupers = normalized.filter((u) => u.role === 'super_admin' && C.isUserEnabled(u));
-          if (!activeSupers.length) {
-            return App.toast('🔒 系統至少須保留 1 位啟用中之管理員 (super_admin)，禁止將所有管理員停用！', 'error');
-          }
-          draftRows.splice(0, draftRows.length, ...normalized);
-        }
-        draftRows.forEach((row, i) => { activeTbl.arr[i] = row; });
-        await C.TurDB.clearAndFill(activeTbl.store, activeTbl.arr);
-        const canCloudPush = App.State.syncMode === 'cloud' && Boolean(App.State.gasUrl) && navigator.onLine;
-        if (canCloudPush) {
-          try {
-            const res = await C.gasPost(App.State.gasUrl, {
-              action: 'adminBatchUpdateSheet', sheetName: directSheetName, rows: activeTbl.arr, mode: 'replace'
-            });
-            if (!res.ok) throw new Error(res.error);
-            App.toast(`🚀 雲端直通 BatchUpdate 成功！已更新 ${directSheetName} 共 ${res.updatedRows} 列`, 'success');
-          } catch (err) {
-            await App.enqueueSync('adminBatchUpdateSheet', { sheetName: directSheetName, rows: activeTbl.arr, mode: 'replace' });
-            App.toast(`本機已更新；雲端暫時失敗已排入佇列：${err.message}`, 'warn');
-          }
-        } else {
-          await App.enqueueSync('adminBatchUpdateSheet', { sheetName: directSheetName, rows: activeTbl.arr, mode: 'replace' });
-          App.toast(`💾 本機 ${directSheetName} 已更新（${activeTbl.arr.length} 列）${App.State.syncMode === 'offline' ? '（離線模式，不自動上傳雲端）' : '，連網後將自動同步至雲端'}`, 'success');
-        }
-        invalidateZ1Cache();
-        App.rebuildIndices();
-        App.renderAll();
-      };
-
       $('#btnZ5DownloadJson').onclick = () => {
         const dump = {
           backupScope: 'full_site',
@@ -11807,11 +11586,24 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             );
             if (!ok) return;
           }
+          const hasEmbeddedSecrets = Array.isArray(data.eventPayuniSecrets) && data.eventPayuniSecrets.length > 0;
+          const payuniResetEvents = [];
+          const sanitizeRestoredEvent = (rawEv) => {
+            const ev = C.sanitizeEventForStorage(rawEv);
+            if (!hasEmbeddedSecrets) {
+              const usesPayuni = C.getEventPaymentMode(ev) === 'ONLINE_PAYUNi' || Boolean(ev.payuniConfigured) || Boolean(String(ev.payuniMerId || '').trim());
+              if (usesPayuni) {
+                ev.payuniConfigured = false;
+                payuniResetEvents.push({ eventId: ev.eventId, nameZh: ev.nameZh || ev.eventId, ownerUsername: ev.ownerUsername || '' });
+              }
+            }
+            return ev;
+          };
           const stores = ['events', 'categories', 'stations', 'participants', 'timingLogs', 'historyResults', 'members', 'users', 'globalConfig', 'announcements'];
           for (const st of stores) {
             if (!Array.isArray(data[st])) continue;
             if (mode === 'overwrite') {
-              let nextList = data[st];
+              let nextList = st === 'events' ? data[st].map(sanitizeRestoredEvent) : data[st];
               if (st === 'users') {
                 nextList = nextList.map((u) => C.normalizeUserRecord(u)).filter((u) => u.username);
                 const hasActiveSuper = nextList.some((u) => u.role === 'super_admin' && C.isUserEnabled(u));
@@ -11827,7 +11619,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               const map = new Map((App.State[st] || []).map((x) => [String(x[kf]), x]));
               data[st].forEach((x) => {
                 if (!x || !x[kf]) return;
-                const rec = st === 'users' ? C.normalizeUserRecord(x) : x;
+                const rec = st === 'users' ? C.normalizeUserRecord(x) : (st === 'events' ? sanitizeRestoredEvent(x) : x);
                 map.set(String(rec[kf]), rec);
               });
               const merged = [...map.values()];
@@ -11846,9 +11638,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           App.rebuildIndices();
           App.renderAll();
           const cloudHint = App.State.syncMode === 'cloud'
-            ? '（目前為雲端模式：如需同步覆蓋雲端請點「📤 強制推送本機設定至雲端」，或先切離線檢視）'
+            ? '（目前為雲端模式：如需同步覆蓋雲端請點「📤 強制推送本機設定至雲端」，推送時將自動比對雲端金鑰表）'
             : '';
           App.toast(`✅ 已完成「${mode === 'merge' ? '全站合併還原（去重累加）' : '全站覆蓋還原（整機回溯）'}」${cloudHint}`, 'success');
+          if (payuniResetEvents.length > 0) {
+            const listTxt = payuniResetEvents.map((x) => `• ${x.nameZh} (${x.eventId}${x.ownerUsername ? `｜承辦：${x.ownerUsername}` : ''})`).join('\n');
+            alert(`⚠️ 金流金鑰安全提醒\n\n基於資安考量，備份檔未包含 EventPayuniSecrets 金鑰表，已先將以下 ${payuniResetEvents.length} 場統一金流活動重置為「待補金鑰」狀態：\n\n${listTxt}\n\n若需覆寫雲端請點「📤 強制推送本機設定至雲端」（系統會自動比對雲端既有金鑰）；缺少金鑰者請通知承辦人至「專區 1 → 階段 1」補填 HashKey / HashIV。`);
+          }
         } catch (err) {
           App.toast(`還原失敗：${err.message}`, 'error');
         }
@@ -11863,7 +11659,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           '清空全站活動並重建預設帳號',
           'RESET',
           `高風險不可逆操作！即將清空「${hasCloud ? '本機＋雲端 Google 試算表' : '本機資料庫'}」：\n` +
-          `• 清空全部活動、分組、站點、報名、計時與歷屆成績（6 張表）\n` +
+          `• 清空全部活動、金流金鑰 (EventPayuniSecrets)、分組、站點、報名、計時與歷屆成績\n` +
           `• 重建預設管理與作業帳號（保留系統參數 GlobalConfig 與會員資料庫 Members）`
         );
         if (!ok) return;
