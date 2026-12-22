@@ -170,7 +170,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
       <span class="brand-badge">🏟️ 承辦人與作業員手冊</span>
       <div>
         <div class="brand-title">跑管家｜TUR 台灣超級跑者 路跑賽事管理系統</div>
-        <div class="brand-sub">對應系統版本：v8.0.22 · 更新於 2026-12-14 21:30</div>
+        <div class="brand-sub">對應系統版本：v8.0.23 · 更新於 2026-12-23 00:55</div>
       </div>
     </div>
     <div class="controls">
@@ -227,7 +227,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
     <div class="hero">
       <h1>🏟️ 跑管家｜承辦人作業手冊</h1>
       <p>營運單位：<strong>TUR 台灣超級跑者</strong>｜適用對象：賽事承辦人、現場發卡與各計時管制站志工</p>
-      <p>本須知依最新系統介面（<code>v8.0.22</code>）編製，涵蓋賽事建置、對帳配號、<b>🏁 起跑與站點設定（站點專屬密碼制）</b>、精簡版 NFC 感應執勤、賽後證書核發與承辦人活動資料庫管理。</p>
+      <p>本須知依最新系統介面（<code>v8.0.23</code>）編製，涵蓋賽事建置、對帳配號、<b>🏁 起跑與站點設定（站點專屬密碼制）</b>、精簡版 NFC 感應執勤、賽後證書核發與承辦人活動資料庫管理。</p>
       <div class="meta-pills">
         <span class="pill pill-emerald">五階段防呆把關作業流</span>
         <span class="pill pill-amber">支援手機高對比強光模式</span>
@@ -398,9 +398,9 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:16px;border-
         <li><b>💬 活動留言板管理（不受 LOCK 限制）</b>：於專區 1 活動卡片或專區 2 皆可點擊「<b>💬 留言管理</b>」，公開回覆跑者提問（會自動 Email 通知提問會員），或將不當留言切換為「隱藏」。</li>
         <li><b>🗄️ 承辦人活動資料庫（專區 5・單一精簡面板）</b>：全程維持雲端連線（已移除單機離線切換防誤操作），僅針對<b>本人名下建立的活動</b>開放三大功能：
           <ul>
-            <li><b>📥 單場備份</b>：匯出該場活動 JSON 備份檔留存。</li>
-            <li><b>📤 單場還原</b>：匯入本人活動 JSON 檔，嚴格校驗歸屬權限，僅還原該場資料，絕不影響其他承辦人與會員資料庫。</li>
-            <li><b>🗑️ 單場刪除</b>：限刪本人名下活動，點擊時強制跳出醒目防呆警告與輸入「確認刪除」二次確認。</li>
+            <li><b>📥 單場備份</b>：匯出該場活動 JSON 備份檔留存（基於資安，自動排除 <code>HashKey / HashIV</code> 明文金鑰）。</li>
+            <li><b>📤 單場還原</b>：匯入本人活動 JSON 檔，嚴格校驗歸屬權限，僅還原該場資料，絕不影響其他承辦人與會員資料庫；若為統一金流活動且雲端查無金鑰，系統會自動重置開通狀態並提醒至「專區 1 → 階段 1」補填金鑰。</li>
+            <li><b>🗑️ 單場刪除</b>：限刪本人名下活動，點擊時強制跳出醒目防呆警告與輸入「確認刪除」二次確認，並同步清理該活動雲端金鑰不留孤兒資料。</li>
           </ul>
         </li>
       </ul>

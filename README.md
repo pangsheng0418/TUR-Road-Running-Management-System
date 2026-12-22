@@ -19,16 +19,16 @@
 
 ---
 
-## 專案檔案架構（v8.0.21）
+## 專案檔案架構（v8.0.23）
 
 | 檔案 / 資料夾 | 功能說明 |
 | :--- | :--- |
 | `index.html` | 單一入口主系統 PWA（深藍 HUD 首頁、離線本機編譯 Tailwind CSS、全域字體 `A / A+ / A++`、戶外高對比模式、雙層不裁切 Banner、跨裝置重複報名確認卡、前台報名／協作團報／聯報／45 分鐘查改、選手專區、站點執勤、專區 1～5 視圖容器） |
 | `manifest.webmanifest` | PWA 安裝設定檔（全螢幕模式、深海藍啟動底色與高解析圖示宣告） |
-| `sw.js` | Network-First Service Worker（`tur-run-manager-v8.0.21-20261213`，預快取離線 `assets/tailwind.min.css`、受控平滑更新、斷網回退快取） |
+| `sw.js` | Network-First Service Worker（`tur-run-manager-v8.0.23-20261223a`，預快取離線 `assets/tailwind.min.css`、受控平滑更新、斷網回退快取） |
 | `config.js` | 全站共用 GAS `/exec` 與即時地圖設定檔（可於專區 5 一鍵產生覆蓋） |
 | `public.html` | 公開成績短網址相容導流入口 |
-| `js/tur-core.js` | 共用核心引擎（`v8.0.21`、IndexedDB `TurDB`、`gasPost` 自動夾帶 Token、按需模組載入器、純 24H 時間選單、建站自動配帳、分組站點路線與漏站稽核、Web NFC、五階段防呆、Canvas 證書引擎） |
+| `js/tur-core.js` | 共用核心引擎（`v8.0.23`、IndexedDB `TurDB`、`gasPost` 自動夾帶 Token、按需模組載入器、純 24H 時間選單、建站自動配帳、分組站點路線與漏站稽核、降組距離防呆與組名備援解析、Web NFC、五階段防呆、Canvas 證書引擎） |
 | `js/tur-app.js` | 主應用控制器（四層 RBAC、會員閘道、個人／團報／協作團報／聯報／查改、選手專區、極速站點執勤三分頁名單與錯站警示、批次切塊雙向同步） |
 | `js/tur-scores.js` | 免登入成績平台（進行中即時成績、站點分組過濾與漏站稽核、彈性歷年查詢與姓名快選、八百壯士英雄榜、完賽證書中心） |
 | `js/tur-map.js` | 雙引擎賽道地圖模組（按需載入，支援 Leaflet 與 Google Maps、全場主軌跡＋各組專屬分色 GPX/KML、頂部分組路線膠囊與親友釘選） |
