@@ -642,8 +642,8 @@
     if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆未上傳）`;
     if (sub) {
       const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
-        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${State.authExpiredPaused ? '・🔐 憑證需重新驗證' : ''}`
-        : '目前身分：未登入（民眾／公開模式）';
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${State.authExpiredPaused ? '・🔐 憑證需重新驗證' : ''}・v8.0.23-20261223c`
+        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261223c';
       sub.textContent = roleTxt;
     }
     if (!list.length) {
@@ -797,10 +797,12 @@
       } else if (cnt > 0) {
         barCls = 'bg-amber-100 border-amber-500 text-amber-950';
         mainText = `🟠 本機待同步佇列：${cnt} 筆未上傳`;
+        const firstReasonItem = State.syncQueue.find((q) => q._lastError || getSyncActionSkipReason(q.action, q));
+        const firstReason = firstReasonItem ? (firstReasonItem._lastError || getSyncActionSkipReason(firstReasonItem.action, firstReasonItem)) : '';
         if (blockedCnt > 0) {
-          hintText = `其中 ${blockedCnt} 筆屬他站／他場或無權限殘留紀錄，請點右側「📋 查看／清除」處理`;
-        } else if (lastSyncPushError) {
-          hintText = `最近上傳異常：${lastSyncPushError}（系統將自動重試，或點立即上傳）`;
+          hintText = `原因：${firstReason || `其中 ${blockedCnt} 筆屬他站／他場或無權限殘留`}（請點「📋 查看／清除」）`;
+        } else if (firstReason || lastSyncPushError) {
+          hintText = `原因：${firstReason || lastSyncPushError}（將自動重試，或點立即上傳）`;
         } else {
           hintText = '排隊準備送出至雲端，亦可點右側「☁️ 立即上傳」手動送出';
         }
@@ -1059,6 +1061,16 @@
     'adminBatchUpdateSheet', 'resetCleanPlatform', 'pruneFinishedEventLogs'
   ]);
 
+  function isOperatorStationAllowedForLog(allowedSt, logSt) {
+    const allowU = String(allowedSt || '').trim().toUpperCase();
+    const logU = String(logSt || '').trim().toUpperCase();
+    if (!allowU || allowU === 'ALL' || !logU) return true;
+    if (allowU === logU) return true;
+    if (allowU === 'WRITER' && logU === 'CHECKIN') return true;
+    if (allowU === 'LAP' && logU === 'FINISH') return true;
+    return false;
+  }
+
   function getSyncActionSkipReason(action, qItem = null) {
     const act = String(action || '').trim();
     if (PUBLIC_SYNC_ACTIONS.has(act)) return '';
@@ -1084,7 +1096,7 @@
         }
         const allowSt = String(State.currentUser?.allowedStation || State.opLockedStation || '').trim().toUpperCase();
         const logSt = String(p.stationCode || '').trim().toUpperCase();
-        if (allowSt && allowSt !== 'ALL' && logSt && logSt !== allowSt) {
+        if (!isOperatorStationAllowedForLog(allowSt, logSt)) {
           return `他站殘留紀錄（此筆為 ${logSt}，目前執勤站點為 ${allowSt}）`;
         }
       } else if (act === 'updateParticipant' && p && allowEv && allowEv !== 'ALL') {
