@@ -2112,6 +2112,7 @@
                       <b>${C.escapeHtml(c.name)}</b>
                       ${isW800 ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black text-[10px]">🏅 八百壯士</span>' : ''}
                       ${ebTag}
+                      ${(!isLap && Number(c.distanceKm || 0) <= 0) ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-black text-[10px]">⚠️ 未設距離 (0km) 將影響降組</span>' : ''}
                       <span class="text-slate-600"> · ${c.distanceKm}km / ${c.timeLimitHours}H · 一般 NT$${c.fee} · 前綴 <code>${c.bibPrefix}${c.bibStartNum}</code> · 限額 ${c.quota}</span>
                     </div>
                     <div class="text-[11px] mt-0.5 flex flex-wrap items-center gap-2 mono">
@@ -2369,7 +2370,13 @@
       b.onclick = () => {
         ev.raceType = b.dataset.z1Racetype;
         if (ev.raceType === 'lap_timed' && !Number(ev.lapDistanceKm)) ev.lapDistanceKm = 1.0;
-        if (ev.raceType === 'distance') ev.lapDistanceKm = 0;
+        if (ev.raceType === 'distance') {
+          ev.lapDistanceKm = 0;
+          const zeroDistCats = App.State.categories.filter((c) => c.eventId === ev.eventId && Number(c.distanceKm || 0) <= 0);
+          if (zeroDistCats.length) {
+            App.toast(`⚠️ 已切換為距離賽：${zeroDistCats.map((c) => c.name).join('、')} 目前距離為 0 km，請點「✏️ 修改」補填正確公里數，避免影響降組與成績計算！`, 'warn');
+          }
+        }
         renderZ1Setup(App, ev);
       };
     });
@@ -4021,9 +4028,12 @@
     }
     const p = App.State.participants.find((x) => x.participantId === pid);
     if (!p) return;
+    const isLap = String(ev.raceType || '').toLowerCase() === 'lap_timed';
     const evCats = App.State.categories
-      .filter((c) => c.eventId === ev.eventId)
-      .sort((a, b) => Number(b.distanceKm || 0) - Number(a.distanceKm || 0));
+      .filter((c) => String(c.eventId || '').trim() === String(ev.eventId || '').trim())
+      .sort((a, b) => isLap
+        ? (Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0))
+        : (C.getEffectiveCategoryDistanceKm(b) - C.getEffectiveCategoryDistanceKm(a) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
     if (evCats.length < 2) {
       return App.toast('本活動僅有單一組別，無法辦理降組', 'warn');
     }
@@ -4056,12 +4066,23 @@
 
     // 若已辦理降組，允許維持目前目標組別以修改「賽前計名次 vs 逾期不計名次」類型
     const candidates = dg.isDowngraded ? evCats : evCats.filter((c) => c.catId !== p.catId);
-    const shorter = candidates.filter((c) => c.catId !== p.catId && Number(c.distanceKm || 0) < Number(curCat.distanceKm || 0));
+    const curEffDist = C.getEffectiveCategoryDistanceKm(curCat);
+    const curHrs = Number(curCat.timeLimitHours || 0);
+    const isShorterCat = (c) => {
+      if (c.catId === p.catId) return false;
+      if (isLap) return Number(c.timeLimitHours || 0) > 0 && curHrs > 0 && Number(c.timeLimitHours || 0) < curHrs;
+      const d = C.getEffectiveCategoryDistanceKm(c);
+      return (curEffDist > 0 && d > 0 && d < curEffDist) || (curEffDist > 0 && d === curEffDist && curHrs > 0 && Number(c.timeLimitHours || 0) > 0 && Number(c.timeLimitHours || 0) < curHrs);
+    };
+    const shorter = candidates.filter(isShorterCat);
     const recommendedCat = dg.isDowngraded ? curCat : (shorter[0] || candidates[0]);
     $('#dgTargetCatId').innerHTML = candidates.map((c) => {
       const isCur = c.catId === p.catId;
-      const isShorter = Number(c.distanceKm || 0) < Number(curCat.distanceKm || 0);
-      return `<option value="${c.catId}" ${recommendedCat && c.catId === recommendedCat.catId ? 'selected' : ''}>${isCur ? '📌 [維持目前組別僅調整類型] ' : (isShorter ? '⬇️ ' : '')}${C.escapeHtml(c.name)}（${C.formatDistanceKm(c.distanceKm)} km · 限時 ${c.timeLimitHours || '-'}h · 起跑 ${C.escapeHtml(c.customRaceStart || ev.raceStart || '-')}）</option>`;
+      const isShorter = isShorterCat(c);
+      const specDisp = isLap
+        ? `限時 ${c.timeLimitHours || '-'}h`
+        : `${C.formatDistanceKm(C.getEffectiveCategoryDistanceKm(c))} km · 限時 ${c.timeLimitHours || '-'}h`;
+      return `<option value="${c.catId}" ${recommendedCat && c.catId === recommendedCat.catId ? 'selected' : ''}>${isCur ? '📌 [維持目前組別僅調整類型] ' : (isShorter ? '⬇️ ' : '')}${C.escapeHtml(c.name)}（${specDisp} · 起跑 ${C.escapeHtml(c.customRaceStart || ev.raceStart || '-')}）</option>`;
     }).join('');
 
     const initType = dg.isDowngraded

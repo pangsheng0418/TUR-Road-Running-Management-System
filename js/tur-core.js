@@ -229,22 +229,48 @@
     };
   }
 
+  function getEffectiveCategoryDistanceKm(cat) {
+    if (!cat || typeof cat !== 'object') return 0;
+    const raw = Number(cat.distanceKm);
+    if (isFinite(raw) && raw > 0) return raw;
+    const rawStr = String(cat.distanceKm ?? '').trim();
+    if (rawStr) {
+      const mRaw = rawStr.match(/(\d+(?:\.\d+)?)/);
+      if (mRaw) {
+        const parsedRaw = Number(mRaw[1]);
+        if (isFinite(parsedRaw) && parsedRaw > 0) return parsedRaw;
+      }
+    }
+    const nameStr = String(cat.name || '').trim();
+    if (nameStr) {
+      const mName = nameStr.match(/(\d+(?:\.\d+)?)\s*(?:km|k|公里)/i);
+      if (mName) {
+        const parsedName = Number(mName[1]);
+        if (isFinite(parsedName) && parsedName > 0) return parsedName;
+      }
+    }
+    return 0;
+  }
+
   function getDowngradeTargetCategories(ev, currentCat, categories = []) {
     if (!ev || !currentCat) return [];
+    const evId = String(ev.eventId || '').trim();
+    const curCatId = String(currentCat.catId || '').trim();
     const isLap = String(ev.raceType || '').toLowerCase() === 'lap_timed';
-    const curDist = Number(currentCat.distanceKm || 0);
+    const curDist = getEffectiveCategoryDistanceKm(currentCat);
     const curHours = Number(currentCat.timeLimitHours || 0);
     return (categories || [])
-      .filter((c) => c && c.eventId === ev.eventId && c.catId !== currentCat.catId)
+      .filter((c) => c && String(c.eventId || '').trim() === evId && String(c.catId || '').trim() !== curCatId)
       .filter((c) => {
-        const d = Number(c.distanceKm || 0);
+        const d = getEffectiveCategoryDistanceKm(c);
         const h = Number(c.timeLimitHours || 0);
         if (isLap) return h > 0 && curHours > 0 ? h < curHours : false;
-        return d < curDist || (d === curDist && curHours > 0 && h > 0 && h < curHours);
+        if (curDist <= 0) return false;
+        return (d > 0 && d < curDist) || (d === curDist && curHours > 0 && h > 0 && h < curHours);
       })
       .sort((a, b) => isLap
         ? (Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0))
-        : (Number(b.distanceKm || 0) - Number(a.distanceKm || 0) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
+        : (getEffectiveCategoryDistanceKm(b) - getEffectiveCategoryDistanceKm(a) || Number(b.timeLimitHours || 0) - Number(a.timeLimitHours || 0)));
   }
 
   function isLapRaceLockedForRunner(event, participant, category, timingLogs = [], nowMs = getSyncedNow(), categories = []) {
@@ -10089,6 +10115,7 @@
     getParticipantDnfInfo,
     getEventDowngradeConfig,
     evaluateDowngradeType,
+    getEffectiveCategoryDistanceKm,
     getDowngradeTargetCategories,
     isLapRaceLockedForRunner,
     haversineDistanceKm,

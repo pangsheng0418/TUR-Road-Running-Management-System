@@ -8612,27 +8612,35 @@
       return;
     }
 
-    const curCat = State.categories.find((c) => c.catId === target.catId);
+    const curCat = State.categories.find((c) => String(c.catId || '').trim() === String(target.catId || '').trim());
     if (!curCat) return toast('查無目前組別設定，請洽主辦單位', 'error');
     const targetCats = C.getDowngradeTargetCategories(ev, curCat, State.categories);
     const evalInfo = C.evaluateDowngradeType(ev);
     const prevDg = C.getParticipantDowngrade(target);
+    const isLap = String(ev.raceType || '').toLowerCase() === 'lap_timed';
+    const curEffDist = C.getEffectiveCategoryDistanceKm(curCat);
 
     if (!targetCats.length) {
       Feedback.warn();
       if (resBox) {
-        resBox.className = 'p-3.5 rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 text-xs space-y-1';
-        resBox.innerHTML = `
-          <div class="font-black text-sm">ℹ️ 您目前已在最短距離／最短時數組別（${C.escapeHtml(curCat.name)}）</div>
-          <div>本活動無更短組別可供降組；系統禁止升組或換回原組。如有特殊需求請聯繫承辦單位。</div>`;
+        if (!isLap && curEffDist <= 0) {
+          resBox.className = 'p-3.5 rounded-xl border-2 border-rose-400 bg-rose-50 text-rose-950 text-xs space-y-1';
+          resBox.innerHTML = `
+            <div class="font-black text-sm">⚠️ 組別距離設定異常（${C.escapeHtml(curCat.name)} 目前距離為 0 km）</div>
+            <div>系統無法比對可降組之較短組別，請聯繫活動承辦單位修正組別距離設定。</div>`;
+        } else {
+          resBox.className = 'p-3.5 rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 text-xs space-y-1';
+          resBox.innerHTML = `
+            <div class="font-black text-sm">ℹ️ 您目前已在最短距離／最短時數組別（${C.escapeHtml(curCat.name)}）</div>
+            <div>本活動無更短組別可供降組；系統禁止升組或換回原組。如有特殊需求請聯繫承辦單位。</div>`;
+        }
         resBox.classList.remove('hidden');
       }
       return;
     }
 
     State.selfDgVerified = { participant: target, event: ev, currentCat: curCat, targetCats, evalInfo };
-    const isLap = ev.raceType === 'lap_timed';
-    const curSpec = isLap ? `${curCat.timeLimitHours || 0}H 限時` : `${C.formatDistanceKm(curCat.distanceKm)} km`;
+    const curSpec = isLap ? `${curCat.timeLimitHours || 0}H 限時` : `${C.formatDistanceKm(curEffDist)} km`;
     if (summaryEl) {
       summaryEl.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-1.5">
@@ -8643,7 +8651,7 @@
     }
     if (targetSel) {
       targetSel.innerHTML = targetCats.map((c) => {
-        const spec = isLap ? `${c.timeLimitHours || 0}H 限時` : `${C.formatDistanceKm(c.distanceKm)} km（限時 ${c.timeLimitHours || '-'}H）`;
+        const spec = isLap ? `${c.timeLimitHours || 0}H 限時` : `${C.formatDistanceKm(C.getEffectiveCategoryDistanceKm(c))} km（限時 ${c.timeLimitHours || '-'}H）`;
         return `<option value="${c.catId}">⬇️ ${C.escapeHtml(c.name)} — ${spec}</option>`;
       }).join('');
     }

@@ -201,6 +201,14 @@ runGate('Gate 2: 版本號同步、tur-logo 延遲載入與 sw.js 瘦身檢查',
   assert.ok(!swSrc.includes('tur-zones.js'), 'sw.js must not precache lazy-loaded 711KB tur-zones.js');
   assert.ok(swSrc.includes("url.pathname.startsWith('/api/')"), 'sw.js must bypass same-origin /api/ endpoints');
   assert.ok(swSrc.includes('Promise.allSettled'), 'sw.js must use resilient Promise.allSettled precaching');
+  assert.ok(!sources['tur-app.js'].includes('./tur_v8_0_2.html'), 'tur-app.js must not link to archived tur_v8_0_2.html');
+  assert.ok(sources['tur-core.js'].includes('const APP_CHANGELOG = ['), 'tur-core.js must declare APP_CHANGELOG');
+  assert.ok(indexHtml.includes('id="versionChangelogModal"'), 'index.html must include versionChangelogModal container');
+  const vercelJsonPath = path.join(ROOT, 'vercel.json');
+  assert.ok(fs.existsSync(vercelJsonPath), 'vercel.json must exist to block sensitive files on Git deployments');
+  const vercelCfg = JSON.parse(fs.readFileSync(vercelJsonPath, 'utf8'));
+  assert.ok(Array.isArray(vercelCfg.routes) && vercelCfg.routes.some((r) => r.status === 404 && String(r.src || '').includes('manual-admin')), 'vercel.json must block Code.gs and manual-admin.html with 404');
+  assert.ok(vercelCfg.routes.some((r) => r.handle === 'filesystem'), 'vercel.json must preserve filesystem routing for /api and static assets');
 });
 
 // ============================================================================
@@ -592,16 +600,73 @@ runGate('Gate 7: 資安與 IDOR 權限隔離回歸測試（金流防偽／禁 12
   assert.strictEqual(fpwRes.ok, true);
   assert.strictEqual(fpwRes.wasReset, true);
 
-  // 7.9 公開歷年紀錄 idCardHash 須經伺服器加鹽轉換，且同人保持一致性
+  // 7.9 公開歷年紀錄 idCardHash 須經伺服器加鹽轉換，且同人保持一致性；並驗證 PropertiesService / HMAC 快取防 GAS 配額超限
   const rawHash = 'a'.repeat(64);
+  let propHits = 0;
+  let hmacHits = 0;
+  const origGetScriptProps = gsCtx.PropertiesService.getScriptProperties;
+  const origHmac = gsCtx.Utilities.computeHmacSha256Signature;
+  gsCtx.PropertiesService.getScriptProperties = () => ({
+    getProperty: (k) => { propHits++; return origGetScriptProps().getProperty(k); },
+    setProperty() {}
+  });
+  gsCtx.Utilities.computeHmacSha256Signature = (body, secret) => {
+    hmacHits++;
+    return origHmac(body, secret);
+  };
   const pubH1 = gsCtx.sanitizePublicHistoryRow_({ historyId: 'H1', idCardHash: rawHash });
   const pubH2 = gsCtx.sanitizePublicHistoryRow_({ historyId: 'H2', idCardHash: rawHash });
+  for (let i = 0; i < 200; i++) {
+    gsCtx.sanitizePublicHistoryRow_({ historyId: 'H_LOOP_' + i, idCardHash: rawHash });
+  }
+  gsCtx.PropertiesService.getScriptProperties = origGetScriptProps;
+  gsCtx.Utilities.computeHmacSha256Signature = origHmac;
   assert.notStrictEqual(pubH1.idCardHash, rawHash, 'public HistoryResults must NOT expose raw unsalted idCardHash');
   assert.strictEqual(pubH1.idCardHash, pubH2.idCardHash, 'salted public idCardHash must be deterministic for grouping');
+  assert.ok(propHits <= 1, `getAuthSecret_ must cache PropertiesService in memory (got ${propHits} hits)`);
+  assert.strictEqual(hmacHits, 1, `opaquePublicIdHash_ must memoize identical hashes (got ${hmacHits} hits)`);
 
   // 7.10 rotatePayuniTradeNo 強制需要 INTERNAL_API_SECRET
   assert.strictEqual(gsCtx.checkPostActionAuth_('rotatePayuniTradeNo', { orderId: 'PU1' }).ok, false);
   assert.strictEqual(gsCtx.checkPostActionAuth_('rotatePayuniTradeNo', { internalSecret: 'INT_SEC_TEST_999999999999', orderId: 'PU1' }).ok, true);
+
+  // 7.11 handleAdminBatchUpdateSheet：禁止讀寫 EventPayuniSecrets、Users 保留原密碼、GlobalConfig 禁止以 **** 遮罩覆蓋原值
+  assert.strictEqual(gsCtx.handleAdminBatchUpdateSheet({ sheetName: 'EventPayuniSecrets', rows: [] }).ok, false);
+  let writtenUsers = null;
+  let writtenCfg = null;
+  const makeMockSheet = (headers, onWrite) => ({
+    getLastRow: () => 2,
+    getLastColumn: () => headers.length,
+    getRange: (r, c, nr) => ({
+      getValues: () => [headers],
+      clearContent() {},
+      setValues(vals) { onWrite(vals); }
+    })
+  });
+  gsCtx.ensureSheet = (name) => {
+    if (name === 'Users') return makeMockSheet(['username', 'passwordHash', 'displayName', 'role', 'parentOrganizer', 'allowedEventId', 'allowedStation', 'enabled', 'email'], (v) => { writtenUsers = v; });
+    if (name === 'GlobalConfig') return makeMockSheet(['configKey', 'configValue', 'description', 'updatedAt'], (v) => { writtenCfg = v; });
+    return makeMockSheet(['id'], () => {});
+  };
+  gsCtx.readSheetAsObjects = (sheetName) => {
+    if (sheetName === 'Users') return [{ username: 'superadmin', passwordHash: 'sh2$salt123$digest456', displayName: '管理員', role: 'super_admin', enabled: 1 }];
+    if (sheetName === 'GlobalConfig') return [{ configKey: 'payuniHashKey', configValue: 'REAL_SECRET_VALUE_32_BYTES_12345', description: 'key' }];
+    return [];
+  };
+  const uBatchRes = gsCtx.handleAdminBatchUpdateSheet({
+    sheetName: 'Users',
+    mode: 'replace',
+    rows: [{ username: 'superadmin', passwordHash: '', displayName: '管理員新名稱', role: 'super_admin', enabled: 1 }]
+  });
+  assert.strictEqual(uBatchRes.ok, true);
+  assert.strictEqual(writtenUsers[0][1], "'sh2$salt123$digest456", 'Users batch replace must preserve existing passwordHash when blank');
+  const cBatchRes = gsCtx.handleAdminBatchUpdateSheet({
+    sheetName: 'GlobalConfig',
+    mode: 'replace',
+    rows: [{ configKey: 'payuniHashKey', configValue: '****2345', description: 'key' }]
+  });
+  assert.strictEqual(cBatchRes.ok, true);
+  assert.strictEqual(writtenCfg[0][1], "'REAL_SECRET_VALUE_32_BYTES_12345", 'GlobalConfig batch replace must NOT overwrite secret with **** mask');
 });
 
 // ============================================================================
@@ -767,6 +832,60 @@ runGate('Gate 11: 近期核心升級回歸（順序時間防呆／DNF GPS 隔離
   assert.strictEqual('dnfCoords' in pubP, false, 'sanitizePublicParticipant_ must strip top-level dnfCoords');
   assert.strictEqual('dnfCoords' in JSON.parse(pubP.customFieldsJson).dnf, false, 'sanitizePublicParticipant_ must strip customFieldsJson.dnf.dnfCoords');
   assert.ok(codeGs.includes("errorCode: 'DUPLICATE_LEADER_DRAFT'"), 'Code.gs must enforce DUPLICATE_LEADER_DRAFT');
+});
+
+// ============================================================================
+// Gate 12: Downgrade Target Matching & Fallback Guard (Distance / Lap / Name Fallback)
+// ============================================================================
+runGate('Gate 12: 降組目標篩選與距離歸零名稱備援防呆（前端 TurCore + 後端 Code.gs）', () => {
+  const C = ctx.TurCore;
+  const distEv = { eventId: 'TUR-113733', raceType: 'distance' };
+  const catsNormal = [
+    { catId: 'C-61', eventId: 'TUR-113733', name: '61K組', distanceKm: 61, timeLimitHours: 10 },
+    { catId: 'C-45', eventId: 'TUR-113733', name: '45K組', distanceKm: 45, timeLimitHours: 8 },
+    { catId: 'C-45S', eventId: 'TUR-113733', name: '45K 菁英快跑組', distanceKm: 45, timeLimitHours: 6 }
+  ];
+  const from61 = C.getDowngradeTargetCategories(distEv, catsNormal[0], catsNormal);
+  assert.deepStrictEqual(from61.map((c) => c.catId), ['C-45', 'C-45S'], '61K must downgrade to 45K categories');
+  const from45 = C.getDowngradeTargetCategories(distEv, catsNormal[1], catsNormal);
+  assert.deepStrictEqual(from45.map((c) => c.catId), ['C-45S'], '45K(8H) may downgrade to same-distance shorter-time 45K(6H) only');
+  const from45S = C.getDowngradeTargetCategories(distEv, catsNormal[2], catsNormal);
+  assert.deepStrictEqual(from45S, [], 'Lowest category must have no downgrade targets');
+
+  // 模擬石桌馬原始異常：61K組 distanceKm 誤存為 0，但名稱含 61K
+  const catsZeroDist = [
+    { catId: 'C-61', eventId: ' TUR-113733 ', name: '61K組', distanceKm: 0, timeLimitHours: 10 },
+    { catId: 'C-45', eventId: 'TUR-113733', name: '45K組', distanceKm: 45, timeLimitHours: 8 }
+  ];
+  assert.strictEqual(C.getEffectiveCategoryDistanceKm(catsZeroDist[0]), 61, 'Must parse 61 from 61K組 when distanceKm is 0');
+  const fromZero61 = C.getDowngradeTargetCategories(distEv, catsZeroDist[0], catsZeroDist);
+  assert.deepStrictEqual(fromZero61.map((c) => c.catId), ['C-45'], '61K組 with distanceKm=0 must still downgrade to 45K組 via name fallback');
+
+  // 距離為 0 且名稱無公里數之組別不可誤列為降組目標
+  const catsBroken = [
+    { catId: 'C-100', eventId: 'TUR-113733', name: '超馬菁英組', distanceKm: 0, timeLimitHours: 16 },
+    { catId: 'C-45', eventId: 'TUR-113733', name: '45K組', distanceKm: 45, timeLimitHours: 8 }
+  ];
+  assert.deepStrictEqual(C.getDowngradeTargetCategories(distEv, catsBroken[1], catsBroken), [], 'Zero-distance unnamed category must not appear as downgrade target');
+
+  // 繞圈賽依限時降組，且 0H 不得誤判
+  const lapEv = { eventId: 'TUR-LAP', raceType: 'lap_timed' };
+  const lapCats = [
+    { catId: 'L-12', eventId: 'TUR-LAP', name: '12小時組', distanceKm: 0, timeLimitHours: 12 },
+    { catId: 'L-6', eventId: 'TUR-LAP', name: '6小時組', distanceKm: 0, timeLimitHours: 6 },
+    { catId: 'L-0', eventId: 'TUR-LAP', name: '異常組', distanceKm: 0, timeLimitHours: 0 }
+  ];
+  assert.deepStrictEqual(C.getDowngradeTargetCategories(lapEv, lapCats[0], lapCats).map((c) => c.catId), ['L-6'], '12H lap must downgrade to 6H only, ignoring 0H');
+  assert.deepStrictEqual(C.getDowngradeTargetCategories(lapEv, lapCats[1], lapCats), [], '6H lap must have no downgrade targets');
+
+  // 驗證 Code.gs 後端 getEffectiveCategoryDistanceKmServer_ 與前端一致
+  const gsCtx = { Date, Math, JSON, Number, String, Boolean, Array, Object, RegExp, Error, console, Utilities: {}, Session: { getScriptTimeZone: () => 'Asia/Taipei' } };
+  vm.createContext(gsCtx);
+  vm.runInContext(codeGs, gsCtx, { filename: 'Code.gs' });
+  assert.strictEqual(gsCtx.getEffectiveCategoryDistanceKmServer_({ name: '61K組', distanceKm: 0 }), 61);
+  assert.strictEqual(gsCtx.getEffectiveCategoryDistanceKmServer_({ name: '45公里組', distanceKm: '' }), 45);
+  assert.strictEqual(gsCtx.getEffectiveCategoryDistanceKmServer_({ name: '經典組', distanceKm: '50km' }), 50);
+  assert.strictEqual(gsCtx.getEffectiveCategoryDistanceKmServer_({ name: '未設距離組', distanceKm: 0 }), 0);
 });
 
 console.log(`\n🎉 ALL ${results.length} VERIFICATION GATES PASSED!`);
