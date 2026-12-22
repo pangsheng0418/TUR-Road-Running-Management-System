@@ -509,6 +509,9 @@
     const next = mode === 'offline' ? 'offline' : 'cloud';
     State.syncMode = next;
     try { localStorage.setItem('TUR_SYNC_MODE', next); } catch (_) {}
+    if (next === 'cloud' && State.currentUser?.role && State.currentUser.role !== 'public' && !State.authToken && !State._authExchangePromise) {
+      State.authExpiredPaused = true;
+    }
     updateNetworkBadge();
     if (!silent) {
       if (next === 'offline') {
@@ -642,8 +645,8 @@
     if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆未上傳）`;
     if (sub) {
       const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
-        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${State.authExpiredPaused ? '・🔐 憑證需重新驗證' : ''}・v8.0.23-20261223c`
-        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261223c';
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261223d`
+        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261223d';
       sub.textContent = roleTxt;
     }
     if (!list.length) {
@@ -739,12 +742,75 @@
     return role !== 'public' || pillar === 'timing' || pillar === 'admin';
   }
 
+  async function reauthCurrentStationAndPush() {
+    if (!isCloudSyncEnabled()) {
+      toast('請先確認網路連線並切換為「🌐 雲端連線」', 'warn');
+      return false;
+    }
+    if (typeof pendingStationAuthRetry === 'function') {
+      toast('🔐 正在自動重新驗證雲端站點憑證…', 'info');
+      await pendingStationAuthRetry();
+      if (State.authToken && !State.authExpiredPaused) {
+        if (State.syncQueue.length > 0) await syncPushNow(false);
+        return true;
+      }
+    }
+    if (State.currentUser?.role !== 'operator') {
+      toast('🔐 請重新登入工作人員帳號以取得雲端憑證', 'warn');
+      openLoginModal(State.currentUser?.role === 'organizer' ? 'organizer' : 'super_admin');
+      return false;
+    }
+    const evId = String(State.opEventId || State.currentUser?.allowedEventId || '').trim();
+    const stCode = String(State.opLockedStation || State.currentUser?.allowedStation || '').trim().toUpperCase();
+    const stName = State.currentUser?.displayName || stCode;
+    const pw = prompt(`🔐 站點雲端憑證已失效或尚未取得\n\n請重新輸入「${stName} (${stCode})」的站點密碼，驗證成功將立刻自動上傳本機 ${State.syncQueue.length} 筆待同步資料：`);
+    if (pw === null) return false;
+    const cleanPw = String(pw).trim();
+    if (!cleanPw) {
+      toast('未輸入站點密碼，已取消驗證', 'warn');
+      return false;
+    }
+    const matchedSt = (State.stations || []).find((s) => String(s.eventId || '').trim() === evId && String(s.stationCode || '').trim().toUpperCase() === stCode);
+    try {
+      toast('🔐 正在向雲端驗證站點密碼…', 'info');
+      const res = await C.gasPost(State.gasUrl, {
+        action: 'stationLogin',
+        eventId: evId,
+        stationId: matchedSt?.stationId || '',
+        stationCode: stCode,
+        passcode: cleanPw
+      }, { timeoutMs: 15000, retries: 0 });
+      if (res && res.ok && res.token) {
+        pendingStationAuthRetry = null;
+        State.authToken = String(res.token);
+        State.authTokenExp = Number(res.exp || 0) || parseAuthTokenExp(State.authToken);
+        State.authExpiredPaused = false;
+        State._lastAuthExpiredToastAt = 0;
+        saveAuthSessionStorage(State.currentUser, evId, State.authToken, State.authTokenExp);
+        updateNetworkBadge();
+        toast('✅ 雲端憑證驗證成功！立即上傳待同步資料…', 'success');
+        if (State.syncQueue.length > 0) {
+          await syncPushNow(false);
+        } else {
+          await syncBidirectional(false);
+        }
+        return true;
+      }
+      toast(`🔒 驗證失敗：${(res && res.error) || '無法取得雲端憑證，請確認站點密碼與 GAS 部署版本'}`, 'error');
+      return false;
+    } catch (err) {
+      toast(`⚠️ 雲端驗證連線失敗：${err?.message || '請檢查網路'}`, 'error');
+      return false;
+    }
+  }
+
   function updateOpSyncStatusBar() {
     const cnt = State.syncQueue.length;
     const isOff = State.syncMode === 'offline';
     const online = navigator.onLine;
     const hasUrl = Boolean(State.gasUrl);
-    const authPaused = Boolean(State.authExpiredPaused && State.currentUser?.role && State.currentUser.role !== 'public');
+    const isStaffLoggedIn = Boolean(State.currentUser?.role && State.currentUser.role !== 'public');
+    const authPaused = Boolean(isStaffLoggedIn && (State.authExpiredPaused || (!State.authToken && !State._authExchangePromise)));
     const blockedCnt = State.syncQueue.filter((q) => Boolean(getSyncActionSkipReason(q.action, q))).length;
 
     const bar = $('#opSyncStatusBar');
@@ -782,11 +848,11 @@
         actCls = 'bg-sky-600 hover:bg-sky-500 text-white';
       } else if (authPaused) {
         barCls = 'bg-rose-50 border-rose-500 text-rose-950';
-        mainText = `🔐 雲端憑證需重新驗證：本機待同步佇列 ${cnt} 筆未上傳`;
-        hintText = typeof pendingStationAuthRetry === 'function'
-          ? '點右側「🔐 重新驗證」自動重連雲端，不需重新輸入密碼'
-          : '請重新登入站點後再執行同步，本機紀錄已完整保留';
-        actLabel = typeof pendingStationAuthRetry === 'function' ? '🔐 重新驗證' : '🔄 同步';
+        mainText = cnt > 0
+          ? `🔐 雲端憑證未連線／已過期：${cnt} 筆待上傳`
+          : '🔐 雲端憑證未連線／已過期（請點右側重新驗證）';
+        hintText = '點右側「🔐 重新驗證並上傳」輸入站點密碼即可立刻恢復同步，免登出、資料不遺失';
+        actLabel = '🔐 重新驗證並上傳';
         actCls = 'bg-rose-600 hover:bg-rose-500 text-white';
       } else if (isSyncPushing && cnt > 0) {
         barCls = 'bg-sky-50 border-sky-400 text-sky-950';
@@ -11247,13 +11313,13 @@
     }
     if ($('#btnOpSyncStatusAction')) {
       $('#btnOpSyncStatusAction').onclick = async () => {
-        if (State.authExpiredPaused && typeof pendingStationAuthRetry === 'function') {
-          toast('🔐 正在重新驗證雲端站點憑證…', 'info');
-          await pendingStationAuthRetry();
-          return;
-        }
         if (State.syncMode === 'offline') {
           setSyncMode('cloud', true);
+        }
+        const needReauth = Boolean(State.currentUser?.role && State.currentUser.role !== 'public' && (State.authExpiredPaused || !State.authToken));
+        if (needReauth) {
+          await reauthCurrentStationAndPush();
+          return;
         }
         resetSyncPushRetry();
         if (State.syncQueue.length > 0) {
@@ -11275,6 +11341,11 @@
     if ($('#btnSyncQueueRetry')) {
       $('#btnSyncQueueRetry').onclick = async () => {
         closeSyncQueueModal();
+        const needReauth = Boolean(State.currentUser?.role && State.currentUser.role !== 'public' && (State.authExpiredPaused || !State.authToken));
+        if (needReauth && isCloudSyncEnabled()) {
+          await reauthCurrentStationAndPush();
+          return;
+        }
         await syncBidirectional(false);
       };
     }
