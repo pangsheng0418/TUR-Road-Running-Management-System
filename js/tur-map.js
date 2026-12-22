@@ -612,6 +612,13 @@
     async function loadGoogleMaps(apiKey) {
       const key = String(apiKey || '').trim();
       if (!key) throw new Error('未設定 Google Maps API Key');
+      if (googleLoadedKey && googleLoadedKey !== key) {
+        // 更換新 Key 時清掉舊 script 與失敗狀態，允許即時重測
+        document.querySelectorAll('script[src*="maps.googleapis.com/maps/api/js"]').forEach((el) => el.remove());
+        try { if (global.google && global.google.maps) delete global.google.maps; } catch (_) {}
+        googlePromise = null;
+        googleAuthFailed = false;
+      }
       if (googleAuthFailed && googleLoadedKey === key) {
         throw new Error('Google Maps API Key 驗證失敗或額度不足');
       }
@@ -631,7 +638,7 @@
         const url = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&language=zh-TW&region=TW`;
         await loadScript(url, 9000);
         if (googleAuthFailed || !(global.google && global.google.maps && global.google.maps.Map)) {
-          throw new Error('Google Maps 初始化失敗');
+          throw new Error('Google Maps API Key 驗證失敗或初始化異常');
         }
         return global.google.maps;
       })().catch((err) => {
@@ -641,7 +648,31 @@
       return googlePromise;
     }
 
-    return { loadLeaflet, loadGoogleMaps, isGoogleAuthFailed: () => googleAuthFailed };
+    async function testGoogleApiKey(apiKey) {
+      const key = String(apiKey || '').trim();
+      if (!key) return { ok: false, error: '尚未輸入 Google Maps API Key' };
+      try {
+        await loadGoogleMaps(key);
+        // 建立隱藏測試容器初始化地圖，等待 1200ms 觀察是否觸發 gm_authFailure
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:120px;height:120px;visibility:hidden;';
+        document.body.appendChild(probe);
+        try {
+          new global.google.maps.Map(probe, { center: { lat: 25.0726, lng: 121.5335 }, zoom: 12 });
+          await new Promise((r) => setTimeout(r, 1200));
+        } finally {
+          probe.remove();
+        }
+        if (googleAuthFailed) {
+          return { ok: false, error: 'Google Maps API Key 驗證失敗或額度不足（請檢查帳單、Maps JavaScript API 與網站白名單）' };
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err?.message || 'Google Maps API Key 驗證失敗' };
+      }
+    }
+
+    return { loadLeaflet, loadGoogleMaps, testGoogleApiKey, isGoogleAuthFailed: () => googleAuthFailed };
   })();
 
   /* ==========================================================================
@@ -675,8 +706,8 @@
           this.engine = 'google';
           this._gAuthListener = () => {
             if (this.engine === 'google') {
-              this.fallbackReason = 'Google API Key 驗證失敗或額度不足，已自動切換為免費地圖';
-              if (this.opts.onFallback) this.opts.onFallback(this.fallbackReason);
+              this.fallbackReason = 'Google API Key 驗證失敗或額度不足，已自動切換為免費台灣/OSM 圖資';
+              if (this.opts.onFallback) this.opts.onFallback(this.fallbackReason, { needReinitOsm: true });
             }
           };
           global.addEventListener('tur-gmaps-auth-failed', this._gAuthListener);
@@ -2221,11 +2252,23 @@
       const fbBanner = q('[data-lm-fallback-banner]');
       if (fbBanner) fbBanner.classList.add('hidden');
       if (uMap) uMap.destroy();
+      let fallbackTriggered = false;
       uMap = new UnifiedMap(canvasEl, {
-        onFallback: (msg) => {
+        onFallback: (msg, meta) => {
           if (fbBanner) { fbBanner.textContent = `ℹ️ ${msg}`; fbBanner.classList.remove('hidden'); }
           const eb = q('[data-lm-engine-badge]');
           if (eb) eb.textContent = '免費台灣/OSM 圖資（自動備援）';
+          if (meta && meta.needReinitOsm && !fallbackTriggered && !destroyed && hostEl.isConnected) {
+            fallbackTriggered = true;
+            localState.provider = 'osm';
+            setTimeout(() => {
+              if (!destroyed && hostEl.isConnected) {
+                initMap('osm').then(() => {
+                  if (fbBanner) { fbBanner.textContent = `ℹ️ ${msg}`; fbBanner.classList.remove('hidden'); }
+                }).catch(() => {});
+              }
+            }, 80);
+          }
         }
       });
       const initCenter = routeCheck?.center || [25.0726, 121.5335];
@@ -3053,16 +3096,26 @@
       }
     };
 
-    // 初始化後台地圖
-    (async () => {
+    // 初始化後台地圖（支援 Google Key 驗證失敗時真正自動銷毀並重建為免費 OSM 圖資）
+    const initEditorMap = async (provOverride) => {
       const canvasEl = q('[data-am-canvas]');
-      if (!canvasEl) return;
+      if (!canvasEl || destroyed || !hostEl.isConnected) return;
+      if (uMap) { try { uMap.destroy(); } catch (_) {} uMap = null; }
+      let editorFallbackTriggered = false;
       uMap = new UnifiedMap(canvasEl, {
-        onFallback: (msg) => App.toast(msg, 'info')
+        onFallback: (msg, meta) => {
+          App.toast(msg, 'info');
+          if (meta && meta.needReinitOsm && !editorFallbackTriggered && !destroyed && hostEl.isConnected) {
+            editorFallbackTriggered = true;
+            setTimeout(() => {
+              if (!destroyed && hostEl.isConnected) initEditorMap('osm');
+            }, 80);
+          }
+        }
       });
       const initCenter = existingRoute?.center || [25.0726, 121.5335];
       try {
-        await uMap.init(mapCfg.mapProvider || 'auto', mapCfg.googleMapsApiKey || '', initCenter, 13);
+        await uMap.init(provOverride || mapCfg.mapProvider || 'auto', provOverride === 'osm' ? '' : (mapCfg.googleMapsApiKey || ''), initCenter, 13);
         if (destroyed || !hostEl.isConnected) {
           try { uMap.destroy(); } catch (_) {}
           return;
@@ -3103,7 +3156,8 @@
       } catch (err) {
         canvasEl.innerHTML = `<div class="p-6 text-center text-rose-600 font-bold">地圖載入失敗：${C.escapeHtml(err.message)}</div>`;
       }
-    })();
+    };
+    initEditorMap();
 
     registerActiveCleanup(hostEl, () => {
       destroyed = true;

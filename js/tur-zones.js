@@ -11172,6 +11172,17 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               <input id="z5MapPollSec" type="number" min="15" max="180" value="${ms.mapPollSeconds}" class="w-full px-2.5 py-2 border rounded-lg mono bg-slate-50" />
             </div>
           </div>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11px] text-slate-700">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-black text-slate-900">🔑 Google Cloud 憑證網站白名單（HTTP Referrer）：<span class="mono text-sky-700">${C.escapeHtml((typeof location !== 'undefined' && location.origin && !/^file:/i.test(location.origin)) ? `${location.origin}/*` : 'https://您的網站網域/*')}</span></span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" id="btnZ5CopyGmapsReferrer" class="px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-sky-300 text-sky-800 font-black">📋 複製白名單網址</button>
+                <button type="button" id="btnZ5TestGmapsKey" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black">🔍 測試 Google API Key</button>
+                <button type="button" id="btnZ5UseFreeOsm" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black">🆓 改用免費台灣/OSM 圖資（\$0）</button>
+              </div>
+            </div>
+            <div id="z5GmapsTestResult" class="hidden p-2 rounded-lg border font-bold leading-relaxed"></div>
+          </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
             <label class="inline-flex items-center gap-1.5 text-slate-700 font-bold cursor-pointer">
               <input id="z5MapAllowSwitch" type="checkbox" ${ms.allowPublicMapSwitch ? 'checked' : ''} class="rounded" />
@@ -11366,6 +11377,67 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     }
     if ($('#btnZ5CloseMailPreview')) {
       $('#btnZ5CloseMailPreview').onclick = () => $('#z5MailPreviewBox')?.classList.add('hidden');
+    }
+    if ($('#btnZ5CopyGmapsReferrer')) {
+      $('#btnZ5CopyGmapsReferrer').onclick = async () => {
+        const refUrl = (typeof location !== 'undefined' && location.origin && !/^file:/i.test(location.origin))
+          ? `${location.origin}/*`
+          : 'https://您的網站網域/*';
+        try {
+          await navigator.clipboard.writeText(refUrl);
+          App.toast(`📋 已複製 Google Cloud 白名單網址：${refUrl}`, 'success');
+        } catch (_) {
+          prompt('請複製貼至 Google Cloud 憑證「網站限制」：', refUrl);
+        }
+      };
+    }
+    if ($('#btnZ5UseFreeOsm')) {
+      $('#btnZ5UseFreeOsm').onclick = () => {
+        if ($('#z5MapProvider')) $('#z5MapProvider').value = 'osm';
+        if ($('#z5GmapsKey')) $('#z5GmapsKey').value = '';
+        $('#btnZ5SaveMapSettings')?.click();
+      };
+    }
+    if ($('#btnZ5TestGmapsKey')) {
+      $('#btnZ5TestGmapsKey').onclick = async () => {
+        const keyVal = String($('#z5GmapsKey')?.value || '').trim();
+        const box = $('#z5GmapsTestResult');
+        if (!keyVal) {
+          if (box) {
+            box.className = 'p-2 rounded-lg border bg-amber-50 border-amber-300 text-amber-950 font-bold leading-relaxed';
+            box.textContent = 'ℹ️ 尚未填入 Google Maps API Key（留空即自動使用免費台灣/OSM 圖資，無需付費）。';
+          }
+          return;
+        }
+        if (box) {
+          box.className = 'p-2 rounded-lg border bg-sky-50 border-sky-300 text-sky-900 font-bold leading-relaxed';
+          box.textContent = '⏳ 正在連線 Google Maps 測試此組 API Key（約需 2 秒）…';
+        }
+        try {
+          if (!global.TurMap && C.ensureAppModule) await C.ensureAppModule('map');
+          if (!global.TurMap?.SdkLoader?.testGoogleApiKey) {
+            throw new Error('地圖模組尚未載入，請先重新整理頁面後再試');
+          }
+          const res = await global.TurMap.SdkLoader.testGoogleApiKey(keyVal);
+          if (res && res.ok) {
+            if (box) {
+              box.className = 'p-2 rounded-lg border bg-emerald-50 border-emerald-400 text-emerald-900 font-bold leading-relaxed';
+              box.textContent = '✅ 測試通過！此組 Google Maps API Key 驗證正常，請點「💾 儲存地圖設定並同步雲端」。';
+            }
+          } else {
+            const refUrl = (typeof location !== 'undefined' && location.origin && !/^file:/i.test(location.origin)) ? `${location.origin}/*` : 'https://您的網站網域/*';
+            if (box) {
+              box.className = 'p-2 rounded-lg border bg-rose-50 border-rose-400 text-rose-900 font-bold leading-relaxed';
+              box.innerHTML = `❌ ${C.escapeHtml(res?.error || 'Google Maps API Key 驗證失敗或額度不足')}<br>請至 Google Cloud Console 確認 4 項：<br>1. 專案已啟用「帳單 (Billing)」（即使免費額度內亦須綁卡）<br>2. API 程式庫已啟用「Maps JavaScript API」<br>3. 金鑰網站限制已加入 <span class="mono">${C.escapeHtml(refUrl)}</span><br>4. 若不綁卡，請直接點右側「🆓 改用免費台灣/OSM 圖資（\$0）」即可永久免費運作。`;
+            }
+          }
+        } catch (err) {
+          if (box) {
+            box.className = 'p-2 rounded-lg border bg-rose-50 border-rose-400 text-rose-900 font-bold leading-relaxed';
+            box.textContent = `❌ 測試失敗：${err?.message || String(err)}`;
+          }
+        }
+      };
     }
     if ($('#btnZ5SaveMapSettings')) {
       $('#btnZ5SaveMapSettings').onclick = async () => {
