@@ -7380,6 +7380,53 @@
       certRows = rows.filter((r) => C.isCertEligible(ev, r).ok);
     }
 
+    // 完賽證書統一按「組別順序 → 分組名次 (1, 2, 3…) → 降組不計置後」排序（ZIP／PDF／預覽選單同步）
+    const evCatsForSort = isHistoryEv
+      ? (hisCtx?.categories || [])
+      : (App.State.categories || []).filter((c) => c.eventId === ev.eventId);
+    const catOrderById = new Map();
+    const catOrderByName = new Map();
+    evCatsForSort.forEach((c, idx) => {
+      const cid = String(c?.catId || '').trim();
+      const cname = String(c?.name || '').trim();
+      if (cid && !catOrderById.has(cid)) catOrderById.set(cid, idx);
+      if (cname && !catOrderByName.has(cname)) catOrderByName.set(cname, idx);
+    });
+    const parseCertRankNum = (val) => {
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) return Math.floor(val);
+      const m = String(val ?? '').match(/\d+/);
+      if (!m) return Infinity;
+      const n = Number(m[0]);
+      return Number.isFinite(n) && n > 0 ? Math.floor(n) : Infinity;
+    };
+    const getCertCatMeta = (r) => {
+      const cid = String(r?.category?.catId || r?.participant?.catId || '').trim();
+      const cname = String(r?.category?.name || r?.categoryName || '未分類').trim() || '未分類';
+      const idx = catOrderById.has(cid)
+        ? catOrderById.get(cid)
+        : (catOrderByName.has(cname) ? catOrderByName.get(cname) : Number.MAX_SAFE_INTEGER);
+      return { key: cid || cname, name: cname, idx };
+    };
+    certRows = [...certRows].sort((a, b) => {
+      const ca = getCertCatMeta(a);
+      const cb = getCertCatMeta(b);
+      if (ca.idx !== cb.idx) return ca.idx - cb.idx;
+      if (ca.name !== cb.name) return ca.name.localeCompare(cb.name, 'zh-Hant-TW', { numeric: true });
+      const ra = a.isUnranked ? Infinity : parseCertRankNum(a.catRank);
+      const rb = b.isUnranked ? Infinity : parseCertRankNum(b.catRank);
+      if (ra !== rb) return ra - rb;
+      const oa = a.isUnranked ? Infinity : parseCertRankNum(a.overallRank);
+      const ob = b.isUnranked ? Infinity : parseCertRankNum(b.overallRank);
+      if (oa !== ob) return oa - ob;
+      const da = Number(a.totalDistanceKm || 0);
+      const db = Number(b.totalDistanceKm || 0);
+      if (db !== da) return db - da;
+      const ea = (a.elapsedSec === null || a.elapsedSec === undefined) ? Infinity : Number(a.elapsedSec);
+      const eb = (b.elapsedSec === null || b.elapsedSec === undefined) ? Infinity : Number(b.elapsedSec);
+      if (ea !== eb) return ea - eb;
+      return String(a.participant?.bibNumber || '').localeCompare(String(b.participant?.bibNumber || ''), 'zh-Hant-TW', { numeric: true });
+    });
+
     // 確保目前選中的活動一定出現在下拉清單中
     const selectLive = (!isHistoryEv && ev && !filteredLive.some((e) => e.eventId === ev.eventId)) ? [ev, ...filteredLive] : filteredLive;
     const curHisSummary = isHistoryEv ? hisSummaries.find((h) => h.key === App.State.z2EventId) : null;
@@ -7897,10 +7944,14 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             </details>
 
             <div>
-              <label class="font-bold block mb-1">預覽選手切換（僅列完賽有成績 ${certRows.length} 人）</label>
+              <label class="font-bold block mb-1">預覽選手切換（依分組名次排序，共 ${certRows.length} 人）</label>
               <select id="certPreviewRunner" class="w-full px-2.5 py-1.5 border rounded-lg" ${certRows.length ? '' : 'disabled'}>
                 ${certRows.length
-                  ? certRows.map((r, i) => `<option value="${i}">${r.isUnranked ? '[降組不計]' : `#${r.overallRank}`} ${r.participant.bibNumber} ${C.escapeHtml(r.participant.name)} (${r.totalDistanceKm}km)</option>`).join('')
+                  ? certRows.map((r, i) => {
+                      const cName = getCertCatMeta(r).name;
+                      const rankTag = r.isUnranked ? '[降組不計]' : (parseCertRankNum(r.catRank) < Infinity ? `第${parseCertRankNum(r.catRank)}名` : `#${r.overallRank}`);
+                      return `<option value="${i}">[${C.escapeHtml(cName)}] ${rankTag} ${C.escapeHtml(r.participant.bibNumber || '')} ${C.escapeHtml(r.participant.name || '')} (${r.totalDistanceKm}km)</option>`;
+                    }).join('')
                   : '<option value="">尚無完賽有成績之合格選手</option>'}
               </select>
             </div>
@@ -8739,25 +8790,58 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         if (!global.JSZip) return App.toast('JSZip 未載入', 'error');
         const zip = new global.JSZip();
         const usedNames = new Set();
-        for (let i = 0; i < certRows.length; i++) {
-          const r = certRows[i];
-          if (btn && i % 5 === 0) {
-            btn.textContent = `⏳ 產生證書 ${i + 1}/${certRows.length}…`;
-            await new Promise((res) => setTimeout(res, 0));
+        // 依分組建立資料夾，各組內檔名按名次自動補零排序（例如 01_100K組/01_A001_王小明.jpg）
+        const catGroupList = [];
+        const catGroupMap = new Map();
+        certRows.forEach((r) => {
+          const meta = getCertCatMeta(r);
+          if (!catGroupMap.has(meta.key)) {
+            const grp = { key: meta.key, name: meta.name, rows: [] };
+            catGroupMap.set(meta.key, grp);
+            catGroupList.push(grp);
           }
-          C.renderCertificateCanvas(tmp, r, cfg, { certMode: 'official', customBgImg: z2CustomBgImg });
-          // 改用高品質 JPEG（0.93），較 PNG 節省約 75% RAM 避免大場次 OOM 當機
-          const b64 = tmp.toDataURL('image/jpeg', 0.93).split(',')[1];
-          const baseName = `${safeExportFileName(r.participant.bibNumber || 'FIN')}_${safeExportFileName(r.participant.name || 'Runner')}`;
-          let fname = `${baseName}.jpg`;
-          if (usedNames.has(fname)) fname = `${baseName}_${i + 1}.jpg`;
-          usedNames.add(fname);
-          zip.file(fname, b64, { base64: true });
+          catGroupMap.get(meta.key).rows.push(r);
+        });
+        const catPad = Math.max(2, String(catGroupList.length).length);
+        let processed = 0;
+        for (let gIdx = 0; gIdx < catGroupList.length; gIdx++) {
+          const grp = catGroupList[gIdx];
+          const folderName = `${String(gIdx + 1).padStart(catPad, '0')}_${safeExportFileName(grp.name || '未分類')}`;
+          const maxRankInGrp = grp.rows.reduce((mx, r) => {
+            const n = r.isUnranked ? 0 : parseCertRankNum(r.catRank);
+            return (n < Infinity && n > mx) ? n : mx;
+          }, grp.rows.length);
+          const rankPad = Math.max(2, String(maxRankInGrp).length);
+          let unrankedSeq = 0;
+          for (let j = 0; j < grp.rows.length; j++) {
+            const r = grp.rows[j];
+            if (btn && processed % 5 === 0) {
+              btn.textContent = `⏳ 產生證書 ${processed + 1}/${certRows.length}…`;
+              await new Promise((res) => setTimeout(res, 0));
+            }
+            C.renderCertificateCanvas(tmp, r, cfg, { certMode: 'official', customBgImg: z2CustomBgImg });
+            // 改用高品質 JPEG（0.93），較 PNG 節省約 75% RAM 避免大場次 OOM 當機
+            const b64 = tmp.toDataURL('image/jpeg', 0.93).split(',')[1];
+            const catRankNum = r.isUnranked ? Infinity : parseCertRankNum(r.catRank);
+            let rankPrefix = '';
+            if (catRankNum < Infinity) {
+              rankPrefix = String(catRankNum).padStart(rankPad, '0');
+            } else {
+              unrankedSeq++;
+              rankPrefix = `${r.isUnranked ? '降組不計' : '未計名次'}_${String(unrankedSeq).padStart(rankPad, '0')}`;
+            }
+            const baseName = `${rankPrefix}_${safeExportFileName(r.participant.bibNumber || 'FIN')}_${safeExportFileName(r.participant.name || 'Runner')}`;
+            let fname = `${folderName}/${baseName}.jpg`;
+            if (usedNames.has(fname)) fname = `${folderName}/${baseName}_${j + 1}.jpg`;
+            usedNames.add(fname);
+            zip.file(fname, b64, { base64: true });
+            processed++;
+          }
         }
         if (btn) btn.textContent = '⏳ 打包 ZIP 中…';
         const blob = await zip.generateAsync({ type: 'blob' });
         downloadBlob(`${certFileBase}_官方完賽證書.zip`, blob);
-        App.toast(`📦 離線批次匯出完成！共 ${certRows.length} 張完賽證書 (.zip)`, 'success');
+        App.toast(`📦 離線批次匯出完成！已依分組名次排序（共 ${catGroupList.length} 組、${certRows.length} 張，.zip）`, 'success');
       } catch (err) {
         App.toast('⚠️ 批次匯出 ZIP 失敗（自訂底圖可能受跨網域 CORS 限制或記憶體不足），請改用本機上傳底圖後再試', 'error');
       } finally {
@@ -8791,7 +8875,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           pdf.addImage(tmp.toDataURL('image/jpeg', 0.90), 'JPEG', 0, 0, pw, ph);
         }
         pdf.save(`${certFileBase}_全組完賽證書.pdf`);
-        App.toast(`📄 已匯出多頁合併版完賽 PDF（${certRows.length} 頁）`, 'success');
+        App.toast(`📄 已依分組名次排序匯出多頁合併版完賽 PDF（${certRows.length} 頁）`, 'success');
       } catch (err) {
         App.toast('⚠️ 批次匯出 PDF 失敗（自訂底圖可能受跨網域 CORS 限制或記憶體不足），請改用本機上傳底圖後再試', 'error');
       } finally {
