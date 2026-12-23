@@ -787,7 +787,7 @@
             <td class="p-2.5 mono whitespace-nowrap">${r.avgPace}</td>
             <td class="p-2.5 whitespace-nowrap">
               ${chk.ok
-                ? `<button type="button" data-sc-go-cert="${r.participant.participantId}" class="px-2.5 py-1 rounded-lg ${chk.certKind === 'dnf' ? 'bg-rose-500 hover:bg-rose-400 text-white' : (chk.certKind === 'downgrade' ? 'bg-purple-500 hover:bg-purple-400 text-white' : 'bg-amber-400 hover:bg-amber-300 text-slate-950')} font-black">${chk.certKind === 'dnf' ? '🎭 棄賽趣味證書' : (chk.certKind === 'downgrade' ? '🎭 降組趣味證書' : '🏆 證書')}</button>`
+                ? `<button type="button" data-sc-go-cert="${r.participant.participantId}" class="px-2.5 py-1 rounded-lg ${chk.certKind === 'dnf' ? 'bg-rose-500 hover:bg-rose-400 text-white' : (chk.certKind === 'downgrade' ? 'bg-purple-500 hover:bg-purple-400 text-white' : 'bg-amber-400 hover:bg-amber-300 text-slate-950')} font-black">${chk.certKind === 'dnf' ? '🎖️ 棄賽鼓勵完成證書' : (chk.certKind === 'downgrade' ? '🏅 降組鼓勵完成證書' : '🏆 證書')}</button>`
                 : (ev.status !== 'finished' ? '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px]">⏳ 結案後開放</span>' : '<span class="text-slate-600 text-[11px]">須完賽</span>')}
             </td>
           </tr>`;
@@ -1621,9 +1621,9 @@
     if ($('#scCertHint')) {
       const modeLabel = effPhotoMode === 'fullbg' ? '全版照片底圖' : (effPhotoMode === 'frame' ? '自由相框' : '圖文並排');
       const certTitleTag = elig.certKind === 'dnf'
-        ? '🎭 棄賽趣味鼓勵證書（含棄賽官章）'
+        ? '🎖️ 棄賽鼓勵完成證書（含棄賽官章）'
         : (elig.certKind === 'downgrade'
-          ? '🎭 降組趣味鼓勵證書（含降組官章）'
+          ? '🏅 策略降組鼓勵完成證書（含降組官章）'
           : (isCustom ? `📸 客製化證書（${modeLabel}）` : '🏛️ 官方證書'));
       $('#scCertHint').textContent = canPrint
         ? `${certTitleTag} · ${cfg.orientation === 'portrait' ? 'A4 直式' : 'A4 橫式'} · ${S.selectedRow?.participant?.name || ''}`
@@ -1829,8 +1829,8 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <h2 class="font-black text-base text-white">🏆 完賽／趣味鼓勵證書下載</h2>
-                <button type="button" id="btnScFunQuoteReroll" class="hidden px-2.5 py-1 rounded-lg bg-gradient-to-r from-rose-500 to-amber-500 hover:opacity-90 text-white font-black text-[11px] shadow">🎲 換一句幽默鼓勵金句</button>
+                <h2 class="font-black text-base text-white">🏆 完賽／鼓勵完成證書下載</h2>
+                <button type="button" id="btnScFunQuoteReroll" class="hidden px-2.5 py-1 rounded-lg bg-gradient-to-r from-rose-500 to-amber-500 hover:opacity-90 text-white font-black text-[11px] shadow">✨ 換一句鼓勵語錄</button>
                 ${(() => {
                   const matchedEv = (data.events || []).find((e) => e.eventId === ev?.eventId || (ev?.nameZh && String(e.nameZh).trim() === String(ev.nameZh).trim())) || ev;
                   const alb = C.getEventPhotoAlbum ? C.getEventPhotoAlbum(matchedEv) : { url: '', label: '' };

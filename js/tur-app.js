@@ -3139,14 +3139,14 @@
               '✍️ 自助寫卡／報到：選場次 → 輸入姓名與身分證 → Android Chrome 開啟 NFC 靠卡秒速完成報到；舊卡會直接覆寫免詢問（iPhone 請至現場櫃檯協助）。',
               '🔍 自助查詢晶片：貼卡即刻核對姓名、組別、號碼布與報到狀態。',
               '🛑 棄賽回報（DNF）＋選填 GPS 定位：支援 NFC 與「🤝 無 NFC 代辦棄賽」，可手動點擊「📍 帶入目前 GPS 定位」（離線可用、8 秒逾時不阻擋；遠端代辦請留空改以文字填寫），送出立即通報承辦人 Email 與全站紅底警示（GPS 座標嚴格僅限授權人員查看）。',
-              '⬇️ 雙軌自助降組：依承辦人獨立開關動態顯示「賽前期限內降組（計名次）」與「逾期限／賽中臨時降組（不計名次，核發降組官章趣味證書）」。'
+              '⬇️ 雙軌自助降組：依承辦人獨立開關動態顯示「賽前期限內降組（計名次）」與「逾期限／賽中臨時降組（不計名次，核發降組官章鼓勵完成證書）」。'
             ]
           },
           {
-            heading: '3️⃣ 成績查詢、智慧歷年歸戶與完賽／趣味證書',
+            heading: '3️⃣ 成績查詢、智慧歷年歸戶與完賽／鼓勵完成證書',
             items: [
               '📊 即時成績：分組進度統計涵蓋有效人數、報到、降組、棄賽、各管制點通過、完賽與完賽率；動態地圖嚴格鎖定實質站點區間（未感應下一站前不提前跨越）；從選手專區進入採單場精簡模式。',
-              '📚 歷年成績與完賽證書：查詢時智慧合併舊歷年無身分證之同姓名紀錄；完賽可下載官方／客製化照片證書，棄賽（DNF）與臨時降組亦保留當場紀錄並核發專屬「棄賽官章／降組官章」趣味鼓勵證書。'
+              '📚 歷年成績與完賽證書：查詢時智慧合併舊歷年無身分證之同姓名紀錄；完賽可下載官方／客製化照片證書，棄賽（DNF）與臨時降組亦保留當場紀錄並核發專屬「棄賽官章／降組官章」鼓勵完成證書。'
             ]
           }
         ]
@@ -3181,7 +3181,7 @@
           {
             heading: '3️⃣ 成績結案、月結瘦身與承辦人活動資料庫',
             items: [
-              '成績結案移入「📦 已結案區」後，可設定證書底圖、匯出 Excel／DUV 報表；棄賽與臨時降組自動核發趣味鼓勵證書。最高管理員另可於專區 2 執行「🧹 備份並清除本場晶片明細」月結瘦身，或於專區 4 一鍵歸戶無身分證歷年紀錄。',
+              '成績結案移入「📦 已結案區」後，可設定證書底圖、匯出 Excel／DUV 報表；棄賽與臨時降組自動核發鼓勵完成證書。最高管理員另可於專區 2 執行「🧹 備份並清除本場晶片明細」月結瘦身，或於專區 4 一鍵歸戶無身分證歷年紀錄。',
               '📢 最新消息：承辦人可發布或編輯首頁公告，設定顯示起訖日期並可置頂。',
               '🗄️ 活動資料庫（承辦人專區 5）：全程維持雲端即時連線，可針對本人名下活動執行「📥 單場備份」、「📤 單場還原」與「🗑️ 單場刪除」。'
             ]
@@ -4737,7 +4737,7 @@
         <div class="mt-4 p-3 rounded-xl bg-purple-50 border border-purple-300 text-purple-950 text-xs space-y-1">
           <div class="font-black text-sm">⬇️ 本活動開放「已繳費後自助申請降組」</div>
           ${dgCfg.allowPreRaceDowngrade ? `<div>• <b>🟢 賽前降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天含以上）</b>：改至較短組別，列入目標組別總名次與分組名次計算。</div>` : ''}
-          ${dgCfg.allowLateDowngrade ? `<div>• <b>🟡 規定時間後／賽中臨時降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天內至賽前結案前）</b>：改至較短組別，仍紀錄完賽時間並核發降組趣味鼓勵證書，但不列入名次排名。</div>` : ''}
+          ${dgCfg.allowLateDowngrade ? `<div>• <b>🟡 規定時間後／賽中臨時降組（活動日前 ${dgCfg.downgradeDeadlineDays} 天內至賽前結案前）</b>：改至較短組別，仍紀錄成績並核發降組鼓勵完成證書，但不列入名次排名。</div>` : ''}
           <div class="text-[11px] text-purple-800">• 降組一律不退報名費差額、保留原號碼布、不可自行升回原組；請由首頁進入「<b>🏃 選手專區 → ⬇️ 申請降組</b>」辦理。</div>
         </div>` : '';
       const brochureBodyContent = html || C.buildStandardBrochureTemplate(ev, State.categories, { stations: State.stations, users: State.users });
@@ -9352,7 +9352,7 @@
           <div>選手：<b>${C.escapeHtml(ctx.participant.name)}</b>（保留原號碼布 <b class="mono">${C.escapeHtml(ctx.participant.bibNumber || '待配號')}</b>）</div>
           <div>組別變更：<b>${C.escapeHtml(ctx.currentCat.name)}</b> → <b class="text-purple-800">${C.escapeHtml(nextCat.name)}</b></div>
           ${routeDisp ? `<div>CP 管制路線：<b class="mono text-sky-900">${C.escapeHtml(routeDisp)}</b>（一律按降組組別管制）</div>` : ''}
-          <div>名次判定：<b>${isPre ? '🟢 賽前降組（列入目標組別總名次與分組名次計算）' : '🟡 逾期／賽中降組（不計名次，仍按降組組別管制 CP 並核發趣味鼓勵證書）'}</b></div>
+          <div>名次判定：<b>${isPre ? '🟢 賽前降組（列入目標組別總名次與分組名次計算）' : '🟡 逾期／賽中降組（不計名次，仍按降組組別管制 CP 並核發鼓勵完成證書）'}</b></div>
           ${recSummary}
           <div class="text-[11px] text-emerald-800">${res.emailSent ? '📧 已自動寄發降組通知信給本場活動承辦人。' : '📋 資料庫已即時更新，承辦人可於後台檢視。'}</div>`;
         resBox.classList.remove('hidden');

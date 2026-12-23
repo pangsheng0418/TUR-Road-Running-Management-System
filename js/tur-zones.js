@@ -1888,7 +1888,7 @@
                     </div>
                     <label class="flex items-start gap-1.5 font-bold text-purple-950 cursor-pointer">
                       <input id="z1AllowLateDowngrade" type="checkbox" ${dgCfg.allowLateDowngrade ? 'checked' : ''} class="accent-amber-600 mt-0.5" />
-                      <span>🟡 開放「規定時間後降組（含比賽當中臨時降組）」<span class="text-[11px] font-normal text-purple-800">（不列計名次，完賽核發降組趣味證書）</span></span>
+                      <span>🟡 開放「規定時間後降組（含比賽當中臨時降組）」<span class="text-[11px] font-normal text-purple-800">（不列計名次，核發降組鼓勵完成證書）</span></span>
                     </label>
                   </div>
                 </div>`;
