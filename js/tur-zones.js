@@ -4607,7 +4607,7 @@
       await App.enqueueSync('updateParticipant', participantPatch, false);
     }
     await C.TurDB.put('timingLogs', log);
-    // 後台補登／矩陣補登／快刷一律立即寫入雲端資料庫（避免 12 秒延遲造成補登未入庫）
+    // 後台補登／矩陣補登／快刷一律立即寫入雲端資料庫（避免等待背景同步造成補登未入庫）
     const shouldImmediate = source !== 'nfc' || Boolean(participantPatch);
     await App.enqueueSync('addTimingLog', log, shouldImmediate);
     const hasWarn = Boolean(seqRes.warnings && seqRes.warnings.length > 0);

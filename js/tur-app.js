@@ -1966,7 +1966,7 @@
         })
         .catch((e) => console.warn('[TUR IDB background persist warn]', e));
     }
-    // 執勤志工背景 12 秒同步：不中斷目前感應畫面與輸入框，僅局部更新三色狀態膠囊、檢查新棄賽通報、三頁籤名單與展開中的補登下拉
+    // 執勤志工背景 15 秒同步：不中斷目前感應畫面與輸入框，僅局部更新三色狀態膠囊、檢查新棄賽通報、三頁籤名單與展開中的補登下拉
     if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
       const opEv = State.events.find((e) => e.eventId === State.opEventId);
       if (opEv) {
@@ -2015,7 +2015,7 @@
     if (!State.gasUrl) { if (!silent) toast('尚未設定 GAS 網址（/exec），請先至「後台管理 → 資料庫專區」設定', 'warn'); return; }
     if (!navigator.onLine) { if (!silent) toast('目前裝置無網路連線，請待恢復網路後再同步', 'warn'); return; }
 
-    // 併發鎖：防止啟動、登入、12 秒定時器與手動點擊同時多條打 GAS 造成手機塞車
+    // 併發鎖：防止啟動、登入、背景定時器與手動點擊同時多條打 GAS 造成手機塞車
     if (bidirSyncPromise) {
       if (silent && !forceNoCache) return bidirSyncPromise;
       try { await bidirSyncPromise; } catch (_) {}
@@ -3175,7 +3175,7 @@
               '站點直接綁定專屬「🔑 站點密碼」，免另建作業員帳號；發卡（WRITER）與報到遇舊卡直接覆寫免詢問。',
               '🕒 雲端自動校時補償：同步時自動計算時間誤差（離線延續），誤差 > 3 秒於執勤頂部顯示警示條。',
               '🚦 嚴格時間順序防呆：紅燈硬性攔截早於鳴槍或時間倒流；黃燈軟性提示並記備註（未報到過站、非本組站點、前站漏刷）。',
-              '賽道管制頂部附「🔄 更新最新進度」按鈕可原地刷新；棄賽名單（含無 NFC 代辦）於 12 秒同步觸發紅底警示，附帶 GPS 定位者提供「📍 地圖導航」一鍵開 Google Maps。'
+              '賽道管制頂部附「🔄 更新最新進度」按鈕可原地刷新；棄賽名單（含無 NFC 代辦）於 15 秒背景同步觸發紅底警示，附帶 GPS 定位者提供「📍 地圖導航」一鍵開 Google Maps。'
             ]
           },
           {
@@ -13797,15 +13797,31 @@
       }
     }, 1000);
 
-    // 志工執勤 30 秒背景自動同步（自動拉取最新報到與棄賽 DNF 通報；上傳中或剛感應 6 秒內自動讓路，絕不搶頻寬）
+    // 志工執勤 15 秒（+0~2 秒隨機錯開）動態背景自動同步（自動拉取最新報到與棄賽 DNF 通報；上傳中或剛感應 6 秒內自動讓路，絕不搶頻寬）
+    const OP_BG_SYNC_BASE_MS = 15000;
+    const BG_SYNC_JITTER_MS = 2000;
     let opBgSyncBusy = false;
-    setInterval(async () => {
-      if (opBgSyncBusy) return;
-      if (State.currentUser?.role !== 'operator' || State.activeView !== 'operator-station') return;
-      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) return;
-      if (State.authExpiredPaused) return;
+    const scheduleOpBgSync = (delayMs) => {
+      setTimeout(runOpBgSyncTick, delayMs);
+    };
+    async function runOpBgSyncTick() {
+      if (opBgSyncBusy) {
+        scheduleOpBgSync(3000);
+        return;
+      }
+      if (State.currentUser?.role !== 'operator' || State.activeView !== 'operator-station') {
+        scheduleOpBgSync(5000);
+        return;
+      }
+      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || State.authExpiredPaused) {
+        scheduleOpBgSync(5000);
+        return;
+      }
       // 若正在上傳中或剛刷完卡 6 秒內，本輪讓路給高速感應上傳
-      if (isSyncPushing || (Date.now() - lastOperatorSenseAt < 6000)) return;
+      if (isSyncPushing || (Date.now() - lastOperatorSenseAt < 6000)) {
+        scheduleOpBgSync(4000);
+        return;
+      }
       opBgSyncBusy = true;
       try {
         await maybeRefreshAuthToken();
@@ -13818,20 +13834,43 @@
       } catch (_) {
       } finally {
         opBgSyncBusy = false;
+        scheduleOpBgSync(OP_BG_SYNC_BASE_MS + Math.floor(Math.random() * BG_SYNC_JITTER_MS));
       }
-    }, 30000);
+    }
+    scheduleOpBgSync(OP_BG_SYNC_BASE_MS + Math.floor(Math.random() * BG_SYNC_JITTER_MS));
 
-    // 電腦戰情室（專區 1 晶片控台／即時成績）15 秒輕量自動同步（不中斷輸入框與 NFC 感應）
+    // 分級輕量自動同步（動態排程避免慢網堆積，不中斷輸入框與 NFC 感應）：
+    // - 工作人員戰情室（專區 1 晶片控台／即時成績）：6 秒極速刷新
+    // - 公開觀眾（未登入看即時成績）：15 秒 + 0~2 秒隨機錯開，保護 GAS 併發額度
+    const STAFF_WAR_ROOM_SYNC_MS = 6000;
+    const PUBLIC_LIVE_SCORES_SYNC_MS = 15000;
     let warRoomBgSyncBusy = false;
-    setInterval(async () => {
-      if (warRoomBgSyncBusy) return;
-      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || State.authExpiredPaused) return;
+    const scheduleWarRoomBgSync = (delayMs) => {
+      setTimeout(runWarRoomBgSyncTick, delayMs);
+    };
+    async function runWarRoomBgSyncTick() {
+      if (warRoomBgSyncBusy) {
+        scheduleWarRoomBgSync(2000);
+        return;
+      }
+      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || State.authExpiredPaused) {
+        scheduleWarRoomBgSync(3000);
+        return;
+      }
       const inZ1ChipWarRoom = State.activeView === 'zone1' && State.z1ViewMode === 'detail' && (State.z1ActiveTab === 'chip' || State.z1ActiveTab === 'ops');
       const inLiveScoresWarRoom = State.activeView === 'scores' && State.scoreSubTab === 'live';
-      if (!inZ1ChipWarRoom && !inLiveScoresWarRoom) return;
+      if (!inZ1ChipWarRoom && !inLiveScoresWarRoom) {
+        scheduleWarRoomBgSync(3000);
+        return;
+      }
       // 若使用者正在輸入框／下拉選單操作，本輪跳過避免打斷輸入焦點
       const activeTag = String(document.activeElement?.tagName || '').toUpperCase();
-      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
+        scheduleWarRoomBgSync(3000);
+        return;
+      }
+      const curRole = String(State.currentUser?.role || '').trim().toLowerCase();
+      const isStaffWarRoom = Boolean(curRole && curRole !== 'public');
       warRoomBgSyncBusy = true;
       try {
         await maybeRefreshAuthToken();
@@ -13839,8 +13878,13 @@
       } catch (_) {
       } finally {
         warRoomBgSyncBusy = false;
+        const nextDelay = isStaffWarRoom
+          ? STAFF_WAR_ROOM_SYNC_MS
+          : (PUBLIC_LIVE_SCORES_SYNC_MS + Math.floor(Math.random() * BG_SYNC_JITTER_MS));
+        scheduleWarRoomBgSync(nextDelay);
       }
-    }, 15000);
+    }
+    scheduleWarRoomBgSync(STAFF_WAR_ROOM_SYNC_MS);
   }
 
   /* --------------------------------------------------------------------------
