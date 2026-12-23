@@ -4039,12 +4039,17 @@
     const catMap = new Map(evCats.map((c) => [c.catId, c]));
     const curCat = catMap.get(p.catId) || evCats[0];
     const dg = C.getParticipantDowngrade(p);
-    const hasLogs = Boolean(p.bibNumber) && App.State.timingLogs.some((l) =>
-      l.eventId === ev.eventId &&
-      l.isValid !== false &&
-      String(l.bibNumber || '').toUpperCase() === String(p.bibNumber || '').toUpperCase()
-    );
-    const isInRace = hasLogs || p.raceStatus === 'on_track' || p.raceStatus === 'finished';
+    const hasTrackLogs = Boolean(p.bibNumber) && App.State.timingLogs.some((l) => {
+      if (!l || l.eventId !== ev.eventId || l.isValid === false) return false;
+      if (String(l.bibNumber || '').toUpperCase() !== String(p.bibNumber || '').toUpperCase()) return false;
+      const sc = String(l.stationCode || '').trim().toUpperCase();
+      return sc && sc !== 'CHECKIN' && sc !== 'WRITER';
+    });
+    const hasLogs = hasTrackLogs;
+    const origCatForStart = dg.isDowngraded ? (catMap.get(dg.fromCatId) || curCat) : curCat;
+    const origStartDt = C.parseDateTime(origCatForStart?.customRaceStart || ev.raceStart || '');
+    const isOrigRaceStarted = Boolean(origStartDt && C.getSyncedNow() >= origStartDt.getTime());
+    const isInRace = hasTrackLogs || isOrigRaceStarted || p.raceStatus === 'on_track' || p.raceStatus === 'finished';
 
     $('#dgParticipantId').value = p.participantId;
     $('#dgSubtitle').textContent = `活動：${ev.nameZh}｜報名序號：${p.participantId}`;
@@ -4117,8 +4122,36 @@
         reBibCb.disabled = true;
       }
     };
+    const updateTargetCpPreview = () => {
+      const box = $('#dgTargetCpPreview');
+      if (!box) return;
+      const tCat = catMap.get($('#dgTargetCatId')?.value || '');
+      if (!tCat) {
+        box.innerHTML = '';
+        return;
+      }
+      if (isLap) {
+        box.innerHTML = `<div class="font-black text-sky-900">⏱️ 降組後計圈限時：${C.escapeHtml(String(tCat.timeLimitHours || '-'))} 小時（一律依目標組別限時管制）</div>`;
+        return;
+      }
+      const routeTxt = C.formatCategoryCpRouteText
+        ? C.formatCategoryCpRouteText(tCat, App.State.stations, { includeCheckin: false })
+        : '-';
+      const dryRec = C.reconcileTimingLogsForCategoryChange
+        ? C.reconcileTimingLogsForCategoryChange(ev, p, tCat, App.State.categories, App.State.stations, App.State.timingLogs, { mode: 'downgrade', dryRun: true })
+        : { restoredCount: 0, archivedCount: 0, restoredCodes: [], archivedCodes: [] };
+      const recLine = (dryRec.restoredCount > 0 || dryRec.archivedCount > 0)
+        ? `<div class="text-purple-900 font-bold">🔄 確認後將自動重算既有 CP 紀錄：${dryRec.restoredCount > 0 ? `恢復新組有效 ${dryRec.restoredCount} 筆（${C.escapeHtml(dryRec.restoredCodes.join('、'))}）` : ''}${dryRec.restoredCount > 0 && dryRec.archivedCount > 0 ? '；' : ''}${dryRec.archivedCount > 0 ? `封存原組專屬站點 ${dryRec.archivedCount} 筆（${C.escapeHtml(dryRec.archivedCodes.join('、'))}）` : ''}</div>`
+        : '';
+      box.innerHTML = `
+        <div class="font-black text-sky-900">📍 降組後 CP 管制路線（一律按「${C.escapeHtml(tCat.name)}」管制）：</div>
+        <div class="mono font-bold text-slate-800">${C.escapeHtml(routeTxt)}</div>
+        ${recLine}`;
+    };
     stageRadios.forEach((r) => { r.onchange = syncStageGuards; });
+    if ($('#dgTargetCatId')) $('#dgTargetCatId').onchange = updateTargetCpPreview;
     syncStageGuards();
+    updateTargetCpPreview();
 
     const closeDgModal = () => $('#downgradeRunnerModal').classList.add('hidden');
     $('#btnCloseDowngradeModal').onclick = closeDgModal;
@@ -4142,11 +4175,22 @@
       }
       await C.TurDB.put('participants', p);
       await App.enqueueSync('updateParticipant', p);
+      const restoreCat = catMap.get(dg.fromCatId) || null;
+      const recRestore = (restoreCat && C.reconcileTimingLogsForCategoryChange)
+        ? C.reconcileTimingLogsForCategoryChange(ev, p, restoreCat, App.State.categories, App.State.stations, App.State.timingLogs, { mode: 'restore', dryRun: false })
+        : { restoredCount: 0, archivedCount: 0, updatedLogs: [] };
+      for (const ul of recRestore.updatedLogs) {
+        await C.TurDB.put('timingLogs', ul);
+        await App.enqueueSync('updateTimingLog', ul, false);
+      }
       invalidateZ1Cache();
       App.rebuildIndices(ev.eventId);
       closeDgModal();
       App.renderAll();
-      App.toast(`↩️ 已將「${p.name}」還原回原組別「${dg.originalCategory || dg.fromCatName}」並恢復正式排名！`, 'success');
+      const recRestoreMsg = (recRestore.restoredCount > 0 || recRestore.archivedCount > 0)
+        ? `（已重算 CP 紀錄：恢復 ${recRestore.restoredCount} 筆／標記 ${recRestore.archivedCount} 筆）`
+        : '';
+      App.toast(`↩️ 已將「${p.name}」還原回原組別「${dg.originalCategory || dg.fromCatName}」並恢復正式排名！${recRestoreMsg}`, 'success');
     };
 
     $('#downgradeRunnerForm').onsubmit = async (e) => {
@@ -4205,11 +4249,23 @@
         await App.enqueueSync('updateParticipant', p);
       }
 
+      // 依降組後目標組別自動重算既有 CP 站點感應紀錄（恢復新組有效站點、封存原組專屬站點）
+      const recDg = C.reconcileTimingLogsForCategoryChange
+        ? C.reconcileTimingLogsForCategoryChange(ev, p, targetCat, App.State.categories, App.State.stations, App.State.timingLogs, { mode: 'downgrade', dryRun: false })
+        : { restoredCount: 0, archivedCount: 0, updatedLogs: [] };
+      for (const ul of recDg.updatedLogs) {
+        await C.TurDB.put('timingLogs', ul);
+        await App.enqueueSync('updateTimingLog', ul, false);
+      }
+
       invalidateZ1Cache();
       App.rebuildIndices(ev.eventId);
       closeDgModal();
       App.renderAll();
-      App.toast(`⬇️ 已更新降組：${p.name}（${origCatName} → ${targetCat.name}）｜${excludeFromRank ? '🟡 不計名次' : '🟢 賽前降組計名次'}${reBibMsg}`, 'success');
+      const recDgMsg = (recDg.restoredCount > 0 || recDg.archivedCount > 0)
+        ? `｜CP 紀錄已重算（恢復 ${recDg.restoredCount} 筆／封存原組 ${recDg.archivedCount} 筆）`
+        : '';
+      App.toast(`⬇️ 已更新降組：${p.name}（${origCatName} → ${targetCat.name}）｜依「${targetCat.name}」管制 CP｜${excludeFromRank ? '🟡 不計名次' : '🟢 賽前降組計名次'}${reBibMsg}${recDgMsg}`, 'success');
     };
 
     $('#downgradeRunnerModal').classList.remove('hidden');
@@ -4469,6 +4525,20 @@
     if (!seqRes.ok) {
       C.NFC.sound.beepError();
       return { ok: false, level: 'error', runner, msg: `🔴 ${seqRes.blockReason}` };
+    }
+    if (seqRes.needsSkippedConfirm && !opts.allowSkippedOverride) {
+      C.NFC.sound.beepError();
+      const skipTxt = seqRes.skippedSummary || (seqRes.skippedStations || []).map((s) => s.displayLabel || s.name || s.stationCode).join('、');
+      return {
+        ok: false,
+        level: 'warn',
+        needsSkippedConfirm: true,
+        skippedSummary: skipTxt,
+        lockedTime: timeStr,
+        stationCode: stCode,
+        runner,
+        msg: `🛑 前站未感應攔截（尚未寫入）：${runner.bibNumber} ${runner.name} 尚有「${skipTxt}」未感應`
+      };
     }
     if (needDebounce) adminScanDebounceMap.set(dKey, nowMs);
 
@@ -5031,6 +5101,40 @@
       bn.classList.remove('hidden');
       const cls = res.level === 'success' ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : (res.level === 'warn' ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-rose-50 border-rose-300 text-rose-900');
       bn.className = `p-2.5 rounded-lg border font-bold ${cls}`;
+      if (res.needsSkippedConfirm && res.runner) {
+        bn.className = 'p-3 rounded-xl border-2 border-amber-500 bg-rose-50 text-rose-950 text-xs font-bold space-y-2';
+        bn.innerHTML = `
+          <div class="font-black text-rose-800">🛑 前站未感應攔截（尚未寫入・防順序錯亂／違規）</div>
+          <div>跑者：<b class="mono">${C.escapeHtml(res.runner.bibNumber)}</b> <b>${C.escapeHtml(res.runner.name)}</b> ｜ 鎖定時間：<span class="mono">${C.escapeHtml(String(res.lockedTime || '').slice(11))}</span></div>
+          <div class="p-2 rounded-lg bg-amber-100 border border-amber-400 text-amber-950 font-black">⚠️ 未感應前站：${C.escapeHtml(res.skippedSummary || '')}</div>
+          <div class="text-[11px] text-slate-700">請人工判斷是否走錯路或超前違規；僅於確認為「前站漏登」時才放行寫入（事後再補登前站時間）。</div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnZ1AllowSkippedPass" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs">✅ 確認為前站漏登・放行寫入（保留 ${C.escapeHtml(String(res.lockedTime || '').slice(11))}）</button>
+            <button type="button" id="btnZ1CancelSkippedPass" class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-900 font-black text-xs">✕ 攔截取消（不寫入）</button>
+          </div>`;
+        const allowB = $('#btnZ1AllowSkippedPass');
+        if (allowB) {
+          allowB.onclick = async () => {
+            const r2 = await adminSenseRunner(App, ev, res.stationCode || flt.senseSt, res.runner.bibNumber, 'manual', {
+              customTime: res.lockedTime,
+              bypassDebounce: true,
+              allowSkippedOverride: true,
+              note: '後台確認前站漏登放行'
+            });
+            renderZ1StageGateBar(App, ev);
+            renderZ1ChipControl(App, ev);
+            showSenseBanner(r2);
+          };
+        }
+        const cancelB = $('#btnZ1CancelSkippedPass');
+        if (cancelB) {
+          cancelB.onclick = () => {
+            bn.className = 'p-2.5 rounded-xl border border-slate-300 bg-slate-100 text-slate-700 text-xs font-bold';
+            bn.textContent = `🚫 已取消寫入 ${res.runner.bibNumber} ${res.runner.name}（未留存紀錄）。`;
+          };
+        }
+        return;
+      }
       bn.textContent = res.msg;
     };
 
@@ -5653,7 +5757,7 @@
                     ${(() => {
                       const dInfo = r.status === 'dnf' ? C.getParticipantDnfInfo(r.participant) : null;
                       return dInfo?.gps?.valid
-                        ? `<a href="${C.escapeHtml(dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(dInfo.dnfCoords)}" class="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 定位</a>`
+                        ? `<a href="${C.escapeHtml(dInfo.gps.navUrl || dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="一鍵 Google Maps 路線導航：${C.escapeHtml(dInfo.dnfCoords)}" class="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 導航</a>`
                         : '';
                     })()}
                   </td>
@@ -5688,7 +5792,7 @@
                     <div><button type="button" data-track-downgrade="${r.participant.participantId}" class="px-1.5 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[10px]">${r.downgrade?.isDowngraded ? '↩️ 調整/還原降組' : '⬇️ 賽中降組'}</button>${(() => {
                       const dInfo = r.status === 'dnf' ? C.getParticipantDnfInfo(r.participant) : null;
                       return dInfo?.gps?.valid
-                        ? ` <a href="${C.escapeHtml(dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(dInfo.dnfCoords)}" class="inline-block px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 定位</a>`
+                        ? ` <a href="${C.escapeHtml(dInfo.gps.navUrl || dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="一鍵 Google Maps 路線導航：${C.escapeHtml(dInfo.dnfCoords)}" class="inline-block px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 導航</a>`
                         : '';
                     })()}</div>
                   </td>
@@ -5698,7 +5802,26 @@
                     </button>
                   </td>
                   ${raceStations.map((st) => {
+                    const isExpectedSt = C.isCategoryExpectedAtStation
+                      ? C.isCategoryExpectedAtStation(r.category, st, raceStations)
+                      : true;
                     const sp = r.splits[st.stationCode];
+                    if (!isExpectedSt && !sp) {
+                      const bibU = String(r.participant.bibNumber || '').trim().toUpperCase();
+                      const stU = String(st.stationCode || '').trim().toUpperCase();
+                      const archivedLog = bibU ? App.State.timingLogs.find((l) =>
+                        l && l.eventId === ev.eventId &&
+                        String(l.bibNumber || '').trim().toUpperCase() === bibU &&
+                        String(l.stationCode || '').trim().toUpperCase() === stU
+                      ) : null;
+                      const archTime = archivedLog ? String(archivedLog.sensedTime || '').slice(11, 16) : '';
+                      return `
+                        <td class="p-2 mono whitespace-nowrap text-center">
+                          <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="${C.escapeHtml(st.stationCode)}" data-cell-log="${C.escapeHtml(archivedLog?.logId || '')}" title="${archTime ? `非目前組別（${C.escapeHtml(r.category.name)}）應經 CP；保留歷史紀錄 ${C.escapeHtml(archivedLog.sensedTime)}` : `非目前組別（${C.escapeHtml(r.category.name)}）應經 CP，免經過此站`}" class="px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-400 text-[10px] hover:border-slate-300">
+                            ${archTime ? `— 免經 (${C.escapeHtml(archTime)})` : '— 免經'}
+                          </button>
+                        </td>`;
+                    }
                     const isLatest = Boolean(sp && st.stationCode === latestStCode);
                     const btnCls = isLatest
                       ? 'station-latest-highlight'
@@ -5732,6 +5855,40 @@
       bn.classList.remove('hidden');
       const cls = res.level === 'success' ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : (res.level === 'warn' ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-rose-50 border-rose-300 text-rose-900');
       bn.className = `p-2.5 rounded-lg border font-bold ${cls}`;
+      if (res.needsSkippedConfirm && res.runner) {
+        bn.className = 'p-3 rounded-xl border-2 border-amber-500 bg-rose-50 text-rose-950 text-xs font-bold space-y-2';
+        bn.innerHTML = `
+          <div class="font-black text-rose-800">🛑 前站未感應攔截（尚未寫入・防順序錯亂／違規）</div>
+          <div>跑者：<b class="mono">${C.escapeHtml(res.runner.bibNumber)}</b> <b>${C.escapeHtml(res.runner.name)}</b> ｜ 鎖定時間：<span class="mono">${C.escapeHtml(String(res.lockedTime || '').slice(11))}</span></div>
+          <div class="p-2 rounded-lg bg-amber-100 border border-amber-400 text-amber-950 font-black">⚠️ 未感應前站：${C.escapeHtml(res.skippedSummary || '')}</div>
+          <div class="text-[11px] text-slate-700">請人工判斷是否走錯路或超前違規；僅於確認為「前站漏登」時才放行寫入（事後再補登前站時間）。</div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnZ1AllowSkippedPass" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs">✅ 確認為前站漏登・放行寫入（保留 ${C.escapeHtml(String(res.lockedTime || '').slice(11))}）</button>
+            <button type="button" id="btnZ1CancelSkippedPass" class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-900 font-black text-xs">✕ 攔截取消（不寫入）</button>
+          </div>`;
+        const allowB = $('#btnZ1AllowSkippedPass');
+        if (allowB) {
+          allowB.onclick = async () => {
+            const r2 = await adminSenseRunner(App, ev, res.stationCode || flt.senseSt, res.runner.bibNumber, 'manual', {
+              customTime: res.lockedTime,
+              bypassDebounce: true,
+              allowSkippedOverride: true,
+              note: '後台確認前站漏登放行'
+            });
+            renderZ1StageGateBar(App, ev);
+            renderZ1ChipControl(App, ev);
+            showSenseBanner(r2);
+          };
+        }
+        const cancelB = $('#btnZ1CancelSkippedPass');
+        if (cancelB) {
+          cancelB.onclick = () => {
+            bn.className = 'p-2.5 rounded-xl border border-slate-300 bg-slate-100 text-slate-700 text-xs font-bold';
+            bn.textContent = `🚫 已取消寫入 ${res.runner.bibNumber} ${res.runner.name}（未留存紀錄）。`;
+          };
+        }
+        return;
+      }
       bn.textContent = res.msg;
     };
 
@@ -5922,7 +6079,24 @@
               seqRes.warnings?.length ? 'warn' : 'success'
             );
           } else {
-            const res = await adminSenseRunner(App, ev, stCode, p.bibNumber, 'manual', { customTime: tm, bypassDebounce: true, allowDuplicateFinish: true, note: '矩陣補登' });
+            let res = await adminSenseRunner(App, ev, stCode, p.bibNumber, 'manual', { customTime: tm, bypassDebounce: true, allowDuplicateFinish: true, note: '矩陣補登' });
+            if (!res.ok && res.needsSkippedConfirm) {
+              const okSkip = confirm(
+                `🛑 前站未感應防呆攔截（尚未寫入）\n\n` +
+                `跑者：${p.bibNumber} ${p.name}\n` +
+                `未感應前站：${res.skippedSummary}\n\n` +
+                `請確認是否屬「前站漏登」（非走錯路或抄近路違規）？\n` +
+                `按「確定」將放行寫入本站時間 ${tm}（事後請補登前站時間）；按「取消」不寫入。`
+              );
+              if (!okSkip) return;
+              res = await adminSenseRunner(App, ev, stCode, p.bibNumber, 'manual', {
+                customTime: tm,
+                bypassDebounce: true,
+                allowDuplicateFinish: true,
+                allowSkippedOverride: true,
+                note: '矩陣補登 [後台確認前站漏登放行]'
+              });
+            }
             if (!res.ok) return App.toast(res.msg, 'error');
             App.toast(res.msg, res.level === 'warn' ? 'warn' : 'success');
           }
@@ -6594,6 +6768,18 @@
       if (!seqRes.ok) {
         return App.toast(`🔴 ${seqRes.blockReason}`, 'error');
       }
+      let extraOverrideNote = '';
+      if (seqRes.needsSkippedConfirm) {
+        const okSkip = confirm(
+          `🛑 前站未感應防呆攔截（尚未寫入）\n\n` +
+          `跑者：${runner.bibNumber} ${runner.name}\n` +
+          `未感應前站：${seqRes.skippedSummary}\n\n` +
+          `請確認是否屬「前站漏登」（非走錯路或抄近路違規）？\n` +
+          `按「確定」將放行寫入本站時間 ${tm}（事後請補登前站時間）；按「取消」不寫入。`
+        );
+        if (!okSkip) return;
+        extraOverrideNote = ' [後台確認前站漏登放行]';
+      }
       if (st === 'LAP' && ev.raceType === 'lap_timed') {
         const lapLock = C.isLapRaceLockedForRunner(ev, runner, runnerCat, App.State.timingLogs, logDt ? logDt.getTime() : C.getSyncedNow(), App.State.categories);
         if (lapLock.locked) {
@@ -6604,7 +6790,7 @@
         logId: `ADJ-${C.getSyncedNow()}-${bib}`, eventId: ev.eventId, stationCode: st, bibNumber: bib,
         idCardHash: '', sensedTime: tm, lapCount: st === 'LAP' ? (App.State.timingLogs.filter((l) => l.eventId === ev.eventId && l.bibNumber === bib && l.stationCode === 'LAP' && l.isValid !== false).length + 1) : 0,
         operator: App.State.currentUser.username, source: 'manual', isValid: !seqRes.isOffRoute,
-        note: C.appendTimingNoteTags('後台補登', seqRes.noteTags)
+        note: C.appendTimingNoteTags(`後台補登${extraOverrideNote}`, seqRes.noteTags)
       };
       App.State.timingLogs.push(log);
       App.State._dataRev = (App.State._dataRev || 0) + 1;

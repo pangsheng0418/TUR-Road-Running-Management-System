@@ -6,7 +6,7 @@ WORKSPACE = Path(__file__).resolve().parent.parent
 MEDIA_DIR = WORKSPACE / "video-studio" / "tutorials" / "media"
 ASSETS_DIR = WORKSPACE / "assets"
 OUT_HTML = WORKSPACE / "video-studio" / "tutorials" / "manual_v8_0_21_print.html"
-OUT_PDF = WORKSPACE / "跑管家v8.0.21_詳細操作說明書.pdf"
+OUT_PDF = WORKSPACE / "跑管家v8.0.23_詳細操作說明書.pdf"
 CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 
@@ -57,7 +57,7 @@ def build_html() -> str:
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="UTF-8" />
-<title>跑管家 v8.0.21 詳細操作說明書</title>
+<title>跑管家 v8.0.23 詳細操作說明書</title>
 <style>
   @page {{
     size: A4 portrait;
@@ -361,12 +361,12 @@ def build_html() -> str:
       <img src="{logo_uri}" alt="TUR 台灣超級跑者" />
       <div class="cover-brand-txt">TUR 台灣超級跑者｜路跑賽事管理系統</div>
     </div>
-    <div class="cover-ver">v8.0.21 · 2026-12 強化版</div>
+    <div class="cover-ver">v8.0.23 · 2026-12 強化版</div>
   </div>
 
   <div class="cover-main">
     <div class="cover-kicker">OFFICIAL OPERATIONS MANUAL</div>
-    <div class="cover-title">跑管家 <span>v8.0.21</span><br />詳細操作說明書</div>
+    <div class="cover-title">跑管家 <span>v8.0.23</span><br />詳細操作說明書</div>
     <div class="cover-sub">涵蓋四層角色權限・全流程實機操作圖解・計時防呆・DNF 定位導航・部署維護指南</div>
 
     <div class="cover-roles">
@@ -382,7 +382,7 @@ def build_html() -> str:
     </div>
 
     <div class="cover-highlights">
-      <h4>✨ 2026-12 最新 v8.0.21 六大強化重點</h4>
+      <h4>✨ 2026-12 最新 v8.0.23 六大強化重點</h4>
       <div class="cover-hl-grid">
         <div>1. <strong>雲端校時與順序防呆</strong>：RTT/2 補償誤差，前後端紅黃燈攔截異常時間。</div>
         <div>2. <strong>DNF 選填 GPS 定位導航</strong>：12 秒紅底警示＋授權端一鍵 Google Maps 導航。</div>
@@ -396,13 +396,13 @@ def build_html() -> str:
 
   <div class="cover-footer">
     <span>發行單位：TUR 台灣超級跑者（Taiwan Ultra Runners）</span>
-    <span>文件版本：v8.0.21 詳細操作說明書（2026 年 12 月編印）</span>
+    <span>文件版本：v8.0.23 詳細操作說明書（2026 年 12 月編印）</span>
   </div>
 </section>
 
 <!-- ==================== TOC & OVERVIEW ==================== -->
 <h2>📑 目錄與角色閱讀導覽</h2>
-<p>本手冊為「跑管家 v8.0.21」完整操作與維運參考書。不同角色可依下表快速翻閱對應章節：</p>
+<p>本手冊為「跑管家 v8.0.23」完整操作與維運參考書。不同角色可依下表快速翻閱對應章節：</p>
 
 <div class="toc-grid">
   <div class="toc-card">
@@ -654,7 +654,7 @@ def build_html() -> str:
 <ul>
   <li><strong>📦 專區 2 已結案區</strong>：一鍵匯出完整 3 表／去識別化 Excel、八百壯士表、DUV 國際認證翻譯與匯出檔；內建客製化證書設計器（含棄賽／降組趣味鼓勵證書預覽）；<strong>不受 LOCK 限制</strong>隨時補貼「📸 活動剪影相簿」與管理回覆「💬 活動留言板」（回覆後自動寄信通知跑者）。</li>
   <li><strong>📢 最新消息管理</strong>：支援富文本公告、📌 置頂公告、刊登與自動下架排程、外部連結按鈕。</li>
-  <li><strong>🗄️ 精簡版專區 5（單案備份）</strong>：強烈建議承辦人於「賽前配號完成」與「賽後 LOCK 結案」各下載一次單案 JSON 備份。</li>
+  <li><strong>🗄️ 精簡版專區 5（單案備份／還原）</strong>：強烈建議承辦人於「賽前配號完成」與「賽後 LOCK 結案」各下載一次單案 JSON 備份（自動排除金流明文金鑰；還原時自動校驗雲端金鑰並提醒補填）。</li>
 </ul>
 {fig("org_zone2_closed.png", "圖 4-5：專區 2 已結案區（報表匯出、證書設計器、活動剪影與留言板管理）", "205px")}
 
@@ -673,7 +673,7 @@ def build_html() -> str:
     <tr><td><strong>🧹 專區 2 月結瘦身</strong></td><td><code>super_admin</code> 專屬「備份並清除本場晶片明細」工具：強制先下載完整備份檔，再精準清除已結案賽事的細部過站紀錄，維持 Google 試算表長期輕盈高速。</td></tr>
     <tr><td><strong>👥 專區 3 帳號管理</strong></td><td>4 類分頁管理（管理員／承辦人／作業員／會員）、設定承辦人通報信箱 <code>Users.email</code>（接收 DNF 與降組通報）、強制弱密碼阻擋與防誤刪最後管理員。</td></tr>
     <tr><td><strong>📚 專區 4 歷年匯入</strong></td><td>四步驟智慧清洗精靈＋18 欄查詢匯出＋「<strong>🔗 整合無身分證歷年紀錄</strong>」一鍵歸戶工具（自動比對現有會員／報名表並補齊身分證字號）。</td></tr>
-    <tr><td><strong>🗄️ 專區 5 資料庫專區</strong></td><td>GAS <code>/exec</code> 綁定測試、一鍵複製 <code>config.js</code>、雙引擎地圖設定、7 主表直通編輯、單案隔離備份／全庫二次密碼還原（<code>RESTORE / RESET</code>）、6 場隔離測試範本中心、雙向／單向同步。</td></tr>
+    <tr><td><strong>🗄️ 專區 5 資料庫專區</strong></td><td>GAS <code>/exec</code> 綁定測試、一鍵複製 <code>config.js</code>、自動寄信獨立開關、雙引擎地圖設定、統一金流 Webhook 唯讀狀態卡、單案／全庫隔離備份與二次密碼還原（自動校驗 <code>EventPayuniSecrets</code> 防假性開通）、平台重置（含清空金鑰表）、雙向／單向同步。</td></tr>
   </tbody>
 </table>
 
@@ -786,10 +786,10 @@ def build_html() -> str:
     <tr><th style="width:14%;">影片編號</th><th style="width:20%;">適用對象</th><th>檔案名稱</th><th class="c" style="width:12%;">片長</th></tr>
   </thead>
   <tbody>
-    <tr><td><strong>教學 01</strong></td><td>跑者／跑團團長</td><td><code>跑管家v8.0.21_教學01_選手操作篇.mp4</code></td><td class="c">02:55</td></tr>
-    <tr><td><strong>教學 02</strong></td><td>現場發卡／計時志工</td><td><code>跑管家v8.0.21_教學02_作業員執勤篇.mp4</code></td><td class="c">02:37</td></tr>
-    <tr><td><strong>教學 03</strong></td><td>賽事主辦／承辦人</td><td><code>跑管家v8.0.21_教學03_承辦人管理篇.mp4</code></td><td class="c">02:50</td></tr>
-    <tr><td><strong>完整合輯</strong></td><td>全體人員教育訓練</td><td><code>跑管家v8.0.21_完整系統操作教學合輯.mp4</code></td><td class="c">08:22</td></tr>
+    <tr><td><strong>教學 01</strong></td><td>跑者／跑團團長</td><td><code>跑管家v8.0.23_教學01_選手操作篇.mp4</code></td><td class="c">02:55</td></tr>
+    <tr><td><strong>教學 02</strong></td><td>現場發卡／計時志工</td><td><code>跑管家v8.0.23_教學02_作業員執勤篇.mp4</code></td><td class="c">02:37</td></tr>
+    <tr><td><strong>教學 03</strong></td><td>賽事主辦／承辦人</td><td><code>跑管家v8.0.23_教學03_承辦人管理篇.mp4</code></td><td class="c">02:54</td></tr>
+    <tr><td><strong>完整合輯</strong></td><td>全體人員教育訓練</td><td><code>跑管家v8.0.23_完整系統操作教學合輯.mp4</code></td><td class="c">08:27</td></tr>
   </tbody>
 </table>
 
@@ -817,7 +817,7 @@ def main():
         header_tpl = """
         <div style="width:100%; font-family:'Microsoft JhengHei',sans-serif; font-size:7.5pt; color:#64748b;
                     padding:0 14mm; display:flex; justify-content:space-between; border-bottom:0.5px solid #cbd5e1; padding-bottom:3px;">
-          <span>跑管家 v8.0.21｜TUR 路跑賽事管理系統 詳細操作說明書</span>
+          <span>跑管家 v8.0.23｜TUR 路跑賽事管理系統 詳細操作說明書</span>
           <span>2026-12 最新強化版</span>
         </div>
         """

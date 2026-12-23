@@ -65,13 +65,14 @@
     });
   }
 
-  function toast(msg, type = 'info') {
+  function toast(msg, type = 'info', durationMs = 3400) {
     const colors = { success: 'bg-emerald-600 text-white', warn: 'bg-amber-500 text-slate-950', error: 'bg-rose-600 text-white', info: 'bg-slate-900 text-white' };
     const el = document.createElement('div');
     el.className = `px-3.5 py-2.5 rounded-xl shadow-lg text-xs font-bold ${colors[type] || colors.info}`;
     el.textContent = msg;
     $('#toastBox').appendChild(el);
-    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 3400);
+    const stay = Math.max(1500, Number(durationMs) || 3400);
+    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, stay);
   }
 
   /* --------------------------------------------------------------------------
@@ -1318,6 +1319,16 @@
 
       let uploaded = 0;
       let lastError = '';
+      const guardRemovedItems = [];
+      let removedLocalTimingLogCount = 0;
+      const isGuardBizRejectEntry = (r) => {
+        if (!r || typeof r !== 'object') return false;
+        const code = String(r.code || '').trim().toUpperCase();
+        if (code === 'FORBIDDEN' || code === 'AUTH_REQUIRED') return false;
+        if (code === 'BIZ_REJECT') return true;
+        const msg = String(r.error || '');
+        return Boolean(msg && !/超時|timeout|network|failed to fetch|鎖定|lock|權限|憑證/i.test(msg));
+      };
       isSyncPushing = true;
       updateNetworkBadge();
       try {
@@ -1346,7 +1357,11 @@
                 await C.TurDB.remove('syncQueue', it.qid);
                 State.syncQueue = State.syncQueue.filter((x) => x.qid !== it.qid);
                 console.warn('[TUR Sync BizReject removed]', it.action, errMsg);
-                if (!silent) toast(`⚠️ 伺服器拒絕「${it.action}」：${errMsg}`, 'warn');
+                const pObj = it.payload || {};
+                const targetTag = pObj.bibNumber
+                  ? `${pObj.bibNumber}${pObj.stationCode ? ` ${pObj.stationCode}` : ''}`
+                  : (pObj.log?.bibNumber ? `${pObj.log.bibNumber}${pObj.log?.stationCode ? ` ${pObj.log.stationCode}` : ''}` : formatSyncActionLabel(it.action));
+                guardRemovedItems.push({ target: targetTag, error: errMsg });
                 continue;
               }
               it._retries = retries;
@@ -1440,11 +1455,24 @@
           const hasAcceptedList = Array.isArray(resObj?.acceptedLogIds);
           const accSet = hasAcceptedList ? new Set(resObj.acceptedLogIds.map((x) => String(x || '').trim())) : null;
           const doneQids = [];
+          const dropGuardQids = [];
+          const dropGuardLogIds = [];
           const errToPersist = [];
           slice.forEach((e) => {
             const lid = String(e.item?.logId || '').trim();
             if (rejByLogId.has(lid)) {
               const r = rejByLogId.get(lid);
+              if (isGuardBizRejectEntry(r)) {
+                // 防呆機制攔截：顯示原因後直接自未上傳佇列與本機暫存紀錄刪除，不留「未上傳」假象
+                dropGuardQids.push(e.qid);
+                if (lid) dropGuardLogIds.push(lid);
+                const bibLbl = String(r?.bibNumber || e.item?.bibNumber || '').trim();
+                const stLbl = String(r?.stationCode || e.item?.stationCode || '').trim();
+                const targetTag = [bibLbl, stLbl].filter(Boolean).join(' ') || '感應紀錄';
+                guardRemovedItems.push({ target: targetTag, error: r?.error || '防呆機制攔截' });
+                console.warn('[TUR Sync GuardRemoved log]', targetTag, lid, r?.error);
+                return;
+              }
               const found = State.syncQueue.find((x) => x.qid === e.qid);
               if (found) {
                 found._lastError = r?.error || '伺服器拒絕寫入此感應紀錄';
@@ -1456,18 +1484,30 @@
               doneQids.push(e.qid);
             }
           });
-          if (doneQids.length) {
-            const doneSet = new Set(doneQids);
-            await C.TurDB.bulkRemove('syncQueue', doneQids);
-            State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
+          const removeQids = [...doneQids, ...dropGuardQids];
+          if (removeQids.length) {
+            const rmSet = new Set(removeQids);
+            await C.TurDB.bulkRemove('syncQueue', removeQids);
+            State.syncQueue = State.syncQueue.filter((x) => !rmSet.has(x.qid));
             uploaded += doneQids.length;
+          }
+          if (dropGuardLogIds.length) {
+            const dropLogSet = new Set(dropGuardLogIds);
+            const beforeLen = State.timingLogs.length;
+            State.timingLogs = State.timingLogs.filter((l) => !l || !dropLogSet.has(String(l.logId || '').trim()));
+            if (State.timingLogs.length < beforeLen) {
+              removedLocalTimingLogCount += (beforeLen - State.timingLogs.length);
+              State._dataRev = (State._dataRev || 0) + 1;
+              if (getZ()?.invalidateZ1Cache) getZ().invalidateZ1Cache();
+            }
+            try { await C.TurDB.bulkRemove('timingLogs', dropGuardLogIds); } catch (_) {}
           }
           if (errToPersist.length) {
             C.TurDB.bulkPut('syncQueue', errToPersist).catch(() => {});
           }
           updateQueueBadge();
           updateNetworkBadge();
-          return { doneCount: doneQids.length, rejCount: rejList.length };
+          return { doneCount: doneQids.length, rejCount: rejList.length, guardRemovedCount: dropGuardQids.length };
         };
 
         let mergedPartList = [];
@@ -1504,11 +1544,18 @@
             : (Array.isArray(resObj?.acceptedIds) ? resObj.acceptedIds : null);
           const accSet = rawAcc ? new Set(rawAcc.map((x) => String(x || '').trim())) : null;
           const doneQids = [];
+          const dropGuardQids = [];
           const errToPersist = [];
           slice.forEach(([pid]) => {
             const qids = qidsByPid.get(pid) || [];
             if (rejByPid.has(pid)) {
               const r = rejByPid.get(pid);
+              if (isGuardBizRejectEntry(r)) {
+                dropGuardQids.push(...qids);
+                guardRemovedItems.push({ target: `選手 ${pid}`, error: r?.error || '防呆機制攔截' });
+                console.warn('[TUR Sync GuardRemoved part]', pid, r?.error);
+                return;
+              }
               qids.forEach((qid) => {
                 const found = State.syncQueue.find((x) => x.qid === qid);
                 if (found) {
@@ -1522,10 +1569,11 @@
               doneQids.push(...qids);
             }
           });
-          if (doneQids.length) {
-            const doneSet = new Set(doneQids);
-            await C.TurDB.bulkRemove('syncQueue', doneQids);
-            State.syncQueue = State.syncQueue.filter((x) => !doneSet.has(x.qid));
+          const removeQids = [...doneQids, ...dropGuardQids];
+          if (removeQids.length) {
+            const rmSet = new Set(removeQids);
+            await C.TurDB.bulkRemove('syncQueue', removeQids);
+            State.syncQueue = State.syncQueue.filter((x) => !rmSet.has(x.qid));
             uploaded += doneQids.length;
           }
           if (errToPersist.length) {
@@ -1533,7 +1581,7 @@
           }
           updateQueueBadge();
           updateNetworkBadge();
-          return { doneCount: doneQids.length, rejCount: rejList.length };
+          return { doneCount: doneQids.length, rejCount: rejList.length, guardRemovedCount: dropGuardQids.length };
         };
 
         let handledCombinedTiming = false;
@@ -1566,7 +1614,7 @@
                 if (found) found._lastError = fMsg;
               });
               handledCombinedTiming = true;
-            } else if (combRes && (combRes.ok || combRes.partOk || combRes.logOk)) {
+            } else if (combRes && (combRes.ok || combRes.partOk || combRes.logOk || (Array.isArray(combRes.rejectedParts) && combRes.rejectedParts.length > 0) || (Array.isArray(combRes.rejectedLogs) && combRes.rejectedLogs.length > 0))) {
               adoptDataVerFromRes(combRes);
               if (combRes.partOk || (Array.isArray(combRes.acceptedPartIds) && combRes.acceptedPartIds.length > 0) || (Array.isArray(combRes.rejectedParts) && combRes.rejectedParts.length > 0)) {
                 await applyPartBatchResult(mergedPartList, combRes);
@@ -1587,7 +1635,12 @@
                 });
               }
               handledCombinedTiming = true;
-              if (!combRes.partOk && !combRes.logOk) {
+              const allHandledByGuard = Boolean(
+                guardRemovedItems.length > 0 &&
+                (!combRes.partError || (Array.isArray(combRes.rejectedParts) && combRes.rejectedParts.every((r) => isGuardBizRejectEntry(r) || r.code === 'FORBIDDEN'))) &&
+                (!combRes.logError || (Array.isArray(combRes.rejectedLogs) && combRes.rejectedLogs.every((r) => isGuardBizRejectEntry(r) || r.code === 'FORBIDDEN')))
+              );
+              if (!combRes.partOk && !combRes.logOk && !allHandledByGuard) {
                 throw new Error(combRes.error || combRes.logError || combRes.partError || '站點批次同步失敗');
               }
             } else {
@@ -1635,8 +1688,8 @@
             if (!res || !res.ok) {
               if (res && Array.isArray(res.rejected) && res.rejected.length > 0) {
                 adoptDataVerFromRes(res);
-            await applyPartBatchResult(slice, res);
-                if (res.code === 'FORBIDDEN' || res.rejected.every((r) => r.code === 'FORBIDDEN')) {
+                await applyPartBatchResult(slice, res);
+                if (res.code === 'FORBIDDEN' || res.rejected.every((r) => r.code === 'FORBIDDEN' || isGuardBizRejectEntry(r))) {
                   continue;
                 }
               }
@@ -1702,7 +1755,19 @@
         resetSyncPushRetry();
         updateQueueBadge();
         updateNetworkBadge();
-        if (!silent) toast(`☁️ 上傳完成！共寫入 ${uploaded} 筆至 Google 試算表`, 'success');
+        if (removedLocalTimingLogCount > 0) {
+          scheduleOpStationRefresh();
+        }
+        if (guardRemovedItems.length > 0) {
+          const first = guardRemovedItems[0];
+          const detailTxt = guardRemovedItems.length === 1
+            ? `${first.target}：${first.error}`
+            : `${first.target}（${first.error}）等共 ${guardRemovedItems.length} 筆`;
+          toast(`🛡️ 防呆攔截已自動移除（不留未上傳）：${detailTxt}`, 'warn', 6500);
+        }
+        if (!silent && (uploaded > 0 || guardRemovedItems.length === 0)) {
+          toast(`☁️ 上傳完成！共寫入 ${uploaded} 筆至 Google 試算表`, 'success');
+        }
       } catch (err) {
         lastError = err.message || String(err);
         lastSyncPushError = lastError;
@@ -9215,10 +9280,15 @@
     if (!nextCat) return toast('請選擇目標降組組別', 'error');
     const notes = ($('#selfDgNotes')?.value || '').trim();
     const isPre = ctx.evalInfo.downgradeType === 'pre_race';
+    const isLap = String(ctx.event?.raceType || '').toLowerCase() === 'lap_timed';
+    const nextRouteText = (!isLap && C.formatCategoryCpRouteText)
+      ? C.formatCategoryCpRouteText(nextCat, State.stations, { includeCheckin: false })
+      : '';
     $('#selfDgConfirmBody').innerHTML = `
       <div>活動名稱：<b>${C.escapeHtml(ctx.event.nameZh)}</b></div>
       <div>選手姓名：<b>${C.escapeHtml(ctx.participant.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(ctx.participant.bibNumber || '待配號')}</b>）</div>
       <div>組別變更：<span class="line-through text-slate-500">${C.escapeHtml(ctx.currentCat.name)}</span> → <b class="text-purple-800 text-sm">${C.escapeHtml(nextCat.name)}</b></div>
+      ${nextRouteText ? `<div class="p-2 rounded-lg bg-sky-50 border border-sky-200 text-sky-950 text-[11px]"><div class="font-black text-sky-900">📍 降組後 CP 管制路線（一律按「${C.escapeHtml(nextCat.name)}」管制）：</div><div class="mono font-bold mt-0.5">${C.escapeHtml(nextRouteText)}</div></div>` : ''}
       <div class="p-2 rounded-lg font-bold ${isPre ? 'bg-emerald-50 text-emerald-900 border border-emerald-300' : 'bg-amber-50 text-amber-950 border border-amber-300'}">${C.escapeHtml(ctx.evalInfo.badgeText)}</div>
       ${notes ? `<div>備註說明：${C.escapeHtml(notes)}</div>` : ''}`;
     $('#selfDgConfirmModal')?.classList.remove('hidden');
@@ -9257,12 +9327,23 @@
           await C.TurDB.put('participants', localP);
         }
       }
+      const recLogs = Array.isArray(res.reconciledLogs?.updatedLogs) ? res.reconciledLogs.updatedLogs : [];
+      for (const rl of recLogs) {
+        const idx = State.timingLogs.findIndex((x) => x && x.logId === rl.logId);
+        if (idx >= 0) State.timingLogs[idx] = { ...State.timingLogs[idx], ...rl };
+        else State.timingLogs.push(rl);
+        try { await C.TurDB.put('timingLogs', idx >= 0 ? State.timingLogs[idx] : rl); } catch (_) {}
+      }
       rebuildIndices(ctx.event.eventId);
       $('#selfDgConfirmModal')?.classList.add('hidden');
       $('#selfDgRunnerCard')?.classList.add('hidden');
       State.selfDgVerified = null;
       const dg = res.downgrade || {};
       const isPre = dg.downgradeType === 'pre_race';
+      const routeDisp = res.newCatRouteText || (String(ctx.event?.raceType || '').toLowerCase() !== 'lap_timed' && C.formatCategoryCpRouteText ? C.formatCategoryCpRouteText(nextCat, State.stations, { includeCheckin: false }) : '');
+      const recSummary = (res.reconciledLogs && (res.reconciledLogs.restoredCount > 0 || res.reconciledLogs.archivedCount > 0))
+        ? `<div class="text-[11px] text-purple-900 font-bold">🔄 已依降組組別重算既有 CP 紀錄（恢復有效 ${res.reconciledLogs.restoredCount || 0} 筆／封存原組站點 ${res.reconciledLogs.archivedCount || 0} 筆）</div>`
+        : '';
       const resBox = $('#selfDgResult');
       if (resBox) {
         resBox.className = 'p-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 space-y-1.5 text-xs';
@@ -9270,7 +9351,9 @@
           <div class="font-black text-base text-emerald-800">✅ 已完成自助降組申請！</div>
           <div>選手：<b>${C.escapeHtml(ctx.participant.name)}</b>（保留原號碼布 <b class="mono">${C.escapeHtml(ctx.participant.bibNumber || '待配號')}</b>）</div>
           <div>組別變更：<b>${C.escapeHtml(ctx.currentCat.name)}</b> → <b class="text-purple-800">${C.escapeHtml(nextCat.name)}</b></div>
-          <div>名次判定：<b>${isPre ? '🟢 賽前降組（列入目標組別總名次與分組名次計算）' : '🟡 逾期降組（不計名次，仍紀錄完賽時間並可領取完賽證書）'}</b></div>
+          ${routeDisp ? `<div>CP 管制路線：<b class="mono text-sky-900">${C.escapeHtml(routeDisp)}</b>（一律按降組組別管制）</div>` : ''}
+          <div>名次判定：<b>${isPre ? '🟢 賽前降組（列入目標組別總名次與分組名次計算）' : '🟡 逾期／賽中降組（不計名次，仍按降組組別管制 CP 並核發趣味鼓勵證書）'}</b></div>
+          ${recSummary}
           <div class="text-[11px] text-emerald-800">${res.emailSent ? '📧 已自動寄發降組通知信給本場活動承辦人。' : '📋 資料庫已即時更新，承辦人可於後台檢視。'}</div>`;
         resBox.classList.remove('hidden');
       }
@@ -9678,11 +9761,12 @@
     }
     if (state.valid) {
       const accTxt = state.accuracy ? `（誤差約 ${state.accuracy} 公尺）` : '';
+      const modeTxt = state.fallback ? '·基地台定位' : '';
       box.className = 'mt-1.5 px-2.5 py-1.5 rounded-lg border bg-emerald-50 border-emerald-400 text-emerald-950 text-[11px] font-bold flex flex-wrap items-center justify-between gap-1.5';
       box.innerHTML = `
-        <span>✅ 已帶入定位${accTxt}</span>
+        <span>✅ 已帶入定位${accTxt}${modeTxt} <span class="mono text-[10px] text-emerald-800">${C.escapeHtml(state.latLng)}</span></span>
         <span class="inline-flex items-center gap-1">
-          <a href="${C.escapeHtml(state.mapsUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px]">🗺️ 預覽</a>
+          <a href="${C.escapeHtml(state.navUrl || state.mapsUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px]">🗺️ 導航預覽</a>
           <button type="button" id="btnClearSelfDnfGps" class="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-black text-[10px]">✕ 清除</button>
         </span>`;
       const clrBtn = $('#btnClearSelfDnfGps');
@@ -9696,39 +9780,67 @@
   }
 
   function requestSelfDnfGps() {
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      State.selfDnfGps = null;
+      renderSelfDnfGpsStatus({ error: '瀏覽器限制非 HTTPS 網址無法使用 GPS，請改用 HTTPS 網址開啟，或直接手動填寫目前位置／座標' });
+      return Promise.resolve(null);
+    }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       State.selfDnfGps = null;
       renderSelfDnfGpsStatus({ error: '此裝置不支援 GPS 定位，請直接手動填寫目前位置或里程（不影響送出棄賽）' });
-      return;
+      return Promise.resolve(null);
     }
     renderSelfDnfGpsStatus({ loading: true });
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const parsed = C.parseDnfCoords({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy
-        });
-        if (!parsed.valid) {
-          State.selfDnfGps = null;
-          renderSelfDnfGpsStatus({ error: '無法取得有效 GPS 座標，請直接手動填寫目前位置或里程' });
-          return;
+
+    const getPosOnce = (opts) => new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, opts);
+    });
+
+    const p = (async () => {
+      let pos = null;
+      let usedFallback = false;
+      try {
+        pos = await getPosOnce({ enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+      } catch (err1) {
+        if (err1 && err1.code === 1) {
+          throw err1;
         }
-        State.selfDnfGps = parsed;
-        renderSelfDnfGpsStatus(parsed);
-        toast(`✅ 已帶入 GPS 定位${parsed.accuracy ? `（誤差約 ${parsed.accuracy} 公尺）` : ''}`, 'success');
-      },
-      (err) => {
+        // 第一階段高精度逾時或室內無法鎖定衛星 → 自動降級改用基地台／Wi-Fi 網路定位
+        const box = $('#selfDnfGpsStatus');
+        if (box) box.textContent = '📡 衛星訊號較弱，改用網路定位中…（最多 6 秒）';
+        usedFallback = true;
+        pos = await getPosOnce({ enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 });
+      }
+      const parsed = C.parseDnfCoords({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy
+      });
+      if (!parsed.valid) {
         State.selfDnfGps = null;
-        const msg = err && err.code === 1
-          ? '未授權 GPS 定位權限，請直接手動填寫目前位置或里程（不影響送出棄賽）'
-          : (err && err.code === 3
-            ? 'GPS 定位逾時（8 秒），請直接手動填寫目前位置或里程（不影響送出棄賽）'
-            : '無法取得 GPS 定位，請直接手動填寫目前位置或里程（不影響送出棄賽）');
-        renderSelfDnfGpsStatus({ error: msg });
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
-    );
+        renderSelfDnfGpsStatus({ error: '無法取得有效 GPS 座標，請直接手動填寫目前位置或里程' });
+        return null;
+      }
+      parsed.fallback = usedFallback;
+      State.selfDnfGps = parsed;
+      renderSelfDnfGpsStatus(parsed);
+      toast(`✅ 已帶入 GPS 定位${parsed.accuracy ? `（誤差約 ${parsed.accuracy} 公尺）` : ''}`, 'success');
+      return parsed;
+    })().catch((err) => {
+      State.selfDnfGps = null;
+      const msg = err && err.code === 1
+        ? '未授權 GPS 定位權限，請至瀏覽器設定允許位置權限，或直接手動填寫目前位置（不影響送出棄賽）'
+        : (err && err.code === 3
+          ? 'GPS 與網路定位皆逾時，請移動至空曠處再試，或直接手動填寫目前位置（不影響送出棄賽）'
+          : '無法取得 GPS 定位，請直接手動填寫目前位置或里程（不影響送出棄賽）');
+      renderSelfDnfGpsStatus({ error: msg });
+      return null;
+    }).finally(() => {
+      if (State._selfDnfGpsPromise === p) State._selfDnfGpsPromise = null;
+    });
+
+    State._selfDnfGpsPromise = p;
+    return p;
   }
 
   async function runSelfDnf() {
@@ -9788,14 +9900,23 @@
         return toast('🏁 您已完成比賽並有正式完賽紀錄，無法透過自助功能覆寫為棄賽（DNF）', 'warn');
       }
 
-      const dnfCoordsVal = State.selfDnfGps?.valid ? State.selfDnfGps.formatted : '';
+      // 若正在背景取得 GPS 定位中，先等待其完成再組裝座標
+      if (State._selfDnfGpsPromise) {
+        if (submitBtn) submitBtn.textContent = '📡 等待 GPS 定位完成…';
+        try { await State._selfDnfGpsPromise; } catch (_) {}
+      }
+      // 優先使用 GPS 定位，若未取得但備註欄有手動貼上座標（如 25.033,121.565），自動解析帶入
+      const gpsObj = State.selfDnfGps?.valid
+        ? State.selfDnfGps
+        : (note ? C.parseDnfCoords(note) : { valid: false });
+      const dnfCoordsVal = gpsObj?.valid ? gpsObj.formatted : '';
       const confirmLines = [
         '🛑 確認送出棄賽回報（DNF）？',
         '',
         `選手姓名：${target.name}`,
         `號碼布：${target.bibNumber || '-'}`,
         note ? `位置／原因：${note}` : '',
-        dnfCoordsVal ? `GPS 定位：${dnfCoordsVal}` : '',
+        dnfCoordsVal ? `GPS 定位：${dnfCoordsVal}` : 'GPS 定位：（未附帶）',
         '',
         '送出後將即時標示為 DNF 並通報承辦人與各管制站志工。'
       ].filter((x) => x !== '');
@@ -9803,57 +9924,100 @@
 
       if (submitBtn) submitBtn.textContent = '⏳ 送出棄賽通報中…';
       const dnfAt = C.formatDateTime(C.getSyncedDate());
-      const cf = C.parseJsonSafe(target.customFieldsJson, {});
-      cf.dnf = { dnfAt, dnfNote: note, source: 'self_manual' };
-      target.raceStatus = 'dnf';
-      if (dnfCoordsVal) target.dnfCoords = dnfCoordsVal;
-      target.customFieldsJson = JSON.stringify(cf);
-      const cleanRem = String(target.remark || '').replace(/\s*\[棄賽回報 DNF[^\]]*\]/g, '').trim();
-      const dnfRemark = `[棄賽回報 DNF ${dnfAt.slice(11)}${note ? '：' + note : ''}]`;
-      target.remark = cleanRem ? `${cleanRem} ${dnfRemark}` : dnfRemark;
-      await C.TurDB.put('participants', target);
-
-      let emailNotified = false;
       const dnfPayload = {
         participantId: target.participantId,
         eventId: evId,
-        idCard: target.idCard,
-        name: target.name,
+        idCard: String(target.idCard || idCard || '').trim().toUpperCase(),
+        name: String(target.name || name || '').trim(),
         dnfAt,
         dnfNote: note,
         dnfCoords: dnfCoordsVal,
         source: 'self_manual'
       };
+
+      let cloudSynced = false;
+      let queuedOffline = false;
+      let emailNotified = false;
+      let verifiedCoords = dnfCoordsVal;
+      let verifiedNavUrl = gpsObj?.valid ? (gpsObj.navUrl || gpsObj.mapsUrl) : '';
+
       if (isCloudSyncEnabled()) {
         try {
           const res = await C.gasPost(State.gasUrl, { action: 'reportRunnerDnf', ...dnfPayload }, { timeoutMs: 20000 });
           if (res && res.ok) {
+            cloudSynced = true;
             emailNotified = Boolean(res.emailSent);
+            if (res.dnfCoords) verifiedCoords = String(res.dnfCoords);
+            if (res.navUrl || res.mapsUrl) verifiedNavUrl = String(res.navUrl || res.mapsUrl);
+            target.raceStatus = 'dnf';
+            if (verifiedCoords) target.dnfCoords = verifiedCoords;
+            if (res.customFieldsJson) target.customFieldsJson = res.customFieldsJson;
+            if (res.remark) target.remark = res.remark;
+          } else if (res && res.ok === false && res.error) {
+            // 明確遭伺服器拒絕（如身分驗證失敗、活動結案鎖定等）：中斷並清楚顯示錯誤，絕不假裝成功
+            Feedback.error();
+            if (box) {
+              box.className = 'p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-950 space-y-1';
+              box.innerHTML = `
+                <div class="font-black text-base text-rose-700">❌ 棄賽回報未成功（伺服器拒絕）</div>
+                <div class="text-xs font-bold">${C.escapeHtml(res.error)}</div>
+                <div class="text-[11px] text-rose-800">請核對姓名與身分證字號後重試，或直接聯繫現場站點志工／承辦單位。</div>`;
+              box.classList.remove('hidden');
+            }
+            return toast(`❌ 棄賽回報失敗：${res.error}`, 'error', 6000);
           } else {
-            await enqueueSync('reportRunnerDnf', dnfPayload);
+            queuedOffline = true;
           }
         } catch (_) {
-          await enqueueSync('reportRunnerDnf', dnfPayload);
+          queuedOffline = true;
         }
       } else {
+        queuedOffline = true;
+      }
+
+      if (!cloudSynced) {
+        const cf = C.parseJsonSafe(target.customFieldsJson, {});
+        cf.dnf = { dnfAt, dnfNote: note, source: 'self_manual', ...(dnfCoordsVal ? { dnfCoords: dnfCoordsVal } : {}) };
+        target.raceStatus = 'dnf';
+        if (dnfCoordsVal) target.dnfCoords = dnfCoordsVal;
+        target.customFieldsJson = JSON.stringify(cf);
+        const cleanRem = String(target.remark || '').replace(/\s*\[棄賽回報 DNF[^\]]*\]/g, '').trim();
+        const dnfRemark = `[棄賽回報 DNF ${dnfAt.slice(11)}${note ? '：' + note : ''}]`;
+        target.remark = cleanRem ? `${cleanRem} ${dnfRemark}` : dnfRemark;
         await enqueueSync('reportRunnerDnf', dnfPayload);
       }
+      await C.TurDB.put('participants', target);
 
       State.selfDnfGps = null;
       renderSelfDnfGpsStatus(null);
       rebuildIndices(evId);
       Feedback.warn();
       if (box) {
-        box.className = 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 space-y-1';
+        box.className = cloudSynced
+          ? 'p-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 space-y-1.5'
+          : 'p-4 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-950 space-y-1.5';
+        const syncLine = cloudSynced
+          ? `<div class="text-xs font-bold text-emerald-800">☁️ 雲端通報已送達${emailNotified ? '，並已寄發通知信給活動承辦人' : ''}。</div>`
+          : `<div class="text-xs font-bold text-amber-900">📦 目前離線或網路異常：已暫存本機待同步佇列（尚未送達雲端），恢復網路後將自動補傳通報。</div>`;
+        const gpsVerifyLine = verifiedCoords
+          ? `<div class="text-xs text-sky-900 font-bold flex flex-wrap items-center gap-1.5"><span>📍 已附帶救援定位：<span class="mono">${C.escapeHtml(verifiedCoords)}</span></span>${verifiedNavUrl ? `<a href="${C.escapeHtml(verifiedNavUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px]">🗺️ 驗證導航連結</a>` : ''}</div>`
+          : `<div class="text-xs text-slate-600">📍 未附帶 GPS 定位（僅文字回報）</div>`;
         box.innerHTML = `
-          <div class="font-black text-base text-rose-700">🛑 已完成棄賽回報（DNF）</div>
+          <div class="font-black text-base ${cloudSynced ? 'text-rose-700' : 'text-amber-900'}">${cloudSynced ? '🛑 已完成棄賽回報（DNF）' : '⏳ 棄賽回報已暫存本機（待連網補傳）'}</div>
           <div class="text-xs">選手：<b>${C.escapeHtml(target.name)}</b>（號碼布 <b class="mono">${C.escapeHtml(target.bibNumber || '-')}</b>）｜時間：<span class="mono">${C.escapeHtml(dnfAt.slice(11))}</span></div>
           ${note ? `<div class="text-xs">位置／原因：<b>${C.escapeHtml(note)}</b></div>` : ''}
-          ${dnfCoordsVal ? `<div class="text-xs text-emerald-800 font-bold">📍 已隨通報附帶 GPS 救援定位（僅供承辦人與站點志工救援導航，不公開顯示）</div>` : ''}
-          <div class="text-xs">系統已即刻更新賽道管制狀態為 <b>DNF（棄賽）</b>${emailNotified ? '，並已自動寄發棄賽通報給活動承辦人' : ''}，請安全返回會場或於最近補給站等候接駁。</div>`;
+          ${gpsVerifyLine}
+          ${syncLine}
+          <div class="text-[11px] text-slate-700">請安全返回會場或於最近補給站等候接駁（GPS 座標僅供承辦人與站點志工救援導航，不公開顯示）。</div>`;
         box.classList.remove('hidden');
       }
-      toast(`🛑 ${target.bibNumber || ''} ${target.name} 已標示為 DNF（棄賽）`, 'warn');
+      toast(
+        cloudSynced
+          ? `🛑 ${target.bibNumber || ''} ${target.name} 棄賽回報已送達雲端${verifiedCoords ? '（含 GPS 定位）' : ''}`
+          : `📦 網路異常，${target.bibNumber || ''} ${target.name} 棄賽回報已暫存本機待補傳`,
+        cloudSynced ? 'warn' : 'error',
+        5000
+      );
     } finally {
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origBtnTxt; }
     }
@@ -10133,7 +10297,7 @@
                 </div>
                 <div class="text-[11px] text-rose-800 font-bold flex flex-wrap items-center gap-1.5">
                   <span>📍 ${C.escapeHtml(x.dnfNote || '（未填寫位置／原因）')}</span>
-                  ${x.gps?.valid ? `<a href="${C.escapeHtml(x.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap shadow-xs">📍 地圖導航</a>` : ''}
+                  ${x.gps?.valid ? `<a href="${C.escapeHtml(x.gps.navUrl || x.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="一鍵路線導航：${C.escapeHtml(x.dnfCoords || '')}" class="px-2 py-0.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap shadow-xs">📍 地圖導航</a>` : ''}
                 </div>
               </div>
               <span class="mono text-[11px] text-slate-500 shrink-0">${C.escapeHtml(x.dnfAt ? x.dnfAt.slice(11) : '已標記')}</span>
@@ -10303,7 +10467,9 @@
       const statusTxt = stCode === 'LAP'
         ? `(目前 ${snap.lapCountMap.get(bibU) || 0} 圈)`
         : (stCode === 'CHECKIN' ? '[未報到]' : `[${chkTag}]`);
-      return `<option value="${C.escapeHtml(p.bibNumber)}">${p.bibNumber}｜${C.escapeHtml(p.name)}｜${C.escapeHtml(catMap.get(p.catId) || '')} ${statusTxt}</option>`;
+      const dgInfo = C.getParticipantDowngrade ? C.getParticipantDowngrade(p) : null;
+      const dgTxt = dgInfo?.isDowngraded ? ` [⬇️原${dgInfo.fromCatName || dgInfo.originalCategory}]` : '';
+      return `<option value="${C.escapeHtml(p.bibNumber)}">${p.bibNumber}｜${C.escapeHtml(p.name)}｜${C.escapeHtml(catMap.get(p.catId) || '')}${C.escapeHtml(dgTxt)} ${statusTxt}</option>`;
     }).join('') + (filtered.length > 200 ? `<option value="" disabled>… 尚有 ${filtered.length - 200} 位，請輸入號碼布或姓名縮小範圍</option>` : '')
       || `<option value="">${q ? '（查無符合之未過站選手）' : (stCode === 'LAP' ? '（本場無可計圈選手）' : '🎉 全數選手均已通過本站！')}</option>`;
     if (capped.some((p) => p.bibNumber === prevVal)) sel.value = prevVal;
@@ -10689,6 +10855,7 @@
       const html = slice.map((p) => {
         const isChk = String(p.checkinStatus || '').toLowerCase() === 'checked_in';
         const cName = snap.catMap.get(p.catId) || '';
+        const dgInfo = C.getParticipantDowngrade ? C.getParticipantDowngrade(p) : null;
         return `
           <button type="button" data-op-quick-pass="${C.escapeHtml(p.bibNumber)}" data-op-quick-name="${C.escapeHtml(p.name)}" class="w-full text-left py-2 px-2 rounded-lg hover:bg-sky-50 active:bg-sky-100 flex items-center justify-between gap-1.5 transition cursor-pointer">
             <div class="min-w-0">
@@ -10696,6 +10863,7 @@
                 <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-black mono">${C.escapeHtml(p.bibNumber)}</span>
                 <span class="font-bold text-slate-900 truncate">${C.escapeHtml(p.name)}</span>
                 ${cName ? `<span class="px-1 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px]">${C.escapeHtml(cName)}</span>` : ''}
+                ${dgInfo?.isDowngraded ? `<span class="px-1 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold">⬇️原${C.escapeHtml(dgInfo.fromCatName || dgInfo.originalCategory)}</span>` : ''}
               </div>
               <div class="text-[10px] mt-0.5">
                 ${stCode === 'CHECKIN'
@@ -10729,8 +10897,10 @@
       const slice = logs.slice(0, limit);
       const html = slice.map((l, idx) => {
         const bibKey = String(l.bibNumber || '').trim().toUpperCase();
-        const runnerName = snap.nameByBib.get(bibKey) || State.idxByBib.get(bibKey)?.name || '';
+        const runnerObj = State.idxByBib.get(bibKey) || null;
+        const runnerName = snap.nameByBib.get(bibKey) || runnerObj?.name || '';
         const cName = catByBib.get(bibKey) || '';
+        const dgInfo = runnerObj && C.getParticipantDowngrade ? C.getParticipantDowngrade(runnerObj) : null;
         return `
           <div class="py-1.5 px-1 flex items-start justify-between gap-2 ${idx === 0 && !q ? 'bg-emerald-50/70 rounded-lg' : ''}">
             <div class="min-w-0">
@@ -10738,6 +10908,7 @@
                 <b class="mono text-emerald-900 bg-emerald-100 px-1.5 py-0.5 rounded">${C.escapeHtml(l.bibNumber)}</b>
                 ${runnerName ? `<span class="font-bold text-slate-900">${C.escapeHtml(runnerName)}</span>` : ''}
                 ${cName ? `<span class="px-1 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px]">${C.escapeHtml(cName)}</span>` : ''}
+                ${dgInfo?.isDowngraded ? `<span class="px-1 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold">⬇️原${C.escapeHtml(dgInfo.fromCatName || dgInfo.originalCategory)}</span>` : ''}
                 ${l.lapCount ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 text-[10px] font-bold">第${l.lapCount}圈</span>` : ''}
                 ${l.source === 'manual_fallback' ? '<span class="px-1 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">🛠️補登</span>' : ''}
                 ${l.isValid === false ? '<span class="text-rose-600 font-bold">(無效)</span>' : ''}
@@ -10771,7 +10942,7 @@
           </div>
           <div class="text-[10px] text-rose-800 font-bold mt-0.5 flex flex-wrap items-center gap-1.5">
             <span>📍 ${C.escapeHtml(x.dnfNote || '已棄賽（不須等候通過）')}</span>
-            ${x.gps?.valid ? `<a href="${C.escapeHtml(x.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" class="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 地圖導航</a>` : ''}
+            ${x.gps?.valid ? `<a href="${C.escapeHtml(x.gps.navUrl || x.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="一鍵路線導航：${C.escapeHtml(x.dnfCoords || '')}" class="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 地圖導航</a>` : ''}
           </div>
         </div>
         <span class="mono text-[10px] text-slate-500 shrink-0">${C.escapeHtml(x.dnfAt ? x.dnfAt.slice(11) : 'DNF')}</span>
@@ -10961,12 +11132,59 @@
       return;
     }
 
+    // 前站未感應防呆攔截：不自動寫入，顯示「第幾站未感應」由志工人工判斷原因（確認屬前站漏登才可放行寫入，保留原感應時間）
+    if (seqValidation.needsSkippedConfirm && !opts.allowSkippedOverride) {
+      Feedback.error();
+      const skipTxt = seqValidation.skippedSummary || (seqValidation.skippedStations || []).map((s) => s.displayLabel || s.name || s.stationCode).join('、');
+      const dgInfo = C.getParticipantDowngrade ? C.getParticipantDowngrade(p) : null;
+      const catLabel = pCat?.name
+        ? `${pCat.name}${dgInfo?.isDowngraded ? `（⬇️原 ${dgInfo.fromCatName || dgInfo.originalCategory} 降組）` : ''}`
+        : '';
+      banner.className = 'p-4 rounded-xl bg-rose-50 border-4 border-amber-500 text-center shadow-md space-y-2';
+      banner.innerHTML = `
+        <div class="text-xs sm:text-sm font-black text-rose-800">🛑 前站未感應攔截（尚未寫入・防順序錯亂／違規）</div>
+        <div class="text-2xl sm:text-3xl font-black text-slate-950 mono">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>
+        ${catLabel ? `<div class="text-xs font-bold text-slate-700">組別：${C.escapeHtml(catLabel)} ｜ 鎖定感應時間：<span class="mono text-rose-800">${C.escapeHtml(nowStr.slice(11))}</span></div>` : ''}
+        <div class="p-2.5 rounded-lg bg-amber-100 border-2 border-amber-400 text-amber-950 text-xs sm:text-sm font-black">
+          ⚠️ 未感應前站：${C.escapeHtml(skipTxt)}
+        </div>
+        <div class="text-[11px] text-slate-700 font-bold leading-relaxed">
+          請志工人工確認是否走錯路或超前違規；<b>僅於確認為「前站漏登」時才點選放行寫入</b>（事後再補登前站時間）。
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <button type="button" id="btnOpAllowSkippedPass" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow">✅ 確認為前站漏登・放行寫入（保留 ${C.escapeHtml(nowStr.slice(11))}）</button>
+          <button type="button" id="btnOpCancelSkippedPass" class="px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 font-black text-xs">✕ 攔截取消（不寫入）</button>
+        </div>`;
+      const allowBtn = $('#btnOpAllowSkippedPass');
+      if (allowBtn) {
+        allowBtn.onclick = () => {
+          handleOperatorSense(p.bibNumber, source, {
+            ...opts,
+            customTime: nowStr,
+            allowSkippedOverride: true,
+            reason: opts.reason || '志工確認前站漏登放行'
+          });
+        };
+      }
+      const cancelBtn = $('#btnOpCancelSkippedPass');
+      if (cancelBtn) {
+        cancelBtn.onclick = () => {
+          banner.className = 'p-4 rounded-xl bg-slate-100 border border-slate-300 text-center';
+          banner.innerHTML = `<div class="text-xs font-bold text-slate-600">🚫 已取消寫入 ${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}（未留存紀錄），可繼續感應下一位跑者。</div>`;
+          toast(`🚫 已攔截取消 ${p.bibNumber} ${p.name}（未寫入）`, 'info');
+        };
+      }
+      toast(`🛑 攔截 ${p.bibNumber} ${p.name}：${skipTxt} 未感應（請志工人工確認）`, 'error', 5500);
+      $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
+      return;
+    }
+
     State.lastScanMap.set(key, nowMs);
     let lapCount = 0, isValid = true, note = '';
-    const reasonPrefix = opts.reason ? `[手動補登：${opts.reason}] ` : '';
+    const reasonPrefix = opts.reason ? `[${opts.allowSkippedOverride ? opts.reason : `手動補登：${opts.reason}`}] ` : '';
 
     const skippedNames = (!isOffRouteStation && Array.isArray(seqCheck.skippedStations) && seqCheck.skippedStations.length)
-      ? seqCheck.skippedStations.map((s) => s.name || s.stationCode).join('、')
+      ? seqCheck.skippedStations.map((s) => s.displayLabel || s.name || s.stationCode).join('、')
       : '';
 
     let participantPatch = null;
@@ -11045,11 +11263,18 @@
     updateNetworkBadge();
     $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
     const syncTagHtml = `<div id="senseBannerSyncTag" class="mt-1 text-[11px] font-black text-sky-800">${isCloudSyncEnabled() ? '⏳ 已存本機，同步雲端中…' : `📦 已安全暫存本機（目前待傳 ${State.syncQueue.length} 筆）`}</div>`;
+    const dgSense = C.getParticipantDowngrade ? C.getParticipantDowngrade(p) : null;
+    const dgBannerTagHtml = dgSense?.isDowngraded
+      ? `<div class="mt-1 inline-block px-2.5 py-0.5 rounded-full bg-purple-100 border border-purple-300 text-purple-900 text-[11px] font-black">⬇️ 已降組（原 ${C.escapeHtml(dgSense.fromCatName || dgSense.originalCategory)} → 現 ${C.escapeHtml(pCat?.name || '-')} · 依降組組別管制 CP${dgSense.excludeFromRank ? ' · 不計名次' : ''}）</div>`
+      : '';
     const hasSoftWarn = Boolean(seqValidation.warnings && seqValidation.warnings.length > 0);
     if (isOffRouteStation) {
       Feedback.warn();
+      const offTitle = dgSense?.isDowngraded
+        ? `🟡 非降組組別應經 CP（原 ${C.escapeHtml(dgSense.fromCatName || dgSense.originalCategory)} → 現 ${C.escapeHtml(pCat.name)}）`
+        : `🟡 非本站應經組別（此選手為 ${C.escapeHtml(pCat.name)}）`;
       banner.className = 'p-3.5 rounded-xl bg-amber-100 border-4 border-amber-500 text-center shadow';
-      banner.innerHTML = `<div class="text-xs sm:text-sm font-black text-amber-950">🟡 非本站應經組別（此選手為 ${C.escapeHtml(pCat.name)}）</div><div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs font-bold text-amber-900 mt-0.5">${C.escapeHtml(seqValidation.warningText)}（已保留安全紀錄）</div>${syncTagHtml}`;
+      banner.innerHTML = `<div class="text-xs sm:text-sm font-black text-amber-950">${offTitle}</div><div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs font-bold text-amber-900 mt-0.5">${C.escapeHtml(seqValidation.warningText)}（已保留安全紀錄）</div>${syncTagHtml}`;
       toast(`🟡 ${seqValidation.warningText}`, 'warn');
     } else if (isValid && hasSoftWarn) {
       Feedback.warn();
@@ -11057,12 +11282,13 @@
       banner.innerHTML = `
         <div class="text-xs sm:text-sm font-black text-amber-950">${C.escapeHtml(seqValidation.warningText)}</div>
         <div class="text-2xl sm:text-3xl font-black text-slate-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>
+        ${dgBannerTagHtml}
         <div class="text-xs font-bold text-amber-900 mt-0.5">✅ 已照常寫入 ${C.escapeHtml(stCode)}（${nowStr.slice(11)}）· ${C.escapeHtml(note)}</div>${syncTagHtml}`;
       toast(`${seqValidation.warningText}（已照常寫入）`, 'warn');
     } else if (isValid) {
       Feedback.success();
       banner.className = 'p-3.5 rounded-xl bg-emerald-100 border-2 border-emerald-500 text-center';
-      banner.innerHTML = `<div class="text-xs font-bold text-emerald-800">🟢 ${source === 'manual_fallback' ? '手動補登成功' : '感應成功'} (${C.escapeHtml(stCode)}) · ${nowStr.slice(11)}</div><div class="text-2xl sm:text-3xl font-black text-emerald-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div><div class="text-xs sm:text-sm font-bold text-emerald-800 mt-0.5">${C.escapeHtml(note)}</div>${syncTagHtml}`;
+      banner.innerHTML = `<div class="text-xs font-bold text-emerald-800">🟢 ${source === 'manual_fallback' ? '手動補登成功' : '感應成功'} (${C.escapeHtml(stCode)}) · ${nowStr.slice(11)}</div><div class="text-2xl sm:text-3xl font-black text-emerald-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>${dgBannerTagHtml}<div class="text-xs sm:text-sm font-bold text-emerald-800 mt-0.5">${C.escapeHtml(note)}</div>${syncTagHtml}`;
     } else {
       Feedback.warn();
       banner.className = 'p-3.5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';

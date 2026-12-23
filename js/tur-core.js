@@ -119,7 +119,7 @@
   }
 
   function parseDnfCoords(raw) {
-    const empty = { valid: false, lat: null, lng: null, latLng: '', accuracy: null, formatted: '', mapsUrl: '' };
+    const empty = { valid: false, lat: null, lng: null, latLng: '', accuracy: null, formatted: '', mapsUrl: '', navUrl: '' };
     if (!raw) return empty;
     let lat = NaN, lng = NaN, accuracy = null;
     if (typeof raw === 'object' && !Array.isArray(raw)) {
@@ -151,7 +151,8 @@
       latLng,
       accuracy,
       formatted,
-      mapsUrl: `https://www.google.com/maps?q=${latLng}`
+      mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(latLng)}`,
+      navUrl: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(latLng)}`
     };
   }
 
@@ -631,7 +632,16 @@
         const prevCode = String(prev.stationCode || '').trim().toUpperCase();
         if (!prevCode || prevCode === 'CHECKIN' || prevCode === 'WRITER' || prevCode === code) continue;
         if (!loggedCodes.has(prevCode)) {
-          skippedStations.push({ stationId: prev.stationId || '', stationCode: prevCode, name: prev.name || prevCode });
+          const orderNum = i + 1;
+          const prevName = String(prev.name || '').trim();
+          const namePart = (prevName && prevName.toUpperCase() !== prevCode) ? `${prevCode}（${prevName}）` : prevCode;
+          skippedStations.push({
+            orderNum,
+            stationId: prev.stationId || '',
+            stationCode: prevCode,
+            name: prevName || prevCode,
+            displayLabel: `第 ${orderNum} 站 ${namePart}`
+          });
         }
       }
     }
@@ -674,7 +684,9 @@
       warningText: '',
       isOffRoute: false,
       isNotCheckedIn: false,
-      skippedStations: []
+      skippedStations: [],
+      skippedSummary: '',
+      needsSkippedConfirm: false
     };
     const stCode = String(stationCode || '').trim().toUpperCase();
     if (!stCode || stCode === 'CHECKIN' || stCode === 'WRITER') return emptyOk;
@@ -866,13 +878,19 @@
       noteTags.push('[未報到過站]');
     }
     if (isOffRoute) {
-      warnings.push({ code: 'OFF_ROUTE_STATION', label: '🟡 非本站應經組別', tag: '[非本組站點]' });
+      const dg = getParticipantDowngrade(participant);
+      const offLabel = (dg.isDowngraded && catObj?.name)
+        ? `🟡 已由「${dg.fromCatName || dg.originalCategory || '原組'}」降組至「${catObj.name}」，本站非降組組別應經 CP`
+        : '🟡 非本站應經組別';
+      warnings.push({ code: 'OFF_ROUTE_STATION', label: offLabel, tag: '[非本組站點]' });
       noteTags.push('[非本組站點]');
     }
+    const skippedSummary = skippedStations.length > 0
+      ? skippedStations.map((s) => s.displayLabel || (s.orderNum ? `第 ${s.orderNum} 站 ${s.name || s.stationCode}` : (s.name || s.stationCode))).join('、')
+      : '';
     if (skippedStations.length > 0) {
-      const skippedNames = skippedStations.map((s) => s.name || s.stationCode).join('、');
-      warnings.push({ code: 'SKIPPED_PREV_STATION', label: `⚠️ 前站未感應：${skippedNames}`, tag: `[漏過:${skippedNames}]` });
-      noteTags.push(`[漏過:${skippedNames}]`);
+      warnings.push({ code: 'SKIPPED_PREV_STATION', label: `⚠️ 前站未感應：${skippedSummary}`, tag: `[漏過:${skippedSummary}]` });
+      noteTags.push(`[漏過:${skippedSummary}]`);
     }
 
     return {
@@ -887,7 +905,9 @@
       warningText: warnings.map((w) => w.label).join(' ｜ '),
       isOffRoute,
       isNotCheckedIn,
-      skippedStations
+      skippedStations,
+      skippedSummary,
+      needsSkippedConfirm: Boolean(!isOffRoute && skippedStations.length > 0)
     };
   }
 
@@ -899,6 +919,90 @@
       }
     });
     return out;
+  }
+
+  function formatCategoryCpRouteText(category, eventStations = [], { includeCheckin = false } = {}) {
+    if (!category) return '（未指定組別）';
+    const sts = getCategoryStations(category.eventId || '', category, eventStations, [], { includeCheckin });
+    if (!sts.length) return '（尚未建立管制站）';
+    return sts.map((st) => {
+      const code = String(st.stationCode || '').trim().toUpperCase();
+      const name = String(st.name || '').trim();
+      const km = Number(st.distanceKm || 0);
+      const title = (name && code && !name.toUpperCase().includes(code)) ? `${code} ${name}` : (name || code);
+      return km > 0 ? `${title} (${formatDistanceKm(km)}K)` : title;
+    }).join(' → ');
+  }
+
+  /**
+   * 選手降組或還原組別時，依新組別應經 CP 路線自動重算既有關卡感應紀錄：
+   * - 原本因 [非本組站點] 或 [降組前原組紀錄] 標記無效，但屬於新組別應經 CP → 恢復有效 (isValid: true)
+   * - 原本有效但不屬於新組別應經 CP（原組專屬站點）→ 封存保留行蹤 (isValid: false) 並加註 [降組前原組紀錄]
+   * @param {object} opts { mode: 'downgrade' | 'restore', dryRun: boolean }
+   */
+  function reconcileTimingLogsForCategoryChange(event, participant, newCategory, categories = [], stations = [], timingLogs = [], opts = {}) {
+    const empty = { restoredCount: 0, archivedCount: 0, updatedLogs: [], restoredCodes: [], archivedCodes: [] };
+    if (!event || !participant || !newCategory) return empty;
+    if (String(event.raceType || '').toLowerCase() === 'lap_timed') return empty;
+    const evId = String(event.eventId || '').trim();
+    const bibU = String(participant.bibNumber || '').trim().toUpperCase();
+    if (!bibU) return empty;
+
+    const mode = opts.mode === 'restore' ? 'restore' : 'downgrade';
+    const dryRun = Boolean(opts.dryRun);
+    const evStations = (stations || []).filter((s) => s && (!evId || !s.eventId || String(s.eventId).trim() === evId));
+    const restoreTag = mode === 'restore' ? '[還原組別恢復有效]' : '[降組恢復有效]';
+    const archiveTag = mode === 'restore' ? '[非本組站點]' : '[降組前原組紀錄]';
+
+    const stripReconcileTags = (s) => String(s || '')
+      .replace(/\s*\[(非本組站點|降組前原組紀錄|降組恢復有效|還原組別恢復有效)\]/g, '')
+      .trim();
+
+    let restoredCount = 0;
+    let archivedCount = 0;
+    const restoredCodes = [];
+    const archivedCodes = [];
+    const updatedLogs = [];
+
+    for (let i = 0; i < (timingLogs || []).length; i++) {
+      const l = timingLogs[i];
+      if (!l || String(l.eventId || '').trim() !== evId) continue;
+      if (String(l.bibNumber || '').trim().toUpperCase() !== bibU) continue;
+      const stCode = String(l.stationCode || '').trim().toUpperCase();
+      if (!stCode || stCode === 'CHECKIN' || stCode === 'WRITER' || stCode === 'START') continue;
+
+      const expected = isCategoryExpectedAtStation(newCategory, stCode, evStations);
+      const noteStr = String(l.note || '');
+      const isOffRouteOrArchived = l.isValid === false && (
+        noteStr.includes('[非本組站點]') ||
+        noteStr.includes('[降組前原組紀錄]') ||
+        noteStr.includes('非本站應經組別')
+      );
+
+      if (expected && isOffRouteOrArchived) {
+        const cleaned = stripReconcileTags(noteStr);
+        const nextNote = appendTimingNoteTags(cleaned, [restoreTag]);
+        restoredCount++;
+        restoredCodes.push(stCode);
+        if (!dryRun) {
+          l.isValid = true;
+          l.note = nextNote;
+        }
+        updatedLogs.push(dryRun ? { ...l, isValid: true, note: nextNote } : l);
+      } else if (!expected && l.isValid !== false) {
+        const cleaned = stripReconcileTags(noteStr);
+        const nextNote = appendTimingNoteTags(cleaned, [archiveTag]);
+        archivedCount++;
+        archivedCodes.push(stCode);
+        if (!dryRun) {
+          l.isValid = false;
+          l.note = nextNote;
+        }
+        updatedLogs.push(dryRun ? { ...l, isValid: false, note: nextNote } : l);
+      }
+    }
+
+    return { restoredCount, archivedCount, updatedLogs, restoredCodes, archivedCodes };
   }
 
   function getExpectedCategoriesForStation(stationCode, categories = [], eventStations = []) {
@@ -9550,6 +9654,8 @@
     checkCategoryStationSequence,
     validateTimingSequence,
     appendTimingNoteTags,
+    formatCategoryCpRouteText,
+    reconcileTimingLogsForCategoryChange,
     getExpectedCategoriesForStation,
     suggestCategoryStationOrder,
     suggestCategoryStationRoute,
