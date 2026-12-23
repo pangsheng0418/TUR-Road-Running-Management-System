@@ -465,6 +465,16 @@
   let lastSyncPushError = '';
   let pendingStationAuthRetry = null;
   let lastOperatorSenseAt = 0;
+  let lastCloudDataVer = '';
+
+  function adoptDataVerFromRes(res) {
+    if (!res || !res.ok || !res.dataVer) return;
+    const prevVer = String(res.prevDataVer || '');
+    const nextVer = String(res.dataVer || '');
+    if (nextVer && (!prevVer || !lastCloudDataVer || lastCloudDataVer === prevVer)) {
+      lastCloudDataVer = nextVer;
+    }
+  }
 
   function scheduleSyncPushRetry() {
     if (syncRetryTimer) return;
@@ -645,8 +655,8 @@
     if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆未上傳）`;
     if (sub) {
       const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
-        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261223e`
-        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261223e';
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261223g`
+        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261223g';
       sub.textContent = roleTxt;
     }
     if (!list.length) {
@@ -714,7 +724,7 @@
     // 📴 單機離線模式或無網路／無 GAS 時，只安全暫存於本機佇列，絕不自動上傳
     if (!isCloudSyncEnabled()) return;
 
-    // 賽道高頻刷卡採 1.5 秒短防抖批次合併上傳（兼顧 <15ms 感應與即時上雲，累積滿 10 筆立即送出）
+    // 賽道高頻刷卡極速通道：閒置時 300ms 內即傳（體感幾乎即刷即上雲）；上傳中連刷則自動打包下一批
     if (action === 'addTimingLog' && !immediate) {
       const pendingLogsCnt = State.syncQueue.filter((q) => q.action === 'addTimingLog').length;
       if (pendingLogsCnt >= 10) {
@@ -723,10 +733,11 @@
         return;
       }
       if (!batchTimer) {
+        const delayMs = isSyncPushing ? 800 : 300;
         batchTimer = setTimeout(() => {
           batchTimer = null;
           if (isCloudSyncEnabled()) syncPushNow(true);
-        }, 1500);
+        }, delayMs);
       }
       return;
     }
@@ -1556,6 +1567,7 @@
               });
               handledCombinedTiming = true;
             } else if (combRes && (combRes.ok || combRes.partOk || combRes.logOk)) {
+              adoptDataVerFromRes(combRes);
               if (combRes.partOk || (Array.isArray(combRes.acceptedPartIds) && combRes.acceptedPartIds.length > 0) || (Array.isArray(combRes.rejectedParts) && combRes.rejectedParts.length > 0)) {
                 await applyPartBatchResult(mergedPartList, combRes);
               } else if (combRes.partError) {
@@ -1622,7 +1634,8 @@
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) {
               if (res && Array.isArray(res.rejected) && res.rejected.length > 0) {
-                await applyPartBatchResult(slice, res);
+                adoptDataVerFromRes(res);
+            await applyPartBatchResult(slice, res);
                 if (res.code === 'FORBIDDEN' || res.rejected.every((r) => r.code === 'FORBIDDEN')) {
                   continue;
                 }
@@ -1638,6 +1651,7 @@
               othersErrMsg = bErr;
               break;
             }
+            adoptDataVerFromRes(res);
             await applyPartBatchResult(slice, res);
           }
         }
@@ -1664,7 +1678,8 @@
             if (handleAuthExpired(res)) throw new Error(res.error || '權限已過期');
             if (!res || !res.ok) {
               if (res && Array.isArray(res.rejected) && res.rejected.length > 0) {
-                await applyLogBatchResult(slice, res);
+                adoptDataVerFromRes(res);
+            await applyLogBatchResult(slice, res);
                 const lErr = res.error || res.rejected[0]?.error || '部分感應紀錄遭伺服器拒絕';
                 if (res.code === 'FORBIDDEN' || res.rejected.every((r) => r.code === 'FORBIDDEN' || r.code === 'BIZ_REJECT')) {
                   console.warn('[TUR Sync Partial/Rejected]', lErr);
@@ -1679,6 +1694,7 @@
               });
               throw new Error(lErr);
             }
+            adoptDataVerFromRes(res);
             await applyLogBatchResult(slice, res);
           }
         }
@@ -1704,7 +1720,7 @@
         updateNetworkBadge();
         if (syncAgainAfter && State.syncQueue.length > 0 && isCloudSyncEnabled() && !State.authExpiredPaused) {
           syncAgainAfter = false;
-          setTimeout(() => syncPushNow(true), 250);
+          setTimeout(() => syncPushNow(true), 100);
         } else {
           syncAgainAfter = false;
         }
@@ -1974,6 +1990,9 @@
         const scopedEvId = (isOpDutySync && useLiteMode && State.opEventId) ? String(State.opEventId).trim() : '';
         const needsHistoryNow = (State.activeView === 'scores' && State.scoreSubTab !== 'live') || State.activeView === 'zone1' || State.activeView === 'zone4';
         const queryParams = (silent && !forceNoCache) ? { action: 'getBootstrapData' } : { action: 'getBootstrapData', nocache: '1' };
+        if (silent && !forceNoCache && lastCloudDataVer) {
+          queryParams.dataVer = lastCloudDataVer;
+        }
         if (scopedEvId) {
           queryParams.eventId = scopedEvId;
         }
@@ -1995,6 +2014,18 @@
           res = await C.gasGet(State.gasUrl, { ...queryParams, token: State.authToken }, { timeoutMs: 28000 });
         }
         if (!res || !res.ok) throw new Error(res?.error || '下載雲端資料失敗');
+        if (res.dataVer) lastCloudDataVer = String(res.dataVer);
+        // 極速版本戳短路：雲端無任何異動時 0 次反序列化、0 次 IndexedDB 重寫直接結束
+        if (res.notModified) {
+          State.lastCloudSyncAt = C.formatDateTime();
+          updateQueueBadge();
+          updateNetworkBadge();
+          if (!silent) {
+            const sec0 = ((performance.now() - tSync0) / 1000).toFixed(1);
+            toast(`⚡ 雲端已是最新狀態（${sec0}s · 秒速校驗無異動）`, 'success');
+          }
+          return;
+        }
         let hisSkipped = Boolean(res.historySkipped || isOpDutySync || useLiteMode);
         const serverHisVer = String(res.historyVersion || '');
         const dataObj = res.data || {};
@@ -10489,7 +10520,7 @@
         if (owner) {
           owner.chipUid = '';
           await C.TurDB.put('participants', owner);
-          await enqueueSync('updateParticipant', { participantId: owner.participantId, chipUid: '' });
+          await enqueueSync('updateParticipant', { participantId: owner.participantId, chipUid: '' }, false);
           overriddenOwner = owner;
           appendWriterLog(`🔓 已解除原持卡人 ${owner.bibNumber || ''} ${owner.name} 之 UID 綁定（✅ 已覆寫並完成報到／寫卡）`);
         }
@@ -10511,12 +10542,12 @@
           };
           State.timingLogs.push(chkLog);
           await C.TurDB.put('timingLogs', chkLog);
-          await enqueueSync('addTimingLog', chkLog, true);
+          await enqueueSync('addTimingLog', chkLog, false);
         }
       }
       await C.TurDB.put('participants', target);
       rebuildIndices(State.opEventId);
-      await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: target.checkinStatus });
+      await enqueueSync('updateParticipant', { participantId: target.participantId, chipUid: target.chipUid, checkinStatus: target.checkinStatus }, true);
       renderOperatorStation();
       return { saved: true, cleanUid: target.chipUid, overriddenOwner };
     };
