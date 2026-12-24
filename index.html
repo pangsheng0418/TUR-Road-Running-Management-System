@@ -2463,6 +2463,27 @@
   </div>
 </div>
 
+<!-- 首頁最新公告獨立閱讀彈窗（完全隔離上下則公告、支援上一則／下一則切換、零跳位） -->
+<div id="portalNewsDetailModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-3 sm:p-4">
+  <div class="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden text-xs sm:text-sm max-h-[88vh] flex flex-col border border-slate-200">
+    <div class="bg-gradient-to-r from-slate-950 via-slate-900 to-sky-950 text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+      <div class="min-w-0 flex items-center gap-2">
+        <span class="font-black text-sm text-amber-300 truncate">📢 公告詳細內容</span>
+        <span id="portalNewsModalCounter" class="px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-sky-100 text-[11px] font-bold mono shrink-0"></span>
+      </div>
+      <button type="button" id="btnClosePortalNewsModal" class="text-slate-300 hover:text-white text-lg px-2 py-0.5 rounded-lg hover:bg-white/10 shrink-0" aria-label="關閉公告">✕</button>
+    </div>
+    <div id="portalNewsModalBody" class="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1 bg-white"></div>
+    <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0 text-xs">
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="btnPortalNewsPrev" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold disabled:opacity-40 disabled:cursor-not-allowed">◀ 上一則</button>
+        <button type="button" id="btnPortalNewsNext" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold disabled:opacity-40 disabled:cursor-not-allowed">下一則 ▶</button>
+      </div>
+      <button type="button" id="btnClosePortalNewsModalFooter" class="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">關閉</button>
+    </div>
+  </div>
+</div>
+
 <!-- 系統版本與更新紀錄 Modal -->
 <div id="versionChangelogModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
   <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden text-xs max-h-[85vh] flex flex-col">

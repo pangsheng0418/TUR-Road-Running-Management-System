@@ -2495,41 +2495,77 @@
     const adminTag = u.role === 'super_admin'
       ? `🛡️ 管理員：${u.displayName}`
       : (u.role === 'organizer' ? `👤 承辦人：${u.displayName}` : '');
+    const NEWS_PAGE_SIZE = 20;
+    const buildPortalNewsBoardInnerHtml = (sortedAll, descNow) => {
+      const tPages = Math.max(1, Math.ceil(sortedAll.length / NEWS_PAGE_SIZE));
+      if (!State.portalNewsPage || State.portalNewsPage < 1) State.portalNewsPage = 1;
+      if (State.portalNewsPage > tPages) State.portalNewsPage = tPages;
+      const sIdx = (State.portalNewsPage - 1) * NEWS_PAGE_SIZE;
+      const pItems = sortedAll.slice(sIdx, sIdx + NEWS_PAGE_SIZE);
+      const pagerHtml = (() => {
+        if (sortedAll.length <= NEWS_PAGE_SIZE) return '';
+        const cur = State.portalNewsPage;
+        const ps = [];
+        for (let p = 1; p <= tPages; p++) {
+          if (p === 1 || p === tPages || Math.abs(p - cur) <= 2) ps.push(p);
+          else if (ps[ps.length - 1] !== '...') ps.push('...');
+        }
+        const rEnd = Math.min(sIdx + pItems.length, sortedAll.length);
+        return `
+          <div class="px-3 sm:px-4 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span class="mono text-slate-500">顯示第 ${sIdx + 1}–${rEnd} 則（共 ${sortedAll.length} 則 · 每頁 ${NEWS_PAGE_SIZE} 則）</span>
+            <div class="flex flex-wrap items-center gap-1">
+              <button type="button" data-news-page="${cur - 1}" ${cur <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">◀ 上一頁</button>
+              ${ps.map((p) => (p === '...'
+                ? '<span class="px-1.5 text-slate-400">…</span>'
+                : `<button type="button" data-news-page="${p}" class="px-2.5 py-1 rounded-lg mono font-bold border ${p === cur ? 'bg-slate-900 text-amber-300 border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">${p}</button>`
+              )).join('')}
+              <button type="button" data-news-page="${cur + 1}" ${cur >= tPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">下一頁 ▶</button>
+            </div>
+          </div>`;
+      })();
+
+      return `
+        <div class="px-3 py-1.5 sm:px-4 sm:py-2.5 bg-gradient-to-r from-slate-900 via-slate-800 to-sky-950 text-white flex flex-wrap items-center justify-between gap-1.5">
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <span class="font-black text-xs sm:text-base tracking-wide">📢 最新公告</span>
+            <span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] sm:text-[11px] font-black">${sortedAll.length} 則</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[10px] sm:text-[11px]">
+            <button type="button" id="btnPortalNewsSort" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-sky-100 font-bold transition">
+              📅 ${descNow ? '新→舊 ↓' : '舊→新 ↑'}
+            </button>
+            ${isAdminOrOrg ? '<button type="button" id="btnPortalNewsManage" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition">✏️ 發布 / 管理</button>' : ''}
+          </div>
+        </div>
+        ${pItems.length ? `
+          <div class="divide-y divide-slate-200/80">
+            ${pItems.map((item, idx) => {
+              const isLastViewed = State.portalNewsExpandedId === item.newsId;
+              const isPinned = C.isAnnouncementPinned(item);
+              const fullDate = String(item.publishDate || '').slice(0, 10);
+              const mdMatch = fullDate.match(/^\d{4}-(\d{2})-(\d{2})$/);
+              const shortMd = mdMatch ? `${mdMatch[1]}/${mdMatch[2]}` : fullDate.slice(5, 10).replace('-', '/');
+              const rowBg = isLastViewed
+                ? 'bg-sky-50/90 border-l-4 border-l-sky-500'
+                : (isPinned
+                  ? 'bg-amber-50/45 border-l-4 border-l-amber-400'
+                  : (idx % 2 === 1 ? 'bg-slate-50/55 border-l-4 border-l-transparent' : 'bg-white border-l-4 border-l-transparent'));
+              return `
+                <button type="button" data-news-toggle="${C.escapeHtml(item.newsId)}" class="w-full text-left px-3 sm:px-4 py-2.5 flex items-center gap-2 cursor-pointer hover:bg-sky-50/80 active:bg-sky-100/70 transition ${rowBg}">
+                  ${isPinned ? '<span class="shrink-0 text-xs leading-none" title="置頂公告">📌</span>' : ''}
+                  <span class="mono text-[11px] sm:text-xs font-bold text-slate-500 shrink-0 w-10">${C.escapeHtml(shortMd || '--/--')}</span>
+                  <span class="tur-news-single-title flex-1 min-w-0 text-xs sm:text-sm font-bold text-slate-900">${C.escapeHtml(item.title || '')}</span>
+                  <span class="shrink-0 text-[11px] font-black px-2 py-0.5 rounded-md ${isLastViewed ? 'bg-sky-600 text-white' : 'bg-slate-100 text-sky-700'}">${isLastViewed ? '剛看過' : '查看 ▸'}</span>
+                </button>`;
+            }).join('')}
+          </div>
+          ${pagerHtml}
+        ` : '<div class="px-4 py-4 text-center text-xs text-slate-400">目前暫無有效期限內之最新公告</div>'}`;
+    };
     const todayStr = C.getTodayDateStr();
     const activeNews = C.getActiveAnnouncements(State.announcements || [], todayStr, State.portalNewsSort || 'desc');
     const isDescSort = (State.portalNewsSort || 'desc') !== 'asc';
-    const NEWS_PAGE_SIZE = 20;
-    const newsTotalPages = Math.max(1, Math.ceil(activeNews.length / NEWS_PAGE_SIZE));
-    if (!State.portalNewsPage || State.portalNewsPage < 1) State.portalNewsPage = 1;
-    if (State.portalNewsPage > newsTotalPages) State.portalNewsPage = newsTotalPages;
-    const newsStartIdx = (State.portalNewsPage - 1) * NEWS_PAGE_SIZE;
-    const pageNews = activeNews.slice(newsStartIdx, newsStartIdx + NEWS_PAGE_SIZE);
-
-    const buildNewsPagerHtml = () => {
-      if (activeNews.length <= NEWS_PAGE_SIZE) return '';
-      const cur = State.portalNewsPage;
-      const pages = [];
-      for (let p = 1; p <= newsTotalPages; p++) {
-        if (p === 1 || p === newsTotalPages || Math.abs(p - cur) <= 2) {
-          pages.push(p);
-        } else if (pages[pages.length - 1] !== '...') {
-          pages.push('...');
-        }
-      }
-      const rangeEnd = Math.min(newsStartIdx + pageNews.length, activeNews.length);
-      return `
-        <div class="px-3 sm:px-4 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <span class="mono text-slate-500">顯示第 ${newsStartIdx + 1}–${rangeEnd} 則（共 ${activeNews.length} 則 · 每頁 ${NEWS_PAGE_SIZE} 則）</span>
-          <div class="flex flex-wrap items-center gap-1">
-            <button type="button" data-news-page="${cur - 1}" ${cur <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">◀ 上一頁</button>
-            ${pages.map((p) => (p === '...'
-              ? '<span class="px-1.5 text-slate-400">…</span>'
-              : `<button type="button" data-news-page="${p}" class="px-2.5 py-1 rounded-lg mono font-bold border ${p === cur ? 'bg-slate-900 text-amber-300 border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">${p}</button>`
-            )).join('')}
-            <button type="button" data-news-page="${cur + 1}" ${cur >= newsTotalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">下一頁 ▶</button>
-          </div>
-        </div>`;
-    };
 
     const heroHost = $('#topHeroBannerHost');
     if (heroHost) {
@@ -2745,65 +2781,9 @@
           </button>
         </div>
 
-        <!-- 首頁最新公告（置頂固定於最上方、每頁最多 20 條自動分頁、手機一屏可見前 5 條） -->
+        <!-- 首頁最新公告（點擊彈出獨立閱讀視窗，徹底避免與上下則公告混亂或捲動跳位） -->
         <div id="portalNewsBoard" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div class="px-3 py-1.5 sm:px-4 sm:py-2.5 bg-gradient-to-r from-slate-900 via-slate-800 to-sky-950 text-white flex flex-wrap items-center justify-between gap-1.5">
-            <div class="flex items-center gap-1.5 sm:gap-2">
-              <span class="font-black text-xs sm:text-base tracking-wide">📢 最新公告</span>
-              <span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] sm:text-[11px] font-black">${activeNews.length} 則</span>
-            </div>
-            <div class="flex items-center gap-1.5 text-[10px] sm:text-[11px]">
-              <button type="button" id="btnPortalNewsSort" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-sky-100 font-bold transition">
-                📅 ${isDescSort ? '新→舊 ↓' : '舊→新 ↑'}
-              </button>
-              ${isAdminOrOrg ? `<button type="button" id="btnPortalNewsManage" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition">✏️ 發布 / 管理</button>` : ''}
-            </div>
-          </div>
-
-          ${pageNews.length ? `
-            <!-- 單行極簡公告列表（僅顯示置頂 📌、MM/DD 月日與主旨；點擊展開完整主旨、YYYY-MM-DD 日期、發布人、內文與連結） -->
-            <div class="divide-y divide-slate-100">
-              ${pageNews.map((item) => {
-                const isExpanded = State.portalNewsExpandedId === item.newsId;
-                const isPinned = C.isAnnouncementPinned(item);
-                const safeLink = C.sanitizeSafeUrl(item.linkUrl);
-                const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
-                const pubName = item.publisherName || item.publisherUsername || '-';
-                const fullDate = String(item.publishDate || '').slice(0, 10);
-                const mdMatch = fullDate.match(/^\d{4}-(\d{2})-(\d{2})$/);
-                const shortMd = mdMatch ? `${mdMatch[1]}/${mdMatch[2]}` : fullDate.slice(5, 10).replace('-', '/');
-                return `
-                  <div class="${isExpanded ? 'bg-sky-50/75' : (isPinned ? 'bg-amber-50/45' : 'bg-white')}">
-                    <div data-news-toggle="${C.escapeHtml(item.newsId)}" class="px-3 sm:px-4 py-2 sm:py-2.5 flex items-center gap-2 cursor-pointer hover:bg-sky-50/70 active:bg-sky-50 transition">
-                      ${isPinned ? '<span class="shrink-0 text-xs leading-none" title="置頂公告">📌</span>' : ''}
-                      <span class="mono text-[11px] sm:text-xs font-bold text-slate-500 shrink-0 w-10">${C.escapeHtml(shortMd || '--/--')}</span>
-                      <span class="tur-news-single-title flex-1 min-w-0 text-xs sm:text-sm font-bold text-slate-900">${C.escapeHtml(item.title || '')}</span>
-                      <span class="text-sky-600 font-black text-xs shrink-0">${isExpanded ? '▾' : '▸'}</span>
-                    </div>
-                    ${isExpanded ? `
-                      <div class="px-3.5 sm:px-4 pb-3 pt-2.5 border-t border-sky-100 bg-slate-50/90 space-y-2.5">
-                        <div class="font-black text-sm sm:text-base text-slate-900 leading-snug break-words">${isPinned ? '📌 ' : ''}${C.escapeHtml(item.title || '')}</div>
-                        ${String(item.contentHtml || '').trim()
-                          ? `<div class="brochure-rich text-xs sm:text-sm text-slate-800 leading-relaxed break-words">${C.renderBrochureHtml(item.contentHtml)}</div>`
-                          : (!hasBody ? '<div class="text-xs text-slate-500">（無附加詳細說明）</div>' : '')}
-                        ${safeLink ? `
-                          <div class="pt-0.5">
-                            <a href="${C.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm transition">
-                              🔗 ${C.escapeHtml(item.linkLabel || '前往相關連結')}
-                            </a>
-                          </div>` : ''}
-                        <div class="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                          <span>發佈人：<b class="text-slate-700">${C.escapeHtml(pubName)}</b></span>
-                          <span class="mono">發佈日期：${C.escapeHtml(fullDate || '-')}${item.expireDate ? `（期限至 ${C.escapeHtml(String(item.expireDate).slice(0, 10))}）` : ''}</span>
-                        </div>
-                      </div>` : ''}
-                  </div>`;
-              }).join('')}
-            </div>
-            ${buildNewsPagerHtml()}
-          ` : `
-            <div class="px-4 py-4 text-center text-xs text-slate-400">目前暫無有效期限內之最新公告</div>
-          `}
+          ${buildPortalNewsBoardInnerHtml(activeNews, isDescSort)}
         </div>
 
         <!-- 精簡系統版本標記（點擊可展開版本更新紀錄視窗，維持首頁精簡版面） -->
@@ -2817,7 +2797,73 @@
         </div>
       </div>`;
 
-    // 局部重繪最新公告區塊（點擊展開／收合／排序／分頁時 0ms 原地更新，不重繪頂部橫幅與六宮格）
+    const openPortalNewsDetailModal = (targetNewsId) => {
+      const modal = $('#portalNewsDetailModal');
+      const body = $('#portalNewsModalBody');
+      const counter = $('#portalNewsModalCounter');
+      const prevBtn = $('#btnPortalNewsPrev');
+      const nextBtn = $('#btnPortalNewsNext');
+      if (!modal || !body) return;
+
+      const sortedAll = C.getActiveAnnouncements(State.announcements || [], C.getTodayDateStr(), State.portalNewsSort || 'desc');
+      const idx = sortedAll.findIndex((x) => x && x.newsId === targetNewsId);
+      if (idx < 0) return;
+      const item = sortedAll[idx];
+      const isPinned = C.isAnnouncementPinned(item);
+      const safeLink = C.sanitizeSafeUrl(item.linkUrl);
+      const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
+      const pubName = item.publisherName || item.publisherUsername || '-';
+      const fullDate = String(item.publishDate || '').slice(0, 10);
+
+      State.portalNewsExpandedId = item.newsId;
+      const targetPage = Math.floor(idx / NEWS_PAGE_SIZE) + 1;
+      if (State.portalNewsPage !== targetPage) State.portalNewsPage = targetPage;
+      renderPortalNewsOnly();
+
+      if (counter) counter.textContent = `第 ${idx + 1} / ${sortedAll.length} 則`;
+      body.innerHTML = `
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${isPinned ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-black">📌 置頂公告</span>' : ''}
+            <span class="mono px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold">📅 ${C.escapeHtml(fullDate || '-')}</span>
+            <span class="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-[11px] font-bold">發佈人：${C.escapeHtml(pubName)}</span>
+          </div>
+          <h3 class="font-black text-base sm:text-lg text-slate-950 leading-snug break-words">${C.escapeHtml(item.title || '')}</h3>
+        </div>
+        <div class="border-t border-slate-200 pt-3">
+          ${String(item.contentHtml || '').trim()
+            ? `<div class="brochure-rich text-xs sm:text-sm text-slate-800 leading-relaxed break-words">${C.renderBrochureHtml(item.contentHtml)}</div>`
+            : (!hasBody ? '<div class="text-xs text-slate-500 py-2">（本則公告無附加詳細說明）</div>' : '')}
+        </div>
+        ${safeLink ? `
+          <div class="pt-1">
+            <a href="${C.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-black shadow-sm transition">
+              🔗 ${C.escapeHtml(item.linkLabel || '前往相關連結')}
+            </a>
+          </div>` : ''}
+        ${item.expireDate ? `
+          <div class="pt-2 border-t border-slate-100 text-[11px] text-slate-500 mono">
+            公告有效期限至：${C.escapeHtml(String(item.expireDate).slice(0, 10))}
+          </div>` : ''}`;
+      body.scrollTop = 0;
+
+      if (prevBtn) {
+        prevBtn.disabled = idx <= 0;
+        prevBtn.onclick = () => { if (idx > 0) openPortalNewsDetailModal(sortedAll[idx - 1].newsId); };
+      }
+      if (nextBtn) {
+        nextBtn.disabled = idx >= sortedAll.length - 1;
+        nextBtn.onclick = () => { if (idx < sortedAll.length - 1) openPortalNewsDetailModal(sortedAll[idx + 1].newsId); };
+      }
+
+      const closeModal = () => { modal.classList.add('hidden'); };
+      if ($('#btnClosePortalNewsModal')) $('#btnClosePortalNewsModal').onclick = closeModal;
+      if ($('#btnClosePortalNewsModalFooter')) $('#btnClosePortalNewsModalFooter').onclick = closeModal;
+      modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+      modal.classList.remove('hidden');
+    };
+
+    // 局部重繪最新公告區塊（排序／分頁／更新剛檢視標記時 0ms 原地更新，不重繪頂部橫幅與六宮格）
     const bindPortalNewsEvents = () => {
       if ($('#btnPortalNewsSort')) {
         $('#btnPortalNewsSort').onclick = () => {
@@ -2831,10 +2877,11 @@
       }
       $$('[data-news-page]').forEach((btn) => {
         btn.onclick = () => {
+          const sortedNow = C.getActiveAnnouncements(State.announcements || [], C.getTodayDateStr(), State.portalNewsSort || 'desc');
+          const tPages = Math.max(1, Math.ceil(sortedNow.length / NEWS_PAGE_SIZE));
           const nextP = Number(btn.dataset.newsPage || 1);
-          if (!nextP || nextP === State.portalNewsPage || nextP < 1 || nextP > newsTotalPages) return;
+          if (!nextP || nextP === State.portalNewsPage || nextP < 1 || nextP > tPages) return;
           State.portalNewsPage = nextP;
-          State.portalNewsExpandedId = '';
           renderPortalNewsOnly();
           try { $('#portalNewsBoard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
         };
@@ -2842,8 +2889,7 @@
       $$('[data-news-toggle]').forEach((row) => {
         row.onclick = () => {
           const nid = row.dataset.newsToggle || '';
-          State.portalNewsExpandedId = (State.portalNewsExpandedId === nid) ? '' : nid;
-          renderPortalNewsOnly();
+          if (nid) openPortalNewsDetailModal(nid);
         };
       });
     };
@@ -2852,85 +2898,7 @@
       if (!board) return renderPortalHome();
       const sortedAll = C.getActiveAnnouncements(State.announcements || [], C.getTodayDateStr(), State.portalNewsSort || 'desc');
       const descNow = (State.portalNewsSort || 'desc') !== 'asc';
-      const tPages = Math.max(1, Math.ceil(sortedAll.length / NEWS_PAGE_SIZE));
-      if (!State.portalNewsPage || State.portalNewsPage < 1) State.portalNewsPage = 1;
-      if (State.portalNewsPage > tPages) State.portalNewsPage = tPages;
-      const sIdx = (State.portalNewsPage - 1) * NEWS_PAGE_SIZE;
-      const pItems = sortedAll.slice(sIdx, sIdx + NEWS_PAGE_SIZE);
-      const pagerHtml = (() => {
-        if (sortedAll.length <= NEWS_PAGE_SIZE) return '';
-        const cur = State.portalNewsPage;
-        const ps = [];
-        for (let p = 1; p <= tPages; p++) {
-          if (p === 1 || p === tPages || Math.abs(p - cur) <= 2) ps.push(p);
-          else if (ps[ps.length - 1] !== '...') ps.push('...');
-        }
-        const rEnd = Math.min(sIdx + pItems.length, sortedAll.length);
-        return `
-          <div class="px-3 sm:px-4 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span class="mono text-slate-500">顯示第 ${sIdx + 1}–${rEnd} 則（共 ${sortedAll.length} 則 · 每頁 ${NEWS_PAGE_SIZE} 則）</span>
-            <div class="flex flex-wrap items-center gap-1">
-              <button type="button" data-news-page="${cur - 1}" ${cur <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">◀ 上一頁</button>
-              ${ps.map((p) => (p === '...'
-                ? '<span class="px-1.5 text-slate-400">…</span>'
-                : `<button type="button" data-news-page="${p}" class="px-2.5 py-1 rounded-lg mono font-bold border ${p === cur ? 'bg-slate-900 text-amber-300 border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">${p}</button>`
-              )).join('')}
-              <button type="button" data-news-page="${cur + 1}" ${cur >= tPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">下一頁 ▶</button>
-            </div>
-          </div>`;
-      })();
-      board.innerHTML = `
-        <div class="px-3 py-1.5 sm:px-4 sm:py-2.5 bg-gradient-to-r from-slate-900 via-slate-800 to-sky-950 text-white flex flex-wrap items-center justify-between gap-1.5">
-          <div class="flex items-center gap-1.5 sm:gap-2">
-            <span class="font-black text-xs sm:text-base tracking-wide">📢 最新公告</span>
-            <span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] sm:text-[11px] font-black">${sortedAll.length} 則</span>
-          </div>
-          <div class="flex items-center gap-1.5 text-[10px] sm:text-[11px]">
-            <button type="button" id="btnPortalNewsSort" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-sky-100 font-bold transition">📅 ${descNow ? '新→舊 ↓' : '舊→新 ↑'}</button>
-            ${isAdminOrOrg ? '<button type="button" id="btnPortalNewsManage" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition">✏️ 發布 / 管理</button>' : ''}
-          </div>
-        </div>
-        ${pItems.length ? `
-          <div class="divide-y divide-slate-100">
-            ${pItems.map((item) => {
-              const isExpanded = State.portalNewsExpandedId === item.newsId;
-              const isPinned = C.isAnnouncementPinned(item);
-              const safeLink = C.sanitizeSafeUrl(item.linkUrl);
-              const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
-              const pubName = item.publisherName || item.publisherUsername || '-';
-              const fullDate = String(item.publishDate || '').slice(0, 10);
-              const mdMatch = fullDate.match(/^\d{4}-(\d{2})-(\d{2})$/);
-              const shortMd = mdMatch ? `${mdMatch[1]}/${mdMatch[2]}` : fullDate.slice(5, 10).replace('-', '/');
-              return `
-                <div class="${isExpanded ? 'bg-sky-50/75' : (isPinned ? 'bg-amber-50/45' : 'bg-white')}">
-                  <div data-news-toggle="${C.escapeHtml(item.newsId)}" class="px-3 sm:px-4 py-2 sm:py-2.5 flex items-center gap-2 cursor-pointer hover:bg-sky-50/70 active:bg-sky-50 transition">
-                    ${isPinned ? '<span class="shrink-0 text-xs leading-none" title="置頂公告">📌</span>' : ''}
-                    <span class="mono text-[11px] sm:text-xs font-bold text-slate-500 shrink-0 w-10">${C.escapeHtml(shortMd || '--/--')}</span>
-                    <span class="tur-news-single-title flex-1 min-w-0 text-xs sm:text-sm font-bold text-slate-900">${C.escapeHtml(item.title || '')}</span>
-                    <span class="text-sky-600 font-black text-xs shrink-0">${isExpanded ? '▾' : '▸'}</span>
-                  </div>
-                  ${isExpanded ? `
-                    <div class="px-3.5 sm:px-4 pb-3 pt-2.5 border-t border-sky-100 bg-slate-50/90 space-y-2.5">
-                      <div class="font-black text-sm sm:text-base text-slate-900 leading-snug break-words">${isPinned ? '📌 ' : ''}${C.escapeHtml(item.title || '')}</div>
-                      ${String(item.contentHtml || '').trim()
-                        ? `<div class="brochure-rich text-xs sm:text-sm text-slate-800 leading-relaxed break-words">${C.renderBrochureHtml(item.contentHtml)}</div>`
-                        : (!hasBody ? '<div class="text-xs text-slate-500">（無附加詳細說明）</div>' : '')}
-                      ${safeLink ? `
-                        <div class="pt-0.5">
-                          <a href="${C.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm transition">
-                            🔗 ${C.escapeHtml(item.linkLabel || '前往相關連結')}
-                          </a>
-                        </div>` : ''}
-                      <div class="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                        <span>發佈人：<b class="text-slate-700">${C.escapeHtml(pubName)}</b></span>
-                        <span class="mono">發佈日期：${C.escapeHtml(fullDate || '-')}${item.expireDate ? `（期限至 ${C.escapeHtml(String(item.expireDate).slice(0, 10))}）` : ''}</span>
-                      </div>
-                    </div>` : ''}
-                </div>`;
-            }).join('')}
-          </div>
-          ${pagerHtml}
-        ` : '<div class="px-4 py-4 text-center text-xs text-slate-400">目前暫無有效期限內之最新公告</div>'}`;
+      board.innerHTML = buildPortalNewsBoardInnerHtml(sortedAll, descNow);
       bindPortalNewsEvents();
     };
     bindPortalNewsEvents();
