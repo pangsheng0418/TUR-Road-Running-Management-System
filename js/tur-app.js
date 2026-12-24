@@ -3960,16 +3960,13 @@
       });
 
       const maxDist = Math.max(1, ...cats.map((c) => Number(c.distanceKm || 0)));
-      const sts = isLap
-        ? [
-          { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'LAP', name: '主會場繞圈拱門', distanceKm: lapDist, stationType: 'lap', orderIndex: 1 }
-        ]
-        : [
-          { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
-          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((maxDist / 2).toFixed(3)), stationType: 'checkpoint', orderIndex: 1 },
-          { stationId: `ST-${evId}-2`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: maxDist, stationType: 'finish', orderIndex: 2 }
-        ];
+      const sts = C.buildDefaultEventStations({
+        eventId: evId,
+        raceType,
+        maxDistKm: maxDist,
+        lapDistKm: lapDist,
+        defaultPasscode: '1234'
+      });
 
       const autoOps = [];
       for (const st of sts) {
@@ -13771,16 +13768,13 @@
         routeUrl: c.routeUrl || ''
       }));
       const maxDistKm = Math.max(...cats.map((c) => Number(c.distanceKm || 0)), 42.195);
-      const sts = isLap
-        ? [
-          { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0, passcode: '1234' },
-          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'LAP', name: '主會場繞圈拱門', distanceKm: lapDist, stationType: 'lap', orderIndex: 1, passcode: '1234' }
-        ]
-        : [
-          { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0, passcode: '1234' },
-          { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'CP1', name: 'CP1 折返檢查站', distanceKm: Number((maxDistKm / 2).toFixed(3)), stationType: 'checkpoint', orderIndex: 1, passcode: '1234' },
-          { stationId: `ST-${evId}-2`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: maxDistKm, stationType: 'finish', orderIndex: 2, passcode: '1234' }
-        ];
+      const sts = C.buildDefaultEventStations({
+        eventId: evId,
+        raceType,
+        maxDistKm,
+        lapDistKm: lapDist,
+        defaultPasscode: '1234'
+      });
       const saveRes = await saveEventSecurely(ev, payMode === 'ONLINE_PAYUNi' ? { hashKey: payuniHashKey, hashIv: payuniHashIv } : {});
       if (!saveRes || !saveRes.ok) {
         return toast(saveRes?.error || '儲存活動與金鑰設定失敗', 'error');

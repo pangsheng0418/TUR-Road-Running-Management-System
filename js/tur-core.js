@@ -456,6 +456,50 @@
     if (minEl) minEl.value = parts.minute;
   }
 
+  const DEFAULT_CHECKPOINT_STATIONS = [
+    { stationCode: 'CP1', name: 'CP1 檢查站' },
+    { stationCode: 'CP2', name: 'CP2 檢查站' },
+    { stationCode: 'CP3', name: 'CP3 檢查站' },
+    { stationCode: 'CP4', name: 'CP4 檢查站' },
+    { stationCode: 'CP5', name: 'CP5 檢查站' }
+  ];
+
+  function buildDefaultEventStations({
+    eventId = '',
+    raceType = 'distance',
+    maxDistKm = 42.195,
+    lapDistKm = 1.0,
+    defaultPasscode = '1234'
+  } = {}) {
+    const evId = String(eventId || '').trim();
+    const passcode = String(defaultPasscode || '').trim() || '1234';
+    const isLap = String(raceType || '').trim() === 'lap_timed';
+    if (isLap) {
+      const lapDist = Math.max(0.1, Number(lapDistKm || 1.0));
+      return [
+        { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0, passcode },
+        { stationId: `ST-${evId}-1`, eventId: evId, stationCode: 'LAP', name: '主會場繞圈拱門', distanceKm: Number(lapDist.toFixed(3)), stationType: 'lap', orderIndex: 1, passcode }
+      ];
+    }
+    const maxDist = Math.max(1, Number(maxDistKm || 0));
+    const cpCount = DEFAULT_CHECKPOINT_STATIONS.length;
+    const cps = DEFAULT_CHECKPOINT_STATIONS.map((cp, idx) => ({
+      stationId: `ST-${evId}-${idx + 1}`,
+      eventId: evId,
+      stationCode: cp.stationCode,
+      name: cp.name,
+      distanceKm: Number(((maxDist * (idx + 1)) / (cpCount + 1)).toFixed(3)),
+      stationType: 'checkpoint',
+      orderIndex: idx + 1,
+      passcode
+    }));
+    return [
+      { stationId: `ST-${evId}-0`, eventId: evId, stationCode: 'CHECKIN', name: '起點報到檢錄', distanceKm: 0, stationType: 'checkin', orderIndex: 0, passcode },
+      ...cps,
+      { stationId: `ST-${evId}-${cpCount + 1}`, eventId: evId, stationCode: 'FINISH', name: '終點衝線拱門', distanceKm: Number(maxDist.toFixed(3)), stationType: 'finish', orderIndex: cpCount + 1, passcode }
+    ];
+  }
+
   function sortEventStationsDefault(eventStations = [], eventId = '') {
     return (eventStations || [])
       .filter((s) => s && (!eventId || !s.eventId || s.eventId === eventId))
@@ -9843,6 +9887,8 @@
     renderDateTime24Html,
     bindDateTime24,
     setDateTime24Value,
+    DEFAULT_CHECKPOINT_STATIONS,
+    buildDefaultEventStations,
     sortEventStationsDefault,
     parseCategoryStationOrder,
     parseCategoryStationRouteCodes,

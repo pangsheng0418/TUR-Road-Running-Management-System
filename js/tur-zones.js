@@ -6223,6 +6223,15 @@
     const defaultChipSts = (C.sortEventStationsDefault ? C.sortEventStationsDefault(sts, ev.eventId) : sts)
       .filter((s) => String(s.stationCode || '').toUpperCase() !== 'WRITER' && String(s.stationType || '').toLowerCase() !== 'writer');
     const defaultChipIds = defaultChipSts.map((s) => String(s.stationId));
+    const defaultCpDefs = C.DEFAULT_CHECKPOINT_STATIONS || [
+      { stationCode: 'CP1', name: 'CP1 檢查站' },
+      { stationCode: 'CP2', name: 'CP2 檢查站' },
+      { stationCode: 'CP3', name: 'CP3 檢查站' },
+      { stationCode: 'CP4', name: 'CP4 檢查站' },
+      { stationCode: 'CP5', name: 'CP5 檢查站' }
+    ];
+    const existingStCodes = new Set(sts.map((s) => String(s.stationCode || '').trim().toUpperCase()));
+    const missingDefaultCps = isLapEvent ? [] : defaultCpDefs.filter((cp) => !existingStCodes.has(cp.stationCode));
 
     hostEl.innerHTML = `
       <div class="bg-white p-4 rounded-xl border shadow-sm space-y-3 text-xs">
@@ -6231,7 +6240,10 @@
             <h3 class="font-black text-sm">📍 站點與專屬密碼設定</h3>
             <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold mono">${sts.length} 站</span>
           </div>
-          <button type="button" data-st-open-add class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">+ 新增站點</button>
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${missingDefaultCps.length > 0 ? '<button type="button" data-st-fill-default-cps class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">✨ 補齊預設五站 (CP1～CP5)</button>' : ''}
+            <button type="button" data-st-open-add class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">+ 新增站點</button>
+          </div>
         </div>
 
         <div data-st-editor class="hidden p-3 rounded-xl bg-sky-50/80 border-2 border-sky-300 space-y-2.5">
@@ -6382,6 +6394,52 @@
       else if (c === 'WRITER') fType.value = 'writer';
       else if (c.startsWith('CP')) fType.value = 'checkpoint';
     };
+
+    if (q('[data-st-fill-default-cps]')) {
+      q('[data-st-fill-default-cps]').onclick = async () => {
+        if (!missingDefaultCps.length) return;
+        const maxDistKm = Math.max(
+          1,
+          ...evCats.map((c) => Number(c.distanceKm || 0)),
+          ...sts.map((s) => Number(s.distanceKm || 0)),
+          42.195
+        );
+        const templateSts = C.buildDefaultEventStations
+          ? C.buildDefaultEventStations({ eventId: ev.eventId, raceType: 'distance', maxDistKm, defaultPasscode: '1234' })
+          : [];
+        const usedIds = new Set(App.State.stations.map((s) => String(s.stationId)));
+        const tsSuffix = Date.now().toString().slice(-4);
+        const added = [];
+        for (const cpDef of missingDefaultCps) {
+          const tpl = templateSts.find((t) => String(t.stationCode).toUpperCase() === cpDef.stationCode);
+          let nextId = tpl ? tpl.stationId : `ST-${ev.eventId}-${cpDef.stationCode}`;
+          if (usedIds.has(nextId)) nextId = `ST-${ev.eventId}-${cpDef.stationCode}-${tsSuffix}`;
+          usedIds.add(nextId);
+          const newSt = {
+            stationId: nextId,
+            eventId: ev.eventId,
+            stationCode: cpDef.stationCode,
+            name: cpDef.name,
+            distanceKm: tpl ? tpl.distanceKm : 0,
+            stationType: 'checkpoint',
+            orderIndex: sts.length + added.length,
+            passcode: '1234'
+          };
+          App.State.stations.push(newSt);
+          added.push(newSt);
+        }
+        const merged = C.sortEventStationsDefault
+          ? C.sortEventStationsDefault(App.State.stations.filter((s) => s.eventId === ev.eventId), ev.eventId)
+          : App.State.stations.filter((s) => s.eventId === ev.eventId);
+        for (let i = 0; i < merged.length; i++) {
+          merged[i].orderIndex = i;
+          await C.TurDB.put('stations', merged[i]);
+          await App.enqueueSync('saveStation', { station: merged[i] });
+        }
+        App.toast(`✨ 已補齊 ${added.length} 站預設檢查站（${added.map((s) => s.stationCode).join('、')}，預設密碼 1234）`, 'success');
+        if (onChanged) onChanged();
+      };
+    }
 
     q('[data-st-open-add]').onclick = () => {
       resetEditor();
