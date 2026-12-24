@@ -853,17 +853,16 @@
 
   <!-- ==================== 視圖 B：前台線上報名表單 (/register/:slug) ==================== -->
   <section id="view-public-register" class="app-view hidden space-y-2.5">
-    <!-- 響應式賽事橫幅標頭（統一 2:1 比例防變形呈現） -->
-    <div id="regBannerHero" class="tur-banner-2x1 rounded-2xl shadow-md text-white bg-slate-900 flex flex-col justify-between">
-      <div id="regBannerVisual" class="absolute inset-0 overflow-hidden pointer-events-none"></div>
-      <div class="relative z-10 flex items-center justify-between gap-2 px-3 sm:px-4 pt-2.5 sm:pt-3">
-        <button id="btnBackToHome" class="px-2.5 py-1 rounded-lg bg-black/50 hover:bg-black/70 text-white text-xs font-bold backdrop-blur-sm border border-white/15 shrink-0">← 返回</button>
+    <!-- 精簡賽事標頭列（免橫幅直達填寫表單） -->
+    <div id="regBannerHero" class="rounded-xl shadow-sm text-white bg-slate-900 px-3 sm:px-4 py-2 sm:py-2.5 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <button id="btnBackToHome" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/15 shrink-0">← 返回</button>
         <span id="regModeBadge" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-xs shadow border border-white/40 whitespace-nowrap">🏃 個人報名</span>
       </div>
-      <div class="relative z-10 px-3.5 sm:px-5 pt-6 pb-2.5 sm:pb-3.5 bg-gradient-to-t from-slate-950/85 via-slate-950/45 to-transparent flex flex-wrap items-end justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0 flex-1">
-          <div id="regEventTitle" class="font-black text-base sm:text-xl md:text-2xl leading-tight drop-shadow">-</div>
-          <div id="regEventMeta" class="text-[11px] sm:text-xs text-white/95 drop-shadow mt-0.5">-</div>
+          <div id="regEventTitle" class="font-black text-sm sm:text-lg leading-tight truncate">-</div>
+          <div id="regEventMeta" class="text-[11px] sm:text-xs text-slate-300 mt-0.5">-</div>
         </div>
         <div id="regHeaderTags" class="flex flex-wrap items-center gap-1 shrink-0"></div>
       </div>

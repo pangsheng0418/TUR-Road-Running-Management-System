@@ -5128,15 +5128,6 @@
   function renderPublicRegister() {
     const ev = State.events.find((e) => e.eventId === State.regEventId) || State.events[0];
     if (!ev) return;
-    const heroEl = $('#regBannerHero');
-    const visEl = $('#regBannerVisual');
-    if (heroEl && visEl) {
-      heroEl.removeAttribute('style');
-      heroEl.className = 'tur-banner-2x1 rounded-2xl shadow-md text-white bg-slate-900 flex flex-col justify-between';
-      visEl.innerHTML = renderBanner2x1VisualHtml(ev.bannerUrl, ev.nameZh);
-    } else if (heroEl) {
-      heroEl.setAttribute('style', C.getBannerStyle(ev.bannerUrl));
-    }
     $('#regEventTitle').textContent = ev.nameZh;
     const regSched = C.getEventScheduleSummary(ev, State.categories);
     const regStartLabel = regSched.isMultiDay
