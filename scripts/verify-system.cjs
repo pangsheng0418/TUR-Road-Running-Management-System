@@ -193,7 +193,7 @@ runGate('Gate 2: 版本號同步、tur-logo 延遲載入與 sw.js 瘦身檢查',
   assert.ok(mVer && mTag, 'tur-core.js must declare APP_VERSION and APP_ASSET_TAG');
   const tag = mTag[1];
   assert.ok(indexHtml.includes(`js/tur-core.js?v=${tag}`), `index.html tur-core tag must match ${tag}`);
-  assert.ok(indexHtml.includes(`js/tur-scores.js?v=${tag}`), `index.html tur-scores tag must match ${tag}`);
+  assert.ok(!indexHtml.includes('src="js/tur-scores.js'), 'index.html should NOT synchronously load 138KB tur-scores.js');
   assert.ok(indexHtml.includes(`js/tur-app.js?v=${tag}`), `index.html tur-app tag must match ${tag}`);
   assert.ok(!indexHtml.includes('src="js/tur-logo.js'), 'index.html should NOT synchronously load 350KB tur-logo.js');
   assert.ok(!indexHtml.includes('cdn.tailwindcss.com'), 'index.html should use offline compiled tailwind.min.css instead of Play CDN');
@@ -203,6 +203,7 @@ runGate('Gate 2: 版本號同步、tur-logo 延遲載入與 sw.js 瘦身檢查',
   assert.ok(swSrc.includes(`assets/tailwind.min.css?v=${tag}`), 'sw.js must precache offline tailwind.min.css');
   assert.ok(!swSrc.includes('tur_v8_0_2.html'), 'sw.js must not precache legacy tur_v8_0_2.html');
   assert.ok(!swSrc.includes('tur-logo.js'), 'sw.js must not precache lazy-loaded 350KB tur-logo.js');
+  assert.ok(!swSrc.includes('tur-scores.js'), 'sw.js must not precache lazy-loaded tur-scores.js');
   assert.ok(!swSrc.includes('tur-zones.js'), 'sw.js must not precache lazy-loaded 711KB tur-zones.js');
   assert.ok(swSrc.includes("url.pathname.startsWith('/api/')"), 'sw.js must bypass same-origin /api/ endpoints');
   assert.ok(swSrc.includes('Promise.allSettled'), 'sw.js must use resilient Promise.allSettled precaching');
@@ -813,7 +814,7 @@ runGate('Gate 11: 近期核心升級回歸（順序時間防呆／DNF GPS 隔離
   // 11.2 DNF GPS 解析與公開端隱私隔離
   const gps = C.parseDnfCoords('22.728500,120.301200 (±15m)');
   assert.strictEqual(gps.valid, true);
-  assert.strictEqual(gps.mapsUrl, 'https://www.google.com/maps?q=22.728500,120.301200');
+  assert.strictEqual(gps.mapsUrl, 'https://www.google.com/maps/search/?api=1&query=22.728500%2C120.301200');
   assert.strictEqual(sources['tur-scores.js'].includes('dnfCoords'), false, 'tur-scores.js must never reference dnfCoords');
 
   // 11.3 歷年統計依姓名直接合併且不出現同名同姓疑慮

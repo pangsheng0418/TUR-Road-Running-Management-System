@@ -8,12 +8,22 @@
   'use strict';
 
   const APP_VERSION = 'v8.0.23';
-  const APP_UPDATED_AT = '2026-12-23 00:55';
-  const APP_ASSET_TAG = '8.0.23-20261223g';
+  const APP_UPDATED_AT = '2026-12-24 20:05';
+  const APP_ASSET_TAG = '8.0.23-20261224e';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const APP_CHANGELOG = [
     {
       version: 'v8.0.23',
+      date: '2026-12-24',
+      title: '首頁單行重構、純免費台灣／OSM 圖資簡化、高解析橫幅與「殘念」證書',
+      highlights: [
+        '全站即時地圖統一簡化為「免費台灣 / OSM 圖資（$0）」，移除 Google Maps API Key 與雙引擎切換設定（保留棄賽 DNF GPS 外部導航連結）。',
+        '首頁改採置頂主視覺橫幅＋單行吸頂功能列（手機 360px 單行不折行）；活動報名頁移除黑框、最新公告改為單行極簡顯示。',
+        '後台橫幅裁切升級至 1200×600 高解析 WebP/JPEG（46,000 字元防爆格）；專區 3 跑者會員改為姓名精簡列；DNF 證書加印「殘念」向量印章。'
+      ]
+    },
+    {
+      version: 'v8.0.23-prev',
       date: '2026-12-23',
       title: '降組距離防呆強化、專區 5 多商戶金流連動與系統瘦身',
       highlights: [
@@ -4934,22 +4944,18 @@
    * 6D. 歷年成績與本季完賽歸併引擎 ＋ 證書核發資格（含棄賽／降組鼓勵完成證書）
    * -------------------------------------------------------------------------- */
   const FUN_CERT_QUOTES_DNF = [
-    '懂得傾聽身體與及時止步，是成熟跑者的智慧。',
-    '站上起跑線的每一步都值得尊敬，平安歸來是最重要的事。',
-    '這不是終點，而是為下一次再出發累積的力量。',
-    '身體永遠比獎牌重要，平安回家就是最大的勝利。',
-    '感謝你在賽道上的全力以赴，每一公里都刻畫著勇氣。',
-    '今天累積的賽道經驗，將成為下次突破的基石。',
-    '敢於挑戰這場賽事，就已經展現了非凡的毅力。',
-    '留得青山在，調整好狀態，期待下次賽道再相見。',
-    '在極限面前做出負責任的決定，同樣值得掌聲喝采。',
-    '未完成的旅程不是遺憾，而是我們下次再戰的約定。',
-    '每一滴汗水都不會白費，它正默默累積成你的實力。',
-    '勇敢踏出第一步不容易，懂得保護自己更顯可貴。',
-    '把今天的經驗收進心裡，下一次你將更加從容堅定。',
-    '這段賽道見證了你的堅持，未完待續，我們下次見。',
-    '真正的超馬精神，是敬畏賽道，也珍愛自己的身體。',
-    '休息是為了走更長遠的路，向每一位勇敢挑戰者致敬。'
+    '留得青山在，明年再來雪恥！',
+    '這次先探路，下次換你當王者！',
+    '能站上起跑線，就已經贏過沙發！',
+    '身體比獎牌重要，平安回家最帥！',
+    '今天先存體力，下回直接破 PB！',
+    '賽道不會跑掉，下次再來收服它！',
+    '勇於止步是智慧，明年再戰江湖！',
+    '汗水沒白流，下場讓你刮目相看！',
+    '這次暖身完畢，下次正式開外掛！',
+    '平安完撤一百昏，勇氣永遠滿分！',
+    '先當賽道探險家，下回當完賽王！',
+    '雙腳先休假一天，榮耀明年補給！'
   ];
 
   const FUN_CERT_QUOTES_DOWNGRADE = [
@@ -4980,8 +4986,17 @@
     return 'official';
   }
 
-  function pickFunCertQuote(certKind, excludeQuote = '') {
+  function pickFunCertQuote(certKind, excludeQuote = '', seed = '') {
     const pool = certKind === 'dnf' ? FUN_CERT_QUOTES_DNF : FUN_CERT_QUOTES_DOWNGRADE;
+    if (!excludeQuote && seed) {
+      const s = String(seed);
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return pool[Math.abs(h) % pool.length] || pool[0];
+    }
     const candidates = excludeQuote ? pool.filter((q) => q !== excludeQuote) : pool;
     const list = candidates.length ? candidates : pool;
     return list[Math.floor(Math.random() * list.length)] || pool[0];
@@ -7789,6 +7804,15 @@
 
       const showRunnerCustomPhoto = isCustomRunner && (userOpts.photoImg || userOpts.showPhotoPlaceholder);
       const customRunnerPhotoBox = showRunnerCustomPhoto ? resolveRunnerPhotoBox(W, H, isPortrait, userOpts) : null;
+      if (isFunCustom) {
+        const seedCustom = `${p.participantId || p.bibNumber || p.name || ''}:${certKindCustom}`;
+        const customFunQuote = String(userOpts.funQuote || pickFunCertQuote(certKindCustom, '', seedCustom)).trim();
+        const bW = Math.min(W - 140, isPortrait ? 900 : 1080);
+        const bH = isPortrait ? 96 : 90;
+        drawFunQuoteBanner(ctx, cx, H - bH - 42, bW, bH, certKindCustom, customFunQuote, FF);
+        drawFunCertStamp(ctx, isPortrait ? (W - 156) : (W - 188), isPortrait ? 250 : 215, certKindCustom, isPortrait ? 92 : 98, FF);
+      }
+
       if (customRunnerPhotoBox) {
         canvas._runnerPhotoBox = customRunnerPhotoBox;
       }
@@ -7806,13 +7830,18 @@
       const certNoVal = row?.certNo || `TUR-${dateVal.slice(0, 4)}-${String(p.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`;
       const chipVal = row?.chipTimeText || finishStr;
       const gunVal = row?.gunTimeText || finishStr;
+      const certKindCustom = getCertKind(row);
+      const isDnfCustom = certKindCustom === 'dnf';
+      const isFunCustom = certKindCustom === 'dnf' || certKindCustom === 'downgrade';
       const dgCert = row?.downgrade || getParticipantDowngrade(p);
-      const isUnrankedCert = Boolean(row?.isUnranked || row?.overallRank === '不計' || row?.catRank === '不計');
-      const dgTag = dgCert.isDowngraded && dgCert.fromCatName
-        ? `原 ${dgCert.fromCatName} 降組${isUnrankedCert ? '・不計名次' : ''}`
-        : (isUnrankedCert ? '降組不計名次' : '');
+      const isUnrankedCert = Boolean(isDnfCustom || row?.isUnranked || row?.overallRank === '不計' || row?.catRank === '不計');
+      const dgTag = isDnfCustom
+        ? '棄賽鼓勵紀念・不列名次'
+        : (dgCert.isDowngraded && dgCert.fromCatName
+          ? `原 ${dgCert.fromCatName} 降組${isUnrankedCert ? '・不計名次' : ''}`
+          : (isUnrankedCert ? '降組不計名次' : ''));
       const baseRemarkVal = row?.remark || p.remark || (cfg.enableWarrior800 !== false && row?.isWarrior800 ? '★ 八百壯士 100K+ 完賽認證' : '');
-      const remarkVal = dgTag && !String(baseRemarkVal).includes('降組')
+      const remarkVal = dgTag && !String(baseRemarkVal).includes('降組') && !String(baseRemarkVal).includes('棄賽')
         ? (baseRemarkVal ? `${baseRemarkVal}｜${dgTag}` : dgTag)
         : baseRemarkVal;
 
@@ -7823,10 +7852,10 @@
         bib: { text: `號碼布 ${p.bibNumber || '---'}`, font: NF, weight: '800' },
         gender: { text: `性別：${genderTxt}`, font: FF, weight: '700' },
         category: { text: `${cat.name || ''}${dgTag ? ` (${dgTag})` : ''}${cfg.enableWarrior800 !== false && row?.isWarrior800 ? ' ★八百壯士' : ''}`, font: FF, weight: '800' },
-        overallRank: { text: isUnrankedCert ? '總名次：降組不計' : `總名次 #${row?.overallRank ?? '-'}`, font: NF, weight: '800' },
-        catRank: { text: isUnrankedCert ? '組名次：降組不計' : `組名次 #${row?.catRank ?? '-'}`, font: NF, weight: '800' },
-        primaryResult: { text: primaryTxt, font: NF, weight: '900' },
-        secondaryResult: { text: secondaryTxt, font: FF, weight: '800' },
+        overallRank: { text: isDnfCustom ? '總名次：—' : (isUnrankedCert ? '總名次：降組不計' : `總名次 #${row?.overallRank ?? '-'}`), font: NF, weight: '800' },
+        catRank: { text: isDnfCustom ? '組名次：—' : (isUnrankedCert ? '組名次：降組不計' : `組名次 #${row?.catRank ?? '-'}`), font: NF, weight: '800' },
+        primaryResult: { text: isDnfCustom ? (Number(row?.totalDistanceKm || 0) > 0 ? `${formatDistanceKm(row.totalDistanceKm)} KM` : '勇氣紀念') : primaryTxt, font: NF, weight: '900' },
+        secondaryResult: { text: isDnfCustom ? '棄賽鼓勵紀念證書' : secondaryTxt, font: FF, weight: '800' },
         pace: { text: `均速 ${row?.avgPace || '--:--'}`, font: NF, weight: '700' },
         chipTime: { text: `晶片時間 ${chipVal}`, font: NF, weight: '700' },
         gunTime: { text: `大會時間 ${gunVal}`, font: NF, weight: '700' },
@@ -7927,6 +7956,15 @@
         ctx.restore();
       });
 
+      if (isFunCustom) {
+        const seedCustom = `${p.participantId || p.bibNumber || p.name || ''}:${certKindCustom}`;
+        const customFunQuote = String(userOpts.funQuote || pickFunCertQuote(certKindCustom, '', seedCustom)).trim();
+        const bW = Math.min(W - 140, isPortrait ? 900 : 1080);
+        const bH = isPortrait ? 96 : 90;
+        drawFunQuoteBanner(ctx, cx, H - bH - 42, bW, bH, certKindCustom, customFunQuote, FF);
+        drawFunCertStamp(ctx, isPortrait ? (W - 156) : (W - 188), isPortrait ? 250 : 215, certKindCustom, isPortrait ? 92 : 98, FF);
+      }
+
       if (customRunnerPhotoBox) {
         const quoteTrim = String(userOpts.quote || '').trim().slice(0, 40);
         drawRunnerPhotoFrame(ctx, customRunnerPhotoBox, pal, {
@@ -7989,8 +8027,9 @@
     const podiumH = isPortrait ? 268 : 254;
     const certKindStd = getCertKind(row);
     const isFunCert = certKindStd === 'dnf' || certKindStd === 'downgrade';
+    const seedStd = `${p.participantId || p.bibNumber || p.name || ''}:${certKindStd}`;
     const funQuoteText = isFunCert
-      ? String(userOpts.funQuote || pickFunCertQuote(certKindStd)).trim()
+      ? String(userOpts.funQuote || pickFunCertQuote(certKindStd, '', seedStd)).trim()
       : '';
     ctx.textAlign = 'center';
     let headerY = isPortrait ? 132 : 122;
@@ -8000,7 +8039,7 @@
       : (isPodium ? '#0f172a' : pal.accent);
     ctx.font = `900 ${isPortrait ? 30 : 32}px ${FF}`;
     const certHeaderLabel = certKindStd === 'dnf'
-      ? 'COURAGE CERTIFICATE · 賽道勇者鼓勵完成證書'
+      ? 'COURAGE CERTIFICATE · 棄賽鼓勵紀念證書'
       : (certKindStd === 'downgrade'
         ? 'SMART FINISH CERTIFICATE · 策略降組鼓勵完成證書'
         : (isCustomRunner ? 'PERSONAL FINISHER CERTIFICATE · 個人客製化完賽證明' : 'OFFICIAL FINISHER CERTIFICATE · 官方完賽證明'));
@@ -8340,32 +8379,33 @@
 
   function drawFunCertStamp(ctx, cx, cy, certKind, radius = 96, FF = '"Noto Sans TC", sans-serif') {
     const isDnf = certKind === 'dnf';
-    const mainColor = isDnf ? '#f43f5e' : '#8b5cf6';
-    const subColor = isDnf ? '#fb923c' : '#10b981';
-    const title = isDnf ? '棄賽官章' : '降組官章';
-    const topArc = isDnf ? '★ TUR 認證・平安完撤 ★' : '★ TUR 認證・策略達陣 ★';
-    const eng = isDnf ? 'DNF HERO' : 'SMART FINISH';
+    const mainColor = isDnf ? '#dc2626' : '#8b5cf6';
+    const subColor = isDnf ? '#d97706' : '#10b981';
+    const title = isDnf ? '殘念' : '降組官章';
+    const topArc = isDnf ? '★ TUR 勇氣紀念 ★' : '★ TUR 認證・策略達陣 ★';
+    const eng = isDnf ? 'DNF・下次再戰' : 'SMART FINISH';
 
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(-0.22);
 
     // 柔和半透明底圈讓官章在深淺底圖皆清楚醒目
-    ctx.fillStyle = isDnf ? 'rgba(255, 241, 242, 0.90)' : 'rgba(245, 243, 255, 0.90)';
+    ctx.fillStyle = isDnf ? 'rgba(255, 245, 240, 0.94)' : 'rgba(245, 243, 255, 0.90)';
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, Math.PI * 2);
     ctx.fill();
 
-    // 外粗環＋內細環＋虛線裝飾環
+    // 外粗環＋金邊細環＋虛線裝飾環
     ctx.strokeStyle = mainColor;
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 6.5;
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isDnf ? '#f59e0b' : mainColor;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(0, 0, radius - 11, 0, Math.PI * 2);
+    ctx.arc(0, 0, radius - 10, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.save();
@@ -8377,20 +8417,20 @@
     ctx.stroke();
     ctx.restore();
 
-    // 官章文字
+    // 官章文字（棄賽特別放大「殘念」二字）
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = subColor;
     ctx.font = `900 ${Math.round(radius * 0.16)}px ${FF}`;
-    ctx.fillText(topArc, 0, -Math.round(radius * 0.44), radius * 1.65);
+    ctx.fillText(topArc, 0, -Math.round(radius * 0.48), radius * 1.65);
 
     ctx.fillStyle = mainColor;
-    ctx.font = `900 ${Math.round(radius * 0.36)}px ${FF}`;
-    ctx.fillText(title, 0, 2, radius * 1.65);
+    ctx.font = `900 ${Math.round(radius * (isDnf ? 0.54 : 0.36))}px ${FF}`;
+    ctx.fillText(title, 0, isDnf ? 3 : 2, radius * 1.65);
 
     ctx.fillStyle = subColor;
-    ctx.font = `900 ${Math.round(radius * 0.17)}px monospace`;
-    ctx.fillText(eng, 0, Math.round(radius * 0.44), radius * 1.5);
+    ctx.font = `900 ${Math.round(radius * 0.16)}px ${isDnf ? FF : 'monospace'}`;
+    ctx.fillText(eng, 0, Math.round(radius * 0.49), radius * 1.55);
 
     ctx.restore();
   }
@@ -8667,6 +8707,7 @@
   const _appModPromises = {};
   const APP_MODULE_SPECS = {
     zones: { src: () => `js/tur-zones.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TurZones) },
+    scores: { src: () => `js/tur-scores.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TurScores) },
     map: { src: () => `js/tur-map.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TurMap) },
     logo: { src: () => `js/tur-logo.js?v=${APP_ASSET_TAG}`, ready: () => Boolean(global.TUR_LOGO_DATA_URI) }
   };

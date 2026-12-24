@@ -320,33 +320,14 @@
       ? readBool(gEnable, true)
       : (lsEnable !== null ? readBool(lsEnable, true) : readBool(CFG.enableLiveMap, true));
 
-    const mapProvider = String(
-      getConfigVal('mapProvider', '') ||
-      localStorage.getItem('TUR_MAP_PROVIDER') ||
-      CFG.mapProvider ||
-      'auto'
-    ).trim().toLowerCase();
-
-    const googleMapsApiKey = String(
-      getConfigVal('googleMapsApiKey', '') ||
-      localStorage.getItem('TUR_GMAPS_API_KEY') ||
-      CFG.googleMapsApiKey ||
-      ''
-    ).trim();
-
-    const gSwitch = getConfigVal('allowPublicMapSwitch', '');
-    const allowPublicMapSwitch = gSwitch !== ''
-      ? readBool(gSwitch, true)
-      : readBool(CFG.allowPublicMapSwitch, true);
-
     const rawPoll = Number(getConfigVal('mapPollSeconds', '') || CFG.mapPollSeconds || 30);
     const mapPollSeconds = isFinite(rawPoll) && rawPoll >= 15 ? Math.min(180, Math.round(rawPoll)) : 30;
 
     return {
       enableLiveMap,
-      mapProvider: ['auto', 'osm', 'google'].includes(mapProvider) ? mapProvider : 'auto',
-      googleMapsApiKey,
-      allowPublicMapSwitch,
+      mapProvider: 'osm',
+      googleMapsApiKey: '',
+      allowPublicMapSwitch: false,
       mapPollSeconds
     };
   }
@@ -656,8 +637,8 @@
     if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆未上傳）`;
     if (sub) {
       const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
-        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261223g`
-        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261223g';
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261224e`
+        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261224e';
       sub.textContent = roleTxt;
     }
     if (!list.length) {
@@ -926,16 +907,28 @@
     const cnt = State.syncQueue.length;
     const el = $('#pendingQueueCount');
     if (el) el.textContent = cnt;
+    const icon = $('#syncBtnIcon');
+    if (icon) icon.textContent = (isSyncPushing && cnt > 0) ? '🔵' : '☁️';
     const lbl = $('#syncBtnLabel');
     if (lbl) {
-      if (isSyncPushing && cnt > 0) lbl.textContent = '🔵 上傳中';
-      else if (cnt > 0) lbl.textContent = '☁️ 待上傳';
-      else lbl.textContent = '☁️ 同步';
+      if (isSyncPushing && cnt > 0) lbl.textContent = '上傳中';
+      else if (cnt > 0) lbl.textContent = '待上傳';
+      else lbl.textContent = '同步';
+    }
+    const detailQ = $('#netDetailQueueText');
+    if (detailQ) {
+      detailQ.textContent = `${cnt} 筆`;
+      detailQ.className = `mono font-bold ${cnt > 0 ? 'text-amber-300' : 'text-slate-200'}`;
     }
     const btn = $('#btnSyncBidirectional');
     if (btn) {
       const show = shouldShowSyncControls();
-      btn.className = `${show ? '' : 'hidden '}px-2.5 py-1.5 rounded-lg ${isSyncPushing && cnt > 0 ? 'bg-sky-500 text-white font-black shadow' : (cnt > 0 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow' : 'bg-sky-600 hover:bg-sky-500 text-white font-bold')} flex items-center gap-1 whitespace-nowrap`;
+      const showOnMobile = show && (cnt > 0 || isSyncPushing);
+      const visCls = !show ? 'hidden' : (showOnMobile ? 'inline-flex' : 'hidden tur-sm-inline-flex');
+      const toneCls = isSyncPushing && cnt > 0
+        ? 'bg-sky-500 text-white font-black shadow'
+        : (cnt > 0 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow' : 'bg-sky-600 hover:bg-sky-500 text-white font-bold');
+      btn.className = `${visCls} tur-util-btn ${toneCls}`;
     }
     updateOpSyncStatusBar();
   }
@@ -948,40 +941,63 @@
     const showSync = shouldShowSyncControls();
 
     let label = '🌐 雲端連線';
-    let badgeCls = 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+    let shortDot = '🟢';
+    let shortText = '雲端';
+    let badgeCls = 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45';
     let lightBadgeCls = 'bg-emerald-100 text-emerald-800 border border-emerald-300';
     if (isOff) {
       label = '📴 單機離線';
-      badgeCls = 'bg-slate-700 text-amber-300 border border-amber-400/50';
+      shortDot = '🟠';
+      shortText = '離線';
+      badgeCls = 'bg-amber-500/20 text-amber-300 border border-amber-400/50';
       lightBadgeCls = 'bg-amber-100 text-amber-900 border border-amber-300';
     } else if (!online) {
       label = '⚠️ 斷網暫存中';
+      shortDot = '🔴';
+      shortText = '斷網';
       badgeCls = 'bg-rose-500/25 text-rose-200 border border-rose-400/50';
       lightBadgeCls = 'bg-rose-100 text-rose-800 border border-rose-300';
     } else if (!hasUrl) {
       label = '💻 本機模式（未綁 GAS）';
+      shortDot = '💻';
+      shortText = '本機';
       badgeCls = 'bg-sky-500/20 text-sky-200 border border-sky-400/40';
       lightBadgeCls = 'bg-sky-100 text-sky-900 border border-sky-300';
     }
 
+    const isAuthPaused = Boolean(State.authExpiredPaused && State.currentUser?.role && State.currentUser.role !== 'public');
+    const authPausedLabel = isAuthPaused ? '🔐 憑證待重登' : label;
+    const effectiveDot = isAuthPaused ? '🔐' : shortDot;
+    const effectiveShort = isAuthPaused ? '待重登' : shortText;
+    const effectiveBadgeCls = isAuthPaused
+      ? 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
+      : badgeCls;
+    const effectiveLightCls = isAuthPaused
+      ? 'bg-amber-100 text-amber-900 border border-amber-400'
+      : lightBadgeCls;
+
     const b = $('#netBadge');
-    if (b) { b.textContent = label; b.className = `${showSync ? '' : 'hidden '}whitespace-nowrap text-[11px] px-2 py-0.5 rounded-full font-bold ${badgeCls}`; }
+    const bDot = $('#netBadgeDot');
+    const bText = $('#netBadgeText');
+    if (b) {
+      b.className = `tur-util-btn rounded-full font-bold cursor-pointer ${effectiveBadgeCls}`;
+      b.title = `${authPausedLabel}（點擊檢視連線詳情）`;
+    }
+    if (bDot) bDot.textContent = effectiveDot;
+    if (bText) bText.textContent = effectiveShort;
+
+    const detailStatus = $('#netDetailStatusText');
+    if (detailStatus) detailStatus.textContent = authPausedLabel;
+
     const sw = $('#syncModeSwitcher');
     // 承辦人端移除單機／離線模式切換開關，直接維持雲端連線作業
     const showOfflineSwitch = showSync && State.currentUser?.role !== 'organizer';
     if (sw) sw.classList.toggle('hidden', !showOfflineSwitch);
 
+    const detailSyncActions = $('#netDetailSyncActions');
+    if (detailSyncActions) detailSyncActions.classList.toggle('hidden', !showSync);
+
     const dutyB = $('#opDutySyncBadge');
-    const authPausedLabel = State.authExpiredPaused && State.currentUser?.role && State.currentUser.role !== 'public'
-      ? '🔐 憑證待重登'
-      : label;
-    const effectiveBadgeCls = State.authExpiredPaused && State.currentUser?.role && State.currentUser.role !== 'public'
-      ? 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
-      : badgeCls;
-    const effectiveLightCls = State.authExpiredPaused && State.currentUser?.role && State.currentUser.role !== 'public'
-      ? 'bg-amber-100 text-amber-900 border border-amber-400'
-      : lightBadgeCls;
-    if (b) { b.textContent = authPausedLabel; b.className = `${showSync ? '' : 'hidden '}whitespace-nowrap text-[11px] px-2 py-0.5 rounded-full font-bold ${effectiveBadgeCls}`; }
     if (dutyB) {
       dutyB.textContent = `${authPausedLabel}${cnt > 0 ? ` · 待傳 ${cnt}` : ''}`;
       dutyB.className = `px-2.5 py-1.5 rounded-xl font-black ${effectiveBadgeCls}`;
@@ -1001,11 +1017,11 @@
     const btnCloud = $('#btnSyncModeCloud');
     if (btnOff && btnCloud) {
       btnOff.className = isOff
-        ? 'px-2 py-1 rounded text-[11px] font-black bg-amber-400 text-slate-950 whitespace-nowrap transition'
-        : 'px-2 py-1 rounded text-[11px] font-bold text-slate-300 hover:bg-slate-800 whitespace-nowrap transition';
+        ? 'px-2 py-1.5 rounded text-[11px] font-black bg-amber-400 text-slate-950 whitespace-nowrap transition'
+        : 'px-2 py-1.5 rounded text-[11px] font-bold text-slate-300 hover:bg-slate-800 whitespace-nowrap transition';
       btnCloud.className = !isOff
-        ? 'px-2 py-1 rounded text-[11px] font-black bg-emerald-500 text-slate-950 whitespace-nowrap transition'
-        : 'px-2 py-1 rounded text-[11px] font-bold text-slate-300 hover:bg-slate-800 whitespace-nowrap transition';
+        ? 'px-2 py-1.5 rounded text-[11px] font-black bg-emerald-500 text-slate-950 whitespace-nowrap transition'
+        : 'px-2 py-1.5 rounded text-[11px] font-bold text-slate-300 hover:bg-slate-800 whitespace-nowrap transition';
     }
     updateQueueBadge();
   }
@@ -2237,9 +2253,7 @@
     const safeUrl = JSON.stringify(String(State.gasUrl || '').trim());
     const mode = JSON.stringify(State.syncMode === 'offline' ? 'offline' : 'cloud');
     const m = getMapSettings();
-    const safeGKey = JSON.stringify(String(m.googleMapsApiKey || '').trim());
-    const safeProvider = JSON.stringify(String(m.mapProvider || 'auto'));
-    const safeVer = JSON.stringify(C.APP_VERSION || 'v8.0.22');
+    const safeVer = JSON.stringify(C.APP_VERSION || 'v8.0.23');
     return [
       '/**',
       ' * 跑管家｜TUR 台灣超級跑者 路跑賽事管理系統 雲端連線設定檔 (config.js)',
@@ -2249,9 +2263,7 @@
       `  gasUrl: ${safeUrl},`,
       `  defaultSyncMode: ${mode},`,
       `  enableLiveMap: ${m.enableLiveMap ? 'true' : 'false'},`,
-      `  mapProvider: ${safeProvider},`,
-      `  googleMapsApiKey: ${safeGKey},`,
-      `  allowPublicMapSwitch: ${m.allowPublicMapSwitch ? 'true' : 'false'},`,
+      `  mapProvider: "osm",`,
       `  mapPollSeconds: ${Number(m.mapPollSeconds) || 30},`,
       `  version: ${safeVer}`,
       '};',
@@ -2531,15 +2543,16 @@
         </div>`;
     };
 
-    box.innerHTML = `
-      <div class="max-w-4xl mx-auto space-y-2 sm:space-y-3.5 py-0.5 sm:py-1.5">
-        <!-- 深藍科技 HUD 橫幅 ＋ 6 張實景主題照片輪播（手機一屏精簡化） -->
-        <div id="portalHeroCarousel" class="hud-banner rounded-2xl px-3 py-2 sm:px-6 sm:py-4 min-h-[96px] sm:min-h-[172px] flex flex-col justify-center text-white shadow-xl border border-sky-400/35 select-none">
-          <!-- 底層 6 張實景主題照片輪播 -->
+    const heroHost = $('#topHeroBannerHost');
+    if (heroHost) {
+      heroHost.innerHTML = `
+        <!-- 方案 B：置頂滿版深藍科技 HUD 橫幅 ＋ 6 張實景主題照片輪播（僅首頁顯示） -->
+        <div id="portalHeroCarousel" class="hud-banner w-full border-b border-sky-400/30 text-white select-none">
+          <!-- 底層 6 張實景主題照片輪播（首屏僅立即載入目前張，其餘延遲載入省下 ~900KB 首屏流量） -->
           ${slides.map((sl, i) => `
             <div class="hero-slide ${i === heroBannerIdx ? 'active' : ''}" data-hero-slide="${i}">
-              <img src="${C.escapeHtml(sl.img)}" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover" style="object-position:${C.escapeHtml(sl.pos || 'center 25%')};" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
-              <div class="absolute inset-0" style="background:linear-gradient(90deg,rgba(6,23,44,0.48) 0%,rgba(11,43,78,0.38) 52%,rgba(6,28,52,0.46) 100%);"></div>
+              <img ${i === heroBannerIdx ? `src="${C.escapeHtml(sl.img)}" fetchpriority="high"` : `data-lazy-src="${C.escapeHtml(sl.img)}" loading="lazy"`} decoding="async" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover" style="object-position:${C.escapeHtml(sl.pos || 'center 25%')};" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
+              <div class="absolute inset-0" style="background:linear-gradient(90deg,rgba(6,23,44,0.56) 0%,rgba(11,43,78,0.42) 52%,rgba(6,28,52,0.52) 100%);"></div>
             </div>`).join('')}
 
           <!-- 科技格線與 HUD 外框線 -->
@@ -2555,51 +2568,59 @@
             </g>
           </svg>
 
-          ${isAdminOrOrg ? `<span class="absolute top-1.5 right-2.5 sm:top-2.5 sm:right-4 z-20 px-2 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-[10px] sm:text-[11px] font-black">${C.escapeHtml(adminTag)}</span>` : ''}
+          <div class="relative z-10 max-w-5xl mx-auto px-3 py-2 sm:px-5 sm:py-3 tur-hero-inner flex flex-col justify-center">
+            ${isAdminOrOrg ? `<span class="absolute top-1.5 right-3 sm:top-2.5 sm:right-5 z-20 px-2 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-[10px] sm:text-[11px] font-black">${C.escapeHtml(adminTag)}</span>` : ''}
 
-          <!-- 橫幅主內容：左品牌主標 / 中立體碎片爆發奔跑人像 / 右計時數據矩陣 -->
-          <div class="relative z-10 grid grid-cols-12 items-center gap-1.5 sm:gap-3">
-            <!-- 左側品牌主標與副標 -->
-            <div class="col-span-7 sm:col-span-4 space-y-0.5">
-              <div class="flex items-baseline gap-1.5 flex-wrap">
-                <h1 class="text-xl sm:text-3xl font-black italic tracking-wider text-white drop-shadow leading-none">跑管家</h1>
-                <span class="text-[10px] sm:text-xs font-black text-amber-300 tracking-wide">TUR 台灣超級跑者</span>
+            <!-- 橫幅主內容：左 TUR Logo + 品牌主標 / 中立體碎片爆發奔跑人像 / 右計時數據矩陣 -->
+            <div class="grid grid-cols-12 items-center gap-1.5 sm:gap-3">
+              <!-- 左側 TUR Logo ＋ 品牌主標與副標（2x Retina 輕量圖檔，減少 77% 流量） -->
+              <div class="col-span-8 sm:col-span-5 flex items-center gap-2 sm:gap-3 min-w-0">
+                <img src="assets/tur-logo-official-sm.png" decoding="async" onerror="this.onerror=null;this.src='assets/tur-logo-official.png'" alt="TUR 台灣超級跑者" class="tur-hero-logo w-auto object-contain shrink-0 drop-shadow-[0_0_12px_rgba(56,189,248,0.52)]" />
+                <div class="min-w-0 space-y-0.5">
+                  <div class="flex items-baseline gap-1.5 flex-wrap">
+                    <h1 class="text-xl sm:text-3xl font-black italic tracking-wider text-white drop-shadow leading-none">跑管家</h1>
+                    <span class="text-[10px] sm:text-xs font-black text-amber-300 tracking-wide">TUR 台灣超級跑者</span>
+                  </div>
+                  <div class="text-[10px] sm:text-xs text-sky-100/90 font-semibold tracking-wide truncate">路跑賽事管理系統</div>
+                </div>
               </div>
-              <div class="text-[10px] sm:text-xs text-sky-100/90 font-semibold tracking-wide">路跑賽事管理系統</div>
+
+              <!-- 中央立體碎片爆發奔跑人像（2x Retina 輕量圖檔，減少 93% 流量） -->
+              <div class="col-span-4 sm:col-span-3 flex items-center justify-center relative">
+                <img src="assets/hero-runner-sm.png" decoding="async" onerror="this.onerror=null;this.src='assets/hero-runner.png'" alt="立體碎片爆發奔跑者" class="runner-blend tur-hero-runner w-auto object-contain pointer-events-none" />
+              </div>
+
+              <!-- 右側發光計時數據矩陣 -->
+              <div class="hidden sm:block sm:col-span-4 text-[10px] mono leading-tight pl-2">
+                <div class="space-y-0.5 text-sky-200/80">
+                  <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:56</span><span>08:36:21</span><span class="text-sky-200/70">Taipei 100K</span></div>
+                  <div class="flex justify-between px-2 py-[1px] rounded bg-amber-400/20 border border-amber-400/45 text-amber-200 font-bold"><span>● 08:36:21</span><span>08:36:31</span><span>TUR Ultra</span></div>
+                  <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:51</span><span>08:36:21</span><span class="text-sky-200/70">Trail 50K</span></div>
+                  <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:54</span><span>08:36:21</span><span class="text-sky-200/70">12H Track</span></div>
+                </div>
+              </div>
             </div>
 
-            <!-- 中央立體碎片爆發奔跑人像（方案 2 去背透明版） -->
-            <div class="col-span-5 sm:col-span-4 flex items-center justify-center relative">
-              <img src="assets/hero-runner.png" alt="立體碎片爆發奔跑者" class="runner-blend max-h-[44px] sm:max-h-[78px] w-auto object-contain pointer-events-none" />
-            </div>
-
-            <!-- 右側發光計時數據矩陣 -->
-            <div class="hidden sm:block sm:col-span-4 text-[10px] mono leading-tight pl-2">
-              <div class="space-y-0.5 text-sky-200/80">
-                <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:56</span><span>08:36:21</span><span class="text-sky-200/70">Taipei 100K</span></div>
-                <div class="flex justify-between px-2 py-[1px] rounded bg-amber-400/20 border border-amber-400/45 text-amber-200 font-bold"><span>● 08:36:21</span><span>08:36:31</span><span>TUR Ultra</span></div>
-                <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:51</span><span>08:36:21</span><span class="text-sky-200/70">Trail 50K</span></div>
-                <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:54</span><span>08:36:21</span><span class="text-sky-200/70">12H Track</span></div>
+            <!-- 底部輪播情境標籤與指示點 -->
+            <div class="mt-1 sm:mt-1.5 pt-1 border-t border-sky-400/20 flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px]">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span id="heroSlideTag" class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shrink-0">${C.escapeHtml(activeSlide.tag || '')}</span>
+                <span id="heroSlideTitle" class="hidden sm:inline text-sky-100/85 font-semibold truncate">${C.escapeHtml(activeSlide.title || '')}</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" id="btnHeroPrev" aria-label="上一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
+                <div class="flex items-center gap-1">
+                  ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="h-1.5 rounded-full transition-all ${i === heroBannerIdx ? 'w-4 sm:w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}"></button>`).join('')}
+                </div>
+                <button type="button" id="btnHeroNext" aria-label="下一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">›</button>
               </div>
             </div>
           </div>
+        </div>`;
+    }
 
-          <!-- 底部輪播情境標籤與指示點（已精簡移除首頁功能介紹入口） -->
-          <div class="relative z-10 mt-1 sm:mt-1.5 pt-1 border-t border-sky-400/20 flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px]">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span id="heroSlideTag" class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shrink-0">${C.escapeHtml(activeSlide.tag || '')}</span>
-              <span id="heroSlideTitle" class="hidden sm:inline text-sky-100/85 font-semibold truncate">${C.escapeHtml(activeSlide.title || '')}</span>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <button type="button" id="btnHeroPrev" aria-label="上一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
-              <div class="flex items-center gap-1">
-                ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="h-1.5 rounded-full transition-all ${i === heroBannerIdx ? 'w-4 sm:w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}"></button>`).join('')}
-              </div>
-              <button type="button" id="btnHeroNext" aria-label="下一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">›</button>
-            </div>
-          </div>
-        </div>
-
+    box.innerHTML = `
+      <div class="max-w-4xl mx-auto space-y-2 sm:space-y-3.5 py-0.5 sm:py-1">
         <!-- 六宮格深藍 HUD 動感主入口（桌機 3×2 對稱、手機 2×3 零增高，固定像素圖示與內距防止 A+/A++ 截斷） -->
         <div class="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-3">
           <!-- 活動報名 -->
@@ -2805,116 +2826,44 @@
           </div>
 
           ${pageNews.length ? `
-            <!-- 手機版：緊湊高密度條列（確保一屏至少顯示前 5 條，點擊展開完整內文與連結） -->
-            <div class="sm:hidden divide-y divide-slate-100">
-              ${pageNews.map((item, idx) => {
+            <!-- 單行極簡公告列表（僅顯示置頂 📌、MM/DD 月日與主旨；點擊展開完整主旨、YYYY-MM-DD 日期、發布人、內文與連結） -->
+            <div class="divide-y divide-slate-100">
+              ${pageNews.map((item) => {
                 const isExpanded = State.portalNewsExpandedId === item.newsId;
                 const isPinned = C.isAnnouncementPinned(item);
                 const safeLink = C.sanitizeSafeUrl(item.linkUrl);
                 const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
-                const hasInlineLink = Boolean(safeLink || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
                 const pubName = item.publisherName || item.publisherUsername || '-';
-                const pubDate = String(item.publishDate || '').slice(0, 10);
+                const fullDate = String(item.publishDate || '').slice(0, 10);
+                const mdMatch = fullDate.match(/^\d{4}-(\d{2})-(\d{2})$/);
+                const shortMd = mdMatch ? `${mdMatch[1]}/${mdMatch[2]}` : fullDate.slice(5, 10).replace('-', '/');
                 return `
-                  <div class="${isExpanded ? 'bg-sky-50/70' : (isPinned ? 'bg-amber-50/45' : 'bg-white')}">
-                    <div data-news-toggle="${C.escapeHtml(item.newsId)}" class="px-3 py-1.5 cursor-pointer active:bg-sky-50 transition space-y-0.5">
-                      <div class="flex items-center justify-between gap-1.5 text-[10px] text-slate-500">
-                        <div class="flex items-center gap-1 min-w-0">
-                          ${isPinned
-                            ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px] shrink-0">📌 置頂</span>'
-                            : `<span class="px-1 py-0.5 rounded bg-slate-100 text-slate-700 font-black mono shrink-0">#${newsStartIdx + idx + 1}</span>`}
-                          <span class="mono font-semibold text-slate-600 shrink-0">${C.escapeHtml(pubDate)}</span>
-                          <span class="text-slate-300 shrink-0">·</span>
-                          <span class="font-semibold text-slate-600 truncate">${C.escapeHtml(pubName)}</span>
-                        </div>
-                        <div class="flex items-center gap-1 shrink-0">
-                          ${hasInlineLink ? '<span class="px-1 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-bold">🔗</span>' : ''}
-                          <span class="text-sky-600 font-black text-xs">${isExpanded ? '▾' : '▸'}</span>
-                        </div>
-                      </div>
-                      <div class="text-xs font-bold text-slate-900 leading-snug ${isExpanded ? 'break-words' : 'truncate'}">
-                        ${C.escapeHtml(item.title || '')}
-                      </div>
+                  <div class="${isExpanded ? 'bg-sky-50/75' : (isPinned ? 'bg-amber-50/45' : 'bg-white')}">
+                    <div data-news-toggle="${C.escapeHtml(item.newsId)}" class="px-3 sm:px-4 py-2 sm:py-2.5 flex items-center gap-2 cursor-pointer hover:bg-sky-50/70 active:bg-sky-50 transition">
+                      ${isPinned ? '<span class="shrink-0 text-xs leading-none" title="置頂公告">📌</span>' : ''}
+                      <span class="mono text-[11px] sm:text-xs font-bold text-slate-500 shrink-0 w-10">${C.escapeHtml(shortMd || '--/--')}</span>
+                      <span class="tur-news-single-title flex-1 min-w-0 text-xs sm:text-sm font-bold text-slate-900">${C.escapeHtml(item.title || '')}</span>
+                      <span class="text-sky-600 font-black text-xs shrink-0">${isExpanded ? '▾' : '▸'}</span>
                     </div>
                     ${isExpanded ? `
-                      <div class="px-3 pb-2.5 pt-2 border-t border-sky-100 bg-slate-50/90 space-y-2">
+                      <div class="px-3.5 sm:px-4 pb-3 pt-2.5 border-t border-sky-100 bg-slate-50/90 space-y-2.5">
+                        <div class="font-black text-sm sm:text-base text-slate-900 leading-snug break-words">${isPinned ? '📌 ' : ''}${C.escapeHtml(item.title || '')}</div>
                         ${String(item.contentHtml || '').trim()
-                          ? `<div class="brochure-rich text-xs text-slate-800 leading-relaxed break-words">${C.renderBrochureHtml(item.contentHtml)}</div>`
+                          ? `<div class="brochure-rich text-xs sm:text-sm text-slate-800 leading-relaxed break-words">${C.renderBrochureHtml(item.contentHtml)}</div>`
                           : (!hasBody ? '<div class="text-xs text-slate-500">（無附加詳細說明）</div>' : '')}
                         ${safeLink ? `
                           <div class="pt-0.5">
-                            <a href="${C.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm transition">
+                            <a href="${C.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm transition">
                               🔗 ${C.escapeHtml(item.linkLabel || '前往相關連結')}
                             </a>
                           </div>` : ''}
-                        <div class="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500">
-                          <span>承辦：<b class="text-slate-700">${C.escapeHtml(pubName)}</b></span>
-                          <span class="mono">期限：${C.escapeHtml(pubDate)} ～ ${C.escapeHtml(String(item.expireDate || '').slice(0, 10))}</span>
+                        <div class="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <span>發佈人：<b class="text-slate-700">${C.escapeHtml(pubName)}</b></span>
+                          <span class="mono">發佈日期：${C.escapeHtml(fullDate || '-')}${item.expireDate ? `（期限至 ${C.escapeHtml(String(item.expireDate).slice(0, 10))}）` : ''}</span>
                         </div>
                       </div>` : ''}
                   </div>`;
               }).join('')}
-            </div>
-
-            <!-- 桌機／平板版：標準四欄條列（項目｜日期｜主旨｜發布承辦人），置頂固定於最上方 -->
-            <div class="hidden sm:block overflow-x-auto">
-              <table class="w-full text-left text-sm border-collapse">
-                <thead class="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                  <tr>
-                    <th class="py-2 px-3 w-16 text-center font-black whitespace-nowrap">項目</th>
-                    <th class="py-2 px-3 w-28 font-black whitespace-nowrap">日期</th>
-                    <th class="py-2 px-3 font-black">主旨（點擊展開內容）</th>
-                    <th class="py-2 px-3 w-36 font-black whitespace-nowrap">發布承辦人</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                  ${pageNews.map((item, idx) => {
-                    const isExpanded = State.portalNewsExpandedId === item.newsId;
-                    const isPinned = C.isAnnouncementPinned(item);
-                    const safeLink = C.sanitizeSafeUrl(item.linkUrl);
-                    const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
-                    const hasInlineLink = Boolean(safeLink || /<a\s|https?:\/\//i.test(String(item.contentHtml || '')));
-                    return `
-                      <tr data-news-toggle="${C.escapeHtml(item.newsId)}" class="hover:bg-sky-50/70 cursor-pointer transition ${isExpanded ? 'bg-sky-50/80' : (isPinned ? 'bg-amber-50/45' : '')}">
-                        <td class="py-2.5 px-3 text-center font-black mono text-slate-500 whitespace-nowrap">
-                          ${isPinned
-                            ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px]">📌 置頂</span>'
-                            : `${newsStartIdx + idx + 1}`}
-                        </td>
-                        <td class="py-2.5 px-3 mono text-slate-600 whitespace-nowrap">${C.escapeHtml(String(item.publishDate || '').slice(0, 10))}</td>
-                        <td class="py-2.5 px-3 max-w-md">
-                          <div class="flex items-start gap-1.5 font-bold text-slate-900">
-                            <span class="text-sky-600 text-[11px] shrink-0 mt-0.5">${isExpanded ? '▾' : '▸'}</span>
-                            <span class="${isExpanded ? 'break-words' : 'line-clamp-2'}">${C.escapeHtml(item.title || '')}</span>
-                            ${hasInlineLink ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold shrink-0">🔗 含連結</span>' : ''}
-                          </div>
-                        </td>
-                        <td class="py-2.5 px-3 text-slate-700 font-semibold whitespace-nowrap">${C.escapeHtml(item.publisherName || item.publisherUsername || '-')}</td>
-                      </tr>
-                      ${isExpanded ? `
-                        <tr class="bg-slate-50/90">
-                          <td colspan="4" class="px-4 py-3.5 border-t border-sky-100">
-                            <div class="space-y-2.5">
-                              ${String(item.contentHtml || '').trim()
-                                ? `<div class="brochure-rich text-sm text-slate-800 leading-relaxed">${C.renderBrochureHtml(item.contentHtml)}</div>`
-                                : (!hasBody ? '<div class="text-xs text-slate-500">（無附加詳細說明）</div>' : '')}
-                              ${safeLink ? `
-                                <div class="pt-1">
-                                  <a href="${C.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm transition">
-                                    🔗 ${C.escapeHtml(item.linkLabel || '前往相關連結')}
-                                  </a>
-                                </div>` : ''}
-                              <div class="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                                <span>發布承辦人：<b class="text-slate-700">${C.escapeHtml(item.publisherName || item.publisherUsername || '-')}</b></span>
-                                <span class="mono">顯示期限：${C.escapeHtml(String(item.publishDate || '').slice(0, 10))} ～ ${C.escapeHtml(String(item.expireDate || '').slice(0, 10))}</span>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>` : ''}
-                    `;
-                  }).join('')}
-                </tbody>
-              </table>
             </div>
             ${buildNewsPagerHtml()}
           ` : `
@@ -2938,11 +2887,19 @@
       heroBannerIdx = ((nextIdx % slides.length) + slides.length) % slides.length;
       const cur = slides[heroBannerIdx] || {};
       $$('[data-hero-slide]').forEach((el) => {
-        el.classList.toggle('active', Number(el.dataset.heroSlide) === heroBannerIdx);
+        const isAct = Number(el.dataset.heroSlide) === heroBannerIdx;
+        if (isAct) {
+          const lazyImg = el.querySelector('img[data-lazy-src]');
+          if (lazyImg && !lazyImg.getAttribute('src')) {
+            lazyImg.setAttribute('src', lazyImg.dataset.lazySrc);
+            lazyImg.removeAttribute('data-lazy-src');
+          }
+        }
+        el.classList.toggle('active', isAct);
       });
       $$('[data-hero-dot]').forEach((dot) => {
         const active = Number(dot.dataset.heroDot) === heroBannerIdx;
-        dot.className = `h-1.5 rounded-full transition-all ${active ? 'w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}`;
+        dot.className = `h-1.5 rounded-full transition-all ${active ? 'w-4 sm:w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}`;
       });
       if ($('#heroSlideTag')) $('#heroSlideTag').textContent = cur.tag || '';
       if ($('#heroSlideTitle')) $('#heroSlideTitle').textContent = cur.title || '';
@@ -2961,33 +2918,123 @@
     });
     restartHeroTimer();
 
-    if ($('#btnPortalNewsSort')) {
-      $('#btnPortalNewsSort').onclick = () => {
-        State.portalNewsSort = (State.portalNewsSort === 'asc') ? 'desc' : 'asc';
-        State.portalNewsPage = 1;
-        renderPortalHome();
-      };
-    }
-    if ($('#btnPortalNewsManage')) {
-      $('#btnPortalNewsManage').onclick = () => switchView('zone-news');
-    }
-    $$('[data-news-page]').forEach((btn) => {
-      btn.onclick = () => {
-        const nextP = Number(btn.dataset.newsPage || 1);
-        if (!nextP || nextP === State.portalNewsPage || nextP < 1 || nextP > newsTotalPages) return;
-        State.portalNewsPage = nextP;
-        State.portalNewsExpandedId = '';
-        renderPortalHome();
-        try { $('#portalNewsBoard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
-      };
-    });
-    $$('[data-news-toggle]').forEach((row) => {
-      row.onclick = () => {
-        const nid = row.dataset.newsToggle || '';
-        State.portalNewsExpandedId = (State.portalNewsExpandedId === nid) ? '' : nid;
-        renderPortalHome();
-      };
-    });
+    // 局部重繪最新公告區塊（點擊展開／收合／排序／分頁時 0ms 原地更新，不重繪頂部輪播與六宮格）
+    const bindPortalNewsEvents = () => {
+      if ($('#btnPortalNewsSort')) {
+        $('#btnPortalNewsSort').onclick = () => {
+          State.portalNewsSort = (State.portalNewsSort === 'asc') ? 'desc' : 'asc';
+          State.portalNewsPage = 1;
+          renderPortalNewsOnly();
+        };
+      }
+      if ($('#btnPortalNewsManage')) {
+        $('#btnPortalNewsManage').onclick = () => switchView('zone-news');
+      }
+      $$('[data-news-page]').forEach((btn) => {
+        btn.onclick = () => {
+          const nextP = Number(btn.dataset.newsPage || 1);
+          if (!nextP || nextP === State.portalNewsPage || nextP < 1 || nextP > newsTotalPages) return;
+          State.portalNewsPage = nextP;
+          State.portalNewsExpandedId = '';
+          renderPortalNewsOnly();
+          try { $('#portalNewsBoard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
+        };
+      });
+      $$('[data-news-toggle]').forEach((row) => {
+        row.onclick = () => {
+          const nid = row.dataset.newsToggle || '';
+          State.portalNewsExpandedId = (State.portalNewsExpandedId === nid) ? '' : nid;
+          renderPortalNewsOnly();
+        };
+      });
+    };
+    const renderPortalNewsOnly = () => {
+      const board = $('#portalNewsBoard');
+      if (!board) return renderPortalHome();
+      const sortedAll = C.getActiveAnnouncements(State.announcements || [], C.getTodayDateStr(), State.portalNewsSort || 'desc');
+      const descNow = (State.portalNewsSort || 'desc') !== 'asc';
+      const tPages = Math.max(1, Math.ceil(sortedAll.length / NEWS_PAGE_SIZE));
+      if (!State.portalNewsPage || State.portalNewsPage < 1) State.portalNewsPage = 1;
+      if (State.portalNewsPage > tPages) State.portalNewsPage = tPages;
+      const sIdx = (State.portalNewsPage - 1) * NEWS_PAGE_SIZE;
+      const pItems = sortedAll.slice(sIdx, sIdx + NEWS_PAGE_SIZE);
+      const pagerHtml = (() => {
+        if (sortedAll.length <= NEWS_PAGE_SIZE) return '';
+        const cur = State.portalNewsPage;
+        const ps = [];
+        for (let p = 1; p <= tPages; p++) {
+          if (p === 1 || p === tPages || Math.abs(p - cur) <= 2) ps.push(p);
+          else if (ps[ps.length - 1] !== '...') ps.push('...');
+        }
+        const rEnd = Math.min(sIdx + pItems.length, sortedAll.length);
+        return `
+          <div class="px-3 sm:px-4 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span class="mono text-slate-500">顯示第 ${sIdx + 1}–${rEnd} 則（共 ${sortedAll.length} 則 · 每頁 ${NEWS_PAGE_SIZE} 則）</span>
+            <div class="flex flex-wrap items-center gap-1">
+              <button type="button" data-news-page="${cur - 1}" ${cur <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">◀ 上一頁</button>
+              ${ps.map((p) => (p === '...'
+                ? '<span class="px-1.5 text-slate-400">…</span>'
+                : `<button type="button" data-news-page="${p}" class="px-2.5 py-1 rounded-lg mono font-bold border ${p === cur ? 'bg-slate-900 text-amber-300 border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">${p}</button>`
+              )).join('')}
+              <button type="button" data-news-page="${cur + 1}" ${cur >= tPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-40">下一頁 ▶</button>
+            </div>
+          </div>`;
+      })();
+      board.innerHTML = `
+        <div class="px-3 py-1.5 sm:px-4 sm:py-2.5 bg-gradient-to-r from-slate-900 via-slate-800 to-sky-950 text-white flex flex-wrap items-center justify-between gap-1.5">
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <span class="font-black text-xs sm:text-base tracking-wide">📢 最新公告</span>
+            <span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] sm:text-[11px] font-black">${sortedAll.length} 則</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[10px] sm:text-[11px]">
+            <button type="button" id="btnPortalNewsSort" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-sky-100 font-bold transition">📅 ${descNow ? '新→舊 ↓' : '舊→新 ↑'}</button>
+            ${isAdminOrOrg ? '<button type="button" id="btnPortalNewsManage" class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition">✏️ 發布 / 管理</button>' : ''}
+          </div>
+        </div>
+        ${pItems.length ? `
+          <div class="divide-y divide-slate-100">
+            ${pItems.map((item) => {
+              const isExpanded = State.portalNewsExpandedId === item.newsId;
+              const isPinned = C.isAnnouncementPinned(item);
+              const safeLink = C.sanitizeSafeUrl(item.linkUrl);
+              const hasBody = Boolean(String(item.contentHtml || '').trim() || safeLink);
+              const pubName = item.publisherName || item.publisherUsername || '-';
+              const fullDate = String(item.publishDate || '').slice(0, 10);
+              const mdMatch = fullDate.match(/^\d{4}-(\d{2})-(\d{2})$/);
+              const shortMd = mdMatch ? `${mdMatch[1]}/${mdMatch[2]}` : fullDate.slice(5, 10).replace('-', '/');
+              return `
+                <div class="${isExpanded ? 'bg-sky-50/75' : (isPinned ? 'bg-amber-50/45' : 'bg-white')}">
+                  <div data-news-toggle="${C.escapeHtml(item.newsId)}" class="px-3 sm:px-4 py-2 sm:py-2.5 flex items-center gap-2 cursor-pointer hover:bg-sky-50/70 active:bg-sky-50 transition">
+                    ${isPinned ? '<span class="shrink-0 text-xs leading-none" title="置頂公告">📌</span>' : ''}
+                    <span class="mono text-[11px] sm:text-xs font-bold text-slate-500 shrink-0 w-10">${C.escapeHtml(shortMd || '--/--')}</span>
+                    <span class="tur-news-single-title flex-1 min-w-0 text-xs sm:text-sm font-bold text-slate-900">${C.escapeHtml(item.title || '')}</span>
+                    <span class="text-sky-600 font-black text-xs shrink-0">${isExpanded ? '▾' : '▸'}</span>
+                  </div>
+                  ${isExpanded ? `
+                    <div class="px-3.5 sm:px-4 pb-3 pt-2.5 border-t border-sky-100 bg-slate-50/90 space-y-2.5">
+                      <div class="font-black text-sm sm:text-base text-slate-900 leading-snug break-words">${isPinned ? '📌 ' : ''}${C.escapeHtml(item.title || '')}</div>
+                      ${String(item.contentHtml || '').trim()
+                        ? `<div class="brochure-rich text-xs sm:text-sm text-slate-800 leading-relaxed break-words">${C.renderBrochureHtml(item.contentHtml)}</div>`
+                        : (!hasBody ? '<div class="text-xs text-slate-500">（無附加詳細說明）</div>' : '')}
+                      ${safeLink ? `
+                        <div class="pt-0.5">
+                          <a href="${C.escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm transition">
+                            🔗 ${C.escapeHtml(item.linkLabel || '前往相關連結')}
+                          </a>
+                        </div>` : ''}
+                      <div class="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span>發佈人：<b class="text-slate-700">${C.escapeHtml(pubName)}</b></span>
+                        <span class="mono">發佈日期：${C.escapeHtml(fullDate || '-')}${item.expireDate ? `（期限至 ${C.escapeHtml(String(item.expireDate).slice(0, 10))}）` : ''}</span>
+                      </div>
+                    </div>` : ''}
+                </div>`;
+            }).join('')}
+          </div>
+          ${pagerHtml}
+        ` : '<div class="px-4 py-4 text-center text-xs text-slate-400">目前暫無有效期限內之最新公告</div>'}`;
+      bindPortalNewsEvents();
+    };
+    bindPortalNewsEvents();
 
     if ($('#portalVersionBadge')) {
       $('#portalVersionBadge').onclick = () => openVersionChangelogModal();
@@ -3285,28 +3332,55 @@
     const u = State.currentUser;
     const isStaff = u.role !== 'public';
     const isAdminOrOrg = u.role === 'super_admin' || u.role === 'organizer';
-    $('#btnOpenLogin').classList.toggle('hidden', isStaff);
-    $('#btnLogout').classList.toggle('hidden', !isStaff);
+    if ($('#btnOpenLogin')) $('#btnOpenLogin').classList.add('hidden');
+    if ($('#btnLogout')) $('#btnLogout').classList.toggle('hidden', !isStaff);
     const memBtn = $('#btnOpenMemberModal');
     if (memBtn) {
       memBtn.classList.toggle('hidden', isStaff);
-      memBtn.textContent = State.currentMember ? `👤 ${State.currentMember.name}` : '👤 會員';
+      const memLabel = State.currentMember ? `👤 ${State.currentMember.name}` : '👤 會員';
+      const memSpan = memBtn.querySelector('span');
+      if (memSpan) memSpan.textContent = memLabel;
+      else memBtn.textContent = memLabel;
+      memBtn.title = State.currentMember ? `會員：${State.currentMember.name}（點擊開啟會員中心）` : '會員登入與中心';
     }
 
-    const roleLabels = {
+    const compactRoleLabels = {
+      operator: `📡 ${State.opLockedStation || '作業員'}`,
+      organizer: '👤 承辦人',
+      super_admin: '🛡️ 管理員'
+    };
+    const fullRoleLabels = {
       public: State.currentMember ? `👤 會員：${State.currentMember.name}` : '🏃 民眾 / 跑者',
       operator: `📡 作業人員：${u.displayName} [${State.opLockedStation}]`,
       organizer: `👤 承辦人：${u.displayName}`,
       super_admin: `🛡️ 管理員：${u.displayName}`
     };
-    $('#roleStatusBadge').textContent = roleLabels[u.role] || roleLabels.public;
+    const roleBadge = $('#roleStatusBadge');
+    const roleTextEl = $('#roleStatusText');
+    if (roleBadge) {
+      roleBadge.classList.toggle('hidden', !isStaff);
+      roleBadge.title = fullRoleLabels[u.role] || '';
+      const compactLabel = compactRoleLabels[u.role] || '';
+      if (roleTextEl) roleTextEl.textContent = compactLabel;
+      else roleBadge.textContent = compactLabel;
+    }
 
     const pillar = getPillarForView(State.activeView);
     State.activePillar = pillar;
+    const isHome = pillar === 'portal';
+    document.body.classList.toggle('is-home', isHome);
+    document.body.classList.toggle('is-subpage', !isHome);
 
-    // 全站四大專區與首頁統一顯示新版精巧流光 TUR Logo
-    const headerLogoWrap = $('#headerLogoWrap');
-    if (headerLogoWrap) headerLogoWrap.classList.remove('hidden');
+    const logoBtn = $('#btnLogoHome');
+    if (logoBtn) {
+      logoBtn.title = isHome ? '跑管家首頁' : '返回首頁大廳';
+    }
+
+    // 切換頁面時自動收合頂部懸浮選單
+    $('#netDetailPopover')?.classList.add('hidden');
+    $('#netBadge')?.setAttribute('aria-expanded', 'false');
+    $('#mobileDisplayPopover')?.classList.add('hidden');
+    $('#btnMobileDisplayToggle')?.setAttribute('aria-expanded', 'false');
 
     const focusBar = $('#sectionFocusBar');
     const mainNavBar = $('#mainNavBar');
@@ -3320,7 +3394,7 @@
       admin: '⚙️ 賽事管理'
     };
 
-    if (pillar === 'portal') {
+    if (isHome) {
       if (focusBar) focusBar.classList.add('hidden');
       if (mainNavBar) mainNavBar.classList.add('hidden');
       updateNetworkBadge();
@@ -3334,9 +3408,10 @@
     let pills = [];
     if (pillar === 'register') {
       pills = [
-        ['public-home', '🏁 選場次報名'],
+        ['public-home:open', '🏁 場次報名'],
         ['public-multi', '🛒 聯合報名'],
-        ['public-lookup', '🔍 報名查詢與修改']
+        ['public-home:finished', '📦 已結案'],
+        ['public-lookup', '🔍 查詢與修改']
       ];
     } else if (pillar === 'scores') {
       pills = State.warRoomLiteMode
@@ -3373,7 +3448,9 @@
 
     const activeKey = State.activeView === 'scores'
       ? `scores:${State.scoreSubTab || 'live'}`
-      : ((State.activeView === 'public-register' || State.activeView === 'reg-confirm') ? 'public-home' : State.activeView);
+      : (State.activeView === 'public-home'
+        ? `public-home:${State.publicHomeTab === 'finished' ? 'finished' : 'open'}`
+        : ((State.activeView === 'public-register' || State.activeView === 'reg-confirm') ? 'public-home:open' : State.activeView));
 
     nav.innerHTML = pills.map(([key, label]) => `
       <button type="button" data-nav-view="${key}" class="nav-pill ${activeKey === key ? 'active' : 'hover:bg-slate-100'} px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition">${label}</button>
@@ -3385,6 +3462,12 @@
         if (key.startsWith('scores:')) {
           State.scoreSubTab = key.split(':')[1] || 'live';
           switchView('scores');
+          return;
+        }
+        if (key.startsWith('public-home:')) {
+          State.focusedEventId = '';
+          State.publicHomeTab = key.split(':')[1] === 'finished' ? 'finished' : 'open';
+          switchView('public-home');
           return;
         }
         if (key === 'zone1') State.z1ViewMode = 'lobby';
@@ -3440,6 +3523,9 @@
       State.warRoomLiteMode = false;
     }
     State.activeView = viewId;
+    const isHomeView = viewId === 'portal-home';
+    document.body.classList.toggle('is-home', isHomeView);
+    document.body.classList.toggle('is-subpage', !isHomeView);
     saveNavState();
     $$('.app-view').forEach((v) => v.classList.add('hidden'));
     const target = $(`#view-${viewId}`);
@@ -3460,7 +3546,20 @@
     else if (v === 'public-multi') renderPublicMultiRegister();
     else if (v === 'host-ops') renderHostOps();
     else if (v === 'scores') {
-      if (global.TurScores?.renderScoresView) global.TurScores.renderScoresView(AppBridge);
+      const renderScoresReady = () => {
+        if (State.activeView !== 'scores') return;
+        if (global.TurScores?.renderScoresView) global.TurScores.renderScoresView(AppBridge);
+      };
+      if (global.TurScores?.renderScoresView) {
+        renderScoresReady();
+      } else {
+        const scBox = $('#view-scores');
+        if (scBox) scBox.innerHTML = '<div class="bg-slate-900 text-sky-200 p-8 rounded-2xl text-center text-sm font-bold">⏳ 載入成績查詢模組中…</div>';
+        C.ensureAppModule('scores').then((ok) => {
+          if (ok) renderScoresReady();
+          else if (scBox) scBox.innerHTML = '<div class="bg-rose-50 text-rose-700 p-6 rounded-2xl text-center text-xs font-bold">⚠️ 成績模組載入失敗，請重新整理頁面後再試。</div>';
+        });
+      }
       if (State.scoreSubTab !== 'live' && State.historyResults.length === 0 && isCloudSyncEnabled() && !State._historyLazyLoading) {
         State._historyLazyLoading = true;
         C.gasGet(State.gasUrl, { action: 'getHistoryData' }, { timeoutMs: 35000 })
@@ -4167,21 +4266,25 @@
   function openEventScoresAndCert(evId) {
     if (!evId) return;
     const ev = (State.events || []).find((e) => e.eventId === evId);
-    if (ev && String(ev.status || '').toLowerCase() === 'finished') {
-      if (global.TurScores?.openHistoryForEvent) {
-        global.TurScores.openHistoryForEvent(AppBridge, ev);
+    const go = () => {
+      if (ev && String(ev.status || '').toLowerCase() === 'finished') {
+        if (global.TurScores?.openHistoryForEvent) {
+          global.TurScores.openHistoryForEvent(AppBridge, ev);
+        } else {
+          State.scoreSubTab = 'history';
+          switchView('scores');
+        }
+        return;
+      }
+      if (global.TurScores?.openLiveForEvent) {
+        global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: false });
       } else {
-        State.scoreSubTab = 'history';
+        State.scoreSubTab = 'live';
         switchView('scores');
       }
-      return;
-    }
-    if (global.TurScores?.openLiveForEvent) {
-      global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: false });
-    } else {
-      State.scoreSubTab = 'live';
-      switchView('scores');
-    }
+    };
+    if (global.TurScores) go();
+    else C.ensureAppModule('scores').then(() => go());
   }
 
   function getVisibleCommentsForEvent(evId) {
@@ -4604,14 +4707,14 @@
                     </div>
                   </div>
                   <div class="space-y-2">
-                    ${isBibReady ? `<button type="button" data-open-roster-notice="${ev.eventId}" class="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 text-amber-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs transition">📋 參賽名單與注意事項（已配號公告）</button>` : ''}
+                    ${isBibReady ? `<button type="button" data-open-roster-notice="${ev.eventId}" class="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 text-amber-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs transition">📋 參賽名單</button>` : ''}
                     <div class="grid grid-cols-2 gap-1.5">
                       <button type="button" data-copy-ev-link="${ev.eventId}" class="py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 font-bold text-[11px] flex items-center justify-center gap-1 transition">🔗 複製連結</button>
                       <button type="button" data-share-ev-link="${ev.eventId}" class="py-1.5 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-bold text-[11px] flex items-center justify-center gap-1 transition">📤 分享活動</button>
                     </div>
                     ${evIsFin ? `
-                      ${album.url ? `<a href="${C.escapeHtml(album.url)}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 hover:from-pink-500 hover:to-rose-400 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow transition">📸 活動剪影相簿 ↗</a>` : ''}
-                      <button type="button" data-open-ev-scores="${ev.eventId}" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition">🏆 查看本場成績 / 證書</button>
+                      ${album.url ? `<a href="${C.escapeHtml(album.url)}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 hover:from-pink-500 hover:to-rose-400 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow transition">📸 活動剪影 ↗</a>` : ''}
+                      <button type="button" data-open-ev-scores="${ev.eventId}" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition">🏆 成績與證書</button>
                       <div class="grid grid-cols-2 gap-1.5">
                         <button type="button" data-open-brochure="${ev.eventId}" class="py-2 px-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-bold text-xs flex items-center justify-center gap-1 transition">📖 回顧簡章</button>
                         <button type="button" data-toggle-cmt="${ev.eventId}" class="py-2 px-2.5 rounded-xl ${cmtOpen ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-900'} border font-bold text-xs flex items-center justify-center gap-1 transition">💬 活動留言 (<span data-cmt-count="${ev.eventId}">${cmtCnt}</span>)</button>
@@ -7277,10 +7380,10 @@
         ${isOpen ? `
           <div class="flex flex-wrap gap-2">
             ${evWin.open && pubMembers.length < 50
-              ? `<button type="button" id="btnHubJoinSelf" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">➕ 我要加入本團（填寫我的報名資料）</button>`
+              ? `<button type="button" id="btnHubJoinSelf" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow">➕ 加入本團</button>`
               : `<span class="px-3 py-2 rounded-xl bg-rose-100 text-rose-800 font-bold">${!evWin.open ? `⛔ ${C.escapeHtml(evWin.label)}` : '⛔ 本團已滿 50 人'}</span>`}
-            <button type="button" id="btnHubToggleSelfEdit" class="px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">✏️ 修改／退出我的資料</button>
-            <button type="button" id="btnHubPromptLeader" class="px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black">👑 我是團長（登入管理／統一送單）</button>
+            <button type="button" id="btnHubToggleSelfEdit" class="px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-black">✏️ 修改／退出</button>
+            <button type="button" id="btnHubPromptLeader" class="px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black">👑 團長管理</button>
           </div>
           <div id="hubSelfEditBox" class="hidden p-3.5 rounded-xl bg-sky-50 border border-sky-300 space-y-2">
             <div class="font-black text-sky-950">🔐 團員自助修改或退出（輸入您加入時填寫的身分證字號驗證）</div>
@@ -9063,24 +9166,152 @@
   }
 
   function setSelfServiceTab(tab) {
-    State.selfServiceTab = ['write', 'query', 'dnf', 'downgrade'].includes(tab) ? tab : 'write';
-    // 僅於頁籤切換樣式時維持單行 4 格精簡按鈕
+    State.selfServiceTab = ['write', 'query', 'dnf', 'downgrade', 'rawchip'].includes(tab) ? tab : 'write';
+    // 單行 5 格精簡頁籤按鈕
     $$('[data-self-tab]').forEach((b) => {
       const act = b.dataset.selfTab === State.selfServiceTab;
       const actCls = b.dataset.selfTab === 'downgrade'
         ? 'bg-purple-700 text-white shadow'
-        : (b.dataset.selfTab === 'dnf' ? 'bg-rose-600 text-white shadow' : 'bg-emerald-600 text-white shadow');
+        : (b.dataset.selfTab === 'dnf'
+          ? 'bg-rose-600 text-white shadow'
+          : (b.dataset.selfTab === 'rawchip' ? 'bg-sky-600 text-white shadow' : 'bg-emerald-600 text-white shadow'));
       b.className = `py-1.5 px-1 rounded-xl font-black text-[11px] sm:text-sm transition whitespace-nowrap ${act ? actCls : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
     });
     if ($('#selfTabWrite')) $('#selfTabWrite').classList.toggle('hidden', State.selfServiceTab !== 'write');
     if ($('#selfTabQuery')) $('#selfTabQuery').classList.toggle('hidden', State.selfServiceTab !== 'query');
     if ($('#selfTabDnf')) $('#selfTabDnf').classList.toggle('hidden', State.selfServiceTab !== 'dnf');
     if ($('#selfTabDowngrade')) $('#selfTabDowngrade').classList.toggle('hidden', State.selfServiceTab !== 'downgrade');
-    if ($('#runnerChipEventWrap')) $('#runnerChipEventWrap').classList.toggle('hidden', State.selfServiceTab === 'downgrade');
+    if ($('#selfTabRawChip')) $('#selfTabRawChip').classList.toggle('hidden', State.selfServiceTab !== 'rawchip');
+    if ($('#runnerChipEventWrap')) $('#runnerChipEventWrap').classList.toggle('hidden', State.selfServiceTab === 'downgrade' || State.selfServiceTab === 'rawchip');
     if (State.selfServiceTab === 'downgrade') renderSelfDowngradeTab();
+    if (State.selfServiceTab === 'rawchip' && $('#btnSelfRawFillMember')) {
+      $('#btnSelfRawFillMember').classList.toggle('hidden', !State.currentMember);
+    }
     saveNavState();
     if (State.activeView === 'runner-zone') {
       armAutoNfcForCurrentContext({ fromUserGesture: true });
+    }
+  }
+
+  /* ---- 純晶片讀寫工具（僅讀寫卡片內姓名＋身分證字號；不報到、不寫入任何資料庫或雲端） ---- */
+  async function runSelfRawChipWrite(sim = false) {
+    const name = ($('#selfRawChipName')?.value || '').trim();
+    const idCard = ($('#selfRawChipId')?.value || '').trim().toUpperCase();
+    const box = $('#selfRawChipResult');
+    if (!name || !idCard) return toast('請輸入姓名與身分證字號', 'warn');
+    if (!C.isValidIdCard10(idCard)) return toast('身分證字號須為 10 碼大寫英數字', 'error');
+
+    let uidVal = '';
+    try {
+      if (sim) {
+        const res = await C.NFC.mockWriteChip({ name, idNumber: idCard, bib: '' });
+        uidVal = C.normalizeChipUid(res?.nfcUid || '');
+        State._lastSimRawChip = { name, idNumber: idCard, nfcUid: uidVal };
+      } else {
+        if (!('NDEFReader' in window)) {
+          return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點「🧪 模擬寫入」測試', 'warn');
+        }
+        setNfcBtnSensing('#btnSelfRawWrite', true, '📡 請感應晶片');
+        showSelfSenseBanner(box, {
+          mode: 'waiting',
+          sub: `純寫入模式（不報到）｜${name}（${idCard}）請將晶片緊貼手機背面感應區`,
+          allowCancel: true
+        });
+        const res = await C.NFC.writeChip({ name, idNumber: idCard, bib: '' });
+        uidVal = C.normalizeChipUid(res?.nfcUid || '');
+      }
+      Feedback.success();
+      if (box) {
+        box.className = 'p-3.5 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 space-y-1';
+        box.innerHTML = `
+          <div class="font-black text-sm text-emerald-800">✅ 晶片寫入完成！（未辦理報到）</div>
+          <div class="text-xs">寫入姓名：<b>${C.escapeHtml(name)}</b></div>
+          <div class="text-xs">寫入身分證：<b class="mono">${C.escapeHtml(idCard)}</b></div>
+          ${uidVal ? `<div class="text-[11px] text-slate-600 mono">晶片 UID：${C.escapeHtml(uidVal)}</div>` : ''}
+          <div class="text-[11px] text-emerald-700 font-bold">ℹ️ 僅寫入卡片本身，未異動任何活動報到與資料庫紀錄。</div>`;
+        box.classList.remove('hidden');
+      }
+      toast(`✅ 已寫入晶片（${name}｜不報到）`, 'success');
+    } catch (err) {
+      const isCancelled = /取消|abort/i.test(String(err?.message || ''));
+      if (isCancelled) {
+        if (box) box.classList.add('hidden');
+        return toast('已取消晶片寫入', 'info');
+      }
+      Feedback.error();
+      if (box) {
+        box.className = 'p-3.5 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center text-xs';
+        box.textContent = `❌ NFC 寫入失敗：${err.message}`;
+        box.classList.remove('hidden');
+      }
+      toast(`NFC 寫入失敗：${err.message}`, 'error');
+    } finally {
+      setNfcBtnSensing('#btnSelfRawWrite', false);
+    }
+  }
+
+  async function runSelfRawChipRead(sim = false) {
+    const box = $('#selfRawChipResult');
+    let parsedName = '';
+    let parsedId = '';
+    let rawUid = '';
+    let rawText = '';
+    try {
+      if (sim) {
+        const last = State._lastSimRawChip || { name: State.currentMember?.name || '示範跑者', idNumber: State.currentMember?.idCard || 'A123456789', nfcUid: '04:A1:B2:88' };
+        parsedName = last.name;
+        parsedId = last.idNumber;
+        rawUid = last.nfcUid;
+        rawText = `${last.name}|${last.idNumber}`;
+      } else {
+        if (!('NDEFReader' in window)) {
+          return toast('此裝置不支援 Web NFC，請使用 Android Chrome 或點「🧪 模擬讀取」測試', 'warn');
+        }
+        setNfcBtnSensing('#btnSelfRawRead', true, '📡 請感應晶片');
+        showSelfSenseBanner(box, {
+          mode: 'waiting',
+          sub: '純讀取模式｜請將晶片緊貼手機背面感應區檢視卡內資料',
+          allowCancel: true
+        });
+        toast('📡 請將晶片緊貼手機背面感應區…', 'info');
+        const tag = await C.NFC.readSingleTag();
+        rawUid = C.normalizeChipUid(tag?.nfcUid || '');
+        parsedName = String(tag?.parsed?.name || '').trim();
+        parsedId = String(tag?.parsed?.idNumber || '').trim().toUpperCase();
+        rawText = String(tag?.raw || '').trim();
+      }
+      Feedback.success();
+      if (box) {
+        const hasInfo = Boolean(parsedName || parsedId);
+        box.className = `p-3.5 rounded-xl border-2 ${hasInfo ? 'border-sky-500 bg-sky-50 text-sky-950' : 'border-amber-400 bg-amber-50 text-amber-950'} space-y-1`;
+        box.innerHTML = hasInfo
+          ? `
+            <div class="font-black text-sm text-sky-900">🔍 晶片讀取成功！（純檢視・未報到）</div>
+            <div class="text-xs">卡內姓名：<b class="text-sm text-slate-900">${C.escapeHtml(parsedName || '（未寫入）')}</b></div>
+            <div class="text-xs">卡內身分證：<b class="mono text-sm text-slate-900">${C.escapeHtml(parsedId || '（未寫入）')}</b></div>
+            <div class="text-[11px] text-slate-600 mono">硬體 UID：${C.escapeHtml(rawUid || '（未回傳）')}</div>`
+          : `
+            <div class="font-black text-sm text-amber-900">ℹ️ 感應到晶片，但卡內尚無姓名／身分證資料</div>
+            <div class="text-[11px] text-slate-700 mono">硬體 UID：${C.escapeHtml(rawUid || '（未回傳）')}</div>
+            ${rawText ? `<div class="text-[11px] text-slate-600 break-all">原始內容：${C.escapeHtml(rawText)}</div>` : '<div class="text-[11px] text-slate-600">此卡目前為空白卡片，可直接使用上方寫入功能寫入資料。</div>'}`;
+        box.classList.remove('hidden');
+      }
+      toast(parsedName || parsedId ? `🔍 讀取成功：${parsedName || ''} ${parsedId || ''}` : 'ℹ️ 已感應卡片（卡內尚無個人資料）', 'info');
+    } catch (err) {
+      const isCancelled = /取消|abort/i.test(String(err?.message || ''));
+      if (isCancelled) {
+        if (box) box.classList.add('hidden');
+        return toast('已取消晶片讀取', 'info');
+      }
+      Feedback.error();
+      if (box) {
+        box.className = 'p-3.5 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-900 font-black text-center text-xs';
+        box.textContent = `❌ NFC 讀取失敗：${err.message}`;
+        box.classList.remove('hidden');
+      }
+      toast(`NFC 讀取失敗：${err.message}`, 'error');
+    } finally {
+      setNfcBtnSensing('#btnSelfRawRead', false);
     }
   }
 
@@ -9212,7 +9443,7 @@
         resBox.innerHTML = `
           <div class="font-black text-sm">💡 您尚未完成繳費入帳（目前狀態：${C.escapeHtml(target.payStatus || '待繳費')}）</div>
           <div>尚未繳費鎖定前，請直接前往「報名查詢與修改」自行修改報名組別，無須使用降組申請！</div>
-          <button type="button" id="btnSelfDgGoLookup" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-amber-300 font-black">🔍 前往報名查詢與修改 →</button>`;
+          <button type="button" id="btnSelfDgGoLookup" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-amber-300 font-black">🔍 查詢與修改</button>`;
         resBox.classList.remove('hidden');
         if ($('#btnSelfDgGoLookup')) $('#btnSelfDgGoLookup').onclick = () => switchView('public-lookup');
       }
@@ -11556,12 +11787,82 @@
         }
       });
     }
-    // 全站字體大小調整器
+    // 頂部懸浮選單（雲端連線詳情 & 手機顯示設定 Aa）統一開關與點擊外部關閉
+    const closeTopPopovers = () => {
+      $('#netDetailPopover')?.classList.add('hidden');
+      $('#netBadge')?.setAttribute('aria-expanded', 'false');
+      $('#mobileDisplayPopover')?.classList.add('hidden');
+      $('#btnMobileDisplayToggle')?.setAttribute('aria-expanded', 'false');
+    };
+    const updateMobileDisplayTriggerTone = () => {
+      const btn = $('#btnMobileDisplayToggle');
+      if (!btn) return;
+      const isOutdoor = document.body.classList.contains('outdoor-mode');
+      const isScaled = C.getSavedFontScale() !== 'normal';
+      btn.className = isOutdoor
+        ? 'tur-util-btn tur-util-icon-btn bg-amber-400 hover:bg-amber-300 text-slate-950 border border-white font-black transition'
+        : (isScaled
+          ? 'tur-util-btn tur-util-icon-btn bg-sky-900 hover:bg-sky-800 text-amber-300 border border-amber-400/70 font-black transition'
+          : 'tur-util-btn tur-util-icon-btn bg-slate-800 hover:bg-slate-700 text-sky-200 border border-slate-600/80 font-black transition');
+    };
+    if ($('#netBadge')) {
+      $('#netBadge').onclick = (e) => {
+        e.stopPropagation();
+        const pop = $('#netDetailPopover');
+        if (!pop) return;
+        const willOpen = pop.classList.contains('hidden');
+        closeTopPopovers();
+        if (willOpen) {
+          pop.classList.remove('hidden');
+          $('#netBadge').setAttribute('aria-expanded', 'true');
+        }
+      };
+    }
+    if ($('#btnCloseNetPopover')) $('#btnCloseNetPopover').onclick = closeTopPopovers;
+    if ($('#btnNetPopoverSyncNow')) {
+      $('#btnNetPopoverSyncNow').onclick = () => {
+        closeTopPopovers();
+        syncBidirectional(false);
+      };
+    }
+    if ($('#btnNetPopoverQueue')) {
+      $('#btnNetPopoverQueue').onclick = () => {
+        closeTopPopovers();
+        openSyncQueueModal();
+      };
+    }
+    if ($('#btnMobileDisplayToggle')) {
+      $('#btnMobileDisplayToggle').onclick = (e) => {
+        e.stopPropagation();
+        const pop = $('#mobileDisplayPopover');
+        if (!pop) return;
+        const willOpen = pop.classList.contains('hidden');
+        closeTopPopovers();
+        if (willOpen) {
+          pop.classList.remove('hidden');
+          $('#btnMobileDisplayToggle').setAttribute('aria-expanded', 'true');
+        }
+      };
+    }
+    if ($('#btnCloseMobileDisplay')) $('#btnCloseMobileDisplay').onclick = closeTopPopovers;
+    document.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!target) return;
+      if (!$('#netBadgeWrap')?.contains(target) && !$('#mobileDisplayMenuWrap')?.contains(target)) {
+        closeTopPopovers();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeTopPopovers();
+    });
+
+    // 全站字體大小調整器（同步桌機列與手機懸浮選單）
     const syncFontBtns = (mode) => {
       $$('[data-font-scale]').forEach((b) => {
         const act = b.dataset.fontScale === mode;
         b.className = `px-2 py-1 rounded text-[11px] font-bold transition ${act ? 'bg-amber-400 text-slate-950 font-black' : 'text-slate-300 hover:bg-slate-700'}`;
       });
+      updateMobileDisplayTriggerTone();
     };
     syncFontBtns(C.applyFontScale(C.getSavedFontScale()));
     $$('[data-font-scale]').forEach((b) => {
@@ -11573,7 +11874,7 @@
       };
     });
 
-    $('#btnOpenLogin').onclick = () => openLoginModal('super_admin');
+    if ($('#btnOpenLogin')) $('#btnOpenLogin').onclick = () => openLoginModal('super_admin');
     $('#btnCloseLogin').onclick = () => $('#loginModal').classList.add('hidden');
     $('#btnLogout').onclick = logoutZeroTrace;
     if ($('#btnSyncModeOffline')) $('#btnSyncModeOffline').onclick = () => setSyncMode('offline');
@@ -11650,16 +11951,24 @@
       const topBtn = $('#btnOutdoorToggleTop');
       if (topBtn) {
         topBtn.className = enabled
-          ? 'px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 border border-white font-black whitespace-nowrap flex items-center gap-1 shadow transition'
-          : 'px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-amber-400/20 text-amber-300 border border-amber-400/50 font-bold whitespace-nowrap flex items-center gap-1 transition';
+          ? 'hidden tur-sm-inline-flex tur-util-btn bg-amber-400 hover:bg-amber-300 text-slate-950 border border-white font-black shadow transition'
+          : 'hidden tur-sm-inline-flex tur-util-btn bg-slate-900 hover:bg-amber-400/20 text-amber-300 border border-amber-400/50 font-bold transition';
         topBtn.innerHTML = enabled
           ? '<span>☀️</span><span class="hidden lg:inline">高對比：開</span>'
           : '<span>☀️</span><span class="hidden lg:inline">高對比</span>';
+      }
+      const mobBtn = $('#btnOutdoorToggleMobile');
+      if (mobBtn) {
+        mobBtn.className = enabled
+          ? 'w-full px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 border border-white font-black flex items-center justify-center gap-1.5 shadow transition'
+          : 'w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-amber-400/20 text-amber-300 border border-amber-400/50 font-bold flex items-center justify-center gap-1.5 transition';
+        mobBtn.textContent = enabled ? '☀️ 戶外高對比：開' : '☀️ 戶外高對比：關';
       }
       const opBtn = $('#btnOutdoorToggle');
       if (opBtn) {
         opBtn.textContent = enabled ? '☀️ 高對比：開' : '☀️ 高對比';
       }
+      updateMobileDisplayTriggerTone();
     };
     const savedOutdoor = (() => {
       try { return localStorage.getItem('TUR_OUTDOOR_MODE') === '1'; } catch (_) { return false; }
@@ -11671,6 +11980,7 @@
       toast(next ? '☀️ 已開啟全站高對比（戶外強光模式）' : '🌙 已切回標準深海藍介面', 'info');
     };
     if ($('#btnOutdoorToggleTop')) $('#btnOutdoorToggleTop').onclick = toggleOutdoorMode;
+    if ($('#btnOutdoorToggleMobile')) $('#btnOutdoorToggleMobile').onclick = toggleOutdoorMode;
 
     // 系統快速分享（優先呼叫原生 navigator.share，失敗或電腦版自動複製剪貼簿，環境不支援則開啟手動複製視窗）
     const copyShareTextToClipboard = async (text) => {
@@ -12070,12 +12380,16 @@
     if ($('#btnRunnerWarRoom')) $('#btnRunnerWarRoom').onclick = () => {
       const evId = getRunnerZoneEventId();
       if (!evId) return toast('請先選擇一場進行中活動', 'warn');
-      if (global.TurScores?.openLiveForEvent) {
-        global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true });
-      } else {
-        State.scoreSubTab = 'live';
-        switchView('scores');
-      }
+      const openWar = () => {
+        if (global.TurScores?.openLiveForEvent) {
+          global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true });
+        } else {
+          State.scoreSubTab = 'live';
+          switchView('scores');
+        }
+      };
+      if (global.TurScores) openWar();
+      else C.ensureAppModule('scores').then(() => openWar());
     };
     if ($('#selfDgEventSelect')) $('#selfDgEventSelect').onchange = () => {
       State.selfDgEventId = $('#selfDgEventSelect').value || '';
@@ -12096,6 +12410,18 @@
     if ($('#btnSelfSimWrite')) $('#btnSelfSimWrite').onclick = () => runSelfWriteAndCheckin(true);
     if ($('#btnSelfNfcQuery')) $('#btnSelfNfcQuery').onclick = () => runSelfQueryChip(false);
     if ($('#btnSelfSimQuery')) $('#btnSelfSimQuery').onclick = () => runSelfQueryChip(true);
+    if ($('#btnSelfRawFillMember')) {
+      $('#btnSelfRawFillMember').onclick = () => {
+        if (!State.currentMember) return toast('請先登入會員', 'warn');
+        if ($('#selfRawChipName')) $('#selfRawChipName').value = State.currentMember.name || '';
+        if ($('#selfRawChipId')) $('#selfRawChipId').value = String(State.currentMember.idCard || '').toUpperCase();
+        toast(`👤 已帶入會員「${State.currentMember.name}」資料`, 'info');
+      };
+    }
+    if ($('#btnSelfRawWrite')) $('#btnSelfRawWrite').onclick = () => runSelfRawChipWrite(false);
+    if ($('#btnSelfRawSimWrite')) $('#btnSelfRawSimWrite').onclick = () => runSelfRawChipWrite(true);
+    if ($('#btnSelfRawRead')) $('#btnSelfRawRead').onclick = () => runSelfRawChipRead(false);
+    if ($('#btnSelfRawSimRead')) $('#btnSelfRawSimRead').onclick = () => runSelfRawChipRead(true);
     if ($('#btnSelfDnfGps')) $('#btnSelfDnfGps').onclick = requestSelfDnfGps;
     if ($('#btnSelfSubmitDnf')) $('#btnSelfSubmitDnf').onclick = () => runSelfDnf();
     if ($('#btnOpOpenDnfModal')) $('#btnOpOpenDnfModal').onclick = openOpDnfListModal;
@@ -12121,12 +12447,16 @@
     if ($('#btnTimingWarRoom')) $('#btnTimingWarRoom').onclick = () => {
       const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
       if (!evId) return toast('請先選擇一場進行中活動', 'warn');
-      if (global.TurScores?.openLiveForEvent) {
-        global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true });
-      } else {
-        State.scoreSubTab = 'live';
-        switchView('scores');
-      }
+      const openWar = () => {
+        if (global.TurScores?.openLiveForEvent) {
+          global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true });
+        } else {
+          State.scoreSubTab = 'live';
+          switchView('scores');
+        }
+      };
+      if (global.TurScores) openWar();
+      else C.ensureAppModule('scores').then(() => openWar());
     };
     if ($('#opInlineLoginForm')) {
       $('#opInlineLoginForm').onsubmit = async (e) => {
@@ -12390,7 +12720,7 @@
     $('#multiRegForm').addEventListener('input', renderMultiSummaryAndValidate);
     $('#multiRegForm').addEventListener('change', renderMultiSummaryAndValidate);
     $('#btnSubmitMulti').onclick = () => commitMultiBundle();
-    $('#btnGoLookupFromHome').onclick = () => switchView('public-lookup');
+    if ($('#btnGoLookupFromHome')) $('#btnGoLookupFromHome').onclick = () => switchView('public-lookup');
     $('#btnBackToHome').onclick = () => {
       if (State.collabCtx?.groupCode) {
         const backCode = State.collabCtx.groupCode;
@@ -14021,7 +14351,13 @@
     // 2. 未安裝成獨立 App 時，依裝置顯示頂部與底部安裝引導
     if (!env.isStandalone && !env.isInAppBrowser) {
       if (topBtn) {
-        topBtn.textContent = env.isDesktop ? '💻 安裝桌面版' : (env.isIOS ? '📲 加入主畫面' : '📲 安裝 App');
+        const iconEl = $('#pwaInstallIcon');
+        const labelEl = $('#pwaInstallLabel');
+        const pwaLabel = env.isDesktop ? '安裝桌面版' : (env.isIOS ? '加入主畫面' : '安裝');
+        if (iconEl) iconEl.textContent = env.isDesktop ? '💻' : '📲';
+        if (labelEl) labelEl.textContent = pwaLabel;
+        else topBtn.textContent = `${env.isDesktop ? '💻' : '📲'} ${pwaLabel}`;
+        topBtn.title = `建立「跑管家」${pwaLabel}圖示捷徑`;
         topBtn.classList.remove('hidden');
         topBtn.onclick = triggerInstallAction;
       }
@@ -14296,8 +14632,15 @@
         const rawSub = (parts[1] || 'live').toLowerCase();
         const sub = rawSub === 'warrior' ? 'warriors' : rawSub;
         State.scoreSubTab = ['live', 'history', 'warriors', 'cert'].includes(sub) ? sub : 'live';
-        if (sub === 'live' && (parts[2] || '').toLowerCase() === 'map' && global.TurScores?.openLiveMap) {
-          global.TurScores.openLiveMap(parts[3] ? safeDecodeHash(parts[3]) : '');
+        if (sub === 'live' && (parts[2] || '').toLowerCase() === 'map') {
+          const mapEvId = parts[3] ? safeDecodeHash(parts[3]) : '';
+          if (global.TurScores?.openLiveMap) {
+            global.TurScores.openLiveMap(mapEvId);
+          } else {
+            C.ensureAppModule('scores').then((ok) => {
+              if (ok && global.TurScores?.openLiveMap) global.TurScores.openLiveMap(mapEvId);
+            });
+          }
         }
         State.activeView = 'scores';
       } else if (head === 'timing' || head === 'operator-station') {

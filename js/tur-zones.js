@@ -638,7 +638,7 @@
                 <th class="p-2 text-right">報名人數</th>
                 <th class="p-2 text-right">已繳費</th>
                 <th class="p-2 text-right">報到人數</th>
-                <th class="p-2 text-right">報到率(佔已繳)</th>
+                <th class="p-2 text-right">報到率</th>
                 <th class="p-2 text-right">完賽人數</th>
                 <th class="p-2 text-right">完賽率(佔報到)</th>
                 <th class="p-2 text-right">完賽率(佔報名)</th>
@@ -766,7 +766,7 @@
                 <option value="all" ${ownerFlt === 'all' ? 'selected' : ''}>👤 全部承辦人 (${managed.length} 場)</option>
                 ${owners.map((ow) => `<option value="${C.escapeHtml(ow)}" ${ownerFlt === ow ? 'selected' : ''}>${C.escapeHtml(ownerNameMap.get(ow) || ow)} (${C.escapeHtml(ow)})</option>`).join('')}
               </select>
-              <button type="button" id="btnZ1LobbyZone3" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 font-black">👥 管理員／承辦人帳密專區</button>
+              <button type="button" id="btnZ1LobbyZone3" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 font-black">👥 帳號管理</button>
             ` : ''}
             <button type="button" id="btnZ1LobbyNewEvent" class="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black shadow">+ 建立新活動</button>
           </div>
@@ -1305,15 +1305,26 @@
     return `<div class="absolute inset-0 pointer-events-none" style="background:${asset.css};"></div>`;
   }
 
-  function exportCroppedBannerDataUrl(imgEl, cropRect, maxChars = 45000) {
+  function exportCroppedBannerDataUrl(imgEl, cropRect, maxChars = 46000) {
     const { sx, sy, sw, sh } = cropRect;
     const attempts = [
-      { w: 800, h: 400, qualities: [0.8, 0.7, 0.6, 0.5] },
-      { w: 640, h: 320, qualities: [0.75, 0.65, 0.55, 0.45] },
-      { w: 560, h: 280, qualities: [0.5, 0.4] }
+      { w: 1200, h: 600, qualities: [0.85, 0.78, 0.70, 0.62, 0.55] },
+      { w: 1000, h: 500, qualities: [0.75, 0.65, 0.55, 0.45] },
+      { w: 800, h: 400, qualities: [0.60, 0.50, 0.40] }
     ];
     const canvas = document.createElement('canvas');
-    let best = { dataUrl: '', width: 800, height: 400, quality: 0.8 };
+    // 優先使用 WebP（同畫質體積更小，保留 1200x600 高解析度），不支援時自動降級 JPEG
+    let mimeType = 'image/jpeg';
+    try {
+      canvas.width = 2;
+      canvas.height = 2;
+      if (canvas.toDataURL('image/webp', 0.85).startsWith('data:image/webp')) {
+        mimeType = 'image/webp';
+      }
+    } catch (_) {
+      mimeType = 'image/jpeg';
+    }
+    let best = { dataUrl: '', width: 1200, height: 600, quality: 0.85, mimeType };
     for (let a = 0; a < attempts.length; a++) {
       const { w, h, qualities } = attempts[a];
       canvas.width = w;
@@ -1327,8 +1338,8 @@
       g.drawImage(imgEl, sx, sy, sw, sh, 0, 0, w, h);
       for (let qIdx = 0; qIdx < qualities.length; qIdx++) {
         const q = qualities[qIdx];
-        const out = canvas.toDataURL('image/jpeg', q);
-        best = { dataUrl: out, width: w, height: h, quality: q };
+        const out = canvas.toDataURL(mimeType, q);
+        best = { dataUrl: out, width: w, height: h, quality: q, mimeType };
         if (out.length <= maxChars) return best;
       }
     }
@@ -1347,7 +1358,7 @@
         <div class="hud-banner px-4 py-3 flex items-center justify-between gap-2 border-b border-sky-400/30">
           <div class="min-w-0">
             <div class="text-[11px] text-amber-300 font-black tracking-wide">✂️ 活動橫幅 2:1 拖曳裁切器</div>
-            <div class="text-xs text-sky-100/85 truncate">拖曳圖片調整位置・拉動滑桿縮放・輸出 800×400 自動壓縮存檔</div>
+            <div class="text-xs text-sky-100/85 truncate">拖曳圖片調整位置・拉動滑桿縮放・輸出 1200×600 高解析 WebP/JPEG 防爆格壓縮</div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             ${onPickAnother ? '<button type="button" id="btnZ1CropPickAnother" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs">📂 換圖</button>' : ''}
@@ -3432,7 +3443,7 @@
             <tr>
               <th class="p-2 w-8"><input type="checkbox" id="z1CheckAll" /></th>
               <th class="p-2 whitespace-nowrap">區分</th><th class="p-2 whitespace-nowrap">號碼布</th><th class="p-2 min-w-[130px] whitespace-nowrap">姓名</th>
-              <th class="p-2 whitespace-nowrap">組別</th><th class="p-2 whitespace-nowrap">金額</th><th class="p-2 whitespace-nowrap">末五碼 / 金流單號</th><th class="p-2 whitespace-nowrap">操作</th>
+              <th class="p-2 whitespace-nowrap">組別</th><th class="p-2 whitespace-nowrap">金額</th><th class="p-2 whitespace-nowrap">匯款／單號</th><th class="p-2 whitespace-nowrap">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y">
@@ -4181,7 +4192,7 @@
         : { restoredCount: 0, archivedCount: 0, updatedLogs: [] };
       for (const ul of recRestore.updatedLogs) {
         await C.TurDB.put('timingLogs', ul);
-        await App.enqueueSync('updateTimingLog', ul, false);
+        await App.enqueueSync('addTimingLog', ul, false);
       }
       invalidateZ1Cache();
       App.rebuildIndices(ev.eventId);
@@ -4255,7 +4266,7 @@
         : { restoredCount: 0, archivedCount: 0, updatedLogs: [] };
       for (const ul of recDg.updatedLogs) {
         await C.TurDB.put('timingLogs', ul);
-        await App.enqueueSync('updateTimingLog', ul, false);
+        await App.enqueueSync('addTimingLog', ul, false);
       }
 
       invalidateZ1Cache();
@@ -4786,7 +4797,7 @@
             <div id="z1ChipVerifyDetail" class="leading-relaxed"></div>
             <div class="flex flex-wrap gap-2">
               <button type="button" id="btnZ1CancelNfc" class="hidden px-3 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 font-bold text-slate-800">✕ 取消等待</button>
-              <button type="button" id="btnZ1PostVerify" class="hidden px-3 py-1 rounded-lg bg-teal-600 text-white font-black">✅ 立即回讀驗證並擷取 UID</button>
+              <button type="button" id="btnZ1PostVerify" class="hidden px-3 py-1 rounded-lg bg-teal-600 text-white font-black">✅ 回讀驗證</button>
               <button type="button" id="btnZ1FallbackUid" class="hidden px-3 py-1 rounded-lg bg-sky-600 text-white font-black">🔗 改用僅綁定 UID</button>
             </div>
           </div>
@@ -5292,7 +5303,7 @@
         <div class="mt-4 bg-white border-2 border-sky-200 rounded-2xl p-3.5 shadow-sm text-xs space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div class="font-black text-sm text-slate-900">🗺️ 賽道軌跡與管制站點地圖佈置（Google / 免費台灣地圖）</div>
+              <div class="font-black text-sm text-slate-900">🗺️ 賽道軌跡與管制站點地圖佈置（免費台灣 / OSM 圖資）</div>
               <div class="text-[11px] text-slate-500 mt-0.5">
                 ${ev.routeConfigJson ? '✅ 本活動已設定賽道軌跡，民眾可於即時成績觀看選手動態' : '尚未匯入賽道軌跡（點右側按鈕展開匯入 GPX / KML 或手動繪製並擺放各站座標）'}
               </div>
@@ -5565,7 +5576,7 @@
       <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-black text-slate-800">📍 各管制點即時通過進度</div>
-          ${(App.getMapSettings && App.getMapSettings().enableLiveMap) ? '<button type="button" id="btnZ1TrackToggleWarMap" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow">🗺️ 展開即時賽道戰情地圖</button>' : ''}
+          ${(App.getMapSettings && App.getMapSettings().enableLiveMap) ? '<button type="button" id="btnZ1TrackToggleWarMap" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow">🗺️ 賽道地圖</button>' : ''}
         </div>
         <div id="z1TrackWarMapHost" class="hidden pt-1"></div>
         <div class="grid grid-cols-2 sm:grid-cols-${Math.min(6, Math.max(2, raceStations.length + 1))} gap-2">
@@ -5701,7 +5712,7 @@
               ${isLap ? `
                 <tr>
                   <th class="p-2">總/組名次</th>
-                  <th class="p-2">號碼布 / 姓名</th>
+                  <th class="p-2">選手</th>
                   <th class="p-2">組別</th>
                   <th class="p-2">報到時間</th>
                   <th class="p-2">有效圈數</th>
@@ -5714,12 +5725,12 @@
               ` : `
                 <tr>
                   <th class="p-2">名次</th>
-                  <th class="p-2">號碼布 / 姓名</th>
+                  <th class="p-2">選手</th>
                   <th class="p-2">組別</th>
                   <th class="p-2">狀態</th>
                   <th class="p-2">報到</th>
                   ${raceStations.map((st) => `<th class="p-2 whitespace-nowrap">${C.escapeHtml(st.stationCode)}<div class="text-[10px] font-normal text-slate-500">${C.escapeHtml(st.name)}</div></th>`).join('')}
-                  <th class="p-2">分段配速 / ETA</th>
+                  <th class="p-2">配速／ETA</th>
                   <th class="p-2">完賽成績</th>
                 </tr>
               `}
@@ -7518,7 +7529,7 @@
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             ${isHistoryEv
-              ? (isSuper ? '<button type="button" id="btnZ2GoZone4" class="px-3 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">📚 前往專區 4 管理歷屆</button>' : '<span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-bold">👁️ 歷屆唯讀核發</span>')
+              ? (isSuper ? '<button type="button" id="btnZ2GoZone4" class="px-3 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">📚 歷屆管理</button>' : '<span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-bold">👁️ 歷屆唯讀核發</span>')
               : `${(() => {
                   const cc2 = getCommentCountsForEvent(App, ev.eventId);
                   const evSchema2 = C.parseJsonSafe(ev?.formSchemaJson, {});
@@ -7949,7 +7960,8 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                 ${certRows.length
                   ? certRows.map((r, i) => {
                       const cName = getCertCatMeta(r).name;
-                      const rankTag = r.isUnranked ? '[降組不計]' : (parseCertRankNum(r.catRank) < Infinity ? `第${parseCertRankNum(r.catRank)}名` : `#${r.overallRank}`);
+                      const isDnfR = String(r.status || r.participant?.raceStatus || '').trim().toLowerCase() === 'dnf';
+                      const rankTag = isDnfR ? '[殘念 DNF]' : (r.isUnranked ? '[降組不計]' : (parseCertRankNum(r.catRank) < Infinity ? `第${parseCertRankNum(r.catRank)}名` : `#${r.overallRank}`));
                       return `<option value="${i}">[${C.escapeHtml(cName)}] ${rankTag} ${C.escapeHtml(r.participant.bibNumber || '')} ${C.escapeHtml(r.participant.name || '')} (${r.totalDistanceKm}km)</option>`;
                     }).join('')
                   : '<option value="">尚無完賽有成績之合格選手</option>'}
@@ -9078,7 +9090,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                   <th class="p-2">帳號</th>
                   <th class="p-2">密碼</th>
                   <th class="p-2">姓名 / 單位</th>
-                  <th class="p-2">聯絡信箱（棄賽／降組通報）</th>
+                  <th class="p-2">聯絡信箱</th>
                   <th class="p-2">名下承辦活動</th>
                   <th class="p-2">狀態</th>
                   <th class="p-2">操作</th>
@@ -9487,26 +9499,16 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             <option value="素" ${mFlt.diet === '素' ? 'selected' : ''}>素</option>
           </select>
           <button type="button" id="btnZ3MemResetFilter" class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 font-bold text-slate-600">↺ 重設</button>
-          <button type="button" id="btnZ3MemExportXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-sm">📊 匯出會員 Excel</button>
+          <button type="button" id="btnZ3MemExportXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-sm">📥 匯出 Excel</button>
         </div>
 
-        <!-- 會員清冊表格 -->
-        <div class="overflow-x-auto">
-          <table class="w-full text-left">
-            <thead class="bg-slate-100">
-              <tr>
-                <th class="p-2">姓名 / 性別</th>
-                <th class="p-2">身分證字號</th>
-                <th class="p-2 whitespace-nowrap">會員密碼</th>
-                <th class="p-2">出生年月日</th>
-                <th class="p-2">手機 / Email</th>
-                <th class="p-2">飲食 / 緊急聯絡</th>
-                <th class="p-2">報名數 / 建立時間</th>
-                <th class="p-2">操作</th>
-              </tr>
-            </thead>
-            <tbody id="z3MembersTbody" class="divide-y"></tbody>
-          </table>
+        <!-- 精簡會員姓名列表（點擊姓名展開完整個資與操作按鈕） -->
+        <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div class="px-3 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs font-black text-slate-700">
+            <span>會員姓名（點擊檢視詳細資料）</span>
+            <span class="text-[11px] font-semibold text-slate-500">預設精簡顯示</span>
+          </div>
+          <div id="z3MembersTbody" class="divide-y divide-slate-100"></div>
         </div>
       </div>`;
 
@@ -9574,50 +9576,82 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       const tb = $('#z3MembersTbody');
       if (!tb) return;
       tb.innerHTML = filtered.map((m) => {
+        const isOpen = mFlt.expandedId === m.memberId;
         const regCnt = getMemberRegCount(m);
         const dNorm = C.normalizeDietValue(m.diet || '葷') || '葷';
+        const rawPw = String(m.passwordHash || '').trim();
+        const pwHtml = !rawPw
+          ? '<span class="text-slate-400">-</span>'
+          : (isSha256Hex64(rawPw)
+            ? '<span title="舊版 SHA-256 不可逆雜湊；點編輯可重設密碼" class="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-600 text-[10px] font-bold">🔒 舊版加密</span>'
+            : `<span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold select-all">${C.escapeHtml(rawPw)}</span>`);
         return `
-          <tr class="hover:bg-emerald-50/40">
-            <td class="p-2">
-              <div class="font-black text-slate-900">${C.escapeHtml(m.name || '-')}</div>
-              <div class="text-[10px] text-slate-500 mono">${m.gender === 'F' ? '女 (F)' : '男 (M)'} · ${C.escapeHtml(m.nationality || 'TWN')}</div>
-            </td>
-            <td class="p-2 mono font-bold text-slate-800">${C.escapeHtml(m.idCard || '-')}</td>
-            <td class="p-2 whitespace-nowrap">${(() => {
-              const rawPw = String(m.passwordHash || '').trim();
-              if (!rawPw) return '<span class="text-slate-400">-</span>';
-              if (isSha256Hex64(rawPw)) {
-                return '<span title="舊版 SHA-256 不可逆雜湊；會員下次登入將自動轉明文，或點右側「查看／修改」重設密碼" class="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-600 text-[10px] font-bold">🔒 舊版加密</span>';
-              }
-              return `<span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold select-all">${C.escapeHtml(rawPw)}</span>`;
-            })()}</td>
-            <td class="p-2 mono">${C.escapeHtml(String(m.birthday || '-').slice(0, 10))}</td>
-            <td class="p-2">
-              <div class="mono font-bold">${C.escapeHtml(m.phone || '-')}</div>
-              <div class="text-[11px] text-slate-600 break-all">${C.escapeHtml(m.email || '-')}</div>
-            </td>
-            <td class="p-2">
-              <span class="px-1.5 py-0.5 rounded bg-slate-100 font-bold text-[10px]">${C.escapeHtml(dNorm)}</span>
-              <div class="text-[11px] text-slate-600 mt-0.5">${C.escapeHtml(m.emergencyName || '-')} <span class="mono">${C.escapeHtml(m.emergencyPhone || '')}</span></div>
-            </td>
-            <td class="p-2">
-              <div class="font-bold text-emerald-800">${regCnt} 場報名</div>
-              <div class="text-[10px] text-slate-500 mono">${C.escapeHtml(m.createdAt || '-')}</div>
-            </td>
-            <td class="p-2 whitespace-nowrap">
-              <div class="flex items-center gap-1">
-                <button type="button" data-z3-edit-mem="${C.escapeHtml(m.memberId)}" class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold">✏️ 查看／修改</button>
-                <button type="button" data-z3-del-mem="${C.escapeHtml(m.memberId)}" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">🗑 刪除</button>
+          <div class="${isOpen ? 'bg-emerald-50/40' : 'bg-white'}">
+            <button type="button" data-z3-toggle-mem="${C.escapeHtml(m.memberId)}" class="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-emerald-50/60 transition cursor-pointer">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-emerald-600 font-black text-xs shrink-0">${isOpen ? '▾' : '▸'}</span>
+                <span class="font-black text-sm text-slate-900 truncate">${C.escapeHtml(m.name || '-')}</span>
               </div>
-            </td>
-          </tr>`;
+              <span class="text-[11px] font-bold ${isOpen ? 'text-emerald-700' : 'text-slate-400'} shrink-0">${isOpen ? '收合' : '檢視'}</span>
+            </button>
+            ${isOpen ? `
+              <div class="px-3.5 pb-3 pt-2 border-t border-emerald-200/70 bg-slate-50/80 space-y-2.5 text-xs">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div class="p-2 rounded-lg bg-white border border-slate-200">
+                    <div class="text-[10px] text-slate-400 font-bold">身分證字號</div>
+                    <div class="mono font-bold text-slate-900 mt-0.5">${C.escapeHtml(m.idCard || '-')}</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200">
+                    <div class="text-[10px] text-slate-400 font-bold">性別 / 國籍</div>
+                    <div class="font-bold text-slate-900 mt-0.5">${m.gender === 'F' ? '女 (F)' : '男 (M)'} · ${C.escapeHtml(m.nationality || 'TWN')}</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200">
+                    <div class="text-[10px] text-slate-400 font-bold">出生年月日</div>
+                    <div class="mono font-bold text-slate-900 mt-0.5">${C.escapeHtml(String(m.birthday || '-').slice(0, 10))}</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200">
+                    <div class="text-[10px] text-slate-400 font-bold">會員密碼</div>
+                    <div class="mt-0.5">${pwHtml}</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200">
+                    <div class="text-[10px] text-slate-400 font-bold">手機</div>
+                    <div class="mono font-bold text-slate-900 mt-0.5">${C.escapeHtml(m.phone || '-')}</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200 sm:col-span-2">
+                    <div class="text-[10px] text-slate-400 font-bold">Email</div>
+                    <div class="font-semibold text-slate-800 break-all mt-0.5">${C.escapeHtml(m.email || '-')}</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200">
+                    <div class="text-[10px] text-slate-400 font-bold">飲食習慣</div>
+                    <div class="font-bold text-slate-900 mt-0.5">${C.escapeHtml(dNorm)}</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200 sm:col-span-2">
+                    <div class="text-[10px] text-slate-400 font-bold">緊急聯絡人</div>
+                    <div class="font-bold text-slate-900 mt-0.5">${C.escapeHtml(m.emergencyName || '-')} <span class="mono text-slate-600">${C.escapeHtml(m.emergencyPhone || '')}</span></div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-white border border-slate-200 sm:col-span-2">
+                    <div class="text-[10px] text-slate-400 font-bold">報名統計 / 建立時間</div>
+                    <div class="font-bold text-emerald-800 mt-0.5">${regCnt} 場報名 <span class="mono text-[11px] text-slate-500 font-normal">· ${C.escapeHtml(m.createdAt || '-')}</span></div>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button type="button" data-z3-edit-mem="${C.escapeHtml(m.memberId)}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm">✏️ 編輯／重設密碼</button>
+                  <button type="button" data-z3-del-mem="${C.escapeHtml(m.memberId)}" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold">🗑 刪除會員</button>
+                </div>
+              </div>` : ''}
+          </div>`;
       }).join('') || `
-        <tr>
-          <td colspan="8" class="p-6 text-center text-slate-400">
-            ${memberList.length ? '查無符合篩選條件的跑者會員' : '目前尚無註冊跑者會員'}
-          </td>
-        </tr>`;
+        <div class="p-6 text-center text-slate-400 text-xs">
+          ${memberList.length ? '查無符合篩選條件的跑者會員' : '目前尚無註冊跑者會員'}
+        </div>`;
 
+      tb.querySelectorAll('[data-z3-toggle-mem]').forEach((btn) => {
+        btn.onclick = () => {
+          const mid = btn.dataset.z3ToggleMem;
+          mFlt.expandedId = (mFlt.expandedId === mid) ? '' : mid;
+          renderMemberRows();
+        };
+      });
       tb.querySelectorAll('[data-z3-edit-mem]').forEach((btn) => {
         btn.onclick = () => {
           const target = memberList.find((x) => x.memberId === btn.dataset.z3EditMem);
@@ -9631,6 +9665,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           if (!target) return;
           if (!confirm(`⚠️ 確定刪除跑者會員「${target.name}（${target.idCard}）」嗎？\n\n已報名之歷史賽事參賽紀錄不會受影響，但此帳號將無法再登入一鍵帶入報名。`)) return;
           App.State.members = App.State.members.filter((x) => x.memberId !== mid);
+          if (mFlt.expandedId === mid) mFlt.expandedId = '';
           if (App.State.currentMember?.memberId === mid) {
             App.State.currentMember = null;
             try { sessionStorage.removeItem('TUR_MEMBER_SESSION'); } catch (_) {}
@@ -10179,23 +10214,23 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     box.innerHTML = `
       <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
-          <div>
-            <h2 class="font-black text-base">📚 歷年活動成績匯入及匯出</h2>
-            <p class="text-[11px] text-slate-500 mt-0.5">採用統一 18 欄標準 Excel 格式（匯入範本與查詢匯出一致）；完賽狀態為 FINISH / 完賽即點亮前台證書；僅限最高權限管理員操作。</p>
+          <h2 class="font-black text-base">📚 歷年活動成績匯入及匯出</h2>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm">📥 下載範本</button>
+            ${(() => {
+              const linkGroups = C.buildHistoryMemberLinkCandidates(App.State.historyResults, App.State.members || [], App.State.participants || []);
+              const linkRows = linkGroups.reduce((s, g) => s + g.rows.length, 0);
+              return `<button type="button" id="btnZ4MemberLink" class="px-3 py-1.5 rounded-lg ${linkRows ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-slate-100 text-slate-500 border'} font-bold shadow-sm" title="自動掃描無身分證歷年紀錄並比對會員與報名表單，一鍵回填身分證歸戶">🔗 補歸戶 (${linkRows})</button>`;
+            })()}
           </div>
-          <button type="button" id="btnHisDlXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm">📥 18 欄標準 Excel 範本</button>
-          ${(() => {
-            const linkGroups = C.buildHistoryMemberLinkCandidates(App.State.historyResults, App.State.members || [], App.State.participants || []);
-            const linkRows = linkGroups.reduce((s, g) => s + g.rows.length, 0);
-            return `<button type="button" id="btnZ4MemberLink" class="px-3 py-1.5 rounded-lg ${linkRows ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-slate-100 text-slate-500 border'} font-bold shadow-sm" title="自動掃描無身分證歷年紀錄並比對會員與報名表單，一鍵回填身分證歸戶">🔗 整合無身分證歷年紀錄（${linkRows} 筆）</button>`;
-          })()}
         </div>
 
         <details class="rounded-xl border border-amber-300 overflow-hidden">
           <summary class="px-3 py-2 bg-slate-900 text-white font-bold cursor-pointer flex items-center justify-between">
-            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-300">▶</span><span>📋 歷年成績 18 欄標準欄位順序說明（匯入範本 & 查詢匯出共用）</span></span>
-            <span class="text-[11px] text-amber-300">展開查看</span>
+            <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-300">▶</span><span>ℹ️ 18 欄匯入格式與規則說明</span></span>
+            <span class="text-[11px] text-amber-300">展開</span>
           </summary>
+          <div class="px-3 py-1.5 bg-amber-50/70 border-b text-[11px] text-slate-700">採用統一 18 欄標準 Excel 格式（匯入範本與查詢匯出一致）；完賽狀態為 FINISH / 完賽即點亮前台證書；僅限管理員操作。</div>
           <div class="overflow-x-auto">
             <table class="w-full text-[11px] text-left bg-white">
               <thead class="bg-amber-50 border-b">
@@ -11400,65 +11435,33 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         </div>
 
         <div class="pt-3 border-t space-y-2">
-          <div class="font-black text-slate-800">進階單向同步工作</div>
+          <div class="font-black text-slate-800">進階單向同步</div>
           <div class="flex flex-wrap gap-2 items-center">
-            <button type="button" id="btnZ5PullOnly" class="px-3.5 py-2 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-950 font-black">⬇️ 僅拉取雲端（新手機全量抓取）</button>
-            <button type="button" id="btnZ5ForcePushAll" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black">📤 強制推送本機設定至雲端</button>
+            <button type="button" id="btnZ5PullOnly" class="px-3.5 py-2 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-950 font-black">⬇️ 拉取雲端</button>
+            <button type="button" id="btnZ5ForcePushAll" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black">📤 推送設定</button>
             <button type="button" id="btnZ5CopyConfigJs" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">📋 複製 config.js</button>
           </div>
         </div>
       </div>
 
       ${isSuper ? (() => {
-        const ms = App.getMapSettings ? App.getMapSettings() : { enableLiveMap: true, mapProvider: 'auto', googleMapsApiKey: '', allowPublicMapSwitch: true, mapPollSeconds: 30 };
+        const ms = App.getMapSettings ? App.getMapSettings() : { enableLiveMap: true, mapProvider: 'osm', mapPollSeconds: 30 };
         return `
-        <!-- （一之一）即時賽道地圖與 Google Maps 雙引擎設定（最高管理員限定；可隨時一鍵無痛開關） -->
+        <!-- （一之一）即時賽道地圖設定（純免費台灣 / OSM 圖資・最高管理員限定；可隨時一鍵無痛開關） -->
         <div class="bg-white p-4 rounded-2xl border-2 border-emerald-300 shadow-sm space-y-3 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-2">
-            <div>
-              <h3 class="font-black text-sm text-emerald-950">🗺️ 即時賽道地圖與 Google Maps 雙引擎設定</h3>
-              <p class="text-[11px] text-slate-600 mt-0.5">支援「免費台灣/OSM 圖資（\$0）」與「Google Maps JS API」自由切換與自動備援；關閉總開關即可一鍵無痛隱藏全站地圖功能。</p>
-            </div>
+            <h3 class="font-black text-sm text-emerald-950">🗺️ 即時賽道地圖（免費台灣 / OSM・\$0）</h3>
             <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 cursor-pointer font-black ${ms.enableLiveMap ? 'bg-emerald-50 border-emerald-400 text-emerald-900' : 'bg-slate-100 border-slate-300 text-slate-600'}">
               <input id="z5MapEnable" type="checkbox" ${ms.enableLiveMap ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
-              <span>${ms.enableLiveMap ? '🟢 已啟用即時地圖' : '⚪ 已隱藏即時地圖'}</span>
+              <span>${ms.enableLiveMap ? '🟢 已啟用' : '⚪ 已隱藏'}</span>
             </label>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label class="font-bold block mb-1">預設地圖引擎模式</label>
-              <select id="z5MapProvider" class="w-full px-2.5 py-2 border rounded-lg bg-slate-50 font-bold">
-                <option value="auto" ${ms.mapProvider === 'auto' ? 'selected' : ''}>自動（有填 Key 用 Google，無 Key 用免費圖資）</option>
-                <option value="osm" ${ms.mapProvider === 'osm' ? 'selected' : ''}>僅免費台灣 / OSM 圖資（\$0）</option>
-                <option value="google" ${ms.mapProvider === 'google' ? 'selected' : ''}>Google 地圖優先（失效自動降級免費）</option>
-              </select>
-            </div>
-            <div>
-              <label class="font-bold block mb-1">Google Maps API Key（選填；留空則免費運作）</label>
-              <input id="z5GmapsKey" type="text" value="${C.escapeHtml(ms.googleMapsApiKey)}" placeholder="AIzaSy...（留空免付費）" class="w-full px-2.5 py-2 border rounded-lg mono bg-slate-50" />
-            </div>
-            <div>
-              <label class="font-bold block mb-1">公開地圖背景自動刷新間隔（秒）</label>
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div class="w-full sm:w-64">
+              <label class="font-bold block mb-1">背景刷新間隔（秒）</label>
               <input id="z5MapPollSec" type="number" min="15" max="180" value="${ms.mapPollSeconds}" class="w-full px-2.5 py-2 border rounded-lg mono bg-slate-50" />
             </div>
-          </div>
-          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11px] text-slate-700">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-black text-slate-900">🔑 Google Cloud 憑證網站白名單（HTTP Referrer）：<span class="mono text-sky-700">${C.escapeHtml((typeof location !== 'undefined' && location.origin && !/^file:/i.test(location.origin)) ? `${location.origin}/*` : 'https://您的網站網域/*')}</span></span>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" id="btnZ5CopyGmapsReferrer" class="px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-sky-300 text-sky-800 font-black">📋 複製白名單網址</button>
-                <button type="button" id="btnZ5TestGmapsKey" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black">🔍 測試 Google API Key</button>
-                <button type="button" id="btnZ5UseFreeOsm" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black">🆓 改用免費台灣/OSM 圖資（\$0）</button>
-              </div>
-            </div>
-            <div id="z5GmapsTestResult" class="hidden p-2 rounded-lg border font-bold leading-relaxed"></div>
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <label class="inline-flex items-center gap-1.5 text-slate-700 font-bold cursor-pointer">
-              <input id="z5MapAllowSwitch" type="checkbox" ${ms.allowPublicMapSwitch ? 'checked' : ''} class="rounded" />
-              <span>有填 Google Key 時，允許民眾在地圖右上角自由切換 Google / 免費圖資</span>
-            </label>
-            <button type="button" id="btnZ5SaveMapSettings" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存地圖設定並同步雲端</button>
+            <button type="button" id="btnZ5SaveMapSettings" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow">💾 儲存設定</button>
           </div>
         </div>`;
       })() : ''}
@@ -11469,40 +11472,39 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         const configuredCnt = payuniEvents.filter((e) => C.getEventPayuniConfig(e).configured).length;
         const missingCnt = Math.max(0, payuniEvents.length - configuredCnt);
         return `
-        <!-- （一之二）統一金流（PAYUNi）多商戶系統唯讀狀態卡（取代舊版全站 MerID/HashKey 輸入框） -->
+        <!-- （一之二）統一金流（PAYUNi）多商戶系統唯讀狀態卡 -->
         <div class="bg-white p-4 rounded-2xl border-2 border-teal-300 shadow-sm space-y-2.5 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-teal-100 pb-2">
-            <div>
-              <h3 class="font-black text-sm text-teal-950">💳 統一金流 Webhook（Notify URL）系統狀態卡（唯讀）</h3>
-              <p class="text-[11px] text-slate-600 mt-0.5">本平台已升級為<b>多商戶模式</b>，各活動收款金鑰請由承辦人於「<b>專區 1 → 階段 1</b>」各自綁定；舊版 GlobalConfig 全站金流欄位已降級唯讀。</p>
-            </div>
+            <h3 class="font-black text-sm text-teal-950">💳 統一金流 Webhook（唯讀）</h3>
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 border border-teal-300 font-black">多商戶活動 ${payuniEvents.length} 場</span>
-              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 font-black">✅ 已綁金鑰 ${configuredCnt}</span>
-              ${missingCnt > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-black">⚠️ 待補金鑰 ${missingCnt}</span>` : ''}
+              <span class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 border border-teal-300 font-black">多商戶 ${payuniEvents.length} 場</span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 font-black">✅ 已綁 ${configuredCnt}</span>
+              ${missingCnt > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-black">⚠️ 待補 ${missingCnt}</span>` : ''}
             </div>
           </div>
           <div class="p-2.5 rounded-xl bg-teal-50/70 border border-teal-200 flex flex-wrap items-center justify-between gap-2">
             <div class="min-w-0 flex-1">
-              <div class="text-[11px] font-black text-teal-950 mb-0.5">🔗 全站共用 Webhook（Notify URL）</div>
+              <div class="text-[11px] font-black text-teal-950 mb-0.5">🔗 Notify URL</div>
               <code id="z5PayuniNotifyUrlCode" class="block px-2 py-1 rounded bg-white border border-teal-200 mono text-[11px] text-slate-800 break-all select-all">${C.escapeHtml(notifyUrl)}</code>
             </div>
-            <button type="button" id="btnZ5CopyPayuniNotify" data-notify-url="${C.escapeHtml(notifyUrl)}" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black shadow-sm shrink-0">📋 一鍵複製 Notify URL</button>
+            <button type="button" id="btnZ5CopyPayuniNotify" data-notify-url="${C.escapeHtml(notifyUrl)}" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black shadow-sm shrink-0">📋 複製網址</button>
           </div>
-          <div class="text-[11px] text-slate-600 leading-relaxed">
-            🛡️ 金鑰安全隔離：所有活動之 <span class="mono font-bold">HashKey / HashIV</span> 獨立存放於雲端第 14 張表 <span class="mono font-bold">EventPayuniSecrets</span>，絕不納入備份檔且禁止通用批次介面讀寫。
-          </div>
+          <details class="text-[11px] text-slate-600">
+            <summary class="cursor-pointer font-bold text-teal-900">ℹ️ 金鑰隔離與多商戶說明</summary>
+            <div class="pt-1 leading-relaxed">各活動收款金鑰請由承辦人於「專區 1 → 階段 1」各自綁定；HashKey / HashIV 獨立存放於雲端 EventPayuniSecrets，絕不納入備份檔。</div>
+          </details>
         </div>`;
       })() : ''}
 
       ${(isSuper || isOrg) ? `
-        <!-- （二）單一活動分層隔離備份（承辦人可下載單案備份；JSON 還原僅限最高管理員） -->
-        <div class="bg-white p-4 rounded-2xl border-2 border-sky-300 shadow-sm space-y-3 text-xs">
+        <!-- （二）單一活動分層隔離備份 -->
+        <div class="bg-white p-4 rounded-2xl border-2 border-sky-300 shadow-sm space-y-2.5 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2">
-            <div>
-              <h3 class="font-black text-sm text-sky-950">📦 單一活動隔離備份${isSuper ? '與還原' : ''}（${isSuper ? '全平台活動' : '本人承辦活動'}）</h3>
-              <p class="text-[11px] text-slate-600 mt-0.5">${isSuper ? '🛡️ 嚴格隔離保護：還原單一活動檔案時，僅覆寫該場活動之設定、組別、站點、選手與計時紀錄，<b>絕不覆寫會員資料庫、其他場次活動或歷年成績</b>。' : '💾 可隨時下載個人承辦活動的單案備份檔 (.json) 留存；如需執行資料庫還原請聯繫系統管理員。'}</p>
-            </div>
+            <h3 class="font-black text-sm text-sky-950">📦 單一活動隔離備份${isSuper ? '與還原' : ''}</h3>
+            <details class="text-[11px] text-slate-600">
+              <summary class="cursor-pointer font-bold text-sky-800">ℹ️ 隔離規則</summary>
+              <div class="pt-1">${isSuper ? '還原單一活動檔案時僅覆寫該場活動之設定、組別、站點、選手與計時紀錄，絕不覆寫會員資料庫、其他場次活動或歷年成績。' : '可隨時下載個人承辦活動單案備份檔 (.json)；如需還原請洽管理員。'}</div>
+            </details>
           </div>
           <div class="flex flex-wrap gap-2 items-center">
             <select id="z5SingleEventSel" class="flex-1 min-w-[240px] px-3 py-2 border rounded-xl bg-slate-50 font-bold">
@@ -11510,32 +11512,33 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
                 ? singleBackupEvents.map((e) => `<option value="${C.escapeHtml(e.eventId)}">${e.status === 'finished' ? '[已結案] ' : '[進行中] '}${C.escapeHtml(e.nameZh)} (${C.escapeHtml(e.eventId)})</option>`).join('')
                 : '<option value="">（尚無可備份之活動）</option>'}
             </select>
-            <button type="button" id="btnZ5BackupSingleEvent" ${singleBackupEvents.length ? '' : 'disabled'} class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-black shadow">💾 備份單一活動 (.json)</button>
+            <button type="button" id="btnZ5BackupSingleEvent" ${singleBackupEvents.length ? '' : 'disabled'} class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-black shadow">💾 單案備份</button>
             ${isSuper ? `<label class="px-4 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-950 font-black cursor-pointer">
-              📥 還原單一活動 (.json)<input id="z5RestoreSingleEvent" type="file" accept=".json" class="hidden" />
+              📥 單案還原<input id="z5RestoreSingleEvent" type="file" accept=".json" class="hidden" />
             </label>` : ''}
           </div>
         </div>
       ` : ''}
 
       ${isSuper ? `
-        <!-- （三）全站完整備份與高風險覆蓋／清空（僅最高管理員限定＋二次密碼防護） -->
-        <div class="bg-white p-4 rounded-2xl border-2 border-rose-200 shadow-sm space-y-3 text-xs">
+        <!-- （三）全站完整備份與高風險維運 -->
+        <div class="bg-white p-4 rounded-2xl border-2 border-rose-200 shadow-sm space-y-2.5 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-            <div>
-              <h3 class="font-black text-sm text-rose-950">🔐 全站資料庫備份與高風險維運（管理員限定）</h3>
-              <p class="text-[11px] text-slate-500 mt-0.5">全站覆蓋還原與清空全庫皆強制執行「二次密碼驗證 ＋ 警語關鍵字確認」，防止誤刪正式資料。</p>
-            </div>
+            <h3 class="font-black text-sm text-rose-950">🔐 全站資料庫備份與維運</h3>
+            <details class="text-[11px] text-slate-600">
+              <summary class="cursor-pointer font-bold text-rose-800">ℹ️ 安全防呆</summary>
+              <div class="pt-1">全站覆蓋還原與清空全庫皆強制執行「二次密碼驗證 ＋ 警語關鍵字確認」，防止誤刪正式資料。</div>
+            </details>
           </div>
           <div class="flex flex-wrap gap-2 items-center">
-            <button type="button" id="btnZ5DownloadJson" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black shadow">⬇️ 下載全站完整備份 (.json)</button>
+            <button type="button" id="btnZ5DownloadJson" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black shadow">⬇️ 全站備份</button>
             <label class="px-4 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-950 font-black cursor-pointer">
-              ➕ 全站合併還原（保留現有＋去重複）<input id="z5RestoreMerge" type="file" accept=".json" class="hidden" />
+              ➕ 合併還原<input id="z5RestoreMerge" type="file" accept=".json" class="hidden" />
             </label>
             <label class="px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black cursor-pointer">
-              ♻️ 全站覆蓋還原（需二次密碼）<input id="z5RestoreOverwrite" type="file" accept=".json" class="hidden" />
+              ♻️ 覆蓋還原<input id="z5RestoreOverwrite" type="file" accept=".json" class="hidden" />
             </label>
-            <button type="button" id="btnZ5ClearAll" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black shadow">🗑️ 清空全站活動並重建預設帳號（需二次密碼）</button>
+            <button type="button" id="btnZ5ClearAll" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black shadow">🗑️ 清空全庫</button>
           </div>
         </div>
       ` : ``}`;
@@ -11648,80 +11651,14 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     if ($('#btnZ5CloseMailPreview')) {
       $('#btnZ5CloseMailPreview').onclick = () => $('#z5MailPreviewBox')?.classList.add('hidden');
     }
-    if ($('#btnZ5CopyGmapsReferrer')) {
-      $('#btnZ5CopyGmapsReferrer').onclick = async () => {
-        const refUrl = (typeof location !== 'undefined' && location.origin && !/^file:/i.test(location.origin))
-          ? `${location.origin}/*`
-          : 'https://您的網站網域/*';
-        try {
-          await navigator.clipboard.writeText(refUrl);
-          App.toast(`📋 已複製 Google Cloud 白名單網址：${refUrl}`, 'success');
-        } catch (_) {
-          prompt('請複製貼至 Google Cloud 憑證「網站限制」：', refUrl);
-        }
-      };
-    }
-    if ($('#btnZ5UseFreeOsm')) {
-      $('#btnZ5UseFreeOsm').onclick = () => {
-        if ($('#z5MapProvider')) $('#z5MapProvider').value = 'osm';
-        if ($('#z5GmapsKey')) $('#z5GmapsKey').value = '';
-        $('#btnZ5SaveMapSettings')?.click();
-      };
-    }
-    if ($('#btnZ5TestGmapsKey')) {
-      $('#btnZ5TestGmapsKey').onclick = async () => {
-        const keyVal = String($('#z5GmapsKey')?.value || '').trim();
-        const box = $('#z5GmapsTestResult');
-        if (!keyVal) {
-          if (box) {
-            box.className = 'p-2 rounded-lg border bg-amber-50 border-amber-300 text-amber-950 font-bold leading-relaxed';
-            box.textContent = 'ℹ️ 尚未填入 Google Maps API Key（留空即自動使用免費台灣/OSM 圖資，無需付費）。';
-          }
-          return;
-        }
-        if (box) {
-          box.className = 'p-2 rounded-lg border bg-sky-50 border-sky-300 text-sky-900 font-bold leading-relaxed';
-          box.textContent = '⏳ 正在連線 Google Maps 測試此組 API Key（約需 2 秒）…';
-        }
-        try {
-          if (!global.TurMap && C.ensureAppModule) await C.ensureAppModule('map');
-          if (!global.TurMap?.SdkLoader?.testGoogleApiKey) {
-            throw new Error('地圖模組尚未載入，請先重新整理頁面後再試');
-          }
-          const res = await global.TurMap.SdkLoader.testGoogleApiKey(keyVal);
-          if (res && res.ok) {
-            if (box) {
-              box.className = 'p-2 rounded-lg border bg-emerald-50 border-emerald-400 text-emerald-900 font-bold leading-relaxed';
-              box.textContent = '✅ 測試通過！此組 Google Maps API Key 驗證正常，請點「💾 儲存地圖設定並同步雲端」。';
-            }
-          } else {
-            const refUrl = (typeof location !== 'undefined' && location.origin && !/^file:/i.test(location.origin)) ? `${location.origin}/*` : 'https://您的網站網域/*';
-            if (box) {
-              box.className = 'p-2 rounded-lg border bg-rose-50 border-rose-400 text-rose-900 font-bold leading-relaxed';
-              box.innerHTML = `❌ ${C.escapeHtml(res?.error || 'Google Maps API Key 驗證失敗或額度不足')}<br>請至 Google Cloud Console 確認 4 項：<br>1. 專案已啟用「帳單 (Billing)」（即使免費額度內亦須綁卡）<br>2. API 程式庫已啟用「Maps JavaScript API」<br>3. 金鑰網站限制已加入 <span class="mono">${C.escapeHtml(refUrl)}</span><br>4. 若不綁卡，請直接點右側「🆓 改用免費台灣/OSM 圖資（\$0）」即可永久免費運作。`;
-            }
-          }
-        } catch (err) {
-          if (box) {
-            box.className = 'p-2 rounded-lg border bg-rose-50 border-rose-400 text-rose-900 font-bold leading-relaxed';
-            box.textContent = `❌ 測試失敗：${err?.message || String(err)}`;
-          }
-        }
-      };
-    }
     if ($('#btnZ5SaveMapSettings')) {
       $('#btnZ5SaveMapSettings').onclick = async () => {
         const enableVal = $('#z5MapEnable')?.checked ? '1' : '0';
-        const provVal = String($('#z5MapProvider')?.value || 'auto').trim();
-        const keyVal = String($('#z5GmapsKey')?.value || '').trim();
-        const switchVal = $('#z5MapAllowSwitch')?.checked ? '1' : '0';
         const pollVal = String(Math.max(15, Math.min(180, Number($('#z5MapPollSec')?.value || 30))));
         const nowTs = C.formatDateTime();
         const items = [
           { configKey: 'enableLiveMap', configValue: enableVal, description: '是否啟用即時賽道地圖（1=啟用, 0=隱藏）', updatedAt: nowTs },
-          { configKey: 'mapProvider', configValue: provVal, description: '地圖引擎模式（auto/osm/google）', updatedAt: nowTs },
-          { configKey: 'googleMapsApiKey', configValue: keyVal, description: 'Google Maps JavaScript API Key（選填）', updatedAt: nowTs },
-          { configKey: 'allowPublicMapSwitch', configValue: switchVal, description: '是否允許民眾自行切換底圖引擎', updatedAt: nowTs },
+          { configKey: 'mapProvider', configValue: 'osm', description: '地圖引擎模式（固定為免費台灣/OSM）', updatedAt: nowTs },
           { configKey: 'mapPollSeconds', configValue: pollVal, description: '公開即時地圖自動輪詢間隔（秒）', updatedAt: nowTs }
         ];
         for (const rec of items) {
@@ -11732,13 +11669,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         }
         try {
           localStorage.setItem('TUR_ENABLE_LIVE_MAP', enableVal);
-          localStorage.setItem('TUR_MAP_PROVIDER', provVal);
-          localStorage.setItem('TUR_GMAPS_API_KEY', keyVal);
+          localStorage.setItem('TUR_MAP_PROVIDER', 'osm');
+          localStorage.removeItem('TUR_GMAPS_API_KEY');
         } catch (_) {}
         await App.enqueueSync('saveGlobalConfig', { items });
         renderZone5(App);
         App.toast(enableVal === '1'
-          ? `✅ 已儲存即時地圖設定（引擎：${provVal === 'osm' ? '免費台灣/OSM' : (keyVal ? 'Google＋免費備援' : '自動免費模式')}）`
+          ? `✅ 已儲存即時地圖設定（免費台灣/OSM 圖資・刷新 ${pollVal} 秒）`
           : '✅ 已關閉即時地圖顯示（全站已無痛隱藏）', 'success');
       };
     }

@@ -4,17 +4,16 @@
  * - 連網一律優先取最新程式，絕不卡舊快取；離線時自動回退本機快取
  * - 完全略過 GAS / 外部網域與非 GET 請求，確保同步與金流/報名不受干擾
  */
-const CACHE_NAME = 'tur-run-manager-v8.0.23-20261223g';
-// 僅預快取首屏必備核心檔案（其餘後台/地圖/350KB Logo/手冊與大型橫幅改由 fetch 執行期按需快取，大幅瘦身首屏安裝流量）
+const CACHE_NAME = 'tur-run-manager-v8.0.23-20261224e';
+// 僅預快取首屏必備核心檔案（成績/後台/地圖/350KB Logo 改由 fetch 執行期按需快取，大幅瘦身首屏安裝流量）
 const CORE_ASSETS = [
   './',
   './index.html',
   './public.html',
-  './assets/tailwind.min.css?v=8.0.23-20261223a',
-  './config.js?v=8.0.23-20261223a',
-  './js/tur-core.js?v=8.0.23-20261223g',
-  './js/tur-scores.js?v=8.0.23-20261223g',
-  './js/tur-app.js?v=8.0.23-20261223g',
+  './assets/tailwind.min.css?v=8.0.23-20261224e',
+  './config.js?v=8.0.23-20261224e',
+  './js/tur-core.js?v=8.0.23-20261224e',
+  './js/tur-app.js?v=8.0.23-20261224e',
   './manifest.webmanifest?v=6.8-pwa',
   './assets/icon-180.png?v=6.3-icon2',
   './assets/icon-192.png?v=6.3-icon2',
@@ -61,6 +60,26 @@ self.addEventListener('fetch', (event) => {
   // 僅處理同源靜態資源；外部 API（如 GAS、CDN）與同源 /api/ Serverless 金流端點一律直連網路不快取
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
+
+  // 分流快取策略：
+  // 1. 帶版本號 ?v= 或 /assets/ /js/ 靜態資源 → Cache-First（二次開啟 App < 200ms 秒開）
+  // 2. HTML 導覽頁與其他請求 → Network-First（永遠優先取得最新版，斷網自動回退快取）
+  const isVersionedAsset = url.search.includes('v=') || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/js/');
+  if (isVersionedAsset && req.mode !== 'navigate') {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return res;
+        }).catch(() => caches.match(req, { ignoreSearch: true }).then((fb) => fb || Response.error()));
+      })
+    );
+    return;
+  }
 
   event.respondWith(
     fetch(req)

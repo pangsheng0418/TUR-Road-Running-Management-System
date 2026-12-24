@@ -4,9 +4,9 @@
  * ----------------------------------------------------------------------------
  * 核心能力：
  *  1. GPX / KML / GeoJSON 純前端解析 + Douglas-Peucker 簡化 + Google Polyline 壓縮
- *  2. 雙引擎地圖轉接器：Google Maps JS API（主力）＋ Leaflet / OSM 台灣圖資（零費用備援）
+ *  2. 免費地圖引擎轉接器：Leaflet ＋ 台灣／OSM／衛星／等高線圖資（$0 零費用、免 API Key）
  *     - 按需動態載入（未點開地圖頁不下載任何外部 SDK，對既有頁面零負擔）
- *     - Google API Key 失效／額度滿時自動無縫降級回免費圖資，永不開天窗
+ *     - 雙 CDN 備援（unpkg / cdnjs）確保穩定載入
  *  3. 晶片感應插值推估引擎（同時支援距離賽 distance 與繞圈賽 lap_timed，內建站前 80m 防超前鎖定）
  *  4. 後台「賽道軌跡與站點佈置器」（專區 1）＋ 前台「公開即時動態地圖」（免登入）＋ 戰情室版
  * ============================================================================
@@ -536,13 +536,10 @@
   })();
 
   /* ==========================================================================
-   * 2. 地圖 SDK 按需載入器（Leaflet 免費備援 + Google Maps JS API 主力）
+   * 2. 地圖 SDK 按需載入器（Leaflet 免費台灣 / OSM 圖資・$0）
    * ========================================================================== */
   const SdkLoader = (() => {
     let leafletPromise = null;
-    let googlePromise = null;
-    let googleLoadedKey = '';
-    let googleAuthFailed = false;
 
     function loadCss(href) {
       return new Promise((resolve) => {
@@ -609,82 +606,18 @@
       return leafletPromise;
     }
 
-    async function loadGoogleMaps(apiKey) {
-      const key = String(apiKey || '').trim();
-      if (!key) throw new Error('未設定 Google Maps API Key');
-      if (googleLoadedKey && googleLoadedKey !== key) {
-        // 更換新 Key 時清掉舊 script 與失敗狀態，允許即時重測
-        document.querySelectorAll('script[src*="maps.googleapis.com/maps/api/js"]').forEach((el) => el.remove());
-        try { if (global.google && global.google.maps) delete global.google.maps; } catch (_) {}
-        googlePromise = null;
-        googleAuthFailed = false;
-      }
-      if (googleAuthFailed && googleLoadedKey === key) {
-        throw new Error('Google Maps API Key 驗證失敗或額度不足');
-      }
-      if (global.google && global.google.maps && global.google.maps.Map && googleLoadedKey === key) {
-        return global.google.maps;
-      }
-      if (googlePromise && googleLoadedKey === key) return googlePromise;
-      googleLoadedKey = key;
-      googleAuthFailed = false;
-      const prevHandler = global.gm_authFailure;
-      global.gm_authFailure = () => {
-        googleAuthFailed = true;
-        if (typeof prevHandler === 'function') prevHandler();
-        global.dispatchEvent(new CustomEvent('tur-gmaps-auth-failed'));
-      };
-      googlePromise = (async () => {
-        const url = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&language=zh-TW&region=TW`;
-        await loadScript(url, 9000);
-        if (googleAuthFailed || !(global.google && global.google.maps && global.google.maps.Map)) {
-          throw new Error('Google Maps API Key 驗證失敗或初始化異常');
-        }
-        return global.google.maps;
-      })().catch((err) => {
-        googlePromise = null;
-        throw err;
-      });
-      return googlePromise;
-    }
-
-    async function testGoogleApiKey(apiKey) {
-      const key = String(apiKey || '').trim();
-      if (!key) return { ok: false, error: '尚未輸入 Google Maps API Key' };
-      try {
-        await loadGoogleMaps(key);
-        // 建立隱藏測試容器初始化地圖，等待 1200ms 觀察是否觸發 gm_authFailure
-        const probe = document.createElement('div');
-        probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:120px;height:120px;visibility:hidden;';
-        document.body.appendChild(probe);
-        try {
-          new global.google.maps.Map(probe, { center: { lat: 25.0726, lng: 121.5335 }, zoom: 12 });
-          await new Promise((r) => setTimeout(r, 1200));
-        } finally {
-          probe.remove();
-        }
-        if (googleAuthFailed) {
-          return { ok: false, error: 'Google Maps API Key 驗證失敗或額度不足（請檢查帳單、Maps JavaScript API 與網站白名單）' };
-        }
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err?.message || 'Google Maps API Key 驗證失敗' };
-      }
-    }
-
-    return { loadLeaflet, loadGoogleMaps, testGoogleApiKey, isGoogleAuthFailed: () => googleAuthFailed };
+    return { loadLeaflet };
   })();
 
   /* ==========================================================================
-   * 3. 統一雙引擎地圖封裝 (UnifiedMap: Leaflet & Google Maps)
+   * 3. 免費台灣 / OSM 地圖封裝 (UnifiedMap: Leaflet)
    * ========================================================================== */
   class UnifiedMap {
     constructor(containerEl, opts = {}) {
       this.container = containerEl;
       this.opts = opts;
-      this.engine = 'osm'; // 'google' | 'osm'
+      this.engine = 'osm';
       this.map = null;
-      this.fallbackReason = '';
       this._routeLayer = null;
       this._mileMarkers = [];
       this._stationMarkers = [];
@@ -692,31 +625,12 @@
       this._osmTileLayers = {};
       this._currentTile = 'road';
       this._onClickCb = null;
-      this._gAuthListener = null;
+      this._lPopup = null;
     }
 
-    async init(preferredEngine, apiKey, initialCenter = [25.0726, 121.5335], initialZoom = 13) {
+    async init(_preferredEngine, _apiKey, initialCenter = [25.0726, 121.5335], initialZoom = 13) {
       this.destroy();
       this.container.innerHTML = '';
-      const wantGoogle = (preferredEngine === 'google' || (preferredEngine === 'auto' && Boolean(apiKey))) && Boolean(apiKey);
-      if (wantGoogle) {
-        try {
-          await SdkLoader.loadGoogleMaps(apiKey);
-          this._initGoogle(initialCenter, initialZoom);
-          this.engine = 'google';
-          this._gAuthListener = () => {
-            if (this.engine === 'google') {
-              this.fallbackReason = 'Google API Key 驗證失敗或額度不足，已自動切換為免費台灣/OSM 圖資';
-              if (this.opts.onFallback) this.opts.onFallback(this.fallbackReason, { needReinitOsm: true });
-            }
-          };
-          global.addEventListener('tur-gmaps-auth-failed', this._gAuthListener);
-          return this.engine;
-        } catch (err) {
-          this.fallbackReason = `Google 地圖暫無法載入（${err.message || '連線異常'}），已自動啟用免費台灣/OSM 圖資`;
-          if (this.opts.onFallback) this.opts.onFallback(this.fallbackReason);
-        }
-      }
       await SdkLoader.loadLeaflet();
       this._initLeaflet(initialCenter, initialZoom);
       this.engine = 'osm';
@@ -748,61 +662,28 @@
       setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 120);
     }
 
-    _initGoogle(center, zoom) {
-      const g = global.google.maps;
-      const map = new g.Map(this.container, {
-        center: { lat: center[0], lng: center[1] },
-        zoom,
-        mapTypeId: 'roadmap',
-        streetViewControl: false,
-        fullscreenControl: true,
-        mapTypeControl: false
-      });
-      map.addListener('click', (e) => {
-        if (this._onClickCb && e.latLng) this._onClickCb(e.latLng.lat(), e.latLng.lng());
-      });
-      this.map = map;
-    }
-
     setLayerStyle(style) {
       this._currentTile = style;
       if (!this.map) return;
-      if (this.engine === 'google') {
-        const mapType = style === 'sat' ? 'hybrid' : (style === 'topo' ? 'terrain' : 'roadmap');
-        this.map.setMapTypeId(mapType);
-      } else {
-        Object.values(this._osmTileLayers).forEach((tl) => {
-          if (this.map.hasLayer(tl)) this.map.removeLayer(tl);
-        });
-        const next = this._osmTileLayers[style] || this._osmTileLayers.road;
-        if (next) next.addTo(this.map);
-      }
+      Object.values(this._osmTileLayers).forEach((tl) => {
+        if (this.map.hasLayer(tl)) this.map.removeLayer(tl);
+      });
+      const next = this._osmTileLayers[style] || this._osmTileLayers.road;
+      if (next) next.addTo(this.map);
     }
 
     onClick(cb) { this._onClickCb = cb; }
 
     panTo(lat, lng, zoom = null) {
       if (!this.map || !isFinite(lat) || !isFinite(lng)) return;
-      if (this.engine === 'google') {
-        this.map.panTo({ lat, lng });
-        if (zoom !== null) this.map.setZoom(zoom);
-      } else {
-        if (zoom !== null) this.map.setView([lat, lng], zoom, { animate: true });
-        else this.map.panTo([lat, lng], { animate: true });
-      }
+      if (zoom !== null) this.map.setView([lat, lng], zoom, { animate: true });
+      else this.map.panTo([lat, lng], { animate: true });
     }
 
     fitPoints(pts) {
       if (!this.map || !pts || !pts.length) return;
-      if (this.engine === 'google') {
-        const g = global.google.maps;
-        const bounds = new g.LatLngBounds();
-        pts.forEach((p) => bounds.extend({ lat: p.lat, lng: p.lng }));
-        this.map.fitBounds(bounds, 44);
-      } else {
-        const latlngs = pts.map((p) => [p.lat, p.lng]);
-        this.map.fitBounds(latlngs, { padding: [36, 36], maxZoom: 16 });
-      }
+      const latlngs = pts.map((p) => [p.lat, p.lng]);
+      this.map.fitBounds(latlngs, { padding: [36, 36], maxZoom: 16 });
     }
 
     setRoute(points, opts = {}) {
@@ -817,11 +698,7 @@
       if (!this.map) return;
       // 清除舊軌跡與里程標
       if (this._routeLayer) {
-        if (this.engine === 'google') {
-          this._routeLayer.forEach((pl) => pl.setMap(null));
-        } else {
-          this._routeLayer.remove();
-        }
+        this._routeLayer.remove();
         this._routeLayer = null;
       }
       this._clearArray(this._mileMarkers);
@@ -829,51 +706,25 @@
       const valid = (routeList || []).filter((r) => r && Array.isArray(r.points) && r.points.length >= 2);
       if (!valid.length) return;
 
-      if (this.engine === 'google') {
-        const g = global.google.maps;
-        const layers = [];
-        valid.forEach((r) => {
-          const color = r.color || '#0284c7';
-          const dashed = Boolean(r.dashed);
-          const dimmed = Boolean(r.dimmed);
-          const path = r.points.map((p) => ({ lat: p.lat, lng: p.lng }));
-          if (!dimmed) {
-            layers.push(new g.Polyline({
-              path, strokeColor: color, strokeOpacity: 0.24, strokeWeight: 9, map: this.map, clickable: false
-            }));
-          }
-          layers.push(new g.Polyline({
-            path,
-            strokeColor: color,
-            strokeOpacity: dimmed ? 0.45 : 0.95,
-            strokeWeight: dimmed ? 3 : (r.weight || 4.5),
-            map: this.map,
-            clickable: false,
-            icons: dashed ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: dimmed ? 0.6 : 1, scale: 3 }, offset: '0', repeat: '14px' }] : undefined
-          }));
-        });
-        this._routeLayer = layers;
-      } else {
-        const L = global.L;
-        const layers = [];
-        valid.forEach((r) => {
-          const color = r.color || '#0284c7';
-          const dashed = Boolean(r.dashed);
-          const dimmed = Boolean(r.dimmed);
-          const latlngs = r.points.map((p) => [p.lat, p.lng]);
-          if (!dimmed) {
-            layers.push(L.polyline(latlngs, { color, weight: 9, opacity: 0.2, interactive: false }));
-          }
-          layers.push(L.polyline(latlngs, {
-            color,
-            weight: dimmed ? 3 : (r.weight || 4.5),
-            opacity: dimmed ? 0.48 : 0.95,
-            dashArray: dashed ? '10 6' : null,
-            interactive: false
-          }));
-        });
-        this._routeLayer = L.layerGroup(layers).addTo(this.map);
-      }
+      const L = global.L;
+      const layers = [];
+      valid.forEach((r) => {
+        const color = r.color || '#0284c7';
+        const dashed = Boolean(r.dashed);
+        const dimmed = Boolean(r.dimmed);
+        const latlngs = r.points.map((p) => [p.lat, p.lng]);
+        if (!dimmed) {
+          layers.push(L.polyline(latlngs, { color, weight: 9, opacity: 0.2, interactive: false }));
+        }
+        layers.push(L.polyline(latlngs, {
+          color,
+          weight: dimmed ? 3 : (r.weight || 4.5),
+          opacity: dimmed ? 0.48 : 0.95,
+          dashArray: dashed ? '10 6' : null,
+          interactive: false
+        }));
+      });
+      this._routeLayer = L.layerGroup(layers).addTo(this.map);
 
       // 里程標記（僅針對未關閉 showMileTicks 之主焦點路線繪製，避免多線同時過密）
       valid.forEach((r) => {
@@ -930,22 +781,14 @@
     openPopup(lat, lng, htmlContent) {
       if (!this.map || !isFinite(lat) || !isFinite(lng)) return;
       try {
-        if (this.engine === 'google') {
-          const g = global.google.maps;
-          if (!this._gInfoWindow) this._gInfoWindow = new g.InfoWindow();
-          this._gInfoWindow.setContent(htmlContent);
-          this._gInfoWindow.setPosition({ lat, lng });
-          this._gInfoWindow.open(this.map);
-        } else {
-          const L = global.L;
-          if (this._lPopup) {
-            try { this.map.closePopup(this._lPopup); } catch (_) {}
-          }
-          this._lPopup = L.popup({ closeButton: true, autoPan: true, offset: [0, -10], maxWidth: 280 })
-            .setLatLng([lat, lng])
-            .setContent(htmlContent)
-            .openOn(this.map);
+        const L = global.L;
+        if (this._lPopup) {
+          try { this.map.closePopup(this._lPopup); } catch (_) {}
         }
+        this._lPopup = L.popup({ closeButton: true, autoPan: true, offset: [0, -10], maxWidth: 280 })
+          .setLatLng([lat, lng])
+          .setContent(htmlContent)
+          .openOn(this.map);
       } catch (_) {}
     }
 
@@ -978,17 +821,6 @@
     }
 
     _createDotLabel(lat, lng, text, fg, bg) {
-      if (this.engine === 'google') {
-        const g = global.google.maps;
-        return new g.Marker({
-          position: { lat, lng },
-          map: this.map,
-          clickable: false,
-          icon: { path: g.SymbolPath.CIRCLE, scale: 4, fillColor: '#ffffff', fillOpacity: 1, strokeColor: '#0284c7', strokeWeight: 2 },
-          label: { text, color: fg, fontSize: '11px', fontWeight: '700', className: 'tur-gmap-km-label' },
-          zIndex: 100
-        });
-      }
       const L = global.L;
       const icon = L.divIcon({
         className: 'tur-map-km-tick',
@@ -1002,18 +834,6 @@
     }
 
     _createSimpleDot(lat, lng, color, zIndex, title, onClick) {
-      if (this.engine === 'google') {
-        const g = global.google.maps;
-        const m = new g.Marker({
-          position: { lat, lng },
-          map: this.map,
-          title,
-          zIndex,
-          icon: { path: g.SymbolPath.CIRCLE, scale: 6, fillColor: color, fillOpacity: 0.95, strokeColor: '#ffffff', strokeWeight: 2 }
-        });
-        if (onClick) m.addListener('click', onClick);
-        return m;
-      }
       const L = global.L;
       const m = L.circleMarker([lat, lng], {
         radius: 6, fillColor: color, fillOpacity: 0.95, color: '#ffffff', weight: 2
@@ -1024,31 +844,6 @@
     }
 
     _createBadgeMarker(lat, lng, opt) {
-      if (this.engine === 'google') {
-        const g = global.google.maps;
-        const m = new g.Marker({
-          position: { lat, lng },
-          map: this.map,
-          title: opt.title || opt.text,
-          zIndex: opt.zIndex || 500,
-          icon: {
-            path: g.SymbolPath.CIRCLE,
-            scale: opt.small ? 9 : 11,
-            fillColor: opt.bg,
-            fillOpacity: 1,
-            strokeColor: opt.border || '#ffffff',
-            strokeWeight: opt.pulse ? 3.5 : 2
-          },
-          label: {
-            text: String(opt.text || '').slice(0, 10),
-            color: opt.fg || '#ffffff',
-            fontSize: opt.small ? '10px' : '11px',
-            fontWeight: '800'
-          }
-        });
-        if (opt.onClick) m.addListener('click', opt.onClick);
-        return m;
-      }
       const L = global.L;
       const pad = opt.small ? '1px 6px' : '2px 7px';
       const fs = opt.small ? '10px' : '11px';
@@ -1070,40 +865,23 @@
     _clearArray(arr) {
       while (arr.length) {
         const item = arr.pop();
-        try {
-          if (this.engine === 'google') item.setMap(null);
-          else item.remove();
-        } catch (_) {}
+        try { item.remove(); } catch (_) {}
       }
     }
 
     destroy() {
-      if (this._gAuthListener) {
-        global.removeEventListener('tur-gmaps-auth-failed', this._gAuthListener);
-        this._gAuthListener = null;
-      }
       this._clearArray(this._mileMarkers);
       this._clearArray(this._stationMarkers);
       this._clearArray(this._runnerMarkers);
       if (this._routeLayer) {
-        try {
-          if (this.engine === 'google') this._routeLayer.forEach((p) => p.setMap(null));
-          else this._routeLayer.remove();
-        } catch (_) {}
+        try { this._routeLayer.remove(); } catch (_) {}
         this._routeLayer = null;
       }
-      if (this._gInfoWindow) {
-        try { this._gInfoWindow.close(); } catch (_) {}
-        this._gInfoWindow = null;
+      if (this._lPopup) {
+        this._lPopup = null;
       }
       if (this.map) {
-        try {
-          if (this.engine === 'google' && global.google?.maps?.event?.clearInstanceListeners) {
-            global.google.maps.event.clearInstanceListeners(this.map);
-          } else if (this.engine === 'osm') {
-            this.map.remove();
-          }
-        } catch (_) {}
+        try { this.map.remove(); } catch (_) {}
         this.map = null;
       }
     }
@@ -1665,7 +1443,7 @@
     const prev = _activeInstances.get(hostEl);
     if (prev && prev.cleanup) prev.cleanup();
 
-    const mapCfg = App.getMapSettings ? App.getMapSettings() : { enableLiveMap: true, mapProvider: 'auto', googleMapsApiKey: '', allowPublicMapSwitch: true, mapPollSeconds: 30 };
+    const mapCfg = App.getMapSettings ? App.getMapSettings() : { enableLiveMap: true, mapProvider: 'osm', mapPollSeconds: 30 };
     const evCatsSorted = (categories || [])
       .filter((c) => c.eventId === event.eventId)
       .sort((a, b) => event.raceType === 'lap_timed'
@@ -1683,7 +1461,6 @@
       statusFilter: 'all',
       search: '',
       layerStyle: 'road',
-      provider: mapCfg.mapProvider || 'auto',
       autoRefresh: true,
       mapCollapsed: false,
       focusType: 'runner', // 'runner' | 'station'
@@ -1693,7 +1470,6 @@
       liveFeed: { event, categories, stations, participants, timingLogs }
     };
 
-    const canSwitchProvider = Boolean(mapCfg.googleMapsApiKey && mapCfg.allowPublicMapSwitch !== false);
     const dark = !warRoom; // 前台即時成績頁為深色主題，戰情室為淺色卡片主題
 
     hostEl.innerHTML = `
@@ -1739,11 +1515,6 @@
                 <button type="button" data-lm-layer="sat" class="px-2 py-0.5 rounded font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">衛星</button>
                 <button type="button" data-lm-layer="topo" class="px-2 py-0.5 rounded font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}">地形</button>
               </div>
-              ${canSwitchProvider ? `
-                <div class="inline-flex rounded-lg p-0.5 ${dark ? 'bg-slate-950 border border-slate-700' : 'bg-slate-100 border border-slate-200'}">
-                  <button type="button" data-lm-prov="google" class="px-2 py-0.5 rounded font-bold">Google</button>
-                  <button type="button" data-lm-prov="osm" class="px-2 py-0.5 rounded font-bold">免費</button>
-                </div>` : ''}
             </div>
           </div>
 
@@ -1888,7 +1659,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">📏 尚未佈置賽道 GPX 軌跡（自動切換為站點分布示意軸${focusCat ? `・${C.escapeHtml(focusCat.name)}` : ''}）</div>
-            <div class="text-[11px] ${dark ? 'text-slate-400' : 'text-slate-600'} mt-0.5">承辦人於「專區 1 → 晶片管制 → 起跑與站點」匯入 GPX 軌跡並擺放站點後，此處即自動顯示真實 Google / 台灣地圖。</div>
+            <div class="text-[11px] ${dark ? 'text-slate-400' : 'text-slate-600'} mt-0.5">承辦人於「專區 1 → 晶片管制 → 起跑與站點」匯入 GPX 軌跡並擺放站點後，此處即自動顯示免費台灣 / OSM 賽道地圖。</div>
           </div>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
@@ -2239,7 +2010,7 @@
       if (manual) App.toast(`🗺️ 已更新最新即時地圖感應資料（${localState.lastFeedTime}）`, 'success');
     };
 
-    const bootMapEngine = async (provOverride = null) => {
+    const bootMapEngine = async () => {
       if (!hasCoords) {
         const eb = q('[data-lm-engine-badge]');
         if (eb) eb.textContent = '線性站點模式';
@@ -2248,42 +2019,19 @@
       }
       const canvasEl = q('[data-lm-canvas]');
       if (!canvasEl) return;
-      const useProv = provOverride || localState.provider;
       const fbBanner = q('[data-lm-fallback-banner]');
       if (fbBanner) fbBanner.classList.add('hidden');
       if (uMap) uMap.destroy();
-      let fallbackTriggered = false;
-      uMap = new UnifiedMap(canvasEl, {
-        onFallback: (msg, meta) => {
-          if (fbBanner) { fbBanner.textContent = `ℹ️ ${msg}`; fbBanner.classList.remove('hidden'); }
-          const eb = q('[data-lm-engine-badge]');
-          if (eb) eb.textContent = '免費台灣/OSM 圖資（自動備援）';
-          if (meta && meta.needReinitOsm && !fallbackTriggered && !destroyed && hostEl.isConnected) {
-            fallbackTriggered = true;
-            localState.provider = 'osm';
-            setTimeout(() => {
-              if (!destroyed && hostEl.isConnected) {
-                initMap('osm').then(() => {
-                  if (fbBanner) { fbBanner.textContent = `ℹ️ ${msg}`; fbBanner.classList.remove('hidden'); }
-                }).catch(() => {});
-              }
-            }, 80);
-          }
-        }
-      });
+      uMap = new UnifiedMap(canvasEl);
       const initCenter = routeCheck?.center || [25.0726, 121.5335];
       try {
-        const actual = await uMap.init(useProv, mapCfg.googleMapsApiKey || '', initCenter, 13);
+        await uMap.init('osm', '', initCenter, 13);
         if (destroyed || !hostEl.isConnected) {
           try { uMap.destroy(); } catch (_) {}
           return;
         }
         const eb = q('[data-lm-engine-badge]');
-        if (eb) eb.textContent = actual === 'google' ? 'Google 地圖引擎' : '免費台灣/OSM 圖資';
-        qAll('[data-lm-prov]').forEach((b) => {
-          const active = b.dataset.lmProv === actual;
-          b.className = `px-2 py-1 rounded font-bold ${active ? 'bg-amber-400 text-slate-950' : (dark ? 'text-slate-300' : 'text-slate-600')}`;
-        });
+        if (eb) eb.textContent = '🆓 免費台灣/OSM 圖資';
         uMap.setLayerStyle(localState.layerStyle);
         updateUI(true);
       } catch (err) {
@@ -2318,13 +2066,6 @@
           x.className = `px-2 py-1 rounded font-bold ${x.dataset.lmLayer === localState.layerStyle ? 'bg-sky-600 text-white' : (dark ? 'text-slate-300' : 'text-slate-600')}`;
         });
         if (uMap) uMap.setLayerStyle(localState.layerStyle);
-      };
-    });
-
-    qAll('[data-lm-prov]').forEach((b) => {
-      b.onclick = () => {
-        localState.provider = b.dataset.lmProv;
-        bootMapEngine(localState.provider);
       };
     });
 
@@ -3096,26 +2837,15 @@
       }
     };
 
-    // 初始化後台地圖（支援 Google Key 驗證失敗時真正自動銷毀並重建為免費 OSM 圖資）
-    const initEditorMap = async (provOverride) => {
+    // 初始化後台免費台灣 / OSM 地圖
+    const initEditorMap = async () => {
       const canvasEl = q('[data-am-canvas]');
       if (!canvasEl || destroyed || !hostEl.isConnected) return;
       if (uMap) { try { uMap.destroy(); } catch (_) {} uMap = null; }
-      let editorFallbackTriggered = false;
-      uMap = new UnifiedMap(canvasEl, {
-        onFallback: (msg, meta) => {
-          App.toast(msg, 'info');
-          if (meta && meta.needReinitOsm && !editorFallbackTriggered && !destroyed && hostEl.isConnected) {
-            editorFallbackTriggered = true;
-            setTimeout(() => {
-              if (!destroyed && hostEl.isConnected) initEditorMap('osm');
-            }, 80);
-          }
-        }
-      });
+      uMap = new UnifiedMap(canvasEl);
       const initCenter = existingRoute?.center || [25.0726, 121.5335];
       try {
-        await uMap.init(provOverride || mapCfg.mapProvider || 'auto', provOverride === 'osm' ? '' : (mapCfg.googleMapsApiKey || ''), initCenter, 13);
+        await uMap.init('osm', '', initCenter, 13);
         if (destroyed || !hostEl.isConnected) {
           try { uMap.destroy(); } catch (_) {}
           return;

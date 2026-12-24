@@ -12,9 +12,7 @@ window.TUR_CONFIG = {
   gasUrl: '',
   defaultSyncMode: 'cloud', // 'cloud' (🌐 雲端連線) | 'offline' (📴 單機離線)
   enableLiveMap: true,      // 設為 false 即可一鍵完全隱藏全站即時地圖功能（無痛關閉）
-  mapProvider: 'auto',      // 'auto' (有填 Key 用 Google，無 Key 自動用免費 OSM) | 'osm' | 'google'
-  googleMapsApiKey: '',     // 選填：Google Maps JavaScript API Key（未填時自動啟用免費台灣/OSM 圖資）
-  allowPublicMapSwitch: true, // 有填 Google Key 時，允許民眾在地圖右上角自由切換 Google / 免費圖資
+  mapProvider: 'osm',       // 統一採用免費台灣 / OSM / 衛星 / 地形圖資（$0 免 API Key）
   mapPollSeconds: 30,       // 公開即時地圖背景刷新秒數（預設 30 秒，內建防併發快取）
   version: 'v8.0.23'
 };

@@ -238,13 +238,13 @@
       box.innerHTML = `
         <div class="bg-slate-900 text-slate-200 p-8 sm:p-10 rounded-2xl border border-slate-800 text-center space-y-3">
           <div class="text-3xl">🏁</div>
-          <div class="text-base font-black text-white">目前尚無「已配號進行中」的即時賽事</div>
-          <div class="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">即時成績僅顯示進行中且已完成「✅ 確認完成最終配號」之場次；已結案活動請改至「歷年成績」查詢名次或直接下載完賽證書。</div>
+          <div class="text-base font-black text-white">目前尚無進行中的即時賽事</div>
+          <div class="text-xs text-slate-400">已結案活動請至「歷年成績」或「完賽證書」查詢。</div>
           <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
             ${isWarRoomLite
-              ? `<button type="button" id="btnScEmptyBackRunner" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow">← 返回選手專區</button>`
-              : `<button type="button" id="btnScLiveGoHistory" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">📚 查看歷年／已結案成績</button>
-                 <button type="button" id="btnScLiveGoCert" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs">🏆 下載完賽證書</button>`}
+              ? `<button type="button" id="btnScEmptyBackRunner" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow">← 選手專區</button>`
+              : `<button type="button" id="btnScLiveGoHistory" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">📚 歷年成績</button>
+                 <button type="button" id="btnScLiveGoCert" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs">🏆 完賽證書</button>`}
           </div>
         </div>`;
       if ($('#btnScEmptyBackRunner')) {
@@ -649,11 +649,11 @@
             <table class="w-full text-left">
               <thead class="bg-slate-800 text-slate-300 sticky top-0">
                 <tr>
-                  <th class="p-2 whitespace-nowrap">通過時間</th>
+                  <th class="p-2 whitespace-nowrap">時間</th>
                   <th class="p-2 whitespace-nowrap">站點</th>
-                  <th class="p-2 whitespace-nowrap">號碼布</th>
-                  <th class="p-2 min-w-[128px] whitespace-nowrap">姓名 / 組別</th>
-                  <th class="p-2 whitespace-nowrap">圈數 / 來源</th>
+                  <th class="p-2 whitespace-nowrap">號碼</th>
+                  <th class="p-2 min-w-[128px] whitespace-nowrap">選手</th>
+                  <th class="p-2 whitespace-nowrap">圈數</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800">
@@ -830,10 +830,10 @@
             <tr>
               <th class="p-2.5 whitespace-nowrap">狀態</th>
               <th class="p-2.5 whitespace-nowrap">名次</th>
-              <th class="p-2.5 whitespace-nowrap">號碼布</th>
-              <th class="p-2.5 min-w-[140px] whitespace-nowrap">姓名 / 組別</th>
-              <th class="p-2.5 min-w-[260px]">動態進度</th>
-              <th class="p-2.5 whitespace-nowrap">里程 / 成績</th>
+              <th class="p-2.5 whitespace-nowrap">號碼</th>
+              <th class="p-2.5 min-w-[140px] whitespace-nowrap">選手</th>
+              <th class="p-2.5 min-w-[260px]">進度</th>
+              <th class="p-2.5 whitespace-nowrap text-center">成績</th>
               <th class="p-2.5 whitespace-nowrap">均速</th>
               <th class="p-2.5 whitespace-nowrap">證書</th>
             </tr>
@@ -999,23 +999,8 @@
       const emptyEl = $('#scHisEmptyPrompt');
       if (!emptyEl) return;
       emptyEl.innerHTML = `
-        <div class="text-3xl">${warnMsg ? '⚠️' : '🔎'}</div>
-        <div class="text-sm sm:text-base font-black ${warnMsg ? 'text-rose-300' : 'text-amber-300'}">${warnMsg ? C.escapeHtml(warnMsg) : '請選擇條件或輸入姓名後，點擊「🔍 查詢成績」'}</div>
-        <p class="text-xs text-slate-400">不必照順序填寫！點選任一條件組合後按「🔍 查詢成績」（或輸入框按 Enter）即可檢視結果。</p>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 text-left max-w-3xl mx-auto">
-          <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
-            <div class="font-black text-sky-300 text-xs">🏃 查個人歷年歷場</div>
-            <div class="text-[11px] text-slate-400 mt-0.5">年度維持「全年度」，直接輸入姓名部分字（不用全名）→ 按查詢</div>
-          </div>
-          <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
-            <div class="font-black text-emerald-300 text-xs">🏁 查單一場次名次</div>
-            <div class="text-[11px] text-slate-400 mt-0.5">直接選擇「場次名稱」（免先選年度）→ 按查詢看全場名次與剪影</div>
-          </div>
-          <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
-            <div class="font-black text-amber-300 text-xs">🏅 查年度 / 八百壯士</div>
-            <div class="text-[11px] text-slate-400 mt-0.5">選擇特定年度或勾選「僅顯示八百壯士」→ 按查詢即刻彙整</div>
-          </div>
-        </div>`;
+        <div class="text-2xl">${warnMsg ? '⚠️' : '🔎'}</div>
+        <div class="text-sm font-black ${warnMsg ? 'text-rose-300' : 'text-amber-300'}">${warnMsg ? C.escapeHtml(warnMsg) : '選擇年度、場次或輸入姓名後按「查詢」'}</div>`;
     };
 
     const executeSearch = (override = null) => {
@@ -1198,17 +1183,17 @@
         thead.innerHTML = isSingleEventMode
           ? `<tr>
                <th class="p-2.5 whitespace-nowrap">名次</th>
-               <th class="p-2.5 whitespace-nowrap">姓名 / 編號</th>
+               <th class="p-2.5 whitespace-nowrap">選手</th>
                <th class="p-2.5 whitespace-nowrap">組別</th>
-               <th class="p-2.5 whitespace-nowrap">成績</th>
+               <th class="p-2.5 whitespace-nowrap text-center">成績</th>
                <th class="p-2.5 whitespace-nowrap">證書</th>
              </tr>`
           : `<tr>
-               <th class="p-2.5 whitespace-nowrap">日期 / 場次</th>
+               <th class="p-2.5 whitespace-nowrap">日期／場次</th>
                <th class="p-2.5 whitespace-nowrap">名次</th>
-               <th class="p-2.5 whitespace-nowrap">姓名 / 編號</th>
+               <th class="p-2.5 whitespace-nowrap">選手</th>
                <th class="p-2.5 whitespace-nowrap">組別</th>
-               <th class="p-2.5 whitespace-nowrap">成績</th>
+               <th class="p-2.5 whitespace-nowrap text-center">成績</th>
                <th class="p-2.5 whitespace-nowrap">證書</th>
              </tr>`;
       }
@@ -1612,16 +1597,16 @@
     if ($('#btnScDlPdf')) $('#btnScDlPdf').disabled = !canPrint;
     if ($('#scPhotoControls')) $('#scPhotoControls').classList.toggle('hidden', !(canPrint && isCustom && cfg.allowPublicPhotoQuote));
     const isFunNow = canPrint && (elig.certKind === 'dnf' || elig.certKind === 'downgrade');
-    const curRowSig = `${S.selectedRow?.participant?.participantId || S.selectedRow?.participant?.bibNumber || ''}:${elig.certKind}`;
+    const curRowSig = `${S.selectedRow?.participant?.participantId || S.selectedRow?.participant?.bibNumber || S.selectedRow?.participant?.name || ''}:${elig.certKind}`;
     if (isFunNow && (S.funCertRowKey !== curRowSig || !S.funCertQuote)) {
       S.funCertRowKey = curRowSig;
-      S.funCertQuote = C.pickFunCertQuote ? C.pickFunCertQuote(elig.certKind) : '';
+      S.funCertQuote = C.pickFunCertQuote ? C.pickFunCertQuote(elig.certKind, '', curRowSig) : '';
     }
     if ($('#btnScFunQuoteReroll')) $('#btnScFunQuoteReroll').classList.toggle('hidden', !isFunNow);
     if ($('#scCertHint')) {
       const modeLabel = effPhotoMode === 'fullbg' ? '全版照片底圖' : (effPhotoMode === 'frame' ? '自由相框' : '圖文並排');
       const certTitleTag = elig.certKind === 'dnf'
-        ? '🎖️ 棄賽鼓勵完成證書（含棄賽官章）'
+        ? '🎖️ 棄賽鼓勵紀念證書（含「殘念」紀念印章）'
         : (elig.certKind === 'downgrade'
           ? '🏅 策略降組鼓勵完成證書（含降組官章）'
           : (isCustom ? `📸 客製化證書（${modeLabel}）` : '🏛️ 官方證書'));
@@ -1817,10 +1802,10 @@
             </select>
           </div>
           <input id="scCertSearch" type="text" value="${C.escapeHtml(S.certSearch)}" placeholder="搜尋姓名 / 組別 / 號碼布" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-amber-400 focus:outline-none" />
-          <div class="grid grid-cols-[54px_1fr_auto] items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-800/90 text-[11px] font-bold text-slate-300">
+          <div class="tur-cert-row-grid items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-800/90 text-[11px] font-bold text-slate-300">
             <span class="text-center">名次</span>
             <span>選手 / 組別</span>
-            <span class="text-right">成績</span>
+            <span class="text-center">成績</span>
           </div>
           <div id="scCertRunnerList" class="divide-y divide-slate-800 max-h-[420px] overflow-y-auto"></div>
         </div>
@@ -2066,25 +2051,30 @@
       listBox.innerHTML = filteredList.map((r) => {
         const rk = rowKey(r);
         const act = S.selectedRow && rowKey(S.selectedRow) === rk;
-        const evName = r.event?.nameZh || activeSrc.event?.nameZh || '';
+        const isDnfRow = String(r.status || r.participant?.raceStatus || '').trim().toLowerCase() === 'dnf';
         const rawTime = r.finishTimeText || C.formatDuration(r.elapsedSec);
-        const timeStr = C.normalizeFinishTime(rawTime) || rawTime || '-';
-        const isUnranked = Boolean(r.isUnranked || r.overallRank === '不計' || r.catRank === '不計');
+        const normTime = C.normalizeFinishTime(rawTime) || rawTime || '-';
+        const reachedKm = Number(r.totalDistanceKm || 0);
+        const timeStr = isDnfRow
+          ? (reachedKm > 0 ? `${C.formatDistanceKm(reachedKm)}km` : '棄賽紀念')
+          : normTime;
+        const isUnranked = Boolean(isDnfRow || r.isUnranked || r.overallRank === '不計' || r.catRank === '不計');
         const ovNum = Number(r.overallRank);
         const ctNum = Number(r.catRank);
-        const rankBadge = isUnranked
-          ? '<span class="px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-400/40 text-[10px] font-bold">不計</span>'
-          : (isFinite(ovNum) && ovNum > 0
-            ? `<span class="mono font-black text-amber-400 text-xs">#${ovNum}</span>`
-            : (isFinite(ctNum) && ctNum > 0 ? `<span class="mono font-black text-amber-400 text-xs">組#${ctNum}</span>` : '<span class="mono text-slate-500 text-xs">-</span>'));
+        const rankBadge = isDnfRow
+          ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 border border-rose-400/50 text-[10px] font-black">殘念</span>'
+          : (isUnranked
+            ? '<span class="px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-400/40 text-[10px] font-bold">不計</span>'
+            : (isFinite(ovNum) && ovNum > 0
+              ? `<span class="mono font-black text-amber-400 text-xs">#${ovNum}</span>`
+              : (isFinite(ctNum) && ctNum > 0 ? `<span class="mono font-black text-amber-400 text-xs">組#${ctNum}</span>` : '<span class="mono text-slate-500 text-xs">—</span>')));
         return `
-          <button type="button" data-sc-pick-cert="${C.escapeHtml(rk)}" class="w-full text-left py-2.5 px-2.5 rounded-xl grid grid-cols-[54px_1fr_auto] items-center gap-2 ${act ? 'bg-amber-500/20 border border-amber-400/50' : 'hover:bg-slate-800'}">
+          <button type="button" data-sc-pick-cert="${C.escapeHtml(rk)}" class="w-full text-left py-2.5 px-2.5 rounded-xl tur-cert-row-grid items-center gap-2 ${act ? 'bg-amber-500/20 border border-amber-400/50' : 'hover:bg-slate-800'}">
             <div class="text-center shrink-0">${rankBadge}</div>
             <div class="min-w-0">
-              <div class="text-[10px] text-slate-400 truncate">${C.escapeHtml(evName)}</div>
               <div class="font-bold text-white truncate">${C.escapeHtml(r.participant?.name || '')} <span class="text-[11px] font-normal text-slate-300">· ${C.escapeHtml(r.category?.name || '')}</span></div>
             </div>
-            <div class="mono font-black text-emerald-400 shrink-0 text-right">${C.escapeHtml(timeStr)}</div>
+            <div class="mono font-black ${isDnfRow ? 'text-rose-300 text-[11px]' : 'text-emerald-400'} shrink-0 text-center">${C.escapeHtml(timeStr)}</div>
           </button>`;
       }).join('') || '<p class="text-slate-500 text-center py-6">此場尚無可列印證書之完賽選手（請切換上方活動下拉選單，或從「歷年成績」點擊 🏆 列印/下載）</p>';
 
