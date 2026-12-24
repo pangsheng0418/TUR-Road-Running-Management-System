@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.23-20261224f" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.23-20261224g" />
   <style>
     :root {
       color-scheme: light;
@@ -601,9 +601,26 @@
       grid-template-columns: 54px minmax(0, 1fr) 84px;
     }
     .tur-news-single-title {
+      display: block;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .tur-news-row-viewed {
+      background-color: rgba(240, 249, 255, 0.92);
+      border-left: 4px solid #0ea5e9;
+    }
+    .tur-news-row-pinned {
+      background-color: rgba(255, 251, 235, 0.55);
+      border-left: 4px solid #fbbf24;
+    }
+    .tur-news-row-alt {
+      background-color: rgba(248, 250, 252, 0.65);
+      border-left: 4px solid transparent;
+    }
+    .tur-news-row-base {
+      background-color: #ffffff;
+      border-left: 4px solid transparent;
     }
     body.outdoor-mode #topUtilityBar {
       background-color: #050505 !important;
@@ -2523,8 +2540,8 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.23-20261224f"></script>
-<script src="js/tur-core.js?v=8.0.23-20261224f"></script>
-<script src="js/tur-app.js?v=8.0.23-20261224f"></script>
+<script src="config.js?v=8.0.23-20261224g"></script>
+<script src="js/tur-core.js?v=8.0.23-20261224g"></script>
+<script src="js/tur-app.js?v=8.0.23-20261224g"></script>
 </body>
 </html>

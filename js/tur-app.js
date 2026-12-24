@@ -637,8 +637,8 @@
     if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆未上傳）`;
     if (sub) {
       const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
-        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261224f`
-        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261224f';
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261224g`
+        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261224g';
       sub.textContent = roleTxt;
     }
     if (!list.length) {
@@ -2547,10 +2547,10 @@
               const mdMatch = fullDate.match(/^\d{4}-(\d{2})-(\d{2})$/);
               const shortMd = mdMatch ? `${mdMatch[1]}/${mdMatch[2]}` : fullDate.slice(5, 10).replace('-', '/');
               const rowBg = isLastViewed
-                ? 'bg-sky-50/90 border-l-4 border-l-sky-500'
+                ? 'tur-news-row-viewed'
                 : (isPinned
-                  ? 'bg-amber-50/45 border-l-4 border-l-amber-400'
-                  : (idx % 2 === 1 ? 'bg-slate-50/55 border-l-4 border-l-transparent' : 'bg-white border-l-4 border-l-transparent'));
+                  ? 'tur-news-row-pinned'
+                  : (idx % 2 === 1 ? 'tur-news-row-alt' : 'tur-news-row-base'));
               return `
                 <button type="button" data-news-toggle="${C.escapeHtml(item.newsId)}" class="w-full text-left px-3 sm:px-4 py-2.5 flex items-center gap-2 cursor-pointer hover:bg-sky-50/80 active:bg-sky-100/70 transition ${rowBg}">
                   ${isPinned ? '<span class="shrink-0 text-xs leading-none" title="置頂公告">📌</span>' : ''}
@@ -2786,14 +2786,9 @@
           ${buildPortalNewsBoardInnerHtml(activeNews, isDescSort)}
         </div>
 
-        <!-- 精簡系統版本標記（點擊可展開版本更新紀錄視窗，維持首頁精簡版面） -->
-        <div class="pt-0.5 text-center text-[11px] sm:text-xs text-slate-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
-          <span class="font-bold">跑管家｜TUR 台灣超級跑者</span>
-          <span>·</span>
-          <button type="button" id="portalVersionBadge" title="點擊查看版本更新紀錄" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-200/85 hover:bg-sky-100 hover:text-sky-900 border border-slate-300/70 hover:border-sky-300 text-slate-700 font-bold mono transition cursor-pointer">
-            <span>${C.escapeHtml(C.APP_VERSION_LABEL || C.APP_VERSION || 'v8.0')}</span>
-            <span class="text-[10px] font-sans font-black text-sky-700">📋 更新紀錄</span>
-          </button>
+        <!-- 精簡系統版本標記（僅顯示日期與版本） -->
+        <div class="pt-0.5 text-center text-[11px] text-slate-400 mono">
+          ${C.escapeHtml(String(C.APP_UPDATED_AT || '').slice(0, 10))} · ${C.escapeHtml(C.APP_VERSION || 'v8.0')}
         </div>
       </div>`;
 
@@ -2902,10 +2897,6 @@
       bindPortalNewsEvents();
     };
     bindPortalNewsEvents();
-
-    if ($('#portalVersionBadge')) {
-      $('#portalVersionBadge').onclick = () => openVersionChangelogModal();
-    }
 
     $$('[data-enter-pillar]').forEach((btn) => {
       btn.onclick = () => {
