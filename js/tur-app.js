@@ -9230,7 +9230,7 @@
       State.opEventId = sel.value || '';
     }
     const warBtn = $('#btnRunnerWarRoom');
-    if (warBtn) warBtn.disabled = !State.opEventId;
+    if (warBtn) warBtn.disabled = false;
     setSelfServiceTab(State.selfServiceTab || 'write');
   }
 
@@ -10206,9 +10206,30 @@
 
   function updateTimingWarRoomCard() {
     const btn = $('#btnTimingWarRoom');
-    const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
-    const ev = State.events.find((e) => e.eventId === evId) || null;
-    if (btn) btn.disabled = !ev;
+    if (btn) btn.disabled = false;
+  }
+
+  function openWarRoomFrom(sourceView, preferredEventId) {
+    const evId = String(preferredEventId || '').trim();
+    const returnView = sourceView === 'operator-station' ? 'operator-station' : 'runner-zone';
+    const launch = () => {
+      if (global.TurScores?.openLiveForEvent) {
+        global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true, returnView });
+      } else {
+        State.scoreSubTab = 'live';
+        State.warRoomLiteMode = Boolean(State.currentUser?.role !== 'super_admin' && State.currentUser?.role !== 'organizer');
+        switchView('scores');
+      }
+    };
+    if (global.TurScores?.openLiveForEvent) {
+      launch();
+      return;
+    }
+    toast('⏳ 載入賽道戰情室中…', 'info');
+    C.ensureAppModule('scores').then((ok) => {
+      if (ok && global.TurScores?.openLiveForEvent) launch();
+      else toast('⚠️ 戰情室模組載入失敗，請檢查網路後重試', 'error');
+    });
   }
 
   let opDnfAlertTimer = null;
@@ -12273,22 +12294,10 @@
     $$('[data-self-tab]').forEach((b) => { b.onclick = () => setSelfServiceTab(b.dataset.selfTab); });
     if ($('#runnerZoneEventSelect')) $('#runnerZoneEventSelect').onchange = () => {
       State.opEventId = $('#runnerZoneEventSelect').value || '';
-      if ($('#btnRunnerWarRoom')) $('#btnRunnerWarRoom').disabled = !State.opEventId;
       saveNavState();
     };
     if ($('#btnRunnerWarRoom')) $('#btnRunnerWarRoom').onclick = () => {
-      const evId = getRunnerZoneEventId();
-      if (!evId) return toast('請先選擇一場進行中活動', 'warn');
-      const openWar = () => {
-        if (global.TurScores?.openLiveForEvent) {
-          global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true });
-        } else {
-          State.scoreSubTab = 'live';
-          switchView('scores');
-        }
-      };
-      if (global.TurScores) openWar();
-      else C.ensureAppModule('scores').then(() => openWar());
+      openWarRoomFrom('runner-zone', getRunnerZoneEventId());
     };
     if ($('#selfDgEventSelect')) $('#selfDgEventSelect').onchange = () => {
       State.selfDgEventId = $('#selfDgEventSelect').value || '';
@@ -12345,17 +12354,11 @@
     };
     if ($('#btnTimingWarRoom')) $('#btnTimingWarRoom').onclick = () => {
       const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
-      if (!evId) return toast('請先選擇一場進行中活動', 'warn');
-      const openWar = () => {
-        if (global.TurScores?.openLiveForEvent) {
-          global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true });
-        } else {
-          State.scoreSubTab = 'live';
-          switchView('scores');
-        }
-      };
-      if (global.TurScores) openWar();
-      else C.ensureAppModule('scores').then(() => openWar());
+      openWarRoomFrom('operator-station', evId);
+    };
+    if ($('#btnOpDutyWarRoom')) $('#btnOpDutyWarRoom').onclick = () => {
+      const evId = State.currentUser?.eventId || State.opEventId || $('#opInlineEventSelect')?.value || '';
+      openWarRoomFrom('operator-station', evId);
     };
     if ($('#opInlineLoginForm')) {
       $('#opInlineLoginForm').onsubmit = async (e) => {

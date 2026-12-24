@@ -983,5 +983,48 @@ runGate('Gate 13: 專區 5 多商戶金流連動、單場／全庫還原防假�
   assert.deepStrictEqual(Array.from(batchRes.payuniMissingEvents, (x) => x.eventId), ['EV-NO-KEY'], 'Batch Events update must flag only PAYUNi events missing secrets');
 });
 
+runGate('Gate 14: 完賽證書自訂底圖／自由拖曳渲染與恢復內建回歸測試', () => {
+  const { ctx } = createBrowserSandbox();
+  const C = ctx.TurCore;
+  const noop = () => {};
+  const gradStub = { addColorStop: noop };
+  const fakeCtx2d = {
+    save: noop, restore: noop, clearRect: noop, fillRect: noop, strokeRect: noop,
+    beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, arc: noop,
+    arcTo: noop, quadraticCurveTo: noop, bezierCurveTo: noop, rect: noop,
+    fill: noop, stroke: noop, clip: noop, translate: noop, rotate: noop, scale: noop,
+    setLineDash: noop, drawImage: noop, fillText: noop, strokeText: noop,
+    measureText: (t) => ({ width: String(t || '').length * 14 }),
+    createLinearGradient: () => gradStub,
+    createRadialGradient: () => gradStub,
+    fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'center',
+    textBaseline: 'middle', globalAlpha: 1, shadowColor: '', shadowBlur: 0
+  };
+  const fakeCanvas = { width: 1600, height: 1131, getContext: () => fakeCtx2d };
+  const sampleRow = {
+    event: { eventId: 'EV-NUK-12H', nameZh: '高雄大學12小時超馬', raceType: 'lap_timed', raceStart: '2026-03-01 06:00:00', organizerZh: 'TUR 台灣超級跑者' },
+    participant: { participantId: 'P001', name: '測試跑者', bibNumber: 'A001', gender: 'M', nationality: 'TWN' },
+    category: { name: '12H 超馬組', distanceKm: 100 },
+    overallRank: 1, catRank: 1, totalDistanceKm: 105.6, lapCount: 44, elapsedSec: 43120,
+    finishTimeText: '11:58:40', chipTimeText: '11:58:35', gunTimeText: '11:58:40', avgPace: "6'48\"/km"
+  };
+
+  // 1. 自由拖曳模式不得拋出 TDZ ReferenceError (isFunCustom)
+  const freeCfg = { ...C.defaultCertConfig(), useFreeLayout: true };
+  const hitBoxesFree = C.renderCertificateCanvas(fakeCanvas, sampleRow, freeCfg, { certMode: 'official' });
+  assert.strictEqual(Array.isArray(hitBoxesFree) && hitBoxesFree.length > 0, true, 'Free layout must render hitBoxes without ReferenceError');
+
+  // 2. 自訂底圖＋棄賽鼓勵證書模式亦不得拋錯
+  const fakeBgImg = { naturalWidth: 1600, naturalHeight: 1131, width: 1600, height: 1131 };
+  const dnfRow = { ...sampleRow, status: 'dnf', participant: { ...sampleRow.participant, raceStatus: 'dnf' } };
+  const hitBoxesCustom = C.renderCertificateCanvas(fakeCanvas, dnfRow, { ...C.defaultCertConfig(), customBgDataUrl: 'data:image/png;base64,AA==' }, { certMode: 'official', customBgImg: fakeBgImg });
+  assert.strictEqual(Array.isArray(hitBoxesCustom) && hitBoxesCustom.length > 0, true, 'Custom bg + DNF cert must render without ReferenceError');
+
+  // 3. 恢復內建後（無 customBgImg 且 useFreeLayout=false）走內建樣式引擎
+  const builtinCfg = { ...C.defaultCertConfig(), customBgDataUrl: '', useFreeLayout: false };
+  C.renderCertificateCanvas(fakeCanvas, sampleRow, builtinCfg, { certMode: 'official', customBgImg: null });
+  assert.strictEqual(fakeCanvas._customHitBoxes.length, 0, 'Restored builtin mode must clear _customHitBoxes');
+});
+
 console.log(`\n🎉 ALL ${results.length} VERIFICATION GATES PASSED!`);
 process.exit(0);

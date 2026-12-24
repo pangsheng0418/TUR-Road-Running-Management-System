@@ -22,6 +22,8 @@
     liveStageFilter: 'all',
     liveSearch: '',
     liveLastUpdated: '',
+    fromTimingWarRoom: false,
+    warRoomReturnView: '',
     hisYear: 'ALL',
     hisEvent: '',
     hisWarriorOnly: false,
@@ -234,6 +236,8 @@
     const liveEvents = getLiveEligibleEvents(data);
     const ev = ensureActiveEvent(data, true);
     const isWarRoomLite = Boolean(S.fromTimingWarRoom && App.State.warRoomLiteMode);
+    const returnView = S.warRoomReturnView || (App.State.currentUser?.role === 'operator' ? 'operator-station' : 'runner-zone');
+    const returnLabel = returnView === 'operator-station' ? '站點執勤' : '選手專區';
     if (!ev || !liveEvents.length) {
       box.innerHTML = `
         <div class="bg-slate-900 text-slate-200 p-8 sm:p-10 rounded-2xl border border-slate-800 text-center space-y-3">
@@ -241,17 +245,21 @@
           <div class="text-base font-black text-white">目前尚無進行中的即時賽事</div>
           <div class="text-xs text-slate-400">已結案活動請至「歷年成績」或「完賽證書」查詢。</div>
           <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
-            ${isWarRoomLite
-              ? `<button type="button" id="btnScEmptyBackRunner" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow">← 選手專區</button>`
-              : `<button type="button" id="btnScLiveGoHistory" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">📚 歷年成績</button>
-                 <button type="button" id="btnScLiveGoCert" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs">🏆 完賽證書</button>`}
+            ${S.fromTimingWarRoom
+              ? `<button type="button" id="btnScEmptyBackRunner" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow">← 返回${returnLabel}</button>`
+              : ''}
+            ${!isWarRoomLite
+              ? `<button type="button" id="btnScLiveGoHistory" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">📚 歷年成績</button>
+                 <button type="button" id="btnScLiveGoCert" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs">🏆 完賽證書</button>`
+              : ''}
           </div>
         </div>`;
       if ($('#btnScEmptyBackRunner')) {
         $('#btnScEmptyBackRunner').onclick = () => {
           S.fromTimingWarRoom = false;
+          S.warRoomReturnView = '';
           App.State.warRoomLiteMode = false;
-          App.switchView('runner-zone');
+          App.switchView(returnView);
         };
       }
       if ($('#btnScLiveGoHistory')) {
@@ -318,7 +326,7 @@
               ${statusBadge}
               <span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px] font-bold whitespace-nowrap">${ev.raceType === 'lap_timed' ? `🔁 繞圈計時賽` : '🏃 距離賽'}</span>
               ${liveAlbum.url ? `<a href="${C.escapeHtml(liveAlbum.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(liveAlbum.label || '開啟活動剪影相簿')}" class="px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/50 text-pink-200 font-black text-xs whitespace-nowrap">📸 活動剪影</a>` : ''}
-              ${S.fromTimingWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs whitespace-nowrap">← 返回${App.State.currentUser?.role === 'operator' ? '站點執勤' : '選手專區'}</button>` : ''}
+              ${S.fromTimingWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs whitespace-nowrap">← 返回${returnLabel}</button>` : ''}
               <button type="button" id="btnScLiveRefresh" class="ml-auto sm:ml-1 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1 whitespace-nowrap">🔄 即時更新</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
@@ -369,8 +377,9 @@
     if ($('#btnScBackTiming')) {
       $('#btnScBackTiming').onclick = () => {
         S.fromTimingWarRoom = false;
+        S.warRoomReturnView = '';
         App.State.warRoomLiteMode = false;
-        App.switchView(App.State.currentUser?.role === 'operator' ? 'operator-station' : 'runner-zone');
+        App.switchView(returnView);
       };
     }
     $('#btnScLiveRefresh').onclick = async () => {
@@ -2413,6 +2422,9 @@
     S.liveStageFilter = 'all';
     S.liveSearch = '';
     S.fromTimingWarRoom = Boolean(opts.fromTimingWarRoom);
+    S.warRoomReturnView = opts.fromTimingWarRoom
+      ? (opts.returnView || (App.State.currentUser?.role === 'operator' ? 'operator-station' : 'runner-zone'))
+      : '';
     App.State.warRoomLiteMode = Boolean(opts.fromTimingWarRoom && App.State.currentUser?.role !== 'super_admin' && App.State.currentUser?.role !== 'organizer');
     App.State.scoreSubTab = 'live';
     App.switchView('scores');

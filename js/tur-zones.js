@@ -7175,6 +7175,7 @@
    * 專區 2：📦 已結案與歷屆核發專區（系統已結案＋已匯入歷屆統一核發 DUV／Excel／批次證書）
    * -------------------------------------------------------------------------- */
   let z2CustomBgImg = null;
+  let z2CustomBgSrc = '';
   const z2Filter = { year: 'all', q: '' };
 
   function getCommentCountsForEvent(App, evId) {
@@ -8159,7 +8160,9 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       const im = new Image();
       if (/^https?:\/\//i.test(src)) im.crossOrigin = 'anonymous';
       im.onload = () => {
+        if (cfg.customBgDataUrl !== src) return;
         z2CustomBgImg = im;
+        z2CustomBgSrc = src;
         const det = $('#certCustomBgDetails');
         if (det) det.open = true;
         if (isNewUpload) {
@@ -8181,26 +8184,38 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         syncCustomElemEditorUI();
         redraw();
       };
-      im.onerror = () => App.toast('自訂底圖載入失敗，請檢查圖片格式或網址是否允許跨網域讀取', 'error');
+      im.onerror = () => {
+        if (cfg.customBgDataUrl !== src) return;
+        App.toast('自訂底圖載入失敗，請檢查圖片格式或網址是否允許跨網域讀取', 'error');
+      };
       im.src = src;
     };
 
-    if (cfg.customBgDataUrl && !z2CustomBgImg) {
+    if (!cfg.customBgDataUrl) {
+      z2CustomBgImg = null;
+      z2CustomBgSrc = '';
+    } else if (!z2CustomBgImg || z2CustomBgSrc !== cfg.customBgDataUrl) {
+      z2CustomBgImg = null;
+      z2CustomBgSrc = '';
       loadCustomBgSrc(cfg.customBgDataUrl, { isNewUpload: false });
     }
     C.onLogoReady(() => { if ($('#z2CertCanvas')) redraw(); });
     syncCustomElemEditorUI();
-    redraw();
+    try {
+      redraw();
+    } catch (err) {
+      console.error('[Zone2] cert preview redraw failed:', err);
+    }
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => { if ($('#z2CertCanvas')) redraw(); }).catch(() => {});
     }
 
-    $('#z2EventSelect').onchange = (e) => { App.State.z2EventId = e.target.value; z2CustomBgImg = null; renderZone2(App); };
+    $('#z2EventSelect').onchange = (e) => { App.State.z2EventId = e.target.value; z2CustomBgImg = null; z2CustomBgSrc = ''; renderZone2(App); };
     if ($('#z2YearFilter')) {
-      $('#z2YearFilter').onchange = (e) => { z2Filter.year = e.target.value; z2CustomBgImg = null; renderZone2(App); };
+      $('#z2YearFilter').onchange = (e) => { z2Filter.year = e.target.value; z2CustomBgImg = null; z2CustomBgSrc = ''; renderZone2(App); };
     }
     if ($('#z2EvSearch')) {
-      C.bindFastInput($('#z2EvSearch'), (e) => { z2Filter.q = e.target.value; z2CustomBgImg = null; renderZone2(App); }, 180);
+      C.bindFastInput($('#z2EvSearch'), (e) => { z2Filter.q = e.target.value; z2CustomBgImg = null; z2CustomBgSrc = ''; renderZone2(App); }, 180);
     }
     if ($('#btnZ2GoZone4')) {
       $('#btnZ2GoZone4').onclick = () => App.switchView('zone4');
@@ -8541,9 +8556,12 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     };
     $('#btnCertClearBg').onclick = () => {
       cfg.customBgDataUrl = '';
+      cfg.useFreeLayout = false;
       cfg.customBgOverlayOpacity = 0;
       cfg.customBgTextShadow = true;
       z2CustomBgImg = null;
+      z2CustomBgSrc = '';
+      if ($('#certFreeDragToggle')) $('#certFreeDragToggle').checked = false;
       if ($('#certCustomBgFile')) $('#certCustomBgFile').value = '';
       if ($('#certCustomBgUrl')) $('#certCustomBgUrl').value = '';
       markCertBgUnsaved(true);
@@ -8753,14 +8771,17 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           description: `歷屆活動專屬證書設定：${ev.nameZh}`,
           updatedAt: C.formatDateTime()
         };
+        ev.certConfigJson = cfgJson;
         App.State.globalConfig = (App.State.globalConfig || []).filter((g) => g.configKey !== cfgKey);
         App.State.globalConfig.push(rec);
+        App.State._dataRev = (App.State._dataRev || 0) + 1;
         await C.TurDB.put('globalConfig', rec);
         await App.enqueueSync('saveGlobalConfig', { items: [rec] });
         markCertBgUnsaved(false);
         App.toast('✅ 歷屆活動專屬證書版型與自訂底圖已儲存並同步前台「歷年成績 → 完賽證書」！', 'success');
       } else {
         ev.certConfigJson = cfgJson;
+        App.State._dataRev = (App.State._dataRev || 0) + 1;
         await C.TurDB.put('events', ev);
         await App.enqueueSync('saveEvent', { event: ev });
         markCertBgUnsaved(false);
@@ -11142,6 +11163,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         const key = b.dataset.hisOpenZ2 || '';
         App.State.z2EventId = key;
         z2CustomBgImg = null;
+        z2CustomBgSrc = '';
         z2Filter.year = 'all';
         z2Filter.q = '';
         App.switchView('zone2');

@@ -7804,14 +7804,6 @@
 
       const showRunnerCustomPhoto = isCustomRunner && (userOpts.photoImg || userOpts.showPhotoPlaceholder);
       const customRunnerPhotoBox = showRunnerCustomPhoto ? resolveRunnerPhotoBox(W, H, isPortrait, userOpts) : null;
-      if (isFunCustom) {
-        const seedCustom = `${p.participantId || p.bibNumber || p.name || ''}:${certKindCustom}`;
-        const customFunQuote = String(userOpts.funQuote || pickFunCertQuote(certKindCustom, '', seedCustom)).trim();
-        const bW = Math.min(W - 140, isPortrait ? 900 : 1080);
-        const bH = isPortrait ? 96 : 90;
-        drawFunQuoteBanner(ctx, cx, H - bH - 42, bW, bH, certKindCustom, customFunQuote, FF);
-        drawFunCertStamp(ctx, isPortrait ? (W - 156) : (W - 188), isPortrait ? 250 : 215, certKindCustom, isPortrait ? 92 : 98, FF);
-      }
 
       if (customRunnerPhotoBox) {
         canvas._runnerPhotoBox = customRunnerPhotoBox;
