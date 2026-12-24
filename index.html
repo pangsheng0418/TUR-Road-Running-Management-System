@@ -355,10 +355,10 @@
     body.outdoor-mode .bg-purple-700,
     body.outdoor-mode .bg-violet-600 { color: #ffffff !important; }
     .line-clamp-2 { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; word-break: break-word; }
-    /* ==================== 方案 B：置頂主視覺橫幅 ＋ 吸頂單行功能列 ==================== */
+    /* ==================== 風格 A：置頂極簡賽事海報橫幅 ＋ 吸頂單行功能列 ==================== */
     .tur-top-hero-wrap {
       overflow: hidden;
-      max-height: 260px;
+      max-height: 360px;
       opacity: 1;
       transition: max-height 0.24s ease, opacity 0.2s ease;
     }
@@ -366,6 +366,195 @@
       max-height: 0 !important;
       opacity: 0;
       pointer-events: none;
+    }
+    .tur-hero-banner {
+      position: relative;
+      width: 100%;
+      overflow: hidden;
+      background: #07192f;
+      color: #ffffff;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.28);
+      user-select: none;
+    }
+    .tur-hero-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(95deg, rgba(2, 6, 23, 0.88) 0%, rgba(7, 25, 47, 0.62) 54%, rgba(2, 6, 23, 0.34) 100%);
+      pointer-events: none;
+    }
+    body.outdoor-mode .tur-hero-banner {
+      border-bottom: 2px solid #facc15 !important;
+    }
+    body.outdoor-mode .tur-hero-scrim {
+      background: linear-gradient(95deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.78) 60%, rgba(0, 0, 0, 0.58) 100%) !important;
+    }
+    .tur-hero-inner {
+      position: relative;
+      z-index: 10;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tur-hero-main {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .tur-hero-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .tur-hero-logo {
+      height: 40px;
+      width: auto;
+      object-fit: contain;
+      flex-shrink: 0;
+      filter: drop-shadow(0 2px 10px rgba(56, 189, 248, 0.45));
+    }
+    .tur-hero-titles {
+      min-width: 0;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .tur-hero-title-row {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+    }
+    .tur-hero-h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 900;
+      font-style: italic;
+      letter-spacing: 0.06em;
+      line-height: 1.1;
+      color: #ffffff;
+      text-shadow: 0 2px 10px rgba(2, 6, 23, 0.65);
+    }
+    .tur-hero-org {
+      font-size: 0.75rem;
+      font-weight: 800;
+      color: #fcd34d;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .tur-hero-sub {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: rgba(224, 242, 254, 0.92);
+      line-height: 1.35;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tur-hero-admin {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 9999px;
+      background: rgba(2, 6, 23, 0.72);
+      border: 1px solid rgba(251, 191, 36, 0.58);
+      color: #fcd34d;
+      font-size: 0.72rem;
+      font-weight: 800;
+      white-space: nowrap;
+      flex-shrink: 0;
+      max-width: 42%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tur-hero-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .tur-hero-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .tur-hero-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 10px;
+      border-radius: 9999px;
+      background: #fbbf24;
+      color: #020617;
+      font-size: 0.72rem;
+      font-weight: 900;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .tur-hero-caption {
+      display: none;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: rgba(226, 232, 240, 0.9);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tur-hero-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .tur-hero-arrow {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      background: rgba(2, 6, 23, 0.58);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+      font-weight: 900;
+      font-size: 14px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .tur-hero-arrow:hover {
+      background: rgba(2, 6, 23, 0.88);
+      border-color: rgba(251, 191, 36, 0.75);
+    }
+    .tur-hero-dots {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .tur-hero-dot {
+      height: 6px;
+      width: 6px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.45);
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      transition: width 0.2s ease, background-color 0.2s ease;
+    }
+    .tur-hero-dot:hover {
+      background: rgba(255, 255, 255, 0.82);
+    }
+    .tur-hero-dot.is-active {
+      width: 20px;
+      background: #fbbf24;
     }
     #topUtilityBar {
       height: 44px;
@@ -387,15 +576,6 @@
     }
     .tur-account-pill {
       max-width: 84px;
-    }
-    .tur-hero-inner {
-      min-height: 84px;
-    }
-    .tur-hero-logo {
-      height: 36px;
-    }
-    .tur-hero-runner {
-      max-height: 42px;
     }
     #topUtilityBar .tur-util-btn {
       height: 30px;
@@ -430,13 +610,26 @@
         max-width: 140px;
       }
       .tur-hero-inner {
-        min-height: 132px;
+        padding: 20px 24px 16px;
+        gap: 14px;
+      }
+      .tur-hero-brand {
+        gap: 16px;
       }
       .tur-hero-logo {
-        height: 48px;
+        height: 54px;
       }
-      .tur-hero-runner {
-        max-height: 70px;
+      .tur-hero-h1 {
+        font-size: 1.95rem;
+      }
+      .tur-hero-org {
+        font-size: 0.85rem;
+      }
+      .tur-hero-sub {
+        font-size: 0.88rem;
+      }
+      .tur-hero-caption {
+        display: inline;
       }
     }
     #btnLogoHome { font-size: 13px; }

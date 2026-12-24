@@ -2546,73 +2546,45 @@
     const heroHost = $('#topHeroBannerHost');
     if (heroHost) {
       heroHost.innerHTML = `
-        <!-- 方案 B：置頂滿版深藍科技 HUD 橫幅 ＋ 6 張實景主題照片輪播（僅首頁顯示） -->
-        <div id="portalHeroCarousel" class="hud-banner w-full border-b border-sky-400/30 text-white select-none">
+        <!-- 風格 A：置頂極簡賽事海報橫幅 ＋ 6 張實景主題照片輪播（僅首頁顯示） -->
+        <div id="portalHeroCarousel" class="tur-hero-banner">
           <!-- 底層 6 張實景主題照片輪播（首屏僅立即載入目前張，其餘延遲載入省下 ~900KB 首屏流量） -->
           ${slides.map((sl, i) => `
             <div class="hero-slide ${i === heroBannerIdx ? 'active' : ''}" data-hero-slide="${i}">
               <img ${i === heroBannerIdx ? `src="${C.escapeHtml(sl.img)}" fetchpriority="high"` : `data-lazy-src="${C.escapeHtml(sl.img)}" loading="lazy"`} decoding="async" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover" style="object-position:${C.escapeHtml(sl.pos || 'center 25%')};" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
-              <div class="absolute inset-0" style="background:linear-gradient(90deg,rgba(6,23,44,0.56) 0%,rgba(11,43,78,0.42) 52%,rgba(6,28,52,0.52) 100%);"></div>
             </div>`).join('')}
 
-          <!-- 科技格線與 HUD 外框線 -->
-          <div class="hud-grid absolute inset-0 opacity-30 pointer-events-none"></div>
-          <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 900 140" preserveAspectRatio="none">
-            <path d="M16 32 L16 10 L185 10 L205 18 L360 18" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
-            <path d="M16 108 L16 130 L250 130 L270 122 L560 122" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.6"/>
-            <path d="M884 28 L884 10 L670 10 L650 18 L510 18" fill="none" stroke="#38bdf8" stroke-opacity="0.42" stroke-width="1.6"/>
-            <path d="M884 106 L884 130 L740 130 L720 122 L610 122" fill="none" stroke="#38bdf8" stroke-opacity="0.42" stroke-width="1.6"/>
-            <g stroke="#38bdf8" stroke-opacity="0.52" stroke-width="2">
-              <line x1="92" y1="5" x2="86" y2="13"/><line x1="100" y1="5" x2="94" y2="13"/>
-              <line x1="108" y1="5" x2="102" y2="13"/><line x1="116" y1="5" x2="110" y2="13"/>
-            </g>
-          </svg>
+          <!-- 電影感暗角漸層遮罩（左深右淡，確保照片清晰且文字高對比） -->
+          <div class="tur-hero-scrim" aria-hidden="true"></div>
 
-          <div class="relative z-10 max-w-5xl mx-auto px-3 py-2 sm:px-5 sm:py-3 tur-hero-inner flex flex-col justify-center">
-            ${isAdminOrOrg ? `<span class="absolute top-1.5 right-3 sm:top-2.5 sm:right-5 z-20 px-2 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur border border-amber-400/60 text-amber-300 text-[10px] sm:text-[11px] font-black">${C.escapeHtml(adminTag)}</span>` : ''}
-
-            <!-- 橫幅主內容：左 TUR Logo + 品牌主標 / 中立體碎片爆發奔跑人像 / 右計時數據矩陣 -->
-            <div class="grid grid-cols-12 items-center gap-1.5 sm:gap-3">
-              <!-- 左側 TUR Logo ＋ 品牌主標與副標（2x Retina 輕量圖檔，減少 77% 流量） -->
-              <div class="col-span-8 sm:col-span-5 flex items-center gap-2 sm:gap-3 min-w-0">
-                <img src="assets/tur-logo-official-sm.png" decoding="async" onerror="this.onerror=null;this.src='assets/tur-logo-official.png'" alt="TUR 台灣超級跑者" class="tur-hero-logo w-auto object-contain shrink-0 drop-shadow-[0_0_12px_rgba(56,189,248,0.52)]" />
-                <div class="min-w-0 space-y-0.5">
-                  <div class="flex items-baseline gap-1.5 flex-wrap">
-                    <h1 class="text-xl sm:text-3xl font-black italic tracking-wider text-white drop-shadow leading-none">跑管家</h1>
-                    <span class="text-[10px] sm:text-xs font-black text-amber-300 tracking-wide">TUR 台灣超級跑者</span>
+          <div class="tur-hero-inner">
+            <!-- 上層：品牌主識別（左）＋ 身分膠囊（右，自動融入排版不重疊） -->
+            <div class="tur-hero-main">
+              <div class="tur-hero-brand">
+                <img src="assets/tur-logo-official-sm.png" decoding="async" onerror="this.onerror=null;this.src='assets/tur-logo-official.png'" alt="TUR 台灣超級跑者" class="tur-hero-logo" />
+                <div class="tur-hero-titles">
+                  <div class="tur-hero-title-row">
+                    <h1 class="tur-hero-h1">跑管家</h1>
+                    <span class="tur-hero-org">TUR 台灣超級跑者</span>
                   </div>
-                  <div class="text-[10px] sm:text-xs text-sky-100/90 font-semibold tracking-wide truncate">路跑賽事管理系統</div>
+                  <div id="heroSlideTitle" class="tur-hero-sub">${C.escapeHtml(activeSlide.title || '路跑賽事管理系統')}</div>
                 </div>
               </div>
-
-              <!-- 中央立體碎片爆發奔跑人像（2x Retina 輕量圖檔，減少 93% 流量） -->
-              <div class="col-span-4 sm:col-span-3 flex items-center justify-center relative">
-                <img src="assets/hero-runner-sm.png" decoding="async" onerror="this.onerror=null;this.src='assets/hero-runner.png'" alt="立體碎片爆發奔跑者" class="runner-blend tur-hero-runner w-auto object-contain pointer-events-none" />
-              </div>
-
-              <!-- 右側發光計時數據矩陣 -->
-              <div class="hidden sm:block sm:col-span-4 text-[10px] mono leading-tight pl-2">
-                <div class="space-y-0.5 text-sky-200/80">
-                  <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:56</span><span>08:36:21</span><span class="text-sky-200/70">Taipei 100K</span></div>
-                  <div class="flex justify-between px-2 py-[1px] rounded bg-amber-400/20 border border-amber-400/45 text-amber-200 font-bold"><span>● 08:36:21</span><span>08:36:31</span><span>TUR Ultra</span></div>
-                  <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:51</span><span>08:36:21</span><span class="text-sky-200/70">Trail 50K</span></div>
-                  <div class="flex justify-between px-2 py-[1px] rounded"><span>08:34:54</span><span>08:36:21</span><span class="text-sky-200/70">12H Track</span></div>
-                </div>
-              </div>
+              ${isAdminOrOrg ? `<span class="tur-hero-admin">${C.escapeHtml(adminTag)}</span>` : ''}
             </div>
 
-            <!-- 底部輪播情境標籤與指示點 -->
-            <div class="mt-1 sm:mt-1.5 pt-1 border-t border-sky-400/20 flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px]">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span id="heroSlideTag" class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shrink-0">${C.escapeHtml(activeSlide.tag || '')}</span>
-                <span id="heroSlideTitle" class="hidden sm:inline text-sky-100/85 font-semibold truncate">${C.escapeHtml(activeSlide.title || '')}</span>
+            <!-- 下層：主題膠囊與系統副標（左）＋ 輪播切換控制（右） -->
+            <div class="tur-hero-footer">
+              <div class="tur-hero-meta">
+                <span id="heroSlideTag" class="tur-hero-tag">${C.escapeHtml(activeSlide.tag || '')}</span>
+                <span class="tur-hero-caption">路跑賽事管理系統</span>
               </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button type="button" id="btnHeroPrev" aria-label="上一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">‹</button>
-                <div class="flex items-center gap-1">
-                  ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="h-1.5 rounded-full transition-all ${i === heroBannerIdx ? 'w-4 sm:w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}"></button>`).join('')}
+              <div class="tur-hero-controls">
+                <button type="button" id="btnHeroPrev" aria-label="上一張" class="tur-hero-arrow">‹</button>
+                <div class="tur-hero-dots">
+                  ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="tur-hero-dot ${i === heroBannerIdx ? 'is-active' : ''}"></button>`).join('')}
                 </div>
-                <button type="button" id="btnHeroNext" aria-label="下一張" class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-slate-950/50 hover:bg-slate-950/85 text-white font-black flex items-center justify-center border border-white/20 transition">›</button>
+                <button type="button" id="btnHeroNext" aria-label="下一張" class="tur-hero-arrow">›</button>
               </div>
             </div>
           </div>
@@ -2899,10 +2871,10 @@
       });
       $$('[data-hero-dot]').forEach((dot) => {
         const active = Number(dot.dataset.heroDot) === heroBannerIdx;
-        dot.className = `h-1.5 rounded-full transition-all ${active ? 'w-4 sm:w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/80'}`;
+        dot.classList.toggle('is-active', active);
       });
       if ($('#heroSlideTag')) $('#heroSlideTag').textContent = cur.tag || '';
-      if ($('#heroSlideTitle')) $('#heroSlideTitle').textContent = cur.title || '';
+      if ($('#heroSlideTitle')) $('#heroSlideTitle').textContent = cur.title || '路跑賽事管理系統';
     };
 
     const restartHeroTimer = () => {
