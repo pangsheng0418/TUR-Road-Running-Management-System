@@ -14130,12 +14130,15 @@
           (global.matchMedia && global.matchMedia('(display-mode: standalone)').matches) ||
           global.navigator?.standalone === true
         );
-    const isInAppBrowser = /\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua);
+    const isLine = /\bLine\/|LIFF/i.test(ua);
+    const isInAppBrowser = /\bLine\/|LIFF|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Instagram|MicroMessenger|Barcelona|GSA\/|;\s*wv\)/i.test(ua);
     const isIOS = /iPhone|iPad|iPod/i.test(ua) || (ua.includes('Macintosh') && typeof document !== 'undefined' && 'ontouchend' in document);
+    const isIOSChrome = isIOS && /CriOS/i.test(ua);
+    const isIOSEdge = isIOS && /EdgiOS/i.test(ua);
     const isAndroid = /Android/i.test(ua);
     const isMobile = isIOS || isAndroid || /Mobile/i.test(ua);
     const isDesktop = !isMobile;
-    return { isStandalone, isInAppBrowser, isIOS, isAndroid, isMobile, isDesktop };
+    return { isStandalone, isLine, isInAppBrowser, isIOS, isIOSChrome, isIOSEdge, isAndroid, isMobile, isDesktop };
   }
 
   let pwaDeferredPrompt = null;
@@ -14144,6 +14147,10 @@
 
   function initPwaInstallAndUpdate() {
     const env = detectPwaEnv();
+    if (!pwaDeferredPrompt && global.__turDeferredInstallPrompt) {
+      pwaDeferredPrompt = global.__turDeferredInstallPrompt;
+    }
+    const isAlreadyInstalled = env.isStandalone || Boolean(global.__turAppInstalled);
     const topBtn = $('#btnPwaInstallTop');
     const banner = $('#pwaInstallBanner');
     const bannerTitle = $('#pwaBannerTitle');
@@ -14169,9 +14176,64 @@
       if (banner) banner.classList.add('hidden');
     };
 
+    const copySiteUrlForExternal = async () => {
+      const url = getPublicSiteUrl();
+      try {
+        await navigator.clipboard.writeText(url);
+        toast('📋 已複製網址！請貼到 Chrome 或 Safari 開啟', 'success');
+      } catch (_) {
+        prompt('請複製以下網址，改用 Chrome / Safari 開啟：', url);
+      }
+    };
+
+    const openInExternalBrowser = () => {
+      try {
+        const cur = new URL(location.href);
+        if (env.isLine) {
+          cur.searchParams.set('openExternalBrowser', '1');
+          location.href = cur.toString();
+          return;
+        }
+        if (env.isAndroid && /^https?:/i.test(cur.protocol)) {
+          const scheme = cur.protocol.replace(':', '');
+          const intentUrl = `intent://${cur.host}${cur.pathname}${cur.search}${cur.hash}#Intent;scheme=${scheme};package=com.android.chrome;end`;
+          location.href = intentUrl;
+          return;
+        }
+      } catch (_) {}
+      copySiteUrlForExternal();
+    };
+
     const openInstallGuideModal = () => {
       if (!guideModal || !guideBody) return;
-      if (env.isIOS) {
+      if (env.isInAppBrowser) {
+        if (guideTitle) guideTitle.textContent = '⚠️ 請先改用手機預設瀏覽器開啟';
+        guideBody.innerHTML = `
+          <div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold">
+            目前在 <b>LINE / 社群 App 內建瀏覽器</b> 中，系統會封鎖建立桌面捷徑與 NFC 感應功能。
+          </div>
+          <ol class="space-y-2.5 text-sm">
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">1</span><div>點擊下方 <b>「🌐 用瀏覽器開啟」</b>（或點右上角／右下角「<b>⋯ / 分享</b>」→「<b>以預設瀏覽器開啟</b>」）</div></li>
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">2</span><div>以 <b>Android Chrome</b> 或 <b>iPhone Safari</b> 開啟後，即可一鍵安裝桌面圖示！</div></li>
+          </ol>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button type="button" id="btnGuideOpenExt" class="flex-1 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🌐 用瀏覽器開啟</button>
+            <button type="button" id="btnGuideCopyUrl" class="flex-1 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black">📋 複製網址</button>
+          </div>`;
+        if ($('#btnGuideOpenExt')) $('#btnGuideOpenExt').onclick = openInExternalBrowser;
+        if ($('#btnGuideCopyUrl')) $('#btnGuideCopyUrl').onclick = copySiteUrlForExternal;
+      } else if (env.isIOSChrome) {
+        if (guideTitle) guideTitle.textContent = '🍎 iPhone Chrome 加入主畫面教學';
+        guideBody.innerHTML = `
+          <div class="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-950 font-bold">
+            您目前使用 <b>iPhone Chrome</b>，請依照以下 3 步驟建立「跑管家」桌面圖示（或改用 Safari 開啟）：
+          </div>
+          <ol class="space-y-2.5 text-sm">
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">1</span><div>點擊畫面<b>右上角網址列</b>的 <b>「分享」圖示 ⬆️</b>（正方形加向上箭頭）</div></li>
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">2</span><div>向下滑動選單，點擊 <b>「加入主畫面 ➕」</b></div></li>
+            <li class="flex items-start gap-2.5"><span class="w-6 h-6 rounded-full bg-slate-900 text-amber-300 font-black flex items-center justify-center shrink-0">3</span><div>點擊右上角 <b>「新增」</b>，桌面即出現跑管家 App 圖示！</div></li>
+          </ol>`;
+      } else if (env.isIOS) {
         if (guideTitle) guideTitle.textContent = '🍎 iPhone / iPad 加入主畫面教學';
         guideBody.innerHTML = `
           <div class="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-950 font-bold">
@@ -14209,11 +14271,13 @@
     };
 
     const triggerInstallAction = async () => {
-      if (pwaDeferredPrompt) {
+      const promptEv = pwaDeferredPrompt || global.__turDeferredInstallPrompt;
+      if (promptEv) {
         try {
-          pwaDeferredPrompt.prompt();
-          const choice = await pwaDeferredPrompt.userChoice;
+          promptEv.prompt();
+          const choice = await promptEv.userChoice;
           pwaDeferredPrompt = null;
+          global.__turDeferredInstallPrompt = null;
           if (choice && choice.outcome === 'accepted') {
             if (banner) banner.classList.add('hidden');
             if (topBtn) topBtn.classList.add('hidden');
@@ -14226,32 +14290,27 @@
     };
 
     const showInstallBannerIfAllowed = () => {
-      if (env.isStandalone || env.isInAppBrowser || isRecentlyDismissed()) return;
+      if (isAlreadyInstalled || env.isInAppBrowser || isRecentlyDismissed()) return;
       if (updateBanner && !updateBanner.classList.contains('hidden')) return;
       if (banner) banner.classList.remove('hidden');
     };
 
-    // 1. LINE / FB 內建瀏覽器防踩雷提示
+    // 1. LINE / FB / IG / WebView 內建瀏覽器防踩雷提示
     if (env.isInAppBrowser && inAppBanner) {
       inAppBanner.classList.remove('hidden');
+      if ($('#btnOpenExternalInApp')) {
+        $('#btnOpenExternalInApp').onclick = openInExternalBrowser;
+      }
       if ($('#btnCopySiteUrlInApp')) {
-        $('#btnCopySiteUrlInApp').onclick = async () => {
-          const url = getPublicSiteUrl();
-          try {
-            await navigator.clipboard.writeText(url);
-            toast('📋 已複製網址！請貼到 Chrome 或 Safari 開啟', 'success');
-          } catch (_) {
-            prompt('請複製以下網址，改用 Chrome / Safari 開啟：', url);
-          }
-        };
+        $('#btnCopySiteUrlInApp').onclick = copySiteUrlForExternal;
       }
       if ($('#btnCloseInAppBanner')) {
         $('#btnCloseInAppBanner').onclick = () => inAppBanner.classList.add('hidden');
       }
     }
 
-    // 2. 未安裝成獨立 App 時，依裝置顯示頂部與底部安裝引導
-    if (!env.isStandalone && !env.isInAppBrowser) {
+    // 2. 未安裝成獨立 App 時，依裝置顯示頂部與底部安裝引導（內建瀏覽器亦保留頂部入口以免關掉橫幅後找不到）
+    if (!isAlreadyInstalled) {
       if (topBtn) {
         const iconEl = $('#pwaInstallIcon');
         const labelEl = $('#pwaInstallLabel');
@@ -14263,41 +14322,47 @@
         topBtn.classList.remove('hidden');
         topBtn.onclick = triggerInstallAction;
       }
-      if (bannerTitle && bannerDesc && installNowBtn) {
-        if (env.isDesktop) {
-          bannerTitle.textContent = '💻 安裝「跑管家」電腦桌面版';
-          bannerDesc.textContent = '建立桌面圖示・獨立視窗秒開報名、對帳與賽道戰情室';
-          installNowBtn.textContent = '💻 立即安裝';
-        } else if (env.isIOS) {
-          bannerTitle.textContent = '🍎 將「跑管家」加入 iPhone 主畫面';
-          bannerDesc.textContent = '免輸入網址・建立主畫面圖示一鍵查看成績與戰情室';
-          installNowBtn.textContent = '📖 安裝教學';
-        } else {
-          bannerTitle.textContent = '📲 安裝「跑管家」到手機桌面';
-          bannerDesc.textContent = '建立桌面圖示・一鍵開啟報名、戰情室與 NFC 自助報到';
-          installNowBtn.textContent = '📲 一鍵安裝';
+      if (!env.isInAppBrowser) {
+        if (bannerTitle && bannerDesc && installNowBtn) {
+          if (env.isDesktop) {
+            bannerTitle.textContent = '💻 安裝「跑管家」電腦桌面版';
+            bannerDesc.textContent = '建立桌面圖示・獨立視窗秒開報名、對帳與賽道戰情室';
+            installNowBtn.textContent = '💻 立即安裝';
+          } else if (env.isIOS) {
+            bannerTitle.textContent = '🍎 將「跑管家」加入 iPhone 主畫面';
+            bannerDesc.textContent = '免輸入網址・建立主畫面圖示一鍵查看成績與戰情室';
+            installNowBtn.textContent = '📖 安裝教學';
+          } else {
+            bannerTitle.textContent = '📲 安裝「跑管家」到手機桌面';
+            bannerDesc.textContent = '建立桌面圖示・一鍵開啟報名、戰情室與 NFC 自助報到';
+            installNowBtn.textContent = '📲 一鍵安裝';
+          }
+          installNowBtn.onclick = triggerInstallAction;
         }
-        installNowBtn.onclick = triggerInstallAction;
+        if (dismissBtn) dismissBtn.onclick = markDismissed;
+
+        // 捕捉 Android / Windows / Mac Chrome & Edge 原生一鍵安裝事件
+        window.addEventListener('beforeinstallprompt', (e) => {
+          e.preventDefault();
+          pwaDeferredPrompt = e;
+          global.__turDeferredInstallPrompt = e;
+          if (installNowBtn) installNowBtn.textContent = env.isDesktop ? '💻 一鍵安裝' : '📲 一鍵安裝';
+          showInstallBannerIfAllowed();
+        });
+        window.addEventListener('appinstalled', () => {
+          pwaDeferredPrompt = null;
+          global.__turDeferredInstallPrompt = null;
+          global.__turAppInstalled = true;
+          if (banner) banner.classList.add('hidden');
+          if (topBtn) topBtn.classList.add('hidden');
+          if (guideModal) guideModal.classList.add('hidden');
+          toast('🎉 已成功安裝「跑管家」桌面圖示捷徑！', 'success');
+        });
+
+        // 若頁面載入初期已捕獲原生安裝事件，或 iOS / 一般瀏覽器，柔和浮出引導卡片
+        if (pwaDeferredPrompt) showInstallBannerIfAllowed();
+        else setTimeout(() => { showInstallBannerIfAllowed(); }, 1800);
       }
-      if (dismissBtn) dismissBtn.onclick = markDismissed;
-
-      // 捕捉 Android / Windows / Mac Chrome & Edge 原生一鍵安裝事件
-      window.addEventListener('beforeinstallprompt', (e) => {
-        e.preventDefault();
-        pwaDeferredPrompt = e;
-        if (installNowBtn) installNowBtn.textContent = env.isDesktop ? '💻 一鍵安裝' : '📲 一鍵安裝';
-        showInstallBannerIfAllowed();
-      });
-      window.addEventListener('appinstalled', () => {
-        pwaDeferredPrompt = null;
-        if (banner) banner.classList.add('hidden');
-        if (topBtn) topBtn.classList.add('hidden');
-        if (guideModal) guideModal.classList.add('hidden');
-        toast('🎉 已成功安裝「跑管家」桌面圖示捷徑！', 'success');
-      });
-
-      // iOS Safari 與一般未觸發原生事件的瀏覽器，延遲 1.8 秒柔和浮出引導卡片
-      setTimeout(() => { showInstallBannerIfAllowed(); }, 1800);
     }
 
     if ($('#btnClosePwaGuide')) $('#btnClosePwaGuide').onclick = () => guideModal?.classList.add('hidden');

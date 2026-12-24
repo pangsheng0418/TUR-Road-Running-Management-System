@@ -14,7 +14,7 @@ const CORE_ASSETS = [
   './config.js?v=8.0.23-20261224e',
   './js/tur-core.js?v=8.0.23-20261224e',
   './js/tur-app.js?v=8.0.23-20261224e',
-  './manifest.webmanifest?v=6.8-pwa',
+  './manifest.webmanifest?v=8.0.23-pwa',
   './assets/icon-180.png?v=6.3-icon2',
   './assets/icon-192.png?v=6.3-icon2',
   './assets/icon-512.png?v=6.3-icon2'
@@ -62,9 +62,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
 
   // 分流快取策略：
-  // 1. 帶版本號 ?v= 或 /assets/ /js/ 靜態資源 → Cache-First（二次開啟 App < 200ms 秒開）
-  // 2. HTML 導覽頁與其他請求 → Network-First（永遠優先取得最新版，斷網自動回退快取）
-  const isVersionedAsset = url.search.includes('v=') || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/js/');
+  // 1. manifest.webmanifest 與 HTML 導覽頁 → Network-First（永遠優先取得最新版，斷網自動回退快取）
+  // 2. 帶版本號 ?v= 或 /assets/ /js/ 靜態資源 → Cache-First（二次開啟 App < 200ms 秒開）
+  const isManifestReq = url.pathname.endsWith('/manifest.webmanifest');
+  const isVersionedAsset = !isManifestReq && (url.search.includes('v=') || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/js/'));
   if (isVersionedAsset && req.mode !== 'navigate') {
     event.respondWith(
       caches.match(req).then((cached) => {

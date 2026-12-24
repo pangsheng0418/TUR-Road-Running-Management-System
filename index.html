@@ -5,7 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>跑管家｜TUR 台灣超級跑者 路跑賽事管理系統</title>
   <!-- PWA / 手機主畫面 App 圖示與全螢幕模式 -->
-  <link rel="manifest" href="manifest.webmanifest?v=6.8-pwa" />
+  <link rel="manifest" href="manifest.webmanifest?v=8.0.23-pwa" />
+  <script>
+    (function () {
+      window.__turDeferredInstallPrompt = null;
+      window.__turAppInstalled = false;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__turDeferredInstallPrompt = e;
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__turAppInstalled = true;
+        window.__turDeferredInstallPrompt = null;
+      });
+    })();
+  </script>
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=6.3-icon2" />
   <link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png?v=6.3-icon2" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=6.3-icon2" />
@@ -2242,6 +2256,7 @@
       </div>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
+      <button type="button" id="btnOpenExternalInApp" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black">🌐 用瀏覽器開啟</button>
       <button type="button" id="btnCopySiteUrlInApp" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">📋 複製網址</button>
       <button type="button" id="btnCloseInAppBanner" class="px-2 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold">✕</button>
     </div>
