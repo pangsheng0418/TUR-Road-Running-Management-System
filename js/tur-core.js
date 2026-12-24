@@ -8,8 +8,8 @@
   'use strict';
 
   const APP_VERSION = 'v8.0.23';
-  const APP_UPDATED_AT = '2026-12-24 22:07';
-  const APP_ASSET_TAG = '8.0.23-20261224h';
+  const APP_UPDATED_AT = '2026-12-24 22:23';
+  const APP_ASSET_TAG = '8.0.23-20261224i';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const APP_CHANGELOG = [
     {

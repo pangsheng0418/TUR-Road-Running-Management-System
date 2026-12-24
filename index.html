@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.23-20261224h" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.23-20261224i" />
   <style>
     :root {
       color-scheme: light;
@@ -630,6 +630,52 @@
     .tur-news-row-base {
       background-color: #ffffff;
       border-left: 4px solid transparent;
+    }
+    /* 手機端各功能介面（不含首頁）適度放大字級並嚴格防止單行元件／表格換行 */
+    @media (max-width: 639px) {
+      #appMain > .app-view:not(#view-portal-home).text-xs,
+      #appMain > .app-view:not(#view-portal-home) .text-xs:not(.whitespace-nowrap):not(.nav-pill):not(.sub-pill):not([data-self-tab]),
+      body > .fixed.inset-0 .text-xs:not(.whitespace-nowrap):not(.nav-pill):not(.sub-pill) {
+        font-size: 0.875rem;
+        line-height: 1.45;
+      }
+      #appMain > .app-view:not(#view-portal-home) .text-\[11px\]:not(.whitespace-nowrap):not(.nav-pill):not(.sub-pill):not([data-self-tab]),
+      body > .fixed.inset-0 .text-\[11px\]:not(.whitespace-nowrap):not(.nav-pill):not(.sub-pill) {
+        font-size: 0.78125rem;
+        line-height: 1.4;
+      }
+      #appMain > .app-view:not(#view-portal-home) .text-sm:not(.whitespace-nowrap):not(.nav-pill):not(.sub-pill):not([data-self-tab]),
+      body > .fixed.inset-0 .text-sm:not(.whitespace-nowrap):not(.nav-pill):not(.sub-pill) {
+        font-size: 0.96875rem;
+        line-height: 1.45;
+      }
+      #appMain > .app-view:not(#view-portal-home) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+      #appMain > .app-view:not(#view-portal-home) select,
+      #appMain > .app-view:not(#view-portal-home) textarea,
+      body > .fixed.inset-0 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+      body > .fixed.inset-0 select,
+      body > .fixed.inset-0 textarea {
+        font-size: 1rem;
+      }
+      /* 保護緊湊表格、站點進度膠囊與證書列不被放大撐破或換行 */
+      #appMain > .app-view:not(#view-portal-home) table .text-xs,
+      body > .fixed.inset-0 table .text-xs,
+      #appMain > .app-view:not(#view-portal-home) .tur-cert-row-grid .text-xs {
+        font-size: 0.75rem;
+        line-height: 1.35;
+      }
+      #appMain > .app-view:not(#view-portal-home) table .text-\[11px\],
+      body > .fixed.inset-0 table .text-\[11px\],
+      #appMain > .app-view:not(#view-portal-home) .tur-cert-row-grid .text-\[11px\] {
+        font-size: 11px;
+        line-height: 1.3;
+      }
+      #appMain > .app-view:not(#view-portal-home) table .text-sm,
+      body > .fixed.inset-0 table .text-sm,
+      #appMain > .app-view:not(#view-portal-home) .tur-cert-row-grid .text-sm {
+        font-size: 0.875rem;
+        line-height: 1.4;
+      }
     }
     body.outdoor-mode #topUtilityBar {
       background-color: #050505 !important;
@@ -2549,8 +2595,8 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.23-20261224h"></script>
-<script src="js/tur-core.js?v=8.0.23-20261224h"></script>
-<script src="js/tur-app.js?v=8.0.23-20261224h"></script>
+<script src="config.js?v=8.0.23-20261224i"></script>
+<script src="js/tur-core.js?v=8.0.23-20261224i"></script>
+<script src="js/tur-app.js?v=8.0.23-20261224i"></script>
 </body>
 </html>

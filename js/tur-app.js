@@ -637,8 +637,8 @@
     if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆未上傳）`;
     if (sub) {
       const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
-        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261224h`
-        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261224h';
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261224i`
+        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261224i';
       sub.textContent = roleTxt;
     }
     if (!list.length) {
