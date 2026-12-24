@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.23-20261224g" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.23-20261224h" />
   <style>
     :root {
       color-scheme: light;
@@ -115,6 +115,15 @@
     .portal-card:active { transform: scale(0.97) !important; border-color: #38bdf8 !important; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.5), 0 4px 12px -4px rgba(4, 16, 34, 0.6) !important; }
     .portal-card .icon-motion { transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
     .portal-card:hover .icon-motion { transform: translateX(3px) scale(1.06); }
+    .portal-card-title { font-size: 1.125rem; text-align: center; }
+    @media (min-width: 640px) {
+      .portal-card-title { font-size: 1.25rem; }
+    }
+    @media (min-width: 1024px) {
+      .portal-card-title { font-size: 1.375rem; }
+    }
+    .portal-card-arrow { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+    .portal-card:hover .portal-card-arrow { transform: translate(2px, -50%); }
     /* 全站按鈕按壓即時觸發回饋（手機與桌機點擊皆具明確手感） */
     button, .nav-pill, .sub-pill, a.btn-tactile { transition: transform 0.1s ease, box-shadow 0.14s ease, filter 0.12s ease, background-color 0.15s ease, border-color 0.15s ease; touch-action: manipulation; }
     button:active:not(:disabled), .nav-pill:active, .sub-pill:active, a.btn-tactile:active { transform: scale(0.96); filter: brightness(1.06); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.42); }
@@ -2540,8 +2549,8 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.23-20261224g"></script>
-<script src="js/tur-core.js?v=8.0.23-20261224g"></script>
-<script src="js/tur-app.js?v=8.0.23-20261224g"></script>
+<script src="config.js?v=8.0.23-20261224h"></script>
+<script src="js/tur-core.js?v=8.0.23-20261224h"></script>
+<script src="js/tur-app.js?v=8.0.23-20261224h"></script>
 </body>
 </html>

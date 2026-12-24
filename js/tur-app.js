@@ -637,8 +637,8 @@
     if (title) title.textContent = `☁️ 本機待同步佇列（共 ${list.length} 筆未上傳）`;
     if (sub) {
       const roleTxt = State.currentUser?.role && State.currentUser.role !== 'public'
-        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261224g`
-        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261224g';
+        ? `目前身分：${State.currentUser.displayName || State.currentUser.username}（${State.currentUser.role}${State.opLockedStation ? `・${State.opLockedStation}` : ''}）${(!State.authToken || State.authExpiredPaused) ? '・🔐 尚未取得雲端憑證' : ''}・v8.0.23-20261224h`
+        : '目前身分：未登入（民眾／公開模式）・v8.0.23-20261224h';
       sub.textContent = roleTxt;
     }
     if (!list.length) {
@@ -2595,14 +2595,14 @@
         <!-- 六宮格深藍 HUD 動感主入口（桌機 3×2 對稱、手機 2×3 零增高，固定像素圖示與內距防止 A+/A++ 截斷） -->
         <div class="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-3">
           <!-- 活動報名 -->
-          <button type="button" data-enter-pillar="register" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-between gap-[6px] sm:gap-[10px] text-left cursor-pointer">
+          <button type="button" data-enter-pillar="register" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-center gap-[6px] sm:gap-[10px] text-center cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#f97316;box-shadow:0 0 12px #f97316;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#f97316" stroke-opacity="0.78" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-[8px] md:gap-[12px] min-w-0">
+            <div class="relative z-10 flex items-center justify-center gap-[8px] md:gap-[12px] min-w-0">
               <svg viewBox="0 0 76 64" class="icon-motion w-[32px] h-[28px] sm:w-[40px] sm:h-[36px] lg:w-[48px] lg:h-[42px] shrink-0">
                 <defs>
                   <linearGradient id="portalTkGrad" x1="0" y1="0" x2="1" y2="1">
@@ -2626,20 +2626,20 @@
                 <path d="M55 46 l2.8 2.8 l5.2-5.8" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
                 <polygon points="64,8 66,13 71,15 66,17 64,22 62,17 57,15 62,13" fill="#fbbf24"/>
               </svg>
-              <div class="text-sm sm:text-base lg:text-lg font-black text-white group-hover:text-amber-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">活動報名</div>
+              <div class="portal-card-title font-black text-white group-hover:text-amber-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">活動報名</div>
             </div>
-            <span class="hidden sm:inline relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base lg:text-lg shrink-0 transition">›</span>
+            <span class="hidden sm:inline portal-card-arrow z-10 text-sky-400/75 group-hover:text-amber-300 font-black text-base lg:text-lg transition">›</span>
           </button>
 
           <!-- 成績查詢 -->
-          <button type="button" data-enter-pillar="scores" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-between gap-[6px] sm:gap-[10px] text-left cursor-pointer">
+          <button type="button" data-enter-pillar="scores" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-center gap-[6px] sm:gap-[10px] text-center cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#10b981;box-shadow:0 0 12px #10b981;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#10b981" stroke-opacity="0.78" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-[8px] md:gap-[12px] min-w-0">
+            <div class="relative z-10 flex items-center justify-center gap-[8px] md:gap-[12px] min-w-0">
               <svg viewBox="0 0 76 64" class="icon-motion w-[32px] h-[28px] sm:w-[40px] sm:h-[36px] lg:w-[48px] lg:h-[42px] shrink-0">
                 <defs>
                   <linearGradient id="portalCupGrad" x1="0" y1="0" x2="1" y2="1">
@@ -2663,35 +2663,35 @@
                 <path d="M55 35 v6 l4 2.5" fill="none" stroke="#fbbf24" stroke-width="2.3" stroke-linecap="round"/>
                 <line x1="62.5" y1="48.5" x2="70" y2="56" stroke="#38bdf8" stroke-width="3.8" stroke-linecap="round"/>
               </svg>
-              <div class="text-sm sm:text-base lg:text-lg font-black text-white group-hover:text-emerald-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">成績查詢</div>
+              <div class="portal-card-title font-black text-white group-hover:text-emerald-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">成績查詢</div>
             </div>
-            <span class="hidden sm:inline relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base lg:text-lg shrink-0 transition">›</span>
+            <span class="hidden sm:inline portal-card-arrow z-10 text-sky-400/75 group-hover:text-amber-300 font-black text-base lg:text-lg transition">›</span>
           </button>
 
           <!-- 🏃 選手專區（獨立入口：自助寫卡報到、查晶片、棄賽回報、申請降組） -->
-          <button type="button" data-enter-pillar="runner" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-between gap-[6px] sm:gap-[10px] text-left cursor-pointer">
+          <button type="button" data-enter-pillar="runner" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-center gap-[6px] sm:gap-[10px] text-center cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#22c55e;box-shadow:0 0 12px #22c55e;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#22c55e" stroke-opacity="0.78" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-[8px] md:gap-[12px] min-w-0">
+            <div class="relative z-10 flex items-center justify-center gap-[8px] md:gap-[12px] min-w-0">
               <div class="icon-motion w-[32px] h-[28px] sm:w-[40px] sm:h-[36px] lg:w-[48px] lg:h-[42px] shrink-0 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-[18px] sm:text-[22px] lg:text-[26px] leading-none">🏃</div>
-              <div class="text-sm sm:text-base lg:text-lg font-black text-white group-hover:text-emerald-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">選手專區</div>
+              <div class="portal-card-title font-black text-white group-hover:text-emerald-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">選手專區</div>
             </div>
-            <span class="hidden sm:inline relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base lg:text-lg shrink-0 transition">›</span>
+            <span class="hidden sm:inline portal-card-arrow z-10 text-sky-400/75 group-hover:text-amber-300 font-black text-base lg:text-lg transition">›</span>
           </button>
 
           <!-- 📡 站點執勤 -->
-          <button type="button" data-enter-pillar="timing" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-between gap-[6px] sm:gap-[10px] text-left cursor-pointer">
+          <button type="button" data-enter-pillar="timing" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-center gap-[6px] sm:gap-[10px] text-center cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#38bdf8;box-shadow:0 0 12px #38bdf8;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#38bdf8" stroke-opacity="0.78" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-[8px] md:gap-[12px] min-w-0">
+            <div class="relative z-10 flex items-center justify-center gap-[8px] md:gap-[12px] min-w-0">
               <svg viewBox="0 0 76 64" class="icon-motion w-[32px] h-[28px] sm:w-[40px] sm:h-[36px] lg:w-[48px] lg:h-[42px] shrink-0">
                 <defs>
                   <linearGradient id="portalWatchGrad" x1="0" y1="0" x2="1" y2="1">
@@ -2715,20 +2715,20 @@
                 <path d="M62 12 a16 16 0 0 1 0 26" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
                 <path d="M68 8 a22 22 0 0 1 0 34" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
               </svg>
-              <div class="text-sm sm:text-base lg:text-lg font-black text-white group-hover:text-sky-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">站點執勤</div>
+              <div class="portal-card-title font-black text-white group-hover:text-sky-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">站點執勤</div>
             </div>
-            <span class="hidden sm:inline relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base lg:text-lg shrink-0 transition">›</span>
+            <span class="hidden sm:inline portal-card-arrow z-10 text-sky-400/75 group-hover:text-amber-300 font-black text-base lg:text-lg transition">›</span>
           </button>
 
           <!-- 賽事管理（與操作須知並排，桌機 3×2、手機 2×3 完美對稱） -->
-          <button type="button" data-enter-pillar="admin" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-between gap-[6px] sm:gap-[10px] text-left cursor-pointer">
+          <button type="button" data-enter-pillar="admin" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-center gap-[6px] sm:gap-[10px] text-center cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#a855f7;box-shadow:0 0 12px #a855f7;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#a855f7" stroke-opacity="0.8" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-[8px] md:gap-[12px] min-w-0">
+            <div class="relative z-10 flex items-center justify-center gap-[8px] md:gap-[12px] min-w-0">
               <svg viewBox="0 0 76 64" class="icon-motion w-[32px] h-[28px] sm:w-[40px] sm:h-[36px] lg:w-[48px] lg:h-[42px] shrink-0">
                 <defs>
                   <linearGradient id="portalGearGrad" x1="0" y1="0" x2="1" y2="1">
@@ -2760,24 +2760,24 @@
                 </g>
                 <polygon points="67,10 70,13 67,16 64,13" fill="#fbbf24"/>
               </svg>
-              <div class="text-sm sm:text-base lg:text-lg font-black text-white group-hover:text-violet-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">賽事管理</div>
+              <div class="portal-card-title font-black text-white group-hover:text-violet-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">賽事管理</div>
             </div>
-            <span class="hidden sm:inline relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base lg:text-lg shrink-0 transition">›</span>
+            <span class="hidden sm:inline portal-card-arrow z-10 text-sky-400/75 group-hover:text-amber-300 font-black text-base lg:text-lg transition">›</span>
           </button>
 
           <!-- 📖 操作須知（第 6 格：點擊進入三層導覽：系統功能介紹 / 選手與團長指南 / 承辦人作業手冊） -->
-          <button type="button" data-enter-pillar="guide" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-between gap-[6px] sm:gap-[10px] text-left cursor-pointer">
+          <button type="button" data-enter-pillar="guide" class="portal-card group rounded-xl sm:rounded-2xl px-[10px] py-[10px] md:px-[14px] md:py-[14px] flex items-center justify-center gap-[6px] sm:gap-[10px] text-center cursor-pointer">
             <div class="hud-grid absolute inset-0 opacity-45 pointer-events-none"></div>
             <div class="absolute inset-y-0 left-0 w-1 pointer-events-none" style="background:#f59e0b;box-shadow:0 0 12px #f59e0b;"></div>
             <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 360 90" preserveAspectRatio="none">
               <path d="M10 22 L10 6 L56 6" fill="none" stroke="#f59e0b" stroke-opacity="0.82" stroke-width="1.8"/>
               <path d="M350 68 L350 84 L290 84" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.6"/>
             </svg>
-            <div class="relative z-10 flex items-center gap-[8px] md:gap-[12px] min-w-0">
+            <div class="relative z-10 flex items-center justify-center gap-[8px] md:gap-[12px] min-w-0">
               <div class="icon-motion w-[32px] h-[28px] sm:w-[40px] sm:h-[36px] lg:w-[48px] lg:h-[42px] shrink-0 rounded-xl bg-amber-400/20 border border-amber-400/55 flex items-center justify-center text-[18px] sm:text-[22px] lg:text-[26px] leading-none">📖</div>
-              <div class="text-sm sm:text-base lg:text-lg font-black text-white group-hover:text-amber-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">操作須知</div>
+              <div class="portal-card-title font-black text-white group-hover:text-amber-200 leading-tight tracking-normal sm:tracking-wide transition whitespace-nowrap">操作須知</div>
             </div>
-            <span class="hidden sm:inline relative z-10 text-sky-400/75 group-hover:text-amber-300 group-hover:translate-x-0.5 font-black text-base lg:text-lg shrink-0 transition">›</span>
+            <span class="hidden sm:inline portal-card-arrow z-10 text-sky-400/75 group-hover:text-amber-300 font-black text-base lg:text-lg transition">›</span>
           </button>
         </div>
 
