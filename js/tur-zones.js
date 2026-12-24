@@ -2650,7 +2650,9 @@
         const previewEv = {
           ...ev,
           nameZh: ($('#z1NameZh')?.value || '').trim() || ev.nameZh,
-          organizerZh: ($('#z1OrgZh')?.value || '').trim() || ev.organizerZh || 'TUR 台灣超級跑者',
+          nameEn: ($('#z1NameEn')?.value || '').trim() || ev.nameEn,
+          organizerZh: ($('#z1OrgZh')?.value || '').trim() || ev.organizerZh || 'TUR台灣超級跑者-跑管家',
+          ownerUsername: ($('#z1OwnerUser')?.value || '').trim() || ev.ownerUsername,
           raceStart: ($('#z1RaceStart')?.value || '').trim() || ev.raceStart,
           regStart: ($('#z1RegStart')?.value || '').trim() || ev.regStart,
           regEnd: ($('#z1RegEnd')?.value || '').trim() || ev.regEnd,

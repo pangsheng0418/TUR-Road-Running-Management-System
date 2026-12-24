@@ -2379,24 +2379,43 @@
 
   function buildStandardBrochureTemplate(ev = {}, categories = [], opts = {}) {
     const nameZh = escapeHtml(ev?.nameZh || '【請填寫活動名稱】');
-    const orgZh = escapeHtml(ev?.organizerZh || 'TUR 台灣超級跑者');
-    const loc = escapeHtml(ev?.location || '【請填寫活動集合與起終點地點】');
-    const raceStart = escapeHtml(ev?.raceStart ? String(ev.raceStart).slice(0, 16) : '【請填寫比賽日期與起跑時間】');
-    const regStart = normalizeExcelDate(ev?.regStart) || '【請填寫報名開始日】';
-    const regEnd = normalizeExcelDate(ev?.regEnd) || '【請填寫報名截止日】';
+    const nameEnRaw = String(ev?.nameEn || '').trim();
+    const nameTitle = nameEnRaw ? `${nameZh}（${escapeHtml(nameEnRaw)}）` : nameZh;
+    const orgZh = escapeHtml(ev?.organizerZh || 'TUR台灣超級跑者-跑管家');
+    const loc = escapeHtml(ev?.location || '【請填寫起終點場地名稱與完整地址】');
+    const raceStartRaw = ev?.raceStart ? String(ev.raceStart).trim() : '';
+    const raceStart = escapeHtml(raceStartRaw ? raceStartRaw.slice(0, 16) : '【請填寫活動日期與起跑時間】');
+    const raceDateOnly = escapeHtml(raceStartRaw ? raceStartRaw.slice(0, 10) : '【請填寫活動日期】');
+    const raceTimeOnly = escapeHtml(raceStartRaw && raceStartRaw.length >= 16 ? raceStartRaw.slice(11, 16) : '【起跑時間，例：06:00】');
+    const regStart = escapeHtml(normalizeExcelDate(ev?.regStart) || '【請填寫報名開始日】');
+    const regEnd = escapeHtml(normalizeExcelDate(ev?.regEnd) || '【請填寫報名截止日】');
     const isLap = ev?.raceType === 'lap_timed';
     const evCats = (Array.isArray(categories) ? categories : []).filter((c) => !ev?.eventId || c.eventId === ev.eventId);
 
-    // 自動帶入承辦人聯絡 Email
+    // 自動帶入承辦人聯絡資訊（無則預設跑管家聯絡窗口）
     const users = Array.isArray(opts.users) ? opts.users : [];
     const ownerUser = ev?.ownerUsername
       ? users.find((u) => u && String(u.username || '').trim().toLowerCase() === String(ev.ownerUsername || '').trim().toLowerCase())
       : null;
-    const ownerEmail = String(opts.ownerEmail || ownerUser?.email || '').trim();
-    const ownerDisp = String(ownerUser?.displayName || '').trim();
-    const contactHtml = ownerEmail
-      ? `${ownerDisp ? `${escapeHtml(ownerDisp)} ｜ ` : ''}Email：<a href="mailto:${escapeHtml(ownerEmail)}">${escapeHtml(ownerEmail)}</a>`
-      : '【請填寫承辦人聯絡電話或官方信箱】';
+    const ownerEmailRaw = String(opts.ownerEmail || ownerUser?.email || 'pangsheng0418@gmail.com').trim();
+    const ownerDispRaw = String(ownerUser?.displayName || '陳邦生').trim();
+    const ownerEmailEsc = escapeHtml(ownerEmailRaw);
+    const ownerDispEsc = escapeHtml(ownerDispRaw);
+    const ownerPhoneEsc = '0937-142620';
+
+    // 推算關門時間與報名費摘要
+    const firstCat = evCats[0] || null;
+    const firstSched = firstCat ? getCategorySchedule(ev, firstCat) : { startStr: '', cutoffStr: '' };
+    const cutoffDisplay = firstSched.cutoffStr
+      ? escapeHtml(firstSched.cutoffStr.slice(11, 16) || firstSched.cutoffStr.slice(0, 16))
+      : '【請填寫關門時間】';
+    const timeLimitDisplay = firstCat && Number(firstCat.timeLimitHours) > 0
+      ? `${Number(firstCat.timeLimitHours)}`
+      : '【總限時】';
+    const singleFee = evCats.length === 1 && Number(firstCat?.fee) > 0 ? Number(firstCat.fee) : 0;
+    const feeSummary = singleFee > 0
+      ? `新臺幣 ${singleFee.toLocaleString()} 元整`
+      : (evCats.length > 1 ? '依各競賽組別收費（詳見下方組別明細）' : '新臺幣 【報名費用】 元整');
 
     // 各組別公里數、限時、起跑時間、報名費與名額
     const catListHtml = evCats.length
@@ -2410,7 +2429,7 @@
           const feeTxt = `NT$ ${Number(c.fee || 0).toLocaleString()}${Number(c.earlyBirdFee || 0) > 0 ? `（早鳥 NT$ ${Number(c.earlyBirdFee).toLocaleString()}）` : ''}`;
           return `<li><b>${escapeHtml(c.name)}</b>：${spec}${startPart}${cutoffPart}｜報名費 ${feeTxt}｜名額 ${c.quota || 0} 人</li>`;
         }).join('')
-      : `<li><b>【請填寫組別名稱，如：50K 超馬組 / 12H 繞圈組】</b>：【請填寫距離或時長】｜報名費 NT$【金額】｜名額【人數】</li>`;
+      : `<li><b>【組別名稱，例：50K 經典組】</b>：【距離或時長】｜報名費 NT$ 【金額】｜名額 【人數】 人</li>`;
 
     // 各管制站點明細資料（站名、里程、關門時間）
     const rawStations = Array.isArray(opts.stations) ? opts.stations : [];
@@ -2426,27 +2445,174 @@
           const nm = escapeHtml(s.name || cd);
           const kmTxt = Number(s.distanceKm || 0) > 0 ? `${formatDistanceKm(s.distanceKm)} km` : (cd === 'CHECKIN' ? '起點報到區' : '主會場');
           const cutTxt = String(s.cutoffTime || '').trim() ? `｜關門時間：<b>${escapeHtml(s.cutoffTime)}</b>` : '';
-          return `<li><b>${cd} ${nm}</b>：里程 ${kmTxt}${cutTxt}</li>`;
+          return `<li><b>${cd}｜${nm}</b>：累計里程 ${kmTxt}${cutTxt}</li>`;
         }).join('')}</ul>`
-      : `<p>【尚未建立管制站點；於「起跑與站點設定」新增站點後再按「帶入標準範本」即可自動帶入各站站名、里程與關門時間】</p>`;
+      : [
+          `<ul>`,
+          `<li><b>起點｜【起點地點】（0K）</b>：【起跑截止時間】 起跑截止（報到、晶片領取）。</li>`,
+          `<li><b>CP1｜【CP1 地點】（【里程】K）</b>：建議關門時間 【CP1 關門時間】（提供飲水、運動飲料、基礎補給）。</li>`,
+          `<li><b>CP2｜【CP2 地點】（【里程】K）</b>：建議關門時間 【CP2 關門時間】（提供飲水、運動飲料、能量補給、簡易醫護）。</li>`,
+          `<li><b>CP3｜【CP3 地點】（【里程】K）</b>：建議關門時間 【CP3 關門時間】（提供飲水、運動飲料、能量補給）。</li>`,
+          `<li><b>終點｜【終點地點】（【總距離】K）</b>：關門時間 ${cutoffDisplay}（總限時 ${timeLimitDisplay} 小時）。</li>`,
+          `</ul>`
+        ].join('');
 
     const effQuota = getEffectiveEventQuota(ev, evCats).totalQuota;
+    const quotaDisplay = effQuota > 0 ? `${effQuota} 名（額滿提前截止）` : '【預計名額，例：100】 名（額滿提前截止）';
+
+    // 退費參考金額
+    const fee80 = singleFee > 0 ? `（NT$ ${Math.round(singleFee * 0.8).toLocaleString()}）` : '';
+    const fee20 = singleFee > 0 ? `（NT$ ${Math.round(singleFee * 0.2).toLocaleString()}）` : '';
+    const fee60 = singleFee > 0 ? `（NT$ ${Math.round(singleFee * 0.6).toLocaleString()}）` : '';
+    const fee40 = singleFee > 0 ? `（NT$ ${Math.round(singleFee * 0.4).toLocaleString()}）` : '';
+    const fee50 = singleFee > 0 ? `（NT$ ${Math.round(singleFee * 0.5).toLocaleString()}）` : '';
+    const feeFull = singleFee > 0 ? `（NT$ ${singleFee.toLocaleString()}）` : '';
+
     return [
-      `<h3>一、活動主旨</h3>`,
-      `<p>為推廣全民長距離路跑與超馬運動風氣，培養跑者挑戰自我與團隊互助精神，特舉辦「<b>${nameZh}</b>」，歡迎各界熱愛跑步之跑友踴躍報名參加。</p>`,
-      `<h3>二、主辦／承辦單位與聯絡資訊</h3>`,
-      `<ul><li>主辦單位：${orgZh}</li><li>承辦聯絡資訊：${contactHtml}</li><li>協辦單位：【請填寫協辦或贊助單位，若無可刪除】</li></ul>`,
-      `<h3>三、活動日期與地點</h3>`,
-      `<ul><li>比賽日期與起跑時間：<b>${raceStart}</b></li><li>活動地點／會場：<b>${loc}</b></li><li>報名期間：${escapeHtml(regStart)} ～ ${escapeHtml(regEnd)}（總名額上限 ${effQuota > 0 ? `${effQuota} 人` : '依各組名額'}，額滿提前截止）</li></ul>`,
-      `<h3>四、競賽組別、限時與報名費</h3>`,
+      `<p><b>FB 活動社群／官方連結</b>：【請貼上活動社群網址】</p>`,
+      `<h3>一、活動基本資訊總覽</h3>`,
+      `<ul>`,
+      `<li><b>活動名稱</b>：${nameTitle}</li>`,
+      `<li><b>活動日期與起跑時間</b>：<b>${raceStart}</b> 準時起跑，${cutoffDisplay} 關門（總限時 ${timeLimitDisplay} 小時）</li>`,
+      `<li><b>起終點地點</b>：<b>${loc}</b></li>`,
+      `<li><b>報名費用</b>：${feeSummary}</li>`,
+      `<li><b>預計名額</b>：${quotaDisplay}</li>`,
+      `<li><b>報名期間</b>：${regStart} 起至 ${regEnd} 止</li>`,
+      `<li><b>金流服務平台</b>：統一金流（PAYUNi）第三方支付代收付平台</li>`,
+      `</ul>`,
+      `<h4>競賽組別與距離</h4>`,
       `<ul>${catListHtml}</ul>`,
-      `<h3>五、賽道介紹與各管制站點明細</h3>`,
-      `<p>${isLap ? '本賽事採標準繞圈計時賽制，依限時內完成之有效總里程判定名次。' : '本賽事採固定距離計時賽制，依晶片完賽時間判定名次。'}</p>`,
+
+      `<h3>二、活動宗旨與特色</h3>`,
+      `<ul>`,
+      `<li>以「【活動核心主題，例：山海巡禮、城市綠園道】」為活動主軸，自【起點地標名稱】出發。</li>`,
+      `<li>串聯沿途經典地景：【特色景點清單，例：景點 A、景點 B、景點 C】。</li>`,
+      `<li>路線特色：【路線型態說明，例：涵蓋自然山徑步道與市區平緩綠廊，兼顧挑戰與風景體驗】。</li>`,
+      `<li>本活動為【活動性質，例：非競賽性質之自我挑戰長距離路跑】，邀請跑者以雙腳深度體驗【地區名稱】獨有的地景魅力。</li>`,
+      `</ul>`,
+
+      `<h3>三、主辦單位與聯絡資訊</h3>`,
+      `<ul>`,
+      `<li><b>主辦單位</b>：${orgZh}</li>`,
+      `<li><b>聯絡人</b>：${ownerDispEsc}</li>`,
+      `<li><b>電話</b>：${ownerPhoneEsc}</li>`,
+      `<li><b>電子信箱（Email）</b>：<a href="mailto:${ownerEmailEsc}">${ownerEmailEsc}</a></li>`,
+      `<li><b>服務時間</b>：09:00–18:00</li>`,
+      `</ul>`,
+
+      `<h3>四、活動日期、流程與注意事項</h3>`,
+      `<ul>`,
+      `<li><b>活動日期</b>：${raceDateOnly}</li>`,
+      `<li><b>集合與起終點</b>：${loc}</li>`,
+      `<li><b>【報到時段，例：05:30 – 05:50】</b>：跑者報到與領取晶片</li>`,
+      `<li><b>【說明時段，例：05:50 – 05:55】</b>：賽前路線安全說明與熱身</li>`,
+      `<li><b>${raceTimeOnly}</b>：準時起跑</li>`,
+      `<li><b>${raceTimeOnly} – ${cutoffDisplay}</b>：挑戰進行（沿途設補給站）</li>`,
+      `<li><b>${cutoffDisplay}</b>：活動關門（總限時 ${timeLimitDisplay} 小時）</li>`,
+      `</ul>`,
+
+      `<h3>五、報名費用與包含項目</h3>`,
+      `<p><b>報名費用</b>：${feeSummary}。</p>`,
+      `<ul>`,
+      `<li>活動參賽資格與計時晶片乙個。</li>`,
+      `<li>沿途補給站（【請填寫各補給站名稱，例：CP1～CP3】）之飲水、運動飲料與簡易能量補給。</li>`,
+      `<li>活動當日旅遊平安險。</li>`,
+      `<li>完賽電子成績證書（限時 ${timeLimitDisplay} 小時內完賽者）。</li>`,
+      `<li>貴重物品請自行保管。</li>`,
+      `</ul>`,
+      `<p><b>收費備註</b>：本活動報名費為單次性活動服務費用，無任何額外強制加購項目。</p>`,
+
+      `<h3>六、路線規劃、經典景點與補給／關門站點</h3>`,
+      `<p><b>全程路線分段說明</b>（${isLap ? '本賽事採標準繞圈計時賽制，依限時內完成之有效總里程判定成績' : '總長約 【總距離】 公里'}）：</p>`,
+      `<ul>`,
+      `<li><b>前段｜【前段名稱】（0K – 【里程A】K）</b>：【起點】 → 【景點／路段】 → 【CP1 地點】。</li>`,
+      `<li><b>中段｜【中段名稱】（【里程A】K – 【里程B】K）</b>：【景點／路段】 → 【CP2 地點】 → 【景點／路段】。</li>`,
+      `<li><b>後段｜【後段名稱】（【里程B】K – 【總距離】K）</b>：【景點／路段】 → 【CP3 地點】 → 返回 【終點地點】。</li>`,
+      `</ul>`,
+      `<p><b>補給站（CP）與關門時間一覽</b>（註：關門時間係依總限時 ${timeLimitDisplay} 小時合理推算，主辦單位得依實測配速或天候狀況微調並於賽前公告）：</p>`,
       stationListHtml,
-      `<h3>六、補給站、晶片計時與完賽獎勵</h3>`,
-      `<ul><li>補給配置：各管制站點提供飲水與補給（響應環保建議自備環保杯）。</li><li>計時方式：採 TUR 跑管家 NFC 晶片感應計時，請於賽前至首頁「🏃 選手專區」辦理自助寫卡報到或現場領卡。</li><li>完賽禮遇：於限時內完賽者可獲得電子完賽證書（支援官方／客製化照片下載）及【請填寫完賽獎牌／毛巾／餐盒等】。</li></ul>`,
-      `<h3>七、報名須知、注意事項與保險說明</h3>`,
-      `<ul><li>本活動已投保公共意外責任險，請跑者衡量自身體能狀況參賽，切勿勉強；賽途中不適請即刻於「🏃 選手專區」辦理棄賽回報（DNF）確保安全接駁。</li><li>退費辦法：【請填寫報名截止前／後退費比例與手續費規定】</li><li>如遇天災或不可抗力因素延期／停辦，大會將於「跑管家」首頁最新公告發布通知。</li></ul>`
+
+      `<h3>七、報名方式、繳費管道與統一金流（PAYUNi）交易規範</h3>`,
+      `<ul>`,
+      `<li><b>報名資格</b>：凡身心健康、具備長距離耐力跑【及山徑步行，選填】經驗之年滿 18 歲民眾皆可報名（未滿 18 歲者須經法定代理人簽署家長同意書，並審慎評估體能）。</li>`,
+      `<li><b>線上付款管道</b>：本活動一律採線上報名，金流收款委託<b>統一金流（PAYUNi）</b>辦理，支援信用卡一次付清（VISA、MasterCard、JCB）、ATM 虛擬帳號轉帳、超商代碼繳費（7-ELEVEN ibon 等指定超商），實際開放項目依報名結帳頁顯示為準。</li>`,
+      `<li><b>繳費期限與訂單生效</b>：採 ATM 轉帳或超商代碼繳費者，須於系統產生繳費資訊後 <b>3 日內</b>完成繳費；逾期未繳費者，系統將自動取消該筆訂單並釋出名額，不另行通知。付款完成後，統一金流系統將自動寄發交易成功通知至電子信箱，即代表報名成功。</li>`,
+      `<li><b>交易查詢與爭議處理</b>：報名者可隨時憑訂單編號與電子信箱至統一金流（PAYUNi）官網查詢交易狀態；若對消費紀錄或活動內容有任何疑問，請優先聯繫主辦單位客服窗口處理。</li>`,
+      `</ul>`,
+
+      `<h3>八、物資／晶片領取說明</h3>`,
+      `<ul>`,
+      `<li><b>交付方式</b>：本活動採「活動當日現場報到領取」，免收任何寄送運費。</li>`,
+      `<li><b>領取時間</b>：${raceDateOnly} 【報到時段，例：05:30 – 05:50】。</li>`,
+      `<li><b>領取地點</b>：${loc} 報到處。</li>`,
+      `</ul>`,
+
+      `<h3>九、退費標準、猶豫期間與退款流程</h3>`,
+      `<p><b>猶豫期間（鑑賞期）說明</b>：依《消費者保護法》及《通訊交易解除權合理例外情事適用準則》規定，本活動屬指定日期舉行之運動賽事服務，不適用七日無條件退貨之規定；惟為保障參與者權益，本活動完全比照教育部體育署《路跑活動參與者安全維護及權益保障應注意事項》第八點訂定分階段透明退費標準。</p>`,
+      `<p><b>分階段退費標準</b>（日期請依實際開報與開賽日調整）：</p>`,
+      `<ul>`,
+      `<li><b>第一階段</b>：繳費次日起至報名截止日後 7 日內，退還 <b>80%</b>${fee80}，酌收行政與金流作業費 20%${fee20}。</li>`,
+      `<li><b>第二階段</b>：報名截止日後第 8 日起至賽前 11 日，退還 <b>60%</b>${fee60}，酌收行政、保險與物資籌備費 40%${fee40}（若截止日後 7 日已進入賽前 10 日內，本階段不適用）。</li>`,
+      `<li><b>第三階段</b>：賽前 10 日內（【賽前10日日期】起至活動當日），一般因素<b>不予退費</b>；符合下方「特殊事由」並檢附證明文件者，退還 <b>50%</b>${fee50}。</li>`,
+      `</ul>`,
+      `<p><b>特殊事由認定標準</b>（須於活動日前提出申請並檢附相關證明文件）：</p>`,
+      `<ul>`,
+      `<li>天然或人為災害。</li>`,
+      `<li>交通中斷。</li>`,
+      `<li>兵役或點閱、教育召集。</li>`,
+      `<li>傷病或妊娠（須附公立或區域級以上醫院診斷證明）。</li>`,
+      `<li>配偶或參與者之一親等內親屬喪葬。</li>`,
+      `</ul>`,
+      `<p><b>活動延期或取消之退費辦法</b>：</p>`,
+      `<ul>`,
+      `<li><b>不可歸責於主辦單位之事由</b>（如颱風、豪雨特報、地震、疫情等天災或政府公告禁止集會）：主辦單位得另訂活動日期，或扣除必要之手續費及行政費後退還報名費。</li>`,
+      `<li><b>可歸責於主辦單位之事由</b>致無法舉行者：主辦單位應另訂活動日期或全額退費${feeFull}；若另訂日期而參與者無意願參加，亦全額退費。</li>`,
+      `</ul>`,
+      `<p><b>統一金流（PAYUNi）退款作業流程與時程</b>：</p>`,
+      `<ul>`,
+      `<li><b>申請方式</b>：請於規定期間內以電子郵件聯繫主辦單位客服（<a href="mailto:${ownerEmailEsc}">${ownerEmailEsc}</a>），並提供「<b>訂單編號、報名者姓名、聯絡電話及退費原因</b>」，確認受理後依原付款方式辦理退款。</li>`,
+      `<li><b>信用卡付款者</b>：訂單交易 90 日內，主辦單位將直接透過 PAYUNi 統一金流後台辦理原卡刷退（免扣額外匯費）。刷退作業約需 7 個工作天，實際入帳顯示於帳單之時間視各發卡銀行結帳週期而定（約 7 至 14 個工作天）。若訂單已超過 90 日無法線上刷退，將改採銀行匯款方式退款。</li>`,
+      `<li><b>ATM 轉帳／超商代碼繳費者</b>：須提供報名者本人之「<b>金融機構名稱、分行名稱、完整銀行帳號、戶名及與帳戶持有人相符之身分證字號（或統一編號）</b>」，由主辦單位透過 PAYUNi 非信用卡退款機制或銀行轉帳退回指定帳戶，核對資料無誤後 14 個工作天內入帳。若因提供資料有誤導致退款失敗，再次匯款所衍生之銀行轉帳手續費由申請人自行負擔。</li>`,
+      `</ul>`,
+
+      `<h3>十、安全注意事項</h3>`,
+      `<ul>`,
+      `<li><b>交通與路權規範</b>：本路線行經【路線行經區域，例：市區道路、自行車道、自然步道】，屬半開放／無交通管制路段，請務必遵守交通號誌，靠邊行進並禮讓行人與各式車輛。</li>`,
+      `<li><b>山徑與野生動物守則（選填，無山徑請刪除）</b>：行經山徑路段時，請勿手持塑膠袋或邊走邊飲食，嚴禁餵食、挑釁或靠近野生動物，並請穿著抓地力良好之跑鞋或越野鞋。</li>`,
+      `<li><b>無痕山林／環保守則</b>：請自備環保杯或水袋包，切勿沿途丟棄垃圾、能量膠包裝或水杯，共同維護沿途自然與市區環境。</li>`,
+      `<li><b>健康評估</b>：本活動距離長且可能包含爬升，參與者應確認賽前身體狀況良好並具備足夠訓練；活動中如有頭暈、胸悶、抽筋等不適，請立即停止前進並就近向補給站或緊急聯絡電話求助。</li>`,
+      `<li><b>保險保障</b>：參與人員均投保活動當日旅遊平安險。</li>`,
+      `</ul>`,
+
+      `<h3>十一、個人資料保護與隱私權政策聲明</h3>`,
+      `<ul>`,
+      `<li><b>蒐集目的</b>：依據中華民國《個人資料保護法》及統一金流（PAYUNi）交易安全規範，辦理本路跑活動報名、身份核對、金流代收付與退費驗證、活動通知、緊急聯絡與完賽成績紀錄。</li>`,
+      `<li><b>蒐集類別</b>：姓名、性別、出生年月日、身分證字號（供投保及非信用卡退款驗證用）、聯絡電話、電子郵件信箱、通訊地址、緊急聯絡人資訊及退款用金融機構帳戶資料。</li>`,
+      `<li><b>利用期間、地區與對象</b>：僅於本活動籌備、舉辦及法定帳務／保險保存期間內，於中華民國境內提供主辦單位、承保保險公司及金流服務商（統一金流 PAYUNi）於達成上述目的之必要範圍內使用，絕不作無關之商業販售或外洩。</li>`,
+      `<li><b>當事人權利行使</b>：參與者得隨時透過主辦單位客服窗口，依法請求查詢、閱覽、製給複製本、補充更正、停止蒐集處理利用或刪除個人資料（惟於活動前請求刪除必要資料者，將視為取消報名並依第九條退費辦法辦理）。</li>`,
+      `<li><b>肖像權授權</b>：參與者報名即同意主辦單位於活動期間拍攝之照片與影片，得無償使用於本活動之官方網站、社群媒體及未來活動宣傳用途。</li>`,
+      `</ul>`,
+
+      `<h3>十二、賽前重要提醒</h3>`,
+      `<ul>`,
+      `<li><b>交管與指標</b>：請下載路線軌跡並安裝 maps.me（或相容之 GPX 導航 App）。</li>`,
+      `<li><b>路線最終公告</b>：因天候與不可預期因素與補站設置有所調整，賽前 7–10 天公告，請重新下載軌跡以最新路線為主。</li>`,
+      `<li><b>下載路線軌跡教學懶人包</b>：<a href="https://drive.google.com/file/d/1yeMHPEozbvLRha4AqHwcngDxNH6Ww9zy/view?usp=sharing" target="_blank" rel="noopener noreferrer">https://drive.google.com/file/d/1yeMHPEozbvLRha4AqHwcngDxNH6Ww9zy/view?usp=sharing</a></li>`,
+      `<li><b>晶片領取</b>：晶片於活動當日報到處現場領取。</li>`,
+      `<li><b>環保賽事</b>：請自備環保杯，會場不另提供紙杯。</li>`,
+      `<li><b>風險自負聲明</b>：參與者得清楚瞭解長距離跑步風險，詳閱簡章內容後自行評估再報名。活動中若發生任何意外，參與者本人願負全責，概與主辦單位無關。</li>`,
+      `<li><b>參加資格</b>：凡身心健康，對路跑、挑戰極限有興趣之【參加對象，例：TUR 社團成員／一般民眾】，均可報名參加。</li>`,
+      `<li><b>現場服務提醒</b>：本活動「【無寄物／提供寄物】」及「【無賽後餐點／提供賽後餐點】」。</li>`,
+      `</ul>`,
+
+      `<h3>十三、如有不足再後續補充</h3>`,
+      `<ul>`,
+      `<li><b>主辦單位</b>：${orgZh}</li>`,
+      `<li><b>聯絡人</b>：${ownerDispEsc}</li>`,
+      `<li><b>電話</b>：${ownerPhoneEsc}</li>`,
+      `<li><b>電子信箱（Email）</b>：<a href="mailto:${ownerEmailEsc}">${ownerEmailEsc}</a></li>`,
+      `<li><b>服務時間</b>：09:00–18:00</li>`,
+      `</ul>`
     ].join('');
   }
 
