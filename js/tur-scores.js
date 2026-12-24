@@ -140,14 +140,27 @@
     S.customBgImg = null;
     if (cfg.customBgDataUrl) {
       const expectedSig = S._loadedCertSig;
-      const im = new Image();
-      if (/^https?:\/\//i.test(cfg.customBgDataUrl)) im.crossOrigin = 'anonymous';
-      im.onload = () => {
-        if (S._loadedCertSig !== expectedSig) return;
-        S.customBgImg = im;
-        drawCertNow(ev);
+      const tryLoadBg = (useCors) => {
+        const im = new Image();
+        if (useCors && /^https?:\/\//i.test(cfg.customBgDataUrl)) im.crossOrigin = 'anonymous';
+        im.onload = () => {
+          if (S._loadedCertSig !== expectedSig) return;
+          S.customBgImg = im;
+          drawCertNow(ev);
+        };
+        im.onerror = () => {
+          if (S._loadedCertSig !== expectedSig) return;
+          if (useCors && /^https?:\/\//i.test(cfg.customBgDataUrl)) {
+            // 外部底圖若遭跨網域 CORS 拒絕，降級不帶 crossOrigin 供手機畫面預覽
+            tryLoadBg(false);
+            return;
+          }
+          S.customBgImg = null;
+          drawCertNow(ev);
+        };
+        im.src = cfg.customBgDataUrl;
       };
-      im.src = cfg.customBgDataUrl;
+      tryLoadBg(true);
     }
   }
 
@@ -1637,7 +1650,7 @@
     }
 
     const showGuide = Boolean(!opts.forExport && isCustom && cfg.allowPublicPhotoQuote && (effPhotoMode === 'frame' || (effPhotoMode === 'fullbg' && S.photoImg)));
-    C.renderCertificateCanvas(cv, S.selectedRow, cfg, {
+    const renderOpts = {
       certMode: S.certMode,
       customBgImg: useBuiltinOverride ? null : S.customBgImg,
       photoImg: isCustom ? S.photoImg : null,
@@ -1662,7 +1675,15 @@
       showPhotoGuide: showGuide,
       quote: isCustom ? S.quote : '',
       funQuote: isFunNow ? S.funCertQuote : ''
-    });
+    };
+    try {
+      C.renderCertificateCanvas(cv, S.selectedRow, cfg, renderOpts);
+    } catch (err) {
+      console.error('[TurScores] renderCertificateCanvas failed, falling back to builtin:', err);
+      try {
+        C.renderCertificateCanvas(cv, S.selectedRow, { ...cfg, customBgDataUrl: '', useFreeLayout: false }, { ...renderOpts, customBgImg: null });
+      } catch (_) {}
+    }
   }
 
   function renderCertTab(App, box, data, unifiedHistory = []) {
@@ -1713,7 +1734,11 @@
     const allSources = [...liveSources, ...hisSources];
 
     if (!allSources.length) {
-      box.innerHTML = '<div class="bg-slate-900 text-slate-300 p-10 rounded-2xl text-center">尚無已結案或歷年可列印證書之活動。</div>';
+      if (App.State._historyLazyLoading) {
+        box.innerHTML = '<div class="bg-slate-900 text-sky-200 p-10 rounded-2xl text-center text-sm font-bold">⏳ 正在同步歷年賽事與完賽證書場次，請稍候…</div>';
+      } else {
+        box.innerHTML = '<div class="bg-slate-900 text-slate-300 p-10 rounded-2xl text-center">尚無已結案或歷年可列印證書之活動。</div>';
+      }
       return;
     }
 
@@ -1798,6 +1823,7 @@
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 shadow-lg border border-slate-800 text-xs">
         <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
           <div class="font-black text-sm text-amber-400">🔍 選擇年度與已結案活動</div>
+          ${App.State._historyLazyLoading ? '<div class="px-2.5 py-1.5 rounded-lg bg-sky-950/80 border border-sky-500/40 text-sky-200 text-[11px] font-bold">⏳ 正在背景載入更多歷年場次…</div>' : ''}
           <div class="grid grid-cols-12 gap-2">
             <select id="scCertYearSel" class="col-span-5 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-sky-300 font-black">
               <option value="ALL" ${S.certYear === 'ALL' ? 'selected' : ''}>全部年度 (${allSources.length})</option>
