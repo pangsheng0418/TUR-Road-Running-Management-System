@@ -2473,15 +2473,7 @@
     return 'admin';
   }
 
-  let heroBannerTimer = null;
-  let heroBannerIdx = 0;
-
-  function stopHeroCarousel() {
-    if (heroBannerTimer) {
-      clearInterval(heroBannerTimer);
-      heroBannerTimer = null;
-    }
-  }
+  function stopHeroCarousel() {}
 
   function goPortalHome() {
     if (State.currentUser?.role === 'operator') {
@@ -2503,10 +2495,6 @@
     const adminTag = u.role === 'super_admin'
       ? `🛡️ 管理員：${u.displayName}`
       : (u.role === 'organizer' ? `👤 承辦人：${u.displayName}` : '');
-    const slides = C.HERO_BANNER_SLIDES || [];
-    if (heroBannerIdx >= slides.length) heroBannerIdx = 0;
-
-    const activeSlide = slides[heroBannerIdx] || { tag: '🏃 路跑賽事' };
     const todayStr = C.getTodayDateStr();
     const activeNews = C.getActiveAnnouncements(State.announcements || [], todayStr, State.portalNewsSort || 'desc');
     const isDescSort = (State.portalNewsSort || 'desc') !== 'asc';
@@ -2546,47 +2534,22 @@
     const heroHost = $('#topHeroBannerHost');
     if (heroHost) {
       heroHost.innerHTML = `
-        <!-- 風格 A：置頂極簡賽事海報橫幅 ＋ 6 張實景主題照片輪播（僅首頁顯示） -->
+        <!-- 風格 A：置頂扁平靜態計時意象橫幅（等高線里程尺，僅首頁顯示） -->
         <div id="portalHeroCarousel" class="tur-hero-banner">
-          <!-- 底層 6 張實景主題照片輪播（首屏僅立即載入目前張，其餘延遲載入省下 ~900KB 首屏流量） -->
-          ${slides.map((sl, i) => `
-            <div class="hero-slide ${i === heroBannerIdx ? 'active' : ''}" data-hero-slide="${i}">
-              <img ${i === heroBannerIdx ? `src="${C.escapeHtml(sl.img)}" fetchpriority="high"` : `data-lazy-src="${C.escapeHtml(sl.img)}" loading="lazy"`} decoding="async" alt="${C.escapeHtml(sl.title)}" class="w-full h-full object-cover" style="object-position:${C.escapeHtml(sl.pos || 'center 25%')};" onerror="this.style.display='none';this.parentElement.style.cssText+='${C.getBannerStyle(sl.fallbackId).replace(/'/g, "\\'")}'" />
-            </div>`).join('')}
-
-          <!-- 電影感暗角漸層遮罩（左深右淡，確保照片清晰且文字高對比） -->
+          <img src="assets/hero-banner.jpg" fetchpriority="high" decoding="async" alt="跑管家精準計時與賽道等高線" class="tur-hero-bg" onerror="this.style.display='none'" />
           <div class="tur-hero-scrim" aria-hidden="true"></div>
-
           <div class="tur-hero-inner">
-            <!-- 上層：品牌主識別（左）＋ 身分膠囊（右，自動融入排版不重疊） -->
-            <div class="tur-hero-main">
-              <div class="tur-hero-brand">
-                <img src="assets/tur-logo-official-sm.png" decoding="async" onerror="this.onerror=null;this.src='assets/tur-logo-official.png'" alt="TUR 台灣超級跑者" class="tur-hero-logo" />
-                <div class="tur-hero-titles">
-                  <div class="tur-hero-title-row">
-                    <h1 class="tur-hero-h1">跑管家</h1>
-                    <span class="tur-hero-org">TUR 台灣超級跑者</span>
-                  </div>
-                  <div id="heroSlideTitle" class="tur-hero-sub">${C.escapeHtml(activeSlide.title || '路跑賽事管理系統')}</div>
+            <div class="tur-hero-brand">
+              <img src="assets/tur-logo-official-sm.png" decoding="async" onerror="this.onerror=null;this.src='assets/tur-logo-official.png'" alt="TUR 台灣超級跑者" class="tur-hero-logo" />
+              <div class="tur-hero-titles">
+                <div class="tur-hero-title-row">
+                  <h1 class="tur-hero-h1">跑管家</h1>
+                  <span class="tur-hero-org">TUR 台灣超級跑者</span>
                 </div>
-              </div>
-              ${isAdminOrOrg ? `<span class="tur-hero-admin">${C.escapeHtml(adminTag)}</span>` : ''}
-            </div>
-
-            <!-- 下層：主題膠囊與系統副標（左）＋ 輪播切換控制（右） -->
-            <div class="tur-hero-footer">
-              <div class="tur-hero-meta">
-                <span id="heroSlideTag" class="tur-hero-tag">${C.escapeHtml(activeSlide.tag || '')}</span>
-                <span class="tur-hero-caption">路跑賽事管理系統</span>
-              </div>
-              <div class="tur-hero-controls">
-                <button type="button" id="btnHeroPrev" aria-label="上一張" class="tur-hero-arrow">‹</button>
-                <div class="tur-hero-dots">
-                  ${slides.map((_, i) => `<button type="button" data-hero-dot="${i}" aria-label="切換至第 ${i + 1} 張" class="tur-hero-dot ${i === heroBannerIdx ? 'is-active' : ''}"></button>`).join('')}
-                </div>
-                <button type="button" id="btnHeroNext" aria-label="下一張" class="tur-hero-arrow">›</button>
+                <div class="tur-hero-sub">路跑賽事管理與精準晶片計時系統</div>
               </div>
             </div>
+            ${isAdminOrOrg ? `<span class="tur-hero-admin">${C.escapeHtml(adminTag)}</span>` : ''}
           </div>
         </div>`;
     }
@@ -2854,43 +2817,7 @@
         </div>
       </div>`;
 
-    const setHeroSlide = (nextIdx) => {
-      if (!slides.length) return;
-      heroBannerIdx = ((nextIdx % slides.length) + slides.length) % slides.length;
-      const cur = slides[heroBannerIdx] || {};
-      $$('[data-hero-slide]').forEach((el) => {
-        const isAct = Number(el.dataset.heroSlide) === heroBannerIdx;
-        if (isAct) {
-          const lazyImg = el.querySelector('img[data-lazy-src]');
-          if (lazyImg && !lazyImg.getAttribute('src')) {
-            lazyImg.setAttribute('src', lazyImg.dataset.lazySrc);
-            lazyImg.removeAttribute('data-lazy-src');
-          }
-        }
-        el.classList.toggle('active', isAct);
-      });
-      $$('[data-hero-dot]').forEach((dot) => {
-        const active = Number(dot.dataset.heroDot) === heroBannerIdx;
-        dot.classList.toggle('is-active', active);
-      });
-      if ($('#heroSlideTag')) $('#heroSlideTag').textContent = cur.tag || '';
-      if ($('#heroSlideTitle')) $('#heroSlideTitle').textContent = cur.title || '路跑賽事管理系統';
-    };
-
-    const restartHeroTimer = () => {
-      stopHeroCarousel();
-      if (slides.length > 1) {
-        heroBannerTimer = setInterval(() => setHeroSlide(heroBannerIdx + 1), 5000);
-      }
-    };
-    if ($('#btnHeroPrev')) $('#btnHeroPrev').onclick = () => { setHeroSlide(heroBannerIdx - 1); restartHeroTimer(); };
-    if ($('#btnHeroNext')) $('#btnHeroNext').onclick = () => { setHeroSlide(heroBannerIdx + 1); restartHeroTimer(); };
-    $$('[data-hero-dot]').forEach((dot) => {
-      dot.onclick = () => { setHeroSlide(Number(dot.dataset.heroDot)); restartHeroTimer(); };
-    });
-    restartHeroTimer();
-
-    // 局部重繪最新公告區塊（點擊展開／收合／排序／分頁時 0ms 原地更新，不重繪頂部輪播與六宮格）
+    // 局部重繪最新公告區塊（點擊展開／收合／排序／分頁時 0ms 原地更新，不重繪頂部橫幅與六宮格）
     const bindPortalNewsEvents = () => {
       if ($('#btnPortalNewsSort')) {
         $('#btnPortalNewsSort').onclick = () => {
@@ -8047,7 +7974,7 @@
       const ck = `${p.eventId}::${p.catId}`;
       catUsedMap.set(ck, (catUsedMap.get(ck) || 0) + 1);
     }
-    const escAttr = (s) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(String(s || '')) : String(s || '').replace(/["\\]/g, '\\$&'));
+    const escAttr = (s) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(String(s || '')) : String(s || '').replace(/[\x22\\]/g, '\\$&'));
     picked.forEach((it) => {
       const dup = Boolean(idCard && isActiveDuplicateIdCard(it.ev.eventId, idCard));
       if (dup) {
