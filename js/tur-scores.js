@@ -759,7 +759,7 @@
         if (latestDoneIdx < 0) {
           r.steps.forEach((st, i) => { if (st.state === 'done' || st.state === 'active') latestDoneIdx = i; });
         }
-        const isUnranked = Boolean(r.isUnranked || r.leaderboardRow?.isUnranked);
+        const isUnranked = Boolean(r.stage === 'dnf' || r.isUnranked || r.leaderboardRow?.isUnranked);
         const dg = r.downgrade || r.leaderboardRow?.downgrade || (C.getParticipantDowngrade ? C.getParticipantDowngrade(r.participant) : { isDowngraded: false });
         const dynCatRank = (typeof r.liveCatRank === 'number' && r.liveCatRank > 0)
           ? r.liveCatRank
@@ -768,10 +768,10 @@
           ? r.liveOverallRank
           : ((typeof r.overallRank === 'number' && r.overallRank > 0) ? r.overallRank : null);
         const rankHtml = isUnranked
-          ? '<span class="inline-block px-2 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-purple-200 font-black text-[11px]">⬇️ 降組不計</span>'
+          ? '<span class="text-slate-500 mono font-bold">—</span>'
           : (dynCatRank
             ? `<div class="font-black mono ${r.stage === 'finished' ? 'text-amber-400' : 'text-sky-300'} text-sm">${r.stage === 'on_track' ? '即時' : ''}#${dynCatRank}</div>${dynOverallRank ? `<div class="text-[10px] mono text-slate-400">總#${dynOverallRank}</div>` : ''}`
-            : '<span class="text-slate-500 mono text-[11px]">-</span>');
+            : '<span class="text-slate-500 mono text-[11px]">—</span>');
         return `
           <tr class="hover:bg-slate-800/50 align-middle">
             <td class="p-2.5 whitespace-nowrap">
@@ -790,7 +790,7 @@
                 ${r.isWarrior800 ? '<span class="inline-block px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-300 text-[10px] font-bold">🏅 八百壯士</span>' : ''}
                 ${r.isOvertime ? `<span class="inline-block px-1.5 py-0.5 rounded bg-orange-500/25 border border-orange-400/50 text-orange-200 text-[10px] font-bold" title="${r.cutoffStr ? `關門時間：${C.escapeHtml(r.cutoffStr)}` : '超過限時'}">⏰ ${ev.raceType === 'lap_timed' ? `含 ${r.overtimeCount || 0} 超時圈` : '逾關門時間'}</span>` : ''}
                 ${Array.isArray(r.missingStations) && r.missingStations.length ? `<span class="inline-block px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-bold" title="本組應經中繼站缺少感應紀錄，請賽務稽核">⚠️ 漏過 ${C.escapeHtml(r.missingStations.join('、'))}</span>` : ''}
-                ${dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded ${dg.excludeFromRank ? 'bg-purple-500/20 text-purple-200 border border-purple-400/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'} text-[10px] font-bold">⬇️ ${dg.excludeFromRank ? '降組' : '賽前降組'}（原 ${C.escapeHtml(dg.originalCategory || dg.fromCatName || '')}）</span>` : ''}
+                ${dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded ${dg.excludeFromRank ? 'bg-purple-500/20 text-purple-200 border border-purple-400/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'} text-[10px] font-bold">${dg.excludeFromRank ? '降組' : '賽前降組'}</span>` : ''}
               </div>
             </td>
             <td class="p-1.5 sm:p-2.5">
@@ -915,52 +915,41 @@
       return (
         String(S.hisYear || 'ALL') !== String(S.hisApplied.year || 'ALL') ||
         String(S.hisEvent || '') !== String(S.hisApplied.event || '') ||
-        String(S.hisSearch || '').trim() !== String(S.hisApplied.search || '').trim() ||
-        Boolean(S.hisWarriorOnly) !== Boolean(S.hisApplied.warriorOnly)
+        String(S.hisSearch || '').trim() !== String(S.hisApplied.search || '').trim()
       );
     };
 
     box.innerHTML = `
-      <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg border border-slate-800 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="font-black text-base sm:text-lg text-white">📚 歷年成績查詢</h2>
-            <span class="text-[11px] text-slate-400">可任意組合年度、場次或部分姓名，選好條件再按「查詢」</span>
-          </div>
-          <button type="button" id="btnScHisRefresh" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black">🔄 即時更新</button>
+      <div class="bg-slate-950 text-slate-100 rounded-2xl p-3 sm:p-5 space-y-3.5 shadow-lg border border-slate-800 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+          <h2 class="font-black text-base sm:text-lg text-white">📚 歷年成績查詢</h2>
         </div>
 
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3">
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 items-center">
             <select id="scHisYearSel" class="lg:col-span-3 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-amber-300 font-bold">
-              <option value="ALL" ${S.hisYear === 'ALL' ? 'selected' : ''}>📅 全年度（不限）</option>
+              <option value="ALL" ${S.hisYear === 'ALL' ? 'selected' : ''}>📅 全年度</option>
               ${years.map((y) => `<option value="${y}" ${S.hisYear === y ? 'selected' : ''}>${y} 年度${y === currentYear ? '（當年度）' : ''}</option>`).join('')}
             </select>
             <select id="scHisEventSel" class="lg:col-span-4 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 font-bold"></select>
-            <input id="scHisSearch" type="text" value="${C.escapeHtml(S.hisSearch)}" placeholder="🔎 輸入姓名（部分字即可）/ 號碼布 / 組別" class="lg:col-span-5 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-amber-400 focus:outline-none" />
+            <input id="scHisSearch" type="text" value="${C.escapeHtml(S.hisSearch)}" placeholder="🔎 姓名 / 號碼布 / 組別" class="lg:col-span-5 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-amber-400 focus:outline-none" />
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <label id="scHisWarriorLabel" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border ${S.hisWarriorOnly ? 'border-amber-400 text-amber-300' : 'border-slate-700 text-slate-200'} font-bold cursor-pointer">
-              <input id="scHisWarriorCb" type="checkbox" ${S.hisWarriorOnly ? 'checked' : ''} class="accent-amber-400" />
-              <span>🏅 僅顯示「八百壯士」</span>
-            </label>
-            <div class="flex flex-wrap items-center gap-2 ml-auto">
-              <span id="scHisDirtyHint" class="hidden text-[11px] font-bold text-amber-300">⚠️ 條件已變更，請按查詢更新</span>
-              <button type="button" id="btnScHisReset" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold">↺ 清除條件</button>
-              <button type="button" id="btnScHisQuery" class="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow transition">🔍 查詢成績</button>
-            </div>
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+            <span id="scHisDirtyHint" class="hidden text-[11px] font-bold text-amber-300 mr-auto">⚠️ 條件已變更，請按查詢</span>
+            <button type="button" id="btnScHisReset" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold">↺ 清除</button>
+            <button type="button" id="btnScHisQuery" class="px-5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow transition">🔍 查詢</button>
           </div>
         </div>
 
-        <div id="scHisEmptyPrompt" class="bg-slate-900/90 border border-dashed border-slate-700 rounded-2xl p-6 sm:p-8 text-center space-y-3"></div>
+        <div id="scHisEmptyPrompt" class="bg-slate-900/90 border border-dashed border-slate-700 rounded-2xl p-6 text-center space-y-2"></div>
 
         <div id="scHisResultWrap" class="hidden space-y-3">
-          <div id="scHisEventHeader" class="bg-gradient-to-r from-slate-900 via-slate-900 to-sky-950/60 border border-sky-500/35 rounded-2xl p-3.5 sm:p-4 space-y-2.5"></div>
+          <div id="scHisEventHeader" class="bg-gradient-to-r from-slate-900 via-slate-900 to-sky-950/60 border border-sky-500/35 rounded-2xl p-3 sm:p-4 space-y-2.5"></div>
 
-          <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-x-auto">
-            <table class="w-full text-left">
-              <thead id="scHisHead" class="bg-slate-800 text-slate-200"></thead>
-              <tbody id="scHisBody" class="divide-y divide-slate-800"></tbody>
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+            <table class="w-full text-left table-fixed">
+              <thead id="scHisHead" class="bg-slate-800 text-slate-200 text-[11px]"></thead>
+              <tbody id="scHisBody" class="divide-y divide-slate-800 text-xs"></tbody>
             </table>
           </div>
           <div id="scHisPager" class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 px-1"></div>
@@ -1048,9 +1037,9 @@
       const yearVal = S.hisYear || 'ALL';
       const evVal = S.hisEvent || '';
       const qVal = (S.hisSearch || '').trim();
-      const wOnly = Boolean(S.hisWarriorOnly);
+      S.hisWarriorOnly = false;
 
-      const hasCondition = (yearVal !== 'ALL') || Boolean(evVal) || Boolean(qVal) || wOnly;
+      const hasCondition = (yearVal !== 'ALL') || Boolean(evVal) || Boolean(qVal);
       if (!hasCondition) {
         S.hisApplied = null;
         S.hisDirty = false;
@@ -1058,14 +1047,14 @@
         const wrapEl = $('#scHisResultWrap');
         if (emptyEl) emptyEl.classList.remove('hidden');
         if (wrapEl) wrapEl.classList.add('hidden');
-        renderEmptyPrompt('請至少選擇特定年度、場次名稱、輸入姓名關鍵字或勾選八百壯士');
+        renderEmptyPrompt('請選擇年度、場次或輸入姓名後按「查詢」');
         updateDirtyUi();
-        App.toast('⚠️ 請至少指定一項查詢條件，避免一次列出全部資料', 'warn');
+        App.toast('⚠️ 請至少指定一項查詢條件', 'warn');
         try { $('#scHisSearch')?.focus(); } catch (_) {}
         return;
       }
 
-      S.hisApplied = { year: yearVal, event: evVal, search: qVal, warriorOnly: wOnly };
+      S.hisApplied = { year: yearVal, event: evVal, search: qVal, warriorOnly: false };
       S.hisPage = 1;
       updateDirtyUi();
       drawHistoryTable();
@@ -1102,12 +1091,22 @@
 
       const isSingleEventMode = Boolean(applied.event);
 
-      // 跨場／個人歷程模式：依日期由新到舊排序，同場次再依名次／成績時間排
-      const rankNum = (v) => {
-        const n = Number(v);
-        return Number.isFinite(n) && n > 0 ? n : 999999;
+      // 統一排序：有效完賽（含賽前降組）依名次升冪，不計名次降組與棄賽嚴格置後
+      const rankNum = (rec) => {
+        if (!C.isFinishedStatus(rec.status)) return 999999;
+        if (rec.isUnranked || rec.overallRank === '不計' || rec.catRank === '不計') return 999998;
+        const n = Number(rec.overallRank);
+        if (Number.isFinite(n) && n > 0) return n;
+        const cn = Number(rec.catRank);
+        return Number.isFinite(cn) && cn > 0 ? cn : 999997;
       };
-      if (!isSingleEventMode) {
+      if (isSingleEventMode) {
+        list.sort((a, b) => {
+          const rCmp = rankNum(a) - rankNum(b);
+          if (rCmp !== 0) return rCmp;
+          return (a.elapsedSec || 9999999) - (b.elapsedSec || 9999999);
+        });
+      } else {
         list.sort((a, b) => {
           const da = (a.eventDate && a.eventDate !== '-') ? a.eventDate : `${a.year || '0000'}-00-00`;
           const db = (b.eventDate && b.eventDate !== '-') ? b.eventDate : `${b.year || '0000'}-00-00`;
@@ -1115,16 +1114,21 @@
           if (dCmp !== 0) return dCmp;
           const eCmp = String(a.eventName || '').localeCompare(String(b.eventName || ''));
           if (eCmp !== 0) return eCmp;
-          const rCmp = rankNum(a.overallRank) - rankNum(b.overallRank);
+          const rCmp = rankNum(a) - rankNum(b);
           if (rCmp !== 0) return rCmp;
           return (a.elapsedSec || 9999999) - (b.elapsedSec || 9999999);
         });
       }
 
-      const totalKm = Number(list.reduce((s, x) => s + Number(x.distanceKm || 0), 0).toFixed(3));
+      // 累計里程：嚴格僅加總有效完賽選手之數值型 distanceKm（安全解析字串／空值，四捨五入至小數第 1 位）
+      const parseKmSafe = C.parseNumericDistanceKm || ((v) => { const n = Number(v); return (isFinite(n) && n > 0) ? n : 0; });
+      const totalKmRaw = list.reduce((s, x) => {
+        if (!C.isFinishedStatus(x.status)) return s;
+        return s + parseKmSafe(x.distanceKm);
+      }, 0);
+      const totalKmDisplay = Number(totalKmRaw.toFixed(1));
       const uniqRunners = new Set(list.map((x) => x.name)).size;
       const uniqEvents = new Set(list.map((x) => `${x.year}::${x.eventName}`)).size;
-      const w800Cnt = list.filter((x) => x.isWarrior800).length;
 
       // 統計符合的跑者姓名（供模糊姓名查詢時提供快選膠囊）
       const runnerCountMap = new Map();
@@ -1146,25 +1150,23 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="space-y-1 min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 font-black mono text-xs whitespace-nowrap">📅 ${C.escapeHtml(eventDateLabel)}</span>
-                  <h3 class="font-black text-base sm:text-lg text-white leading-snug">${C.escapeHtml(evSpec.name)}</h3>
+                  <span class="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 font-black mono text-[11px] whitespace-nowrap">📅 ${C.escapeHtml(eventDateLabel)}</span>
+                  <h3 class="font-black text-sm sm:text-lg text-white leading-snug">${C.escapeHtml(evSpec.name)}</h3>
                   ${applied.search ? `<span class="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-200 font-bold text-[11px]">🔎 ${C.escapeHtml(applied.search)}</span>` : ''}
                 </div>
               </div>
               ${alb.url
-                ? `<a href="${C.escapeHtml(alb.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(alb.label || '開啟本場活動剪影相簿')}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/60 text-pink-200 font-black text-xs whitespace-nowrap shrink-0">📸 活動剪影${alb.label ? ` · ${C.escapeHtml(alb.label)}` : ''}</a>`
+                ? `<a href="${C.escapeHtml(alb.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(alb.label || '開啟本場活動剪影相簿')}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/60 text-pink-200 font-black text-xs whitespace-nowrap shrink-0">📸 剪影</a>`
                 : ''}
             </div>
-            <div class="grid grid-cols-3 gap-2 mono">
+            <div class="grid grid-cols-2 gap-2 mono">
               <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">選手明細：<b class="text-white text-sm">${list.length}</b> 筆（${uniqRunners}人）</div>
-              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">累計里程：<b class="text-amber-400 text-sm">${C.formatDistanceKm(totalKm)} km</b></div>
-              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">八百壯士：<b class="text-emerald-400 text-sm">${w800Cnt}</b> 人次</div>
+              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">累計里程：<b class="text-amber-400 text-sm">${totalKmDisplay.toLocaleString()} km</b></div>
             </div>`;
         } else {
           const condTags = [];
           condTags.push(applied.year === 'ALL' ? '📅 全年度' : `📅 ${applied.year} 年度`);
-          if (applied.search) condTags.push(`🔎 關鍵字：${applied.search}`);
-          if (applied.warriorOnly) condTags.push('🏅 僅八百壯士');
+          if (applied.search) condTags.push(`🔎 ${applied.search}`);
           const singleRunnerName = (applied.search && runnerCandidates.length === 1) ? runnerCandidates[0][0] : '';
           const showRunnerPills = Boolean(applied.search && runnerCandidates.length >= 2 && runnerCandidates.length <= 12);
 
@@ -1172,22 +1174,21 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="space-y-1 min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
-                  <h3 class="font-black text-base sm:text-lg text-white leading-snug">
-                    ${singleRunnerName ? `🏃 ${C.escapeHtml(singleRunnerName)} 的歷年參賽紀錄` : '📚 跨場次歷年成績查詢結果'}
+                  <h3 class="font-black text-sm sm:text-lg text-white leading-snug">
+                    ${singleRunnerName ? `🏃 ${C.escapeHtml(singleRunnerName)} 歷年紀錄` : '📚 歷年成績查詢結果'}
                   </h3>
                   ${condTags.map((t) => `<span class="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-200 font-bold text-[11px] whitespace-nowrap">${C.escapeHtml(t)}</span>`).join('')}
                 </div>
               </div>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mono">
-              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">符合場次：<b class="text-sky-300 text-sm">${uniqEvents}</b> 場</div>
-              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">成績筆數：<b class="text-white text-sm">${list.length}</b> 筆（${uniqRunners}人）</div>
-              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">累計里程：<b class="text-amber-400 text-sm">${C.formatDistanceKm(totalKm)} km</b></div>
-              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">八百壯士：<b class="text-emerald-400 text-sm">${w800Cnt}</b> 人次</div>
+            <div class="grid grid-cols-3 gap-2 mono text-[11px] sm:text-xs">
+              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">場次：<b class="text-sky-300 text-sm">${uniqEvents}</b></div>
+              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">筆數：<b class="text-white text-sm">${list.length}</b></div>
+              <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">累計里程：<b class="text-amber-400 text-sm">${totalKmDisplay.toLocaleString()} km</b></div>
             </div>
             ${showRunnerPills ? `
               <div class="pt-1 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
-                <span class="text-[11px] text-slate-400 font-bold mr-1">👤 鎖定單一跑者：</span>
+                <span class="text-[11px] text-slate-400 font-bold mr-1">👤 鎖定跑者：</span>
                 ${runnerCandidates.map(([nm, cnt]) => `<button type="button" data-sc-his-pick-runner="${C.escapeHtml(nm)}" class="px-2.5 py-1 rounded-full bg-slate-950 hover:bg-sky-600 border border-slate-700 hover:border-sky-400 text-slate-200 hover:text-white font-bold text-[11px] transition">${C.escapeHtml(nm)} <span class="text-amber-300 mono">(${cnt})</span></button>`).join('')}
               </div>` : ''}`;
 
@@ -1204,19 +1205,16 @@
       if (thead) {
         thead.innerHTML = isSingleEventMode
           ? `<tr>
-               <th class="p-2.5 whitespace-nowrap">名次</th>
-               <th class="p-2.5 whitespace-nowrap">選手</th>
-               <th class="p-2.5 whitespace-nowrap">組別</th>
-               <th class="p-2.5 whitespace-nowrap text-center">成績</th>
-               <th class="p-2.5 whitespace-nowrap">證書</th>
+               <th class="px-1.5 sm:px-2.5 py-2 w-[52px] sm:w-[70px] text-center">名次</th>
+               <th class="px-1.5 sm:px-2.5 py-2">選手</th>
+               <th class="px-1.5 sm:px-2.5 py-2 w-[26%]">組別</th>
+               <th class="px-1.5 sm:px-2.5 py-2 w-[88px] sm:w-[116px] text-center">成績</th>
              </tr>`
           : `<tr>
-               <th class="p-2.5 whitespace-nowrap">日期／場次</th>
-               <th class="p-2.5 whitespace-nowrap">名次</th>
-               <th class="p-2.5 whitespace-nowrap">選手</th>
-               <th class="p-2.5 whitespace-nowrap">組別</th>
-               <th class="p-2.5 whitespace-nowrap text-center">成績</th>
-               <th class="p-2.5 whitespace-nowrap">證書</th>
+               <th class="px-1.5 sm:px-2.5 py-2">場次／選手</th>
+               <th class="px-1.5 sm:px-2.5 py-2 w-[48px] sm:w-[64px] text-center">名次</th>
+               <th class="px-1.5 sm:px-2.5 py-2 w-[22%]">組別</th>
+               <th class="px-1.5 sm:px-2.5 py-2 w-[84px] sm:w-[110px] text-center">成績</th>
              </tr>`;
       }
 
@@ -1230,63 +1228,79 @@
       const tbody = $('#scHisBody');
       if (!tbody) return;
       const fmtHistoryRank = (h) => {
-        if (h.isUnranked || h.catRank === '不計' || h.overallRank === '不計') {
-          return '<span class="px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-400/40 text-[10px] font-bold">降組不計</span>';
+        if (!C.isFinishedStatus(h.status) || h.isUnranked || h.catRank === '不計' || h.overallRank === '不計') {
+          return '<span class="text-slate-500 font-bold">—</span>';
         }
         const ov = (h.overallRank !== undefined && h.overallRank !== null && h.overallRank !== '' && h.overallRank !== '-' && Number(h.overallRank) > 0) ? Number(h.overallRank) : null;
         const ct = (h.catRank !== undefined && h.catRank !== null && h.catRank !== '' && h.catRank !== '-' && Number(h.catRank) > 0) ? Number(h.catRank) : null;
         if (ov && ct) {
-          return `<div class="font-black text-amber-400">總#${ov}</div><div class="text-[10px] text-slate-400">組#${ct}</div>`;
+          return `<div class="font-black text-amber-400 leading-tight">#${ov}</div><div class="text-[10px] text-slate-400 leading-tight">組${ct}</div>`;
         }
         if (ov) return `<span class="font-black text-amber-400">#${ov}</span>`;
-        if (ct) return `<span class="font-black text-amber-400">組#${ct}</span>`;
-        return '<span class="text-slate-500">-</span>';
+        if (ct) return `<span class="font-black text-amber-400">組${ct}</span>`;
+        return '<span class="text-slate-500">—</span>';
       };
 
-      const colSpan = isSingleEventMode ? 5 : 6;
+      const colSpan = 4;
       tbody.innerHTML = pageRows.map((h) => {
         const cleanTime = C.normalizeFinishTime(h.finishTime) || '-';
+        const isDnfRec = !C.isFinishedStatus(h.status);
         const dg = h.downgrade || h.certRow?.downgrade || null;
+        const dgBadge = (dg && dg.isDowngraded)
+          ? `<span class="inline-block px-1 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-400/40 text-[10px] font-bold">${dg.downgradeType === 'pre_race' && !dg.excludeFromRank ? '賽前降組' : '降組'}</span>`
+          : '';
+        const dnfBadge = isDnfRec
+          ? '<span class="inline-block px-1 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-400/40 text-[10px] font-bold">棄賽</span>'
+          : '';
+        const certBtnHtml = h.canCert
+          ? `<button type="button" data-sc-his-cert="${C.escapeHtml(h.recordId)}" class="mt-1 px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] whitespace-nowrap">📄 證書</button>`
+          : '';
         const rowEvName = String(h.eventName || '-').trim();
         const rowDate = (h.eventDate && h.eventDate !== '-') ? h.eventDate : (h.year || '-');
-        const rowAlb = !isSingleEventMode ? albumByEventName.get(rowEvName) : null;
-        const eventCell = isSingleEventMode
-          ? ''
-          : `<td class="p-2.5">
-               <div class="text-[11px] mono text-amber-300 font-bold whitespace-nowrap">${C.escapeHtml(rowDate)}</div>
-               <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
-                 <span class="font-bold text-slate-100 leading-snug">${C.escapeHtml(rowEvName)}</span>
-                 ${rowAlb?.url ? `<a href="${C.escapeHtml(rowAlb.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(rowAlb.label || '開啟本場活動剪影')}" class="px-1.5 py-0.5 rounded bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/40 text-pink-200 text-[10px] font-bold whitespace-nowrap">📸 剪影</a>` : ''}
-               </div>
-             </td>`;
+        const distLabel = parseKmSafe(h.distanceKm) > 0 ? `${C.formatDistanceKm(parseKmSafe(h.distanceKm))}k${h.lapCount ? `·${h.lapCount}圈` : ''}` : '';
+
+        if (isSingleEventMode) {
+          return `
+            <tr class="hover:bg-slate-800/60 align-middle">
+              <td class="px-1.5 sm:px-2.5 py-2 mono text-center">${fmtHistoryRank(h)}</td>
+              <td class="px-1.5 sm:px-2.5 py-2 min-w-0">
+                <div class="font-black text-white truncate">${C.escapeHtml(h.name)}</div>
+                <div class="flex flex-wrap items-center gap-1 mt-0.5">
+                  ${h.bibNumber && h.bibNumber !== '-' ? `<span class="text-[10px] mono text-slate-400">${C.escapeHtml(h.bibNumber)}</span>` : ''}
+                  ${dnfBadge}${dgBadge}
+                </div>
+              </td>
+              <td class="px-1.5 sm:px-2.5 py-2 min-w-0">
+                <div class="text-slate-200 font-semibold truncate">${C.escapeHtml(h.categoryName)}</div>
+                ${distLabel ? `<div class="text-[10px] mono text-amber-300/90">${distLabel}</div>` : ''}
+              </td>
+              <td class="px-1.5 sm:px-2.5 py-2 mono text-center">
+                <div class="font-black ${isDnfRec ? 'text-rose-300 text-[11px]' : 'text-emerald-400 text-xs sm:text-sm'} leading-tight">${isDnfRec ? (distLabel || '棄賽') : C.escapeHtml(cleanTime)}</div>
+                ${certBtnHtml}
+              </td>
+            </tr>`;
+        }
         return `
           <tr class="hover:bg-slate-800/60 align-middle">
-            ${eventCell}
-            <td class="p-2.5 mono whitespace-nowrap">
-              ${fmtHistoryRank(h)}
-            </td>
-            <td class="p-2.5 whitespace-nowrap">
-              <div class="font-black text-white">${C.escapeHtml(h.name)}</div>
+            <td class="px-1.5 sm:px-2.5 py-2 min-w-0">
+              <div class="text-[10px] mono text-amber-300 font-bold leading-tight">${C.escapeHtml(rowDate)}</div>
+              <div class="font-bold text-slate-200 text-[11px] truncate leading-snug">${C.escapeHtml(rowEvName)}</div>
               <div class="flex flex-wrap items-center gap-1 mt-0.5">
-                ${h.bibNumber && h.bibNumber !== '-' ? `<span class="text-[10px] mono text-slate-400">${C.escapeHtml(h.bibNumber)}</span>` : ''}
-                ${h.isWarrior800 ? '<span class="inline-block px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px] font-bold">🏅 八百壯士</span>' : ''}
-                ${dg && dg.isDowngraded ? `<span class="inline-block px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-400/40 text-[10px] font-bold">⬇️ 原 ${C.escapeHtml(dg.fromCatName || '')} 降組</span>` : ''}
+                <span class="font-black text-white text-xs">${C.escapeHtml(h.name)}</span>
+                ${dnfBadge}${dgBadge}
               </div>
             </td>
-            <td class="p-2.5 whitespace-nowrap">
-              <div class="text-slate-200 font-semibold">${C.escapeHtml(h.categoryName)}</div>
-              ${h.distanceKm > 0 ? `<div class="text-[10px] mono text-amber-300/90">${C.formatDistanceKm(h.distanceKm)} km${h.lapCount ? ` · ${h.lapCount}圈` : ''}</div>` : ''}
+            <td class="px-1.5 sm:px-2.5 py-2 mono text-center">${fmtHistoryRank(h)}</td>
+            <td class="px-1.5 sm:px-2.5 py-2 min-w-0">
+              <div class="text-slate-200 font-semibold text-[11px] truncate">${C.escapeHtml(h.categoryName)}</div>
+              ${distLabel ? `<div class="text-[10px] mono text-amber-300/90">${distLabel}</div>` : ''}
             </td>
-            <td class="p-2.5 mono whitespace-nowrap">
-              <div class="font-black text-emerald-400 text-sm">${C.escapeHtml(cleanTime)}</div>
-            </td>
-            <td class="p-2.5 whitespace-nowrap">
-              ${h.canCert
-                ? `<button type="button" data-sc-his-cert="${C.escapeHtml(h.recordId)}" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black">🏆 證書</button>`
-                : '<span class="text-slate-500 text-[10px]">未完賽</span>'}
+            <td class="px-1.5 sm:px-2.5 py-2 mono text-center">
+              <div class="font-black ${isDnfRec ? 'text-rose-300 text-[11px]' : 'text-emerald-400 text-xs'} leading-tight">${isDnfRec ? (distLabel || '棄賽') : C.escapeHtml(cleanTime)}</div>
+              ${certBtnHtml}
             </td>
           </tr>`;
-      }).join('') || `<tr><td colspan="${colSpan}" class="p-8 text-center text-slate-500">查無符合篩選條件之選手成績，請放寬或調整查詢條件後再試</td></tr>`;
+      }).join('') || `<tr><td colspan="${colSpan}" class="p-8 text-center text-slate-500">查無符合條件之成績</td></tr>`;
 
       const pager = $('#scHisPager');
       if (pager) {
@@ -1316,25 +1330,7 @@
       });
     };
 
-    if ($('#btnScHisRefresh')) {
-      $('#btnScHisRefresh').onclick = async () => {
-        const btn = $('#btnScHisRefresh');
-        if (btn) { btn.disabled = true; btn.textContent = '⏳ 更新中…'; }
-        try {
-          if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine && App.syncBidirectional) {
-            await App.syncBidirectional(true);
-          }
-          renderScoresView(App);
-          App.toast('🔄 已更新歷年成績列表', 'success');
-        } catch (err) {
-          App.toast(`⚠️ 更新歷年成績失敗：${err?.message || '請檢查網路'}`, 'warn');
-        } finally {
-          if ($('#btnScHisRefresh')) { $('#btnScHisRefresh').disabled = false; $('#btnScHisRefresh').textContent = '🔄 更新資料'; }
-        }
-      };
-    }
-
-    // 調整條件僅更新草稿與場次選項，待按「🔍 查詢成績」才正式查詢，避免點一個就噴出一堆資料
+    // 調整條件僅更新草稿與場次選項，待按「🔍 查詢」才正式查詢
     $('#scHisYearSel').onchange = (e) => {
       S.hisYear = e.target.value || 'ALL';
       syncEventDropdown();
@@ -1342,12 +1338,6 @@
     };
     $('#scHisEventSel').onchange = (e) => {
       S.hisEvent = e.target.value || '';
-      updateDirtyUi();
-    };
-    $('#scHisWarriorCb').onchange = (e) => {
-      S.hisWarriorOnly = e.target.checked;
-      const lbl = $('#scHisWarriorLabel');
-      if (lbl) lbl.className = `inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border ${S.hisWarriorOnly ? 'border-amber-400 text-amber-300' : 'border-slate-700 text-slate-200'} font-bold cursor-pointer`;
       updateDirtyUi();
     };
 
@@ -2058,12 +2048,14 @@
       </div>`;
 
     const getCertRankNum = (r) => {
+      const isDnfR = String(r?.status || r?.participant?.raceStatus || '').trim().toLowerCase() === 'dnf';
+      if (isDnfR) return 999999;
       if (r?.isUnranked || r?.overallRank === '不計' || r?.catRank === '不計') return 999998;
       const ov = Number(r?.overallRank);
       if (isFinite(ov) && ov > 0) return ov;
       const ct = Number(r?.catRank);
       if (isFinite(ct) && ct > 0) return ct;
-      return 999999;
+      return 999997;
     };
     eligAll = [...eligAll].sort((a, b) => {
       const ra = getCertRankNum(a);
@@ -2094,22 +2086,27 @@
           ? (reachedKm > 0 ? `${C.formatDistanceKm(reachedKm)}km` : '棄賽紀念')
           : normTime;
         const isUnranked = Boolean(isDnfRow || r.isUnranked || r.overallRank === '不計' || r.catRank === '不計');
+        const dgRow = r.downgrade || (C.getParticipantDowngrade ? C.getParticipantDowngrade(r.participant) : null);
         const ovNum = Number(r.overallRank);
         const ctNum = Number(r.catRank);
-        const rankBadge = isDnfRow
-          ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 border border-rose-400/50 text-[10px] font-black">殘念</span>'
-          : (isUnranked
-            ? '<span class="px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-400/40 text-[10px] font-bold">不計</span>'
-            : (isFinite(ovNum) && ovNum > 0
-              ? `<span class="mono font-black text-amber-400 text-xs">#${ovNum}</span>`
-              : (isFinite(ctNum) && ctNum > 0 ? `<span class="mono font-black text-amber-400 text-xs">組#${ctNum}</span>` : '<span class="mono text-slate-500 text-xs">—</span>')));
+        const rankBadge = isUnranked
+          ? '<span class="mono text-slate-500 text-xs font-bold">—</span>'
+          : (isFinite(ovNum) && ovNum > 0
+            ? `<span class="mono font-black text-amber-400 text-xs">#${ovNum}</span>`
+            : (isFinite(ctNum) && ctNum > 0 ? `<span class="mono font-black text-amber-400 text-xs">組#${ctNum}</span>` : '<span class="mono text-slate-500 text-xs">—</span>'));
+        const statusTag = isDnfRow
+          ? '<span class="ml-1 px-1 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-400/40 text-[10px] font-bold">棄賽</span>'
+          : (dgRow && dgRow.isDowngraded
+            ? `<span class="ml-1 px-1 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-400/40 text-[10px] font-bold">${dgRow.downgradeType === 'pre_race' && !dgRow.excludeFromRank ? '賽前降組' : '降組'}</span>`
+            : '');
         return `
-          <button type="button" data-sc-pick-cert="${C.escapeHtml(rk)}" class="w-full text-left py-2.5 px-2.5 rounded-xl tur-cert-row-grid items-center gap-2 ${act ? 'bg-amber-500/20 border border-amber-400/50' : 'hover:bg-slate-800'}">
+          <button type="button" data-sc-pick-cert="${C.escapeHtml(rk)}" class="w-full text-left py-2 px-2 rounded-xl tur-cert-row-grid items-center gap-1.5 ${act ? 'bg-amber-500/20 border border-amber-400/50' : 'hover:bg-slate-800'}">
             <div class="text-center shrink-0">${rankBadge}</div>
             <div class="min-w-0">
-              <div class="font-bold text-white truncate">${C.escapeHtml(r.participant?.name || '')} <span class="text-[11px] font-normal text-slate-300">· ${C.escapeHtml(r.category?.name || '')}</span></div>
+              <div class="font-bold text-white truncate">${C.escapeHtml(r.participant?.name || '')}${statusTag}</div>
+              <div class="text-[10px] text-slate-400 truncate">${C.escapeHtml(r.category?.name || '')}</div>
             </div>
-            <div class="mono font-black ${isDnfRow ? 'text-rose-300 text-[11px]' : 'text-emerald-400'} shrink-0 text-center">${C.escapeHtml(timeStr)}</div>
+            <div class="mono font-black ${isDnfRow ? 'text-rose-300 text-[11px]' : 'text-emerald-400 text-xs'} shrink-0 text-center">${C.escapeHtml(timeStr)}</div>
           </button>`;
       }).join('') || '<p class="text-slate-500 text-center py-6">此場尚無可列印證書之完賽選手（請切換上方活動下拉選單，或從「歷年成績」點擊 🏆 列印/下載）</p>';
 

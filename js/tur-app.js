@@ -2912,7 +2912,8 @@
         else if (p === 'admin') {
           if (isAdminOrOrg) {
             State.z1ViewMode = 'lobby';
-            switchView('zone1');
+            State.z2ViewMode = 'lobby';
+            switchView('admin-lobby');
           } else {
             openLoginModal('organizer');
           }
@@ -3260,7 +3261,36 @@
     }
 
     if (focusBar) focusBar.classList.remove('hidden');
-    if (pillarTitleEl) pillarTitleEl.textContent = pillarTitles[pillar] || '';
+    const isAdminSubZone = pillar === 'admin' && State.activeView !== 'admin-lobby';
+    const backBtnEl = $('#btnBackToPortalHome');
+    if (backBtnEl) {
+      if (isAdminSubZone) {
+        backBtnEl.textContent = '← 返回賽事管理';
+        backBtnEl.onclick = () => {
+          if (C.NFC?.isScanning) C.NFC.stopScanning();
+          State.z1ViewMode = 'lobby';
+          State.z2ViewMode = 'lobby';
+          switchView('admin-lobby');
+        };
+      } else {
+        backBtnEl.textContent = '← 回首頁';
+        backBtnEl.onclick = goPortalHome;
+      }
+    }
+    const adminZoneTitles = {
+      'admin-lobby': '⚙️ 賽事管理',
+      zone1: u.role === 'super_admin' ? '🏟️ 活動設定（全站）' : '🏟️ 活動設定',
+      zone2: u.role === 'super_admin' ? '📦 結案區（全站）' : '📦 結案區',
+      'zone-news': u.role === 'super_admin' ? '📢 最新消息（全站）' : '📢 最新消息',
+      zone3: '👥 帳號與會員管理',
+      zone4: '📚 歷年成績',
+      zone5: u.role === 'super_admin' ? '🗄️ 資料庫控制台' : '🗄️ 資料庫'
+    };
+    if (pillarTitleEl) {
+      pillarTitleEl.textContent = pillar === 'admin'
+        ? (adminZoneTitles[State.activeView] || pillarTitles.admin)
+        : (pillarTitles[pillar] || '');
+    }
 
     const nav = $('#mainNavInner');
     let pills = [];
@@ -3280,26 +3310,8 @@
             ['scores:warriors', '🏅 八百壯士'],
             ['scores:cert', '🏆 完賽證書']
           ];
-    } else if (pillar === 'timing' || pillar === 'runner' || pillar === 'guide') {
-      pills = []; // 選手專區、站點執勤與操作須知採單頁專注，無需次級頁籤
-    } else if (pillar === 'admin') {
-      if (u.role === 'super_admin') {
-        pills = [
-          ['zone1', '🏟️ 賽事作業區'],
-          ['zone2', '📦 已結案區'],
-          ['zone-news', '📢 最新消息'],
-          ['zone3', '👥 帳號管理'],
-          ['zone4', '📚 歷年活動成績匯入及匯出'],
-          ['zone5', '🗄️ 資料庫專區']
-        ];
-      } else if (u.role === 'organizer') {
-        pills = [
-          ['zone1', '🏟️ 賽事作業區'],
-          ['zone2', '📦 已結案區'],
-          ['zone-news', '📢 最新消息'],
-          ['zone5', '🗄️ 活動資料庫']
-        ];
-      }
+    } else if (pillar === 'timing' || pillar === 'runner' || pillar === 'guide' || pillar === 'admin') {
+      pills = []; // 賽事管理改採第 1 層分層大廳 ＋ 頂部返回賽事管理，不再堆疊頂部專區頁籤
     }
 
     if (mainNavBar) mainNavBar.classList.toggle('hidden', pills.length === 0);
@@ -3311,7 +3323,7 @@
         : ((State.activeView === 'public-register' || State.activeView === 'reg-confirm') ? 'public-home:open' : State.activeView));
 
     nav.innerHTML = pills.map(([key, label]) => `
-      <button type="button" data-nav-view="${key}" class="nav-pill ${activeKey === key ? 'active' : 'hover:bg-slate-100'} px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition">${label}</button>
+      <button type="button" data-nav-view="${key}" class="nav-pill ${activeKey === key ? 'active' : 'hover:bg-slate-100'} px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition">${label}</button>
     `).join('');
 
     $$('[data-nav-view]').forEach((b) => {
@@ -3343,13 +3355,13 @@
     if (role === 'operator' && viewId !== 'operator-station') {
       toast('⛔ 權限不足：作業人員執勤中無法切換至其他畫面，請先登出', 'error');
       viewId = 'operator-station';
-    } else if (role === 'public' && ['zone1', 'zone2', 'zone-news', 'zone3', 'zone4', 'zone5'].includes(viewId)) {
+    } else if (role === 'public' && ['admin-lobby', 'zone1', 'zone2', 'zone-news', 'zone3', 'zone4', 'zone5'].includes(viewId)) {
       toast('🔒 請先登入管理員或承辦人帳號', 'warn');
       openLoginModal('organizer');
       return;
     } else if (role === 'organizer' && (viewId === 'zone3' || viewId === 'zone4')) {
       toast('⛔ 權限不足：此專區僅限管理員存取', 'error');
-      viewId = 'zone1';
+      viewId = 'admin-lobby';
     }
 
     // 離開含地圖之視圖時主動卸載所有地圖實例與輪詢計時器，防止記憶體與背景流量洩漏
@@ -3444,11 +3456,12 @@
     }
     else if (v === 'runner-zone') renderRunnerZone();
     else if (v === 'operator-station') renderOperatorStation();
-    else if (v === 'zone1' || v === 'zone2' || v === 'zone-news' || v === 'zone3' || v === 'zone4' || v === 'zone5') {
+    else if (v === 'admin-lobby' || v === 'zone1' || v === 'zone2' || v === 'zone-news' || v === 'zone3' || v === 'zone4' || v === 'zone5') {
       const runZone = (zm) => {
         if (!zm) return;
         try {
-          if (v === 'zone1') zm.renderZone1(AppBridge);
+          if (v === 'admin-lobby') zm.renderAdminLobby(AppBridge);
+          else if (v === 'zone1') zm.renderZone1(AppBridge);
           else if (v === 'zone2') zm.renderZone2(AppBridge);
           else if (v === 'zone-news') zm.renderZoneNews(AppBridge);
           else if (v === 'zone3') zm.renderZone3(AppBridge);
@@ -4496,7 +4509,10 @@
             const evSched = C.getEventScheduleSummary(ev, State.categories);
             const cardDateLabel = evSched.isMultiDay
               ? `${evSched.dateRangeText}（跨日）`
-              : (evSched.isStaggered ? `${raceDateInfo.fullLabel}（分時起跑）` : raceDateInfo.fullLabel);
+              : raceDateInfo.fullLabel;
+            const staggeredPill = (!evSched.isMultiDay && evSched.isStaggered)
+              ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-indigo-200/80 text-indigo-950 font-bold text-[10px] whitespace-nowrap">分時起跑</span>'
+              : '';
             const cardShortBadge = evSched.isMultiDay ? evSched.dateRangeText : raceDateInfo.shortBadge;
             const regPeriodTxt = (winSt.regStart || winSt.regEnd) ? `${winSt.regStart || '-'} ~ ${winSt.regEnd || '-'}` : '依公告';
             const album = C.getEventPhotoAlbum(ev);
@@ -4524,48 +4540,45 @@
                 <div class="p-4 flex-1 flex flex-col justify-between space-y-3 text-xs">
                   <div class="space-y-1.5">
                     ${isFinishedTab ? `
-                      <div class="flex justify-between items-center px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
-                        <span class="font-bold">🏁 活動日期</span>
-                        <b class="mono font-black text-indigo-900">${C.escapeHtml(raceDateInfo.hasDate ? cardDateLabel : '已結案')}</b>
+                      <div class="flex justify-between items-center gap-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
+                        <span class="font-bold shrink-0 whitespace-nowrap">🏁 活動日期</span>
+                        <b class="mono font-black text-indigo-900 text-right leading-snug">${C.escapeHtml(raceDateInfo.hasDate ? cardDateLabel : '已結案')}${raceDateInfo.hasDate ? staggeredPill : ''}</b>
                       </div>
-                      <div class="flex justify-between text-slate-600"><span>🏢 主辦單位</span><b class="text-slate-800">${C.escapeHtml(ev.organizerZh || 'TUR 台灣超級跑者')}</b></div>
-                      <div class="flex justify-between text-slate-600"><span>👥 參賽人數</span><b class="mono text-slate-900">${paidCnt} 人</b></div>
+                      <div class="flex justify-between gap-2 text-slate-600"><span class="shrink-0">🏢 主辦單位</span><b class="text-slate-800 text-right">${C.escapeHtml(ev.organizerZh || 'TUR 台灣超級跑者')}</b></div>
+                      <div class="flex justify-between gap-2 text-slate-600"><span class="shrink-0">👥 參賽人數</span><b class="mono text-slate-900">${paidCnt} 人</b></div>
                       ${album.url && album.label ? `<div class="p-1.5 rounded-lg bg-pink-50 border border-pink-200 text-pink-900 font-bold text-[11px]">📸 ${C.escapeHtml(album.label)}</div>` : ''}
                     ` : `
-                      <div class="flex justify-between items-center px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
-                        <span class="font-bold">🏁 活動日期</span>
-                        <b class="mono font-black text-indigo-900">${C.escapeHtml(cardDateLabel)}</b>
+                      <div class="flex justify-between items-center gap-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950">
+                        <span class="font-bold shrink-0 whitespace-nowrap">🏁 活動日期</span>
+                        <b class="mono font-black text-indigo-900 text-right leading-snug">${C.escapeHtml(cardDateLabel)}${staggeredPill}</b>
                       </div>
-                      <div class="flex justify-between text-slate-500 text-[11px]"><span>📅 報名期間</span><span class="mono font-semibold text-slate-600">${C.escapeHtml(regPeriodTxt)}</span></div>
-                      <div class="flex justify-between items-center text-slate-600"><span>繳費方式</span>${payBadge}</div>
-                      <div class="flex justify-between text-slate-600"><span>名額</span><b class="mono text-slate-900">${quotaTxt}</b></div>
+                      <div class="flex justify-between gap-2 text-slate-500 text-[11px]"><span class="shrink-0">📅 報名期間</span><span class="mono font-semibold text-slate-600 text-right">${C.escapeHtml(regPeriodTxt)}</span></div>
+                      <div class="flex justify-between items-center gap-2 text-slate-600"><span class="shrink-0">繳費方式</span>${payBadge}</div>
+                      <div class="flex justify-between gap-2 text-slate-600"><span class="shrink-0">名額</span><b class="mono text-slate-900">${quotaTxt}</b></div>
                     `}
                     <div class="flex flex-wrap gap-1 pt-1">
                       ${!isFinishedTab && C.isEarlyBirdActive(ev) ? `<span class="w-full px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-black text-[11px]">🐤 早鳥優惠至 ${C.getEventEarlyBirdConfig(ev).endTime.slice(0, 10)}</span>` : ''}
                       ${cats.map((c) => {
                         const pr = C.getEffectiveCategoryPrice(ev, c);
-                        const cs = C.getCategorySchedule(ev, c);
                         const specTxt = ev.raceType === 'lap_timed' ? `${c.timeLimitHours || 12}H` : `${C.formatDistanceKm(c.distanceKm)}km`;
-                        const stTag = evSched.isStaggered && cs.startStr
-                          ? ` · ${evSched.isMultiDay ? cs.startStr.slice(5, 16) : cs.startStr.slice(11, 16)}`
-                          : '';
-                        const usedC = evActiveParts.filter((p) => p.catId === c.catId).length;
                         const qMax = Math.max(0, Number(c.quota || 0));
-                        const qTag = qMax > 0 ? ` · 剩${Math.max(0, qMax - usedC)}/${qMax}` : '';
                         if (evIsFin) {
-                          return `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}${stTag})</span>`;
+                          return `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt})</span>`;
                         }
-                        return pr.isEarlyBird
-                          ? `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">${C.escapeHtml(c.name)}(${specTxt}${stTag}${qTag}) <b>$${pr.fee}</b> <span class="line-through text-slate-400 font-normal">$${pr.regularFee}</span></span>`
-                          : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}${stTag}${qTag}) $${pr.fee}</span>`;
+                        if (pr.isEarlyBird) {
+                          const qPart = qMax > 0 ? `｜名額 ${qMax}` : '';
+                          return `<span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">${C.escapeHtml(c.name)}${qPart}｜早鳥 <b>NT$ ${Number(pr.fee || 0).toLocaleString()}</b></span>`;
+                        }
+                        const usedC = evActiveParts.filter((p) => p.catId === c.catId).length;
+                        const qTag = qMax > 0 ? ` · 剩${Math.max(0, qMax - usedC)}/${qMax}` : '';
+                        return `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${C.escapeHtml(c.name)}(${specTxt}${qTag}) NT$${Number(pr.fee || 0).toLocaleString()}</span>`;
                       }).join('')}
                     </div>
                   </div>
                   <div class="space-y-2">
-                    ${isBibReady ? `<button type="button" data-open-roster-notice="${ev.eventId}" class="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 text-amber-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs transition">📋 參賽名單</button>` : ''}
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <button type="button" data-copy-ev-link="${ev.eventId}" class="py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 font-bold text-[11px] flex items-center justify-center gap-1 transition">🔗 複製連結</button>
-                      <button type="button" data-share-ev-link="${ev.eventId}" class="py-1.5 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-bold text-[11px] flex items-center justify-center gap-1 transition">📤 分享活動</button>
+                    <div class="grid ${isBibReady ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
+                      ${isBibReady ? `<button type="button" data-open-roster-notice="${ev.eventId}" class="py-1.5 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 text-amber-950 font-black text-xs flex items-center justify-center gap-1 shadow-xs transition">📋 參賽名單</button>` : ''}
+                      <button type="button" data-share-ev-link="${ev.eventId}" class="py-1.5 px-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-bold text-xs flex items-center justify-center gap-1 transition">🔗 分享活動</button>
                     </div>
                     ${evIsFin ? `
                       ${album.url ? `<a href="${C.escapeHtml(album.url)}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 hover:from-pink-500 hover:to-rose-400 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow transition">📸 活動剪影 ↗</a>` : ''}
@@ -4758,10 +4771,14 @@
           </div>`;
       }).join('');
 
-      const brochureRaw = C.sanitizeBrochureText(ev.brochureText || '');
-      const notesHtml = brochureRaw
-        ? C.renderBrochureHtml(brochureRaw)
-        : C.buildStandardBrochureTemplate(ev, State.categories, { stations: State.stations, users: State.users });
+      const DEFAULT_PRE_RACE_NOTICE = [
+        '1.開跑前30分鐘完成報到（Android自助寫卡，iPhone至櫃檯）。',
+        '2.響應環保，請自備環保杯。',
+        '3.注意賽道安全，若棄賽請於選手專區回報或通知志工。'
+      ].join('\n');
+      const evSchemaForNotice = C.parseJsonSafe(ev.formSchemaJson, {});
+      const preRaceRaw = C.sanitizeBrochureText(evSchemaForNotice.preRaceNotice || '');
+      const notesHtml = C.renderBrochureHtml(preRaceRaw || DEFAULT_PRE_RACE_NOTICE);
 
       const modal = document.createElement('div');
       modal.id = 'eventRosterNoticeModal';
@@ -11613,8 +11630,9 @@
       armAutoNfcForCurrentContext({ fromUserGesture: true });
     } else if (user.role === 'organizer' || user.role === 'super_admin') {
       State.z1ViewMode = 'lobby';
+      State.z2ViewMode = 'lobby';
       State.z1LobbyOwnerFilter = 'all';
-      switchView('zone1');
+      switchView('admin-lobby');
     }
     toast(`✅ 歡迎登入：${user.displayName}`, 'success');
     if (authToken && isCloudSyncEnabled()) {
@@ -14033,7 +14051,7 @@
         scheduleWarRoomBgSync(3000);
         return;
       }
-      const inZ1ChipWarRoom = State.activeView === 'zone1' && State.z1ViewMode === 'detail' && (State.z1ActiveTab === 'chip' || State.z1ActiveTab === 'ops');
+      const inZ1ChipWarRoom = State.activeView === 'zone1' && State.z1ViewMode === 'detail' && (State.z1ActiveTab === 'chip' || State.z1ActiveTab === 'track' || State.z1ActiveTab === 'ops');
       const inLiveScoresWarRoom = State.activeView === 'scores' && State.scoreSubTab === 'live';
       if (!inZ1ChipWarRoom && !inLiveScoresWarRoom) {
         scheduleWarRoomBgSync(3000);
@@ -14469,7 +14487,7 @@
               C.TurDB.bulkRemove('syncQueue', obsQids).catch(() => {});
             }
           } else {
-            State.activeView = 'zone1';
+            State.activeView = 'admin-lobby';
           }
         }
       }
@@ -14494,7 +14512,7 @@
         if (!saved || !saved.activeView) return;
         const role = State.currentUser?.role || 'public';
         const allowedPublic = ['portal-home', 'public-home', 'public-register', 'public-group-hub', 'public-multi', 'public-lookup', 'scores', 'runner-zone', 'operator-station'];
-        const allowedOrg = [...allowedPublic, 'host-ops', 'zone1', 'zone2', 'zone5'];
+        const allowedOrg = [...allowedPublic, 'host-ops', 'admin-lobby', 'zone1', 'zone2', 'zone-news', 'zone5'];
         const allowedSuper = [...allowedOrg, 'zone3', 'zone4'];
         const allowList = role === 'super_admin' ? allowedSuper : (role === 'organizer' ? allowedOrg : allowedPublic);
         if (saved.scoreSubTab) State.scoreSubTab = saved.scoreSubTab;
@@ -14559,7 +14577,7 @@
       } else if (head === 'host' || head === 'host-ops') {
         if (parts[1]) State.hostSubTab = parts[1];
         State.activeView = 'host-ops';
-      } else if (['zone1', 'zone2', 'zone-news', 'zone3', 'zone4', 'zone5'].includes(head) && State.currentUser?.role !== 'public') {
+      } else if (['admin-lobby', 'zone1', 'zone2', 'zone-news', 'zone3', 'zone4', 'zone5'].includes(head) && State.currentUser?.role !== 'public') {
         if (head === 'zone1' && parts[1] && State.events.some((e) => e.eventId === parts[1])) {
           State.z1EventId = parts[1];
           State.z1ViewMode = 'detail';

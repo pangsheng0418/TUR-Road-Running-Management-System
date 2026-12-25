@@ -7,11 +7,31 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = 'v8.0.23';
-  const APP_UPDATED_AT = '2026-12-24 22:23';
-  const APP_ASSET_TAG = '8.0.23-20261224i';
+  const APP_VERSION = 'v8.0.25';
+  const APP_UPDATED_AT = '2026-12-25 20:30';
+  const APP_ASSET_TAG = '8.0.25-20261225b';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const APP_CHANGELOG = [
+    {
+      version: 'v8.0.25',
+      date: '2026-12-25',
+      title: '全站閱讀字重強化、報名卡片精簡、歷年成績單頁免滑動與總排一致性修正',
+      highlights: [
+        '全站基礎字重提升至 500 並清除登入視窗測試帳號提示；活動報名頂部頁籤鎖定單行、卡片移除重複複製連結並修正分時起跑間距與精簡早鳥標籤。',
+        '公開參賽名單預設注意事項精簡至 100 字內；歷年成績與證書查詢收斂為手機一頁完整顯示（證書鈕置於成績下方、移除更新按鈕與八百壯士篩選）。',
+        '修正歷年成績累計里程誤計問題，並統一即時／歷年／證書三處總排與組排邏輯：棄賽與不計名次降組固定顯示「—」且不佔名次。'
+      ]
+    },
+    {
+      version: 'v8.0.24',
+      date: '2026-12-25',
+      title: '賽事管理後台雙角色分層大廳、活動鎖定與單行功能列重構',
+      highlights: [
+        '後台第 1 層改採深海藍 HUD 雙角色分層大廳（承辦人 4 區塊／管理員雙群組），進入各專區固定顯示「← 返回賽事管理」。',
+        '「活動設定」與「結案區」改為簡明清單 → 點選鎖定單一活動（🔒 鎖定條）＋依作業程序排列之單行橫向頁籤（無數字編號）。',
+        '「基本設定」收斂為 4 個摺疊區並統一「賽前注意事項」編輯；「歷年成績」「帳號與會員」「資料庫控制台」全面單行分頁化，100% 保留既有功能。'
+      ]
+    },
     {
       version: 'v8.0.23',
       date: '2026-12-24',
@@ -1451,6 +1471,19 @@
       return parts.join('|');
     }
     return s;
+  }
+
+  function parseNumericDistanceKm(val) {
+    if (typeof val === 'number') return (isFinite(val) && !isNaN(val) && val > 0) ? val : 0;
+    if (val === null || val === undefined || val === '') return 0;
+    const cleaned = String(val).replace(/,/g, '').trim();
+    if (!cleaned) return 0;
+    const direct = Number(cleaned);
+    if (isFinite(direct) && !isNaN(direct)) return direct > 0 ? direct : 0;
+    const m = cleaned.match(/(\d+(?:\.\d+)?)/);
+    if (!m) return 0;
+    const parsed = Number(m[1]);
+    return (isFinite(parsed) && !isNaN(parsed) && parsed > 0) ? parsed : 0;
   }
 
   function formatDistanceKm(val) {
@@ -4571,8 +4604,8 @@
 
     rows.sort((a, b) => {
       if (event.raceType === 'lap_timed') {
-        const aScored = a.lapCount > 0;
-        const bScored = b.lapCount > 0;
+        const aScored = a.lapCount > 0 && a.status !== 'dnf';
+        const bScored = b.lapCount > 0 && b.status !== 'dnf';
         if (aScored !== bScored) return aScored ? -1 : 1;
         if (aScored && bScored && Boolean(a.isUnranked) !== Boolean(b.isUnranked)) return a.isUnranked ? 1 : -1;
         if (b.totalDistanceKm !== a.totalDistanceKm) return b.totalDistanceKm - a.totalDistanceKm;
@@ -4592,13 +4625,13 @@
       return String(a.participant.bibNumber).localeCompare(String(b.participant.bibNumber));
     });
 
-    // 標準競賽並列名次（同里程且同整數秒並列相同名次，如 1, 1, 3）
+    // 標準競賽並列名次（同里程且同整數秒並列相同名次，如 1, 1, 3；棄賽與不計名次降組一律排除且不佔名次）
     const catRankState = new Map();
     let overallCount = 0;
     let prevOverallRank = 0;
     let prevOverallKey = '';
     rows.forEach((r) => {
-      const scored = (r.raceType === 'distance' && r.status === 'finished' && !r.isOvertime) || (r.raceType === 'lap_timed' && r.lapCount > 0);
+      const scored = (r.raceType === 'distance' && r.status === 'finished' && !r.isOvertime) || (r.raceType === 'lap_timed' && r.lapCount > 0 && r.status !== 'dnf');
       if (scored && !r.isUnranked) {
         overallCount++;
         const perfKey = `${Number(r.totalDistanceKm || 0).toFixed(3)}|${r.elapsedSec === null ? 'NULL' : r.elapsedSec}`;
@@ -5483,7 +5516,7 @@
       const dateStr = normalizeExcelDate(h.eventDate) || String(h.eventDate || '').slice(0, 10);
       const yearMatch = dateStr.match(/^(\d{4})/);
       const year = yearMatch ? yearMatch[1] : '未知';
-      const dist = Number(h.distanceKm || 0);
+      const dist = parseNumericDistanceKm(h.distanceKm);
       const normTime = normalizeFinishTime(h.finishTime) || String(h.finishTime || '--:--:--');
       const sec = parseDurationToSec(normTime);
       const rawStatus = String(h.status || 'FINISH').trim();
@@ -5491,6 +5524,12 @@
       const statusNorm = finishedOk ? 'FINISH' : rawStatus.toUpperCase();
       const canCert = finishedOk;
       const isW800 = finishedOk && resolveHistoryWarrior800(h);
+      const remStr = String(h.remark || '').trim();
+      const isDowngradedHis = /降組|non-competitive/i.test(remStr);
+      const isUnrankedHis = !finishedOk || /non-competitive|降組不計|不計名次/i.test(remStr) || h.overallRank === '不計' || h.catRank === '不計';
+      const dgTypeHis = /賽前降組/.test(remStr) ? 'pre_race' : (isDowngradedHis ? 'late' : '');
+      const normOvRank = isUnrankedHis ? '-' : (Number(h.overallRank) > 0 ? Number(h.overallRank) : '-');
+      const normCatRank = isUnrankedHis ? '-' : (Number(h.catRank) > 0 ? Number(h.catRank) : '-');
       const cleanEvName = String(h.eventName || '').trim();
       const key = `${dateStr}::${cleanEvName}::${String(h.name || '').trim()}::${h.bibNumber || idx}`;
       if (dedup.has(key)) return;
@@ -5532,8 +5571,10 @@
         certNo,
         remark: h.remark || '',
         avgPace: sec && dist > 0 ? formatPace(sec, dist) : '--:--',
-        overallRank: h.overallRank || '-',
-        catRank: h.catRank || '-',
+        overallRank: normOvRank,
+        catRank: normCatRank,
+        isUnranked: isUnrankedHis,
+        downgrade: { isDowngraded: isDowngradedHis, downgradeType: dgTypeHis, excludeFromRank: isUnrankedHis, excludeRanking: isUnrankedHis, fromCatName: '' },
         splitDetails: [],
         isWarrior800: isW800,
         status: canCert ? 'finished' : 'dnf'
@@ -5559,8 +5600,10 @@
         finishTime: normTime,
         elapsedSec: sec,
         avgPace: certRow.avgPace,
-        overallRank: h.overallRank || '-',
-        catRank: h.catRank || '-',
+        overallRank: normOvRank,
+        catRank: normCatRank,
+        isUnranked: isUnrankedHis,
+        downgrade: certRow.downgrade,
         status: statusNorm,
         canCert,
         isWarrior800: isW800,
@@ -5569,7 +5612,7 @@
       });
     });
 
-    // 2. 僅彙整系統內「已結案 (finished) 且具正式完賽成績」之選手紀錄
+    // 2. 彙整系統內「已結案 (finished)」之選手紀錄（嚴格區分 FINISH 與 DNF，不計名次與棄賽不納入總排）
     (events || []).filter((ev) => ev && ev.status === 'finished').forEach((ev) => {
       const rs = computeLeaderboard({ event: ev, categories, stations, participants, timingLogs });
       const dateStr = normalizeExcelDate(ev.raceStart || ev.regStart) || String(ev.raceStart || ev.regStart || '').slice(0, 10);
@@ -5578,9 +5621,14 @@
         const key = `${dateStr}::${ev.nameZh}::${r.participant.name}::${r.participant.bibNumber}`;
         if (dedup.has(key)) return;
         dedup.add(key);
+        const isDnf = String(r.status || r.participant?.raceStatus || '').trim().toLowerCase() === 'dnf';
+        const isUnrankedLive = Boolean(isDnf || r.isUnranked);
         const ft = formatDuration(r.elapsedSec);
         const enrichedRow = {
           ...r,
+          overallRank: isUnrankedLive ? '-' : r.overallRank,
+          catRank: isUnrankedLive ? '-' : r.catRank,
+          isUnranked: isUnrankedLive,
           finishTimeText: ft,
           chipTimeText: ft,
           gunTimeText: ft,
@@ -5602,18 +5650,18 @@
           birthday: normalizeExcelDate(r.participant.birthday) || '',
           runnerKey: '', // 由 assignUnifiedRunnerKeys 統一歸戶
           nationality: r.participant.nationality || 'TWN',
-          distanceKm: Number(r.totalDistanceKm || 0),
+          distanceKm: parseNumericDistanceKm(r.totalDistanceKm),
           lapCount: Number(r.lapCount || 0),
           finishTime: ft,
           elapsedSec: r.elapsedSec,
           avgPace: r.avgPace || '--:--',
-          overallRank: r.overallRank || '-',
-          catRank: r.catRank || '-',
+          overallRank: isUnrankedLive ? '-' : (r.overallRank || '-'),
+          catRank: isUnrankedLive ? '-' : (r.catRank || '-'),
           downgrade: r.downgrade,
-          isUnranked: Boolean(r.isUnranked),
-          status: 'FINISH',
+          isUnranked: isUnrankedLive,
+          status: isDnf ? 'DNF' : 'FINISH',
           canCert: true,
-          isWarrior800: Boolean(r.isWarrior800),
+          isWarrior800: !isDnf && Boolean(r.isWarrior800),
           remark: r.participant.remark || '系統結案成績',
           certRow: enrichedRow
         });
@@ -5621,12 +5669,13 @@
     });
 
     const histRankOrder = (rec) => {
+      if (!isFinishedStatus(rec.status)) return 999999;
       if (rec.isUnranked || rec.overallRank === '不計' || rec.catRank === '不計') return 999998;
       const ov = Number(rec.overallRank);
       if (isFinite(ov) && ov > 0) return ov;
       const ct = Number(rec.catRank);
       if (isFinite(ct) && ct > 0) return ct;
-      return 999999;
+      return 999997;
     };
     records.sort((a, b) => {
       const dCmp = String(b.eventDate).localeCompare(String(a.eventDate));
@@ -9918,7 +9967,7 @@
     onLogoReady,
     getSyncedNow, getSyncedDate, getClockOffsetMs, getClockDriftStatus, updateClockOffsetFromResponse, setClockOffsetListener,
     pad2, formatDateTime, parseDateTime, formatDuration, parseDurationToSec, formatPace, escapeHtml, maskIdCard, maskPhone, maskNdefPayload,
-    formatDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername, buildAutoStationOperatorUser,
+    formatDistanceKm, parseNumericDistanceKm, normalizeExcelDate, normalizeFinishTime, isFinishedStatus, isValidIdCard10, getNextOperatorUsername, buildAutoStationOperatorUser,
     COMPOUND_SURNAMES_28, splitFullName, mergeNameParts, zhToEnEventName, zhToEnEventNameDetailed, translateEventNameCloud, attachSmartEventNameTranslator, formatEnglishLongDate, iso3ToCountryName, toEnglishCityName,
     verifyTaiwanIdChecksum, inferGenderFromId, calcAge, validateRunnerBaseFields, sha256Hex,
     CURATED_BANNERS, HERO_BANNER_SLIDES, DEFAULT_BROCHURE_TEMPLATE, buildStandardBrochureTemplate, getEffectiveEventQuota, maskRunnerNameCircle, buildEventShareUrl, copyOrShareEventLink, DEFAULT_TUR_ADDONS, DEFAULT_ADDONS_NOTE_FIELD, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_PRESETS, DEFAULT_REG_FIELDS, getEffectiveRegFieldOrder, HISTORY_IMPORT_SPEC, EXTERNAL_IMPORT_SPEC, PAYMENT_MODES,

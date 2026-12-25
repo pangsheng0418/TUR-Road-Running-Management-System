@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.23-20261224i" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.25-20261225b" />
   <style>
     :root {
       color-scheme: light;
@@ -51,7 +51,12 @@
       --tur-hc-muted: #fde047;
       --tur-hc-link: #38bdf8;
     }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; line-height: 1.6; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; line-height: 1.6; font-weight: 500; -webkit-font-smoothing: antialiased; }
+    p, td, li, span, label, input, select, textarea { font-weight: inherit; }
+    h1, h2, h3, h4, th, button, .font-bold { font-weight: 700; }
+    .font-semibold { font-weight: 600; }
+    .font-medium { font-weight: 500; }
+    body.outdoor-mode { font-weight: 500; }
     .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     .masked-pin-input { -webkit-text-security: disc; }
     .input-valid { border-color: #16a34a !important; box-shadow: 0 0 0 2px rgba(22,163,74,0.16); background-color: #f0fdf4; }
@@ -696,6 +701,37 @@
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    /* 後台單行橫向頁籤列（電腦與手機皆維持單行俐落滑動） */
+    .tur-single-row-tabs {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      gap: 0.375rem;
+    }
+    .tur-single-row-tabs::-webkit-scrollbar { display: none; }
+    .tur-single-row-tabs > button { white-space: nowrap; flex-shrink: 0; }
+    /* 後台鎖定條（深海藍 HUD 科技風） */
+    .tur-lock-bar {
+      background: linear-gradient(125deg, #07192f 0%, #0b2d52 55%, #07223f 100%);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      box-shadow: 0 8px 20px -10px rgba(4, 16, 34, 0.55);
+    }
+    body.outdoor-mode .tur-lock-bar {
+      background: #0d0d0d !important;
+      border: 2px solid #facc15 !important;
+      box-shadow: none !important;
+    }
+    body.outdoor-mode .tur-single-row-tabs {
+      background-color: #111111 !important;
+      border-color: #facc15 !important;
+    }
+    body.outdoor-mode .tur-info-pop {
+      background-color: #18181b !important;
+      border-color: #facc15 !important;
+      color: #ffffff !important;
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col is-home">
@@ -831,9 +867,9 @@
     </div>
   </div>
 
-  <!-- 僅顯示目前所在區塊專屬之次級頁籤（自動換行同頁顯示，免左右滑動） -->
+  <!-- 僅顯示目前所在區塊專屬之次級頁籤（強制單行不折行，極窄螢幕支援橫向滑動） -->
   <nav id="mainNavBar" class="hidden bg-white text-slate-700 border-b border-slate-200">
-    <div id="mainNavInner" class="max-w-7xl mx-auto px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center gap-1 sm:gap-1.5"></div>
+    <div id="mainNavInner" class="max-w-7xl mx-auto px-2 sm:px-3 py-1.5 tur-single-row-tabs items-center"></div>
   </nav>
 </header>
 
@@ -1661,44 +1697,60 @@
     </div><!-- /#opDutyWorkspace -->
   </section>
 
-  <!-- ==================== 專區 1：進行中活動（兩層：活動大廳列表 → 點入單一活動細部管理） ==================== -->
+  <!-- ==================== 後台第 1 層：⚙️ 雙角色分層入口大廳 ==================== -->
+  <section id="view-admin-lobby" class="app-view hidden space-y-4"></section>
+
+  <!-- ==================== 專區 1：🏟️ 活動設定（第 2 層精簡清單 → 第 3 層鎖定活動 ＋ 單行功能列） ==================== -->
   <section id="view-zone1" class="app-view hidden space-y-4">
-    <!-- 層 1：活動大廳卡片頁（承辦人僅見本人活動；最高管理員見全平台所有活動） -->
+    <!-- 第 2 層：進行中活動明細清單 -->
     <div id="z1EventLobby" class="space-y-4"></div>
 
-    <!-- 層 2：點入單一活動細部管理 -->
-    <div id="z1EventDetail" class="hidden space-y-4">
-      <div class="bg-white p-3.5 rounded-xl border shadow-sm flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" id="btnZ1BackToLobby" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-black">← 活動列表</button>
-          <select id="z1EventSelect" class="px-3 py-1.5 border rounded-lg text-sm font-bold bg-slate-50 max-w-[260px] sm:max-w-xs"></select>
-          <span id="z1RoleScopeBadge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700"></span>
-          <button id="btnZ1NewEvent" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">+ 新活動</button>
+    <!-- 第 3 層：鎖定單一活動細部管理 -->
+    <div id="z1EventDetail" class="hidden space-y-3">
+      <!-- 活動鎖定條 ＋ 單行功能列 -->
+      <div class="rounded-2xl overflow-hidden shadow-sm border border-slate-200 bg-white">
+        <div id="z1LockBar" class="tur-lock-bar px-3.5 py-2.5 text-white flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <span class="shrink-0 text-amber-300 font-black">🔒</span>
+            <span id="z1LockedEventTitle" class="font-black text-sm sm:text-base text-white truncate"></span>
+            <span id="z1LockedEventDate" class="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/45 text-sky-200 mono text-[11px] font-bold shrink-0"></span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="btnZ1CopyEventLink" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-sky-400/40 text-sky-100 font-bold text-xs whitespace-nowrap" title="複製活動報名連結">🔗 連結</button>
+            <button type="button" id="btnZ1ShareEvent" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-emerald-400/40 text-emerald-200 font-bold text-xs whitespace-nowrap" title="分享活動">📤 分享</button>
+            <button type="button" id="btnZ1BackToLobby" class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs whitespace-nowrap shadow">← 切換活動</button>
+          </div>
+          <!-- 保留相容隱藏節點 -->
+          <select id="z1EventSelect" class="hidden" aria-hidden="true"></select>
+          <span id="z1RoleScopeBadge" class="hidden" aria-hidden="true"></span>
+          <button type="button" id="btnZ1NewEvent" class="hidden" aria-hidden="true"></button>
+          <button type="button" id="btnZ1DetailComments" class="hidden" aria-hidden="true"></button>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm">
-          <button data-z1tab="setup" class="sub-pill active px-3 py-1.5 rounded-lg bg-slate-100">活動明細</button>
-          <button data-z1tab="recon" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">名單（手動匯入／對帳）</button>
-          <button data-z1tab="chip" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">🏁 起跑與站點設定</button>
-          <button data-z1tab="score" class="sub-pill px-3 py-1.5 rounded-lg bg-slate-100">成績結案</button>
-          <button type="button" id="btnZ1DetailComments" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 font-black text-xs">💬 留言</button>
-          <button type="button" id="btnZ1CopyEventLink" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-black text-xs">🔗 複製活動連結</button>
-          <button type="button" id="btnZ1ShareEvent" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-black text-xs">📤 分享活動</button>
+
+        <!-- 依辦賽程序排列之單行橫向頁籤列（不標示數字） -->
+        <div class="px-2.5 py-2 bg-slate-50 border-t border-slate-200">
+          <div id="z1SingleRowTabs" class="tur-single-row-tabs text-xs sm:text-sm">
+            <button type="button" data-z1tab="setup" class="sub-pill active px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">基本設定</button>
+            <button type="button" data-z1tab="recon" class="sub-pill px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">對帳配號</button>
+            <button type="button" data-z1tab="chip" class="sub-pill px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">晶片起跑</button>
+            <button type="button" data-z1tab="track" class="sub-pill px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">賽道管制</button>
+            <button type="button" data-z1tab="score" class="sub-pill px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">成績結案</button>
+            <button type="button" data-z1tab="comments" id="btnZ1TabComments" class="sub-pill px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">💬留言(0)</button>
+          </div>
         </div>
       </div>
 
-      <!-- 保留相容節點（已精簡隱藏，不再佔用作業空間） -->
+      <!-- 保留相容節點 -->
       <div id="z1StageGateBar" class="hidden"></div>
 
-      <!-- 分頁 1：活動基本資料、橫幅、分組與動態加購 -->
-      <div id="z1-setup" class="z1-panel space-y-4"></div>
-      <!-- 分頁 2：雙軌對帳、整團一鍵入帳、配號、外部CSV/Excel雙向互通 -->
-      <div id="z1-recon" class="z1-panel hidden space-y-4"></div>
-      <!-- 分頁 3：晶片管制（寫卡讀取 → 報到管制 → 起跑與站點 → 賽道即時管制到終點） -->
-      <div id="z1-chip" class="z1-panel hidden space-y-4"></div>
-      <!-- 分頁 4：成績微調、完賽比例統計與結案鎖定移至專區 2 -->
-      <div id="z1-score" class="z1-panel hidden space-y-4"></div>
-      <!-- 分頁 5：自訂管制點站名配置與晶片作業員帳密管理 -->
-      <div id="z1-ops" class="z1-panel hidden space-y-4"></div>
+      <!-- 頁籤面板：基本設定 / 對帳配號 / 晶片起跑 / 賽道管制 / 成績結案 / 留言 -->
+      <div id="z1-setup" class="z1-panel space-y-3"></div>
+      <div id="z1-recon" class="z1-panel hidden space-y-3"></div>
+      <div id="z1-chip" class="z1-panel hidden space-y-3"></div>
+      <div id="z1-track" class="z1-panel hidden space-y-3"></div>
+      <div id="z1-score" class="z1-panel hidden space-y-3"></div>
+      <div id="z1-comments" class="z1-panel hidden space-y-3"></div>
+      <div id="z1-ops" class="z1-panel hidden space-y-3"></div>
     </div>
   </section>
 
@@ -1752,15 +1804,6 @@
       </div>
       <button type="submit" id="btnAdminLoginSubmit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm">🛡️ 登入管理員後台</button>
     </form>
-
-    <details class="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border">
-      <summary class="cursor-pointer font-bold text-slate-700">📖 測試帳號參考</summary>
-      <div class="mt-1.5 space-y-0.5 mono">
-        <div>• 北區承辦人：<b>org_north</b> / <b>1357</b></div>
-        <div>• 中區承辦人：<b>org_central</b> / <b>1357</b></div>
-        <div>• 南區承辦人：<b>org_south</b> / <b>1357</b></div>
-      </div>
-    </details>
   </div>
 </div>
 
@@ -2594,8 +2637,8 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.23-20261224i"></script>
-<script src="js/tur-core.js?v=8.0.23-20261224i"></script>
-<script src="js/tur-app.js?v=8.0.23-20261224i"></script>
+<script src="config.js?v=8.0.25-20261225b"></script>
+<script src="js/tur-core.js?v=8.0.25-20261225b"></script>
+<script src="js/tur-app.js?v=8.0.25-20261225b"></script>
 </body>
 </html>
