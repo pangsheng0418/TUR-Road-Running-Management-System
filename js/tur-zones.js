@@ -630,18 +630,18 @@
             <div class="text-[10px] text-rose-700">★百K ${S.warriors800} 人</div>
           </div>
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-[11px] text-left">
+        <div class="overflow-x-auto -mx-1 px-1">
+          <table class="w-full min-w-[540px] text-[11px] text-left">
             <thead class="bg-slate-100 text-slate-700">
               <tr>
-                <th class="p-2">分組名稱</th>
-                <th class="p-2 text-right">報名人數</th>
-                <th class="p-2 text-right">已繳費</th>
-                <th class="p-2 text-right">報到人數</th>
-                <th class="p-2 text-right">報到率</th>
-                <th class="p-2 text-right">完賽人數</th>
-                <th class="p-2 text-right">完賽率(佔報到)</th>
-                <th class="p-2 text-right">完賽率(佔報名)</th>
+                <th class="px-2.5 py-2 whitespace-nowrap">分組名稱</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">報名</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">已繳</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">報到</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">報到率</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">完賽</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">完賽率(報到)</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">完賽率(報名)</th>
               </tr>
             </thead>
             <tbody class="divide-y mono">
@@ -650,14 +650,14 @@
                 const cFinReg = c.active > 0 ? Math.round((c.finished / c.active) * 100) : 0;
                 return `
                   <tr>
-                    <td class="p-2 font-sans font-bold text-slate-900">${C.escapeHtml(c.name)}</td>
-                    <td class="p-2 text-right">${c.active}</td>
-                    <td class="p-2 text-right text-amber-800">${c.paid}</td>
-                    <td class="p-2 text-right text-indigo-800 font-bold">${c.checkedIn}</td>
-                    <td class="p-2 text-right text-indigo-700">${cChkRate}%</td>
-                    <td class="p-2 text-right text-emerald-700 font-black">${c.finished}</td>
-                    <td class="p-2 text-right font-bold text-emerald-700">${c.finishRate}%</td>
-                    <td class="p-2 text-right text-slate-600">${cFinReg}%</td>
+                    <td class="px-2.5 py-2 font-sans font-bold text-slate-900 whitespace-nowrap">${C.escapeHtml(c.name)}</td>
+                    <td class="px-2 py-2 text-right whitespace-nowrap">${c.active}</td>
+                    <td class="px-2 py-2 text-right text-amber-800 whitespace-nowrap">${c.paid}</td>
+                    <td class="px-2 py-2 text-right text-indigo-800 font-bold whitespace-nowrap">${c.checkedIn}</td>
+                    <td class="px-2 py-2 text-right text-indigo-700 whitespace-nowrap">${cChkRate}%</td>
+                    <td class="px-2 py-2 text-right text-emerald-700 font-black whitespace-nowrap">${c.finished}</td>
+                    <td class="px-2 py-2 text-right font-bold text-emerald-700 whitespace-nowrap">${c.finishRate}%</td>
+                    <td class="px-2 py-2 text-right text-slate-600 whitespace-nowrap">${cFinReg}%</td>
                   </tr>`;
               }).join('')}
             </tbody>
@@ -7721,22 +7721,22 @@
 
       box.innerHTML = `
         <div class="bg-white p-3.5 sm:p-4 rounded-2xl border shadow-sm space-y-3 text-xs">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
-            <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b pb-3">
+            <div class="flex items-center gap-2">
               <h2 class="font-black text-base text-slate-900">已結案場次</h2>
               <span class="px-2 py-0.5 rounded-full font-black bg-emerald-100 text-emerald-800 mono">${combinedList.length} 場</span>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <select id="z2YearFilter" class="px-2.5 py-1 border rounded-lg bg-slate-50 font-bold text-xs">
+            <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              <select id="z2YearFilter" class="px-2.5 py-1.5 border rounded-lg bg-slate-50 font-bold text-xs w-full sm:w-auto">
                 <option value="all" ${z2Filter.year === 'all' ? 'selected' : ''}>全部年度</option>
                 ${allYears.map((y) => `<option value="${y}" ${z2Filter.year === y ? 'selected' : ''}>${y} 年度</option>`).join('')}
               </select>
               ${isSuper ? `
-                <select id="z2OwnerFilter" class="px-2.5 py-1 border rounded-lg bg-slate-50 font-bold text-xs">
+                <select id="z2OwnerFilter" class="px-2.5 py-1.5 border rounded-lg bg-slate-50 font-bold text-xs w-full sm:w-auto">
                   <option value="all" ${z2OwnerFlt === 'all' ? 'selected' : ''}>全部承辦人</option>
                   ${z2Owners.map((ow) => `<option value="${C.escapeHtml(ow)}" ${z2OwnerFlt === ow ? 'selected' : ''}>${C.escapeHtml(ownerNameMap.get(ow) || ow)}</option>`).join('')}
                 </select>` : ''}
-              <input id="z2EvSearch" type="text" value="${C.escapeHtml(z2Filter.q)}" placeholder="🔎 搜尋場次…" class="px-2.5 py-1 border rounded-lg bg-slate-50 w-36 sm:w-44 text-xs" />
+              <input id="z2EvSearch" type="text" value="${C.escapeHtml(z2Filter.q)}" placeholder="🔎 搜尋場次…" class="col-span-2 sm:col-span-1 px-2.5 py-1.5 border rounded-lg bg-slate-50 w-full sm:w-44 text-xs" />
             </div>
           </div>
           ${combinedList.length ? `
@@ -7935,24 +7935,30 @@
     const z2CmtTabLabel = cc2.pending > 0 ? `💬留言(${cc2.pending})` : `💬留言(${cc2.total})`;
 
     box.innerHTML = `
-      <!-- 鎖定單一場次 ＋ 賽後單行頁籤列（不標示數字） -->
+      <!-- 鎖定單一場次 ＋ 賽後單行頁籤列（手機兩列寬鬆排列不重疊） -->
       <div class="rounded-2xl overflow-hidden shadow-sm border border-slate-200 bg-white">
-        <div class="tur-lock-bar px-3.5 py-2.5 text-white flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0 flex-1">
-            <span class="shrink-0 text-amber-300 font-black">🔒</span>
-            <span class="font-black text-sm sm:text-base text-white truncate">${C.escapeHtml(ev.nameZh || ev.eventId)}</span>
-            <span class="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/45 text-sky-200 mono text-[11px] font-bold shrink-0">${C.escapeHtml(z2DateStr)}</span>
-            <span class="px-2 py-0.5 rounded-full font-bold text-[10px] shrink-0 ${isHistoryEv ? 'bg-indigo-500/30 text-indigo-100' : 'bg-rose-500/30 text-rose-100'}">${isHistoryEv ? '歷屆歸檔' : '已結案'}</span>
+        <div class="tur-lock-bar px-3.5 py-3 text-white space-y-2.5">
+          <div class="flex items-start sm:items-center justify-between gap-2">
+            <div class="flex items-start sm:items-center gap-1.5 min-w-0 flex-1">
+              <span class="shrink-0 text-amber-300 font-black leading-snug">🔒</span>
+              <span class="font-black text-sm sm:text-base text-white leading-snug break-words">${C.escapeHtml(ev.nameZh || ev.eventId)}</span>
+            </div>
+            <button type="button" id="btnZ2BackToList" class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs whitespace-nowrap shrink-0 shadow">← 切換場次</button>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5 shrink-0 text-xs">
-            ${!isHistoryEv ? (() => {
-              const evLogCnt = App.State.timingLogs.filter((l) => l.eventId === ev.eventId).length;
-              const pruneBtn = isSuper
-                ? `<button type="button" id="btnZ2PruneEventLogs" class="px-2.5 py-1 rounded-lg bg-sky-600/80 hover:bg-sky-500 text-white font-bold">🧹 清除明細(${evLogCnt})</button>`
-                : '';
-              return `${pruneBtn}<button type="button" id="btnZ2Reopen" class="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-200 font-bold">🔓 解鎖退回</button>${(isSuper || String(ev?.ownerUsername || '') === String(App.State.currentUser?.username || '')) ? '<button type="button" id="btnZ2DeleteEvent" class="px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white font-bold">🗑️ 刪除</button>' : ''}`;
-            })() : (isSuper ? '<button type="button" id="btnZ2GoZone4" class="px-2.5 py-1 rounded-lg bg-indigo-500/40 hover:bg-indigo-500/60 text-white font-bold">📚 歷年成績</button>' : '')}
-            <button type="button" id="btnZ2BackToList" class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black whitespace-nowrap shadow">← 切換場次</button>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-sky-400/20 text-xs">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/45 text-sky-200 mono text-[11px] font-bold whitespace-nowrap">${C.escapeHtml(z2DateStr)}</span>
+              <span class="px-2 py-0.5 rounded-full font-bold text-[11px] whitespace-nowrap ${isHistoryEv ? 'bg-indigo-500/30 text-indigo-100' : 'bg-rose-500/30 text-rose-100'}">${isHistoryEv ? '歷屆歸檔' : '已結案'}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${!isHistoryEv ? (() => {
+                const evLogCnt = App.State.timingLogs.filter((l) => l.eventId === ev.eventId).length;
+                const pruneBtn = isSuper
+                  ? `<button type="button" id="btnZ2PruneEventLogs" class="px-2.5 py-1 rounded-lg bg-sky-600/80 hover:bg-sky-500 text-white font-bold whitespace-nowrap">🧹 清除明細(${evLogCnt})</button>`
+                  : '';
+                return `${pruneBtn}<button type="button" id="btnZ2Reopen" class="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-200 font-bold whitespace-nowrap">🔓 解鎖退回</button>${(isSuper || String(ev?.ownerUsername || '') === String(App.State.currentUser?.username || '')) ? '<button type="button" id="btnZ2DeleteEvent" class="px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white font-bold whitespace-nowrap">🗑️ 刪除</button>' : ''}`;
+              })() : (isSuper ? '<button type="button" id="btnZ2GoZone4" class="px-2.5 py-1 rounded-lg bg-indigo-500/40 hover:bg-indigo-500/60 text-white font-bold whitespace-nowrap">📚 歷年成績</button>' : '')}
+            </div>
           </div>
           <select id="z2EventSelect" class="hidden" aria-hidden="true">
             <option value="${C.escapeHtml(App.State.z2EventId)}" selected></option>
@@ -7961,11 +7967,11 @@
 
         <div class="px-2.5 py-2 bg-slate-50 border-t border-slate-200">
           <div class="tur-single-row-tabs text-xs sm:text-sm">
-            <button type="button" data-z2tab="report" class="sub-pill ${z2Tab === 'report' ? 'active' : ''} px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">成績報表</button>
-            <button type="button" data-z2tab="duv" class="sub-pill ${z2Tab === 'duv' ? 'active' : ''} px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">DUV匯出</button>
-            <button type="button" data-z2tab="cert" class="sub-pill ${z2Tab === 'cert' ? 'active' : ''} px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">證書核發</button>
-            <button type="button" data-z2tab="album" class="sub-pill ${z2Tab === 'album' ? 'active' : ''} px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">剪影相簿</button>
-            <button type="button" data-z2tab="comments" class="sub-pill ${z2Tab === 'comments' ? 'active' : ''} px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">${z2CmtTabLabel}</button>
+            <button type="button" data-z2tab="report" class="sub-pill ${z2Tab === 'report' ? 'active' : ''} px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">成績報表</button>
+            <button type="button" data-z2tab="duv" class="sub-pill ${z2Tab === 'duv' ? 'active' : ''} px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">DUV匯出</button>
+            <button type="button" data-z2tab="cert" class="sub-pill ${z2Tab === 'cert' ? 'active' : ''} px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">證書核發</button>
+            <button type="button" data-z2tab="album" class="sub-pill ${z2Tab === 'album' ? 'active' : ''} px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">剪影相簿</button>
+            <button type="button" data-z2tab="comments" class="sub-pill ${z2Tab === 'comments' ? 'active' : ''} px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">${z2CmtTabLabel}</button>
           </div>
         </div>
       </div>
