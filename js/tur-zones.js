@@ -9534,30 +9534,23 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           <button type="button" id="btnZ3ResetFilter" class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 font-bold text-slate-600">↺ 重設</button>
         </div>
 
-        <!-- 清冊表格 -->
-        <div class="overflow-x-auto">
-          <table class="w-full text-left">
-            <thead class="bg-slate-100">
+        <!-- 清冊表格（固定 4 欄免左右滑動） -->
+        <div class="border rounded-xl overflow-hidden bg-white">
+          <table class="w-full text-left table-fixed">
+            <thead class="bg-slate-100 text-[11px] text-slate-700">
               ${tab === 'operator' ? `
                 <tr>
-                  <th class="p-2">帳號</th>
-                  <th class="p-2">密碼</th>
-                  <th class="p-2">名稱</th>
-                  <th class="p-2">承辦人</th>
-                  <th class="p-2">鎖定場次</th>
-                  <th class="p-2">鎖定站點</th>
-                  <th class="p-2">狀態</th>
-                  <th class="p-2">操作</th>
+                  <th class="px-2 py-2">帳號／名稱</th>
+                  <th class="px-2 py-2 w-[34%]">場次／站點</th>
+                  <th class="px-1.5 py-2 w-[54px] text-center">狀態</th>
+                  <th class="px-1.5 py-2 w-[64px] text-center">操作</th>
                 </tr>
               ` : `
                 <tr>
-                  <th class="p-2">帳號</th>
-                  <th class="p-2">密碼</th>
-                  <th class="p-2">姓名 / 單位</th>
-                  <th class="p-2">聯絡信箱</th>
-                  <th class="p-2">名下承辦活動</th>
-                  <th class="p-2">狀態</th>
-                  <th class="p-2">操作</th>
+                  <th class="px-2 py-2">帳號／名稱</th>
+                  <th class="px-1.5 py-2 w-[62px] text-center">活動</th>
+                  <th class="px-1.5 py-2 w-[54px] text-center">狀態</th>
+                  <th class="px-1.5 py-2 w-[64px] text-center">操作</th>
                 </tr>
               `}
             </thead>
@@ -9620,54 +9613,97 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           const evId = u.allowedEventId || 'ALL';
           const evLabel = evId === 'ALL' ? 'ALL' : (evNameMap.get(evId) || evId);
           return `
-            <tr class="hover:bg-slate-50">
-              <td class="p-2 mono font-bold whitespace-nowrap">${C.escapeHtml(u.username)}</td>
-              <td class="p-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold select-all">${C.escapeHtml(u.passwordHash || '-')}</span></td>
-              <td class="p-2 whitespace-nowrap">${C.escapeHtml(u.displayName)}</td>
-              <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(u.parentOrganizer || '-')}</td>
-              <td class="p-2">
-                <div class="font-semibold text-slate-800">${C.escapeHtml(evLabel)}</div>
-                ${evId !== 'ALL' ? `<div class="text-[10px] mono text-slate-400">${C.escapeHtml(evId)}</div>` : ''}
+            <tr class="hover:bg-slate-50 align-middle">
+              <td class="px-2 py-2 min-w-0">
+                <div class="flex flex-wrap items-center gap-1">
+                  <span class="mono font-black text-slate-900 text-xs">${C.escapeHtml(u.username)}</span>
+                  <span class="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold text-[10px] select-all">${C.escapeHtml(u.passwordHash || '-')}</span>
+                </div>
+                <div class="text-[11px] text-slate-600 truncate mt-0.5">${C.escapeHtml(u.displayName)}${u.parentOrganizer ? ` · <span class="mono text-slate-500">${C.escapeHtml(u.parentOrganizer)}</span>` : ''}</div>
               </td>
-              <td class="p-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold">${C.escapeHtml(getStLabel(evId, u.allowedStation))}</span></td>
-              <td class="p-2 whitespace-nowrap"><button data-z3-toggle="${C.escapeHtml(u.username)}" class="px-2 py-0.5 rounded font-bold ${C.isUserEnabled(u) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'}">${C.isUserEnabled(u) ? '啟用中' : '已停用'}</button></td>
-              <td class="p-2 whitespace-nowrap">
-                <div class="flex items-center gap-1">
-                  <button type="button" data-z3-edit="${C.escapeHtml(u.username)}" class="px-2 py-0.5 rounded bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 font-bold">✏️ 修改</button>
-                  <button type="button" data-z3-del="${C.escapeHtml(u.username)}" class="px-2 py-0.5 rounded bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold">刪</button>
+              <td class="px-2 py-2 min-w-0">
+                <span class="inline-block px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold text-[10px] max-w-full truncate">${C.escapeHtml(getStLabel(evId, u.allowedStation))}</span>
+                <div class="text-[11px] text-slate-700 font-semibold truncate mt-0.5">${C.escapeHtml(evLabel)}</div>
+              </td>
+              <td class="px-1 py-2 text-center">
+                <button data-z3-toggle="${C.escapeHtml(u.username)}" class="px-1.5 py-0.5 rounded font-bold text-[11px] whitespace-nowrap ${C.isUserEnabled(u) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'}">${C.isUserEnabled(u) ? '啟用' : '停用'}</button>
+              </td>
+              <td class="px-1 py-2 text-center">
+                <div class="inline-flex items-center gap-1">
+                  <button type="button" data-z3-edit="${C.escapeHtml(u.username)}" title="修改" class="px-1.5 py-1 rounded bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 font-bold text-[11px]">✏️</button>
+                  <button type="button" data-z3-del="${C.escapeHtml(u.username)}" title="刪除" class="px-1.5 py-1 rounded bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 font-bold text-[11px]">🗑️</button>
                 </div>
               </td>
             </tr>`;
-        }).join('') || '<tr><td colspan="8" class="p-6 text-center text-slate-400">查無符合條件之作業員</td></tr>';
+        }).join('') || '<tr><td colspan="4" class="p-6 text-center text-slate-400">查無符合條件之作業員</td></tr>';
       } else {
         $('#z3UsersTbody').innerHTML = filtered.map((u) => {
           const isSelf = u.username === curUser.username;
-          const ownEvs = App.State.events.filter((e) => e.ownerUsername === u.username);
-          const evPills = ownEvs.length
-            ? `<div class="flex flex-wrap gap-1">${ownEvs.map((e) => `<button type="button" data-z3-open-ev="${e.eventId}" class="px-2 py-0.5 rounded bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-bold text-[11px]">${e.status === 'finished' ? '🔒 ' : '🏃 '}${C.escapeHtml(e.nameZh)} →</button>`).join('')}</div>`
-            : '<span class="text-slate-400">0 場</span>';
-          return `
-            <tr class="hover:bg-slate-50 ${isSelf ? 'bg-amber-50/40' : ''}">
-              <td class="p-2 mono font-bold whitespace-nowrap">
-                ${C.escapeHtml(u.username)}
-                ${isSelf ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px]">本人</span>' : ''}
-              </td>
-              <td class="p-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold select-all">${C.escapeHtml(u.passwordHash || '-')}</span></td>
-              <td class="p-2 whitespace-nowrap font-semibold">${C.escapeHtml(u.displayName)}</td>
-              <td class="p-2 whitespace-nowrap">${u.email ? `<span class="mono text-sky-800 font-semibold">${C.escapeHtml(u.email)}</span>` : '<span class="text-slate-400">未設定</span>'}</td>
-              <td class="p-2">${evPills}</td>
-              <td class="p-2 whitespace-nowrap">
-                <button data-z3-toggle="${C.escapeHtml(u.username)}" ${isSelf ? 'disabled' : ''} class="px-2 py-0.5 rounded font-bold ${C.isUserEnabled(u) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'} ${isSelf ? 'opacity-50 cursor-not-allowed' : ''}">${C.isUserEnabled(u) ? '啟用中' : '已停用'}</button>
-              </td>
-              <td class="p-2 whitespace-nowrap">
-                <div class="flex items-center gap-1">
-                  <button type="button" data-z3-edit="${C.escapeHtml(u.username)}" class="px-2 py-0.5 rounded bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 font-bold">✏️ 修改</button>
-                  ${isSelf ? '' : `<button type="button" data-z3-del="${C.escapeHtml(u.username)}" class="px-2 py-0.5 rounded bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold">刪</button>`}
+          const ownEvs = App.State.events
+            .filter((e) => e.ownerUsername === u.username)
+            .sort((a, b) => String(b.raceStart || '').localeCompare(String(a.raceStart || '')));
+          const isEvOpen = flt.expandedEvUser === u.username && ownEvs.length > 0;
+          const evCountBtn = ownEvs.length
+            ? `<button type="button" data-z3-toggle-evs="${C.escapeHtml(u.username)}" class="px-2 py-1 rounded-lg border font-black mono text-[11px] whitespace-nowrap transition ${isEvOpen ? 'bg-sky-600 border-sky-700 text-white shadow-sm' : 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-900'}">${ownEvs.length} 場 ${isEvOpen ? '▴' : '▾'}</button>`
+            : '<span class="mono text-slate-400 font-bold">0</span>';
+          const detailRow = isEvOpen ? `
+            <tr class="bg-sky-50/70">
+              <td colspan="4" class="px-3 py-2.5">
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between text-[11px] font-black text-sky-950">
+                    <span>📋 ${C.escapeHtml(u.displayName)} 名下活動明細（共 ${ownEvs.length} 場）</span>
+                    <button type="button" data-z3-toggle-evs="${C.escapeHtml(u.username)}" class="text-slate-500 hover:text-slate-800 font-bold">✕ 收合</button>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    ${ownEvs.map((e) => {
+                      const dStr = (C.normalizeExcelDate(e.raceStart || e.regStart) || '').slice(0, 10) || '未設日期';
+                      const isFin = e.status === 'finished';
+                      return `
+                        <button type="button" data-z3-open-ev="${C.escapeHtml(e.eventId)}" class="w-full text-left px-2.5 py-2 rounded-lg bg-white hover:bg-sky-100/70 border border-sky-200 flex items-center justify-between gap-2 transition cursor-pointer">
+                          <div class="min-w-0 flex items-center gap-1.5">
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${isFin ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}">${isFin ? '已結案' : '進行中'}</span>
+                            <span class="mono text-[10px] text-slate-500 shrink-0">${C.escapeHtml(dStr)}</span>
+                            <span class="font-bold text-slate-900 truncate text-xs">${C.escapeHtml(e.nameZh)}</span>
+                          </div>
+                          <span class="text-sky-700 font-black shrink-0">→</span>
+                        </button>`;
+                    }).join('')}
+                  </div>
                 </div>
               </td>
-            </tr>`;
-        }).join('') || '<tr><td colspan="7" class="p-6 text-center text-slate-400">查無符合條件之帳號</td></tr>';
+            </tr>` : '';
+          return `
+            <tr class="hover:bg-slate-50 align-middle ${isSelf ? 'bg-amber-50/40' : ''}">
+              <td class="px-2 py-2 min-w-0">
+                <div class="flex flex-wrap items-center gap-1">
+                  <span class="mono font-black text-slate-900 text-xs">${C.escapeHtml(u.username)}</span>
+                  ${isSelf ? '<span class="px-1 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-bold">本人</span>' : ''}
+                  <span class="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold text-[10px] select-all">${C.escapeHtml(u.passwordHash || '-')}</span>
+                </div>
+                <div class="text-xs font-bold text-slate-800 truncate mt-0.5">${C.escapeHtml(u.displayName)}</div>
+                ${u.email ? `<div class="text-[10px] mono text-sky-800 truncate">${C.escapeHtml(u.email)}</div>` : ''}
+              </td>
+              <td class="px-1 py-2 text-center">${evCountBtn}</td>
+              <td class="px-1 py-2 text-center">
+                <button data-z3-toggle="${C.escapeHtml(u.username)}" ${isSelf ? 'disabled' : ''} class="px-1.5 py-0.5 rounded font-bold text-[11px] whitespace-nowrap ${C.isUserEnabled(u) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'} ${isSelf ? 'opacity-50 cursor-not-allowed' : ''}">${C.isUserEnabled(u) ? '啟用' : '停用'}</button>
+              </td>
+              <td class="px-1 py-2 text-center">
+                <div class="inline-flex items-center gap-1">
+                  <button type="button" data-z3-edit="${C.escapeHtml(u.username)}" title="修改" class="px-1.5 py-1 rounded bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 font-bold text-[11px]">✏️</button>
+                  ${isSelf ? '' : `<button type="button" data-z3-del="${C.escapeHtml(u.username)}" title="刪除" class="px-1.5 py-1 rounded bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 font-bold text-[11px]">🗑️</button>`}
+                </div>
+              </td>
+            </tr>${detailRow}`;
+        }).join('') || '<tr><td colspan="4" class="p-6 text-center text-slate-400">查無符合條件之帳號</td></tr>';
       }
+
+      $$('[data-z3-toggle-evs]').forEach((b) => {
+        b.onclick = () => {
+          const uname = b.dataset.z3ToggleEvs || '';
+          flt.expandedEvUser = (flt.expandedEvUser === uname) ? '' : uname;
+          renderZ3Rows();
+        };
+      });
 
       $$('[data-z3-toggle]').forEach((b) => {
         b.onclick = async () => {
@@ -9717,6 +9753,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           if (!evObj) return;
           if (evObj.status === 'finished') {
             App.State.z2EventId = evObj.eventId;
+            App.State.z2ViewMode = 'detail';
             App.switchView('zone2');
           } else {
             App.State.z1EventId = evObj.eventId;
