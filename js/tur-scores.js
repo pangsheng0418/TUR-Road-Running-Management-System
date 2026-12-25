@@ -947,7 +947,7 @@
           <div id="scHisEventHeader" class="bg-gradient-to-r from-slate-900 via-slate-900 to-sky-950/60 border border-sky-500/35 rounded-2xl p-3 sm:p-4 space-y-2.5"></div>
 
           <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-            <table class="w-full text-left table-fixed">
+            <table class="w-full text-left table-fixed" style="table-layout:fixed">
               <thead id="scHisHead" class="bg-slate-800 text-slate-200 text-[11px]"></thead>
               <tbody id="scHisBody" class="divide-y divide-slate-800 text-xs"></tbody>
             </table>
@@ -1205,16 +1205,16 @@
       if (thead) {
         thead.innerHTML = isSingleEventMode
           ? `<tr>
-               <th class="px-1.5 sm:px-2.5 py-2 w-[52px] sm:w-[70px] text-center">名次</th>
-               <th class="px-1.5 sm:px-2.5 py-2">選手</th>
-               <th class="px-1.5 sm:px-2.5 py-2 w-[26%]">組別</th>
-               <th class="px-1.5 sm:px-2.5 py-2 w-[88px] sm:w-[116px] text-center">成績</th>
+               <th class="px-1.5 sm:px-2.5 py-2 text-center" style="width:15%">名次</th>
+               <th class="px-1.5 sm:px-2.5 py-2" style="width:37%">選手</th>
+               <th class="px-1.5 sm:px-2.5 py-2" style="width:24%">組別</th>
+               <th class="px-1.5 sm:px-2.5 py-2 text-center" style="width:24%">成績</th>
              </tr>`
           : `<tr>
-               <th class="px-1.5 sm:px-2.5 py-2">場次／選手</th>
-               <th class="px-1.5 sm:px-2.5 py-2 w-[48px] sm:w-[64px] text-center">名次</th>
-               <th class="px-1.5 sm:px-2.5 py-2 w-[22%]">組別</th>
-               <th class="px-1.5 sm:px-2.5 py-2 w-[84px] sm:w-[110px] text-center">成績</th>
+               <th class="px-1.5 sm:px-2.5 py-2" style="width:42%">場次／選手</th>
+               <th class="px-1.5 sm:px-2.5 py-2 text-center" style="width:14%">名次</th>
+               <th class="px-1.5 sm:px-2.5 py-2" style="width:20%">組別</th>
+               <th class="px-1.5 sm:px-2.5 py-2 text-center" style="width:24%">成績</th>
              </tr>`;
       }
 

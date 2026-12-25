@@ -68,11 +68,29 @@
   function toast(msg, type = 'info', durationMs = 3400) {
     const colors = { success: 'bg-emerald-600 text-white', warn: 'bg-amber-500 text-slate-950', error: 'bg-rose-600 text-white', info: 'bg-slate-900 text-white' };
     const el = document.createElement('div');
-    el.className = `px-3.5 py-2.5 rounded-xl shadow-lg text-xs font-bold ${colors[type] || colors.info}`;
-    el.textContent = msg;
+    el.className = `pointer-events-auto flex items-start justify-between gap-2 px-3.5 py-2.5 rounded-xl shadow-lg text-xs font-bold transition-opacity duration-200 ${colors[type] || colors.info}`;
+    const txt = document.createElement('span');
+    txt.className = 'flex-1 break-words';
+    txt.textContent = msg;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '關閉提示');
+    closeBtn.className = 'shrink-0 opacity-75 hover:opacity-100 leading-none px-1 -mr-1 text-sm font-black';
+    closeBtn.textContent = '✕';
+    let dismissed = false;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 220);
+    };
+    closeBtn.onclick = dismiss;
+    el.appendChild(txt);
+    el.appendChild(closeBtn);
     $('#toastBox').appendChild(el);
-    const stay = Math.max(1500, Number(durationMs) || 3400);
-    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, stay);
+    const maxStay = type === 'error' ? 6500 : 4800;
+    const stay = Math.min(maxStay, Math.max(1500, Number(durationMs) || 3400));
+    setTimeout(dismiss, stay);
   }
 
   /* --------------------------------------------------------------------------
