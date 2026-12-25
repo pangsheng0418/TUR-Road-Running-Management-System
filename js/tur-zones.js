@@ -9438,13 +9438,13 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     const firstEvId = App.State.events[0]?.eventId || 'ALL';
 
     box.innerHTML = `
-      <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3.5 text-xs">
-        <!-- 依權限由高至低排列之單行分頁（不標示數字） -->
-        <div class="tur-single-row-tabs p-1 rounded-xl bg-slate-100">
+      <div class="bg-white p-2.5 sm:p-4 rounded-2xl border shadow-sm space-y-3 text-xs">
+        <!-- 依權限由高至低排列之四格單行分頁（360px 整排完整顯示免滑動） -->
+        <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100">
           ${['super_admin', 'organizer', 'operator', 'member'].map((k) => `
-            <button type="button" data-z3-tab="${k}" class="py-1.5 px-3.5 rounded-lg font-black transition inline-flex items-center gap-1.5 ${tab === k ? tabMeta[k].activeCls : 'text-slate-600 hover:bg-white'}">
-              <span>${tabMeta[k].label}</span>
-              <span class="px-1.5 py-0.5 rounded-full text-[10px] mono ${tab === k ? 'bg-black/15' : 'bg-slate-200 text-slate-700'}">${tabMeta[k].list.length}</span>
+            <button type="button" data-z3-tab="${k}" class="py-1.5 px-1 sm:px-2.5 rounded-lg font-black text-[11px] sm:text-xs transition flex items-center justify-center gap-1 whitespace-nowrap min-w-0 ${tab === k ? tabMeta[k].activeCls : 'text-slate-600 hover:bg-white'}">
+              <span class="truncate">${tabMeta[k].label}</span>
+              <span class="px-1 py-0.5 rounded-full text-[10px] mono shrink-0 ${tab === k ? 'bg-black/15' : 'bg-slate-200 text-slate-700'}">${tabMeta[k].list.length}</span>
             </button>
           `).join('')}
         </div>
@@ -9514,43 +9514,43 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         </form>
 
         <!-- 篩選列 -->
-        <div class="flex flex-wrap items-center gap-2 bg-slate-50/70 p-2.5 rounded-xl border">
-          <input id="z3Search" type="text" value="${C.escapeHtml(flt.q)}" placeholder="🔎 搜尋帳號 / 密碼 / 名稱${tab === 'operator' ? ' / 承辦人 / 場次 / 站點' : ''}" class="flex-1 min-w-[200px] px-2.5 py-1.5 border rounded-lg bg-white" />
+        <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 bg-slate-50/70 p-2 rounded-xl border">
+          <input id="z3Search" type="text" value="${C.escapeHtml(flt.q)}" placeholder="🔎 搜尋帳號 / 名稱" class="col-span-2 sm:flex-1 w-full px-2.5 py-1.5 border rounded-lg bg-white text-xs" />
           ${tab === 'operator' ? `
-            <select id="z3EventFilter" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold max-w-[210px]">
+            <select id="z3EventFilter" class="px-2 py-1.5 border rounded-lg bg-white font-bold text-xs w-full sm:w-auto sm:max-w-[180px]">
               <option value="all" ${flt.eventId === 'all' ? 'selected' : ''}>全部場次</option>
               ${App.State.events.map((e) => `<option value="${e.eventId}" ${flt.eventId === e.eventId ? 'selected' : ''}>${C.escapeHtml(e.nameZh)}</option>`).join('')}
             </select>
-            <select id="z3StationFilter" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+            <select id="z3StationFilter" class="px-2 py-1.5 border rounded-lg bg-white font-bold text-xs w-full sm:w-auto">
               <option value="all" ${flt.station === 'all' ? 'selected' : ''}>全部站點</option>
               ${allOpStations.map((st) => `<option value="${C.escapeHtml(st)}" ${flt.station === st ? 'selected' : ''}>${C.escapeHtml(st)}</option>`).join('')}
             </select>
           ` : ''}
-          <select id="z3StatusFilter" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+          <select id="z3StatusFilter" class="px-2 py-1.5 border rounded-lg bg-white font-bold text-xs w-full sm:w-auto">
             <option value="all" ${flt.status === 'all' ? 'selected' : ''}>全部狀態</option>
             <option value="1" ${flt.status === '1' ? 'selected' : ''}>啟用中</option>
             <option value="0" ${flt.status === '0' ? 'selected' : ''}>已停用</option>
           </select>
-          <button type="button" id="btnZ3ResetFilter" class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 font-bold text-slate-600">↺ 重設</button>
+          <button type="button" id="btnZ3ResetFilter" class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 font-bold text-slate-600 text-xs w-full sm:w-auto">↺ 重設</button>
         </div>
 
-        <!-- 清冊表格（固定 4 欄免左右滑動） -->
+        <!-- 清冊表格（固定 4 欄整頁顯示、免左右滑動） -->
         <div class="border rounded-xl overflow-hidden bg-white">
           <table class="w-full text-left table-fixed">
             <thead class="bg-slate-100 text-[11px] text-slate-700">
               ${tab === 'operator' ? `
                 <tr>
-                  <th class="px-2 py-2">帳號／名稱</th>
-                  <th class="px-2 py-2 w-[34%]">場次／站點</th>
-                  <th class="px-1.5 py-2 w-[54px] text-center">狀態</th>
-                  <th class="px-1.5 py-2 w-[64px] text-center">操作</th>
+                  <th class="px-1.5 sm:px-2 py-2 whitespace-nowrap">帳號／名稱</th>
+                  <th class="px-1.5 sm:px-2 py-2 w-[32%] whitespace-nowrap">場次／站點</th>
+                  <th class="px-1 py-2 w-[46px] sm:w-[60px] text-center whitespace-nowrap">狀態</th>
+                  <th class="px-1 py-2 w-[58px] sm:w-[74px] text-center whitespace-nowrap">操作</th>
                 </tr>
               ` : `
                 <tr>
-                  <th class="px-2 py-2">帳號／名稱</th>
-                  <th class="px-1.5 py-2 w-[62px] text-center">活動</th>
-                  <th class="px-1.5 py-2 w-[54px] text-center">狀態</th>
-                  <th class="px-1.5 py-2 w-[64px] text-center">操作</th>
+                  <th class="px-1.5 sm:px-2 py-2 whitespace-nowrap">帳號／名稱</th>
+                  <th class="px-1 py-2 w-[52px] sm:w-[72px] text-center whitespace-nowrap">活動</th>
+                  <th class="px-1 py-2 w-[46px] sm:w-[60px] text-center whitespace-nowrap">狀態</th>
+                  <th class="px-1 py-2 w-[58px] sm:w-[74px] text-center whitespace-nowrap">操作</th>
                 </tr>
               `}
             </thead>
@@ -9644,7 +9644,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             .sort((a, b) => String(b.raceStart || '').localeCompare(String(a.raceStart || '')));
           const isEvOpen = flt.expandedEvUser === u.username && ownEvs.length > 0;
           const evCountBtn = ownEvs.length
-            ? `<button type="button" data-z3-toggle-evs="${C.escapeHtml(u.username)}" class="px-2 py-1 rounded-lg border font-black mono text-[11px] whitespace-nowrap transition ${isEvOpen ? 'bg-sky-600 border-sky-700 text-white shadow-sm' : 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-900'}">${ownEvs.length} 場 ${isEvOpen ? '▴' : '▾'}</button>`
+            ? `<button type="button" data-z3-toggle-evs="${C.escapeHtml(u.username)}" class="px-1.5 py-1 rounded-lg border font-black mono text-[11px] whitespace-nowrap transition ${isEvOpen ? 'bg-sky-600 border-sky-700 text-white shadow-sm' : 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-900'}">${ownEvs.length}場${isEvOpen ? '▴' : '▾'}</button>`
             : '<span class="mono text-slate-400 font-bold">0</span>';
           const detailRow = isEvOpen ? `
             <tr class="bg-sky-50/70">
@@ -9674,21 +9674,20 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             </tr>` : '';
           return `
             <tr class="hover:bg-slate-50 align-middle ${isSelf ? 'bg-amber-50/40' : ''}">
-              <td class="px-2 py-2 min-w-0">
+              <td class="px-1.5 sm:px-2 py-2 min-w-0">
                 <div class="flex flex-wrap items-center gap-1">
-                  <span class="mono font-black text-slate-900 text-xs">${C.escapeHtml(u.username)}</span>
+                  <span class="mono font-black text-slate-900 text-xs truncate">${C.escapeHtml(u.username)}</span>
                   ${isSelf ? '<span class="px-1 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-bold">本人</span>' : ''}
-                  <span class="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold text-[10px] select-all">${C.escapeHtml(u.passwordHash || '-')}</span>
+                  <span class="px-1 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 mono font-bold text-[10px] select-all">${C.escapeHtml(u.passwordHash || '-')}</span>
                 </div>
                 <div class="text-xs font-bold text-slate-800 truncate mt-0.5">${C.escapeHtml(u.displayName)}</div>
-                ${u.email ? `<div class="text-[10px] mono text-sky-800 truncate">${C.escapeHtml(u.email)}</div>` : ''}
               </td>
               <td class="px-1 py-2 text-center">${evCountBtn}</td>
-              <td class="px-1 py-2 text-center">
+              <td class="px-0.5 py-2 text-center">
                 <button data-z3-toggle="${C.escapeHtml(u.username)}" ${isSelf ? 'disabled' : ''} class="px-1.5 py-0.5 rounded font-bold text-[11px] whitespace-nowrap ${C.isUserEnabled(u) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'} ${isSelf ? 'opacity-50 cursor-not-allowed' : ''}">${C.isUserEnabled(u) ? '啟用' : '停用'}</button>
               </td>
-              <td class="px-1 py-2 text-center">
-                <div class="inline-flex items-center gap-1">
+              <td class="px-0.5 py-2 text-center">
+                <div class="inline-flex items-center gap-0.5">
                   <button type="button" data-z3-edit="${C.escapeHtml(u.username)}" title="修改" class="px-1.5 py-1 rounded bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 font-bold text-[11px]">✏️</button>
                   ${isSelf ? '' : `<button type="button" data-z3-del="${C.escapeHtml(u.username)}" title="刪除" class="px-1.5 py-1 rounded bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 font-bold text-[11px]">🗑️</button>`}
                 </div>
@@ -9893,14 +9892,14 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     };
 
     box.innerHTML = `
-      <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-3.5 text-xs">
+      <div class="bg-white p-2.5 sm:p-4 rounded-2xl border shadow-sm space-y-3 text-xs">
         <span id="z3MembersCount" class="hidden">${memberList.length} 筆</span>
-        <!-- 依權限由高至低排列之單行分頁（不標示數字） -->
-        <div class="tur-single-row-tabs p-1 rounded-xl bg-slate-100">
+        <!-- 依權限由高至低排列之四格單行分頁（360px 整排完整顯示免滑動） -->
+        <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100">
           ${['super_admin', 'organizer', 'operator', 'member'].map((k) => `
-            <button type="button" data-z3-tab="${k}" class="py-1.5 px-3.5 rounded-lg font-black transition inline-flex items-center gap-1.5 ${k === 'member' ? tabMeta[k].activeCls : 'text-slate-600 hover:bg-white'}">
-              <span>${tabMeta[k].label}</span>
-              <span class="px-1.5 py-0.5 rounded-full text-[10px] mono ${k === 'member' ? 'bg-black/15' : 'bg-slate-200 text-slate-700'}">${tabMeta[k].list.length}</span>
+            <button type="button" data-z3-tab="${k}" class="py-1.5 px-1 sm:px-2.5 rounded-lg font-black text-[11px] sm:text-xs transition flex items-center justify-center gap-1 whitespace-nowrap min-w-0 ${k === 'member' ? tabMeta[k].activeCls : 'text-slate-600 hover:bg-white'}">
+              <span class="truncate">${tabMeta[k].label}</span>
+              <span class="px-1 py-0.5 rounded-full text-[10px] mono shrink-0 ${k === 'member' ? 'bg-black/15' : 'bg-slate-200 text-slate-700'}">${tabMeta[k].list.length}</span>
             </button>
           `).join('')}
         </div>
