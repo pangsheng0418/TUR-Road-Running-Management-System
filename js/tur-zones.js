@@ -7648,13 +7648,21 @@
 
   function renderZone2(App) {
     C.ensureCertFonts();
-    const finishedLive = getManagedEvents(App, true);
-    const hisSummaries = C.getHistoryEventSummaries(App.State.historyResults || []);
     const box = $('#view-zone2');
     const isSuper = App.State.currentUser?.role === 'super_admin';
+    const finishedLive = getManagedEvents(App, true);
+    // 歷年結案／匯入歸檔資料僅屬最高管理員權責；承辦人僅顯示本人系統結案場次
+    const hisSummaries = isSuper ? C.getHistoryEventSummaries(App.State.historyResults || []) : [];
+
+    if (!isSuper && String(App.State.z2EventId || '').startsWith('HIS::')) {
+      App.State.z2EventId = '';
+      App.State.z2ViewMode = 'lobby';
+    }
 
     if (!finishedLive.length && !hisSummaries.length) {
-      box.innerHTML = '<div class="bg-white p-8 rounded-2xl border text-center text-slate-400 text-sm">目前尚無已結案活動或已匯入之歷屆活動。請於「賽事作業區 → 成績結案」鎖定活動，或於「專區 4」匯入歷屆成績後即可在此核發正式報表、DUV 與批次完賽證書。</div>';
+      box.innerHTML = isSuper
+        ? '<div class="bg-white p-8 rounded-2xl border text-center text-slate-400 text-sm">目前尚無已結案活動或已匯入之歷屆活動。請於「活動設定 → 成績結案」鎖定活動，或於「歷年成績」匯入歷屆成績後即可在此核發正式報表、DUV 與批次完賽證書。</div>'
+        : '<div class="bg-white p-8 rounded-2xl border text-center text-slate-400 text-sm">目前尚無本人已結案活動。請於「活動設定 → 成績結案」鎖定活動後，即可在此核發正式報表、DUV 與批次完賽證書。</div>';
       return;
     }
 
