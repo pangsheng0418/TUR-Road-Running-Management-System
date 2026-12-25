@@ -689,116 +689,124 @@
     const usersCount = (App.State.users || []).length;
     const membersCount = (App.State.members || []).length;
 
-    const buildCard = ({ view, icon, title, subtitle, badge }) => `
-      <button type="button" data-admin-enter="${view}" class="portal-card group rounded-2xl p-4 sm:p-5 text-left text-white flex flex-col justify-between gap-3 cursor-pointer w-full">
-        <div class="flex items-start justify-between gap-2">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="text-2xl sm:text-3xl icon-motion shrink-0" aria-hidden="true">${icon}</span>
-            <div class="min-w-0">
-              <div class="font-black text-base sm:text-lg text-white leading-snug truncate">${title}</div>
-              <div class="text-xs text-sky-200/85 mt-0.5 leading-snug">${subtitle}</div>
-            </div>
+    const buildCard = ({ view, icon, title, subtitle, countText, countCls = 'bg-amber-400/20 border-amber-400/45 text-amber-300' }) => `
+      <button type="button" data-admin-enter="${view}" class="portal-card group rounded-xl sm:rounded-2xl p-2.5 sm:p-4 text-left text-white flex flex-col justify-between gap-1.5 sm:gap-2.5 cursor-pointer w-full min-w-0">
+        <div class="flex items-center justify-between gap-1.5">
+          <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <span class="text-xl sm:text-2xl icon-motion shrink-0" aria-hidden="true">${icon}</span>
+            <span class="font-black text-xs sm:text-base text-white leading-tight truncate">${title}</span>
           </div>
-          <span class="text-sky-300/80 font-black text-base shrink-0 group-hover:translate-x-1 transition-transform">→</span>
+          <span class="text-sky-300/80 font-black text-xs sm:text-sm shrink-0 group-hover:translate-x-0.5 transition-transform">→</span>
         </div>
-        ${badge ? `<div class="flex items-center justify-between pt-2 border-t border-sky-400/20 text-[11px] font-bold text-amber-300">${badge}</div>` : ''}
+        <div class="text-[11px] sm:text-xs text-sky-200/85 leading-tight truncate">${subtitle}</div>
+        ${countText ? `<div class="pt-1.5 border-t border-sky-400/20 flex items-center justify-between gap-1">
+          <span class="px-1.5 py-0.5 rounded-full border mono font-black text-[10px] sm:text-[11px] whitespace-nowrap ${countCls}">${countText}</span>
+        </div>` : ''}
       </button>`;
 
     if (!isSuper) {
-      // 承辦人（organizer）專屬 4 區塊：嚴格隔離帳號管理、歷年成績與管理員系統維運
+      // 承辦人（organizer）專屬 4 區塊（手機 2×2 一頁完整顯示）
       box.innerHTML = `
-        <div class="space-y-4">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            ${buildCard({
-              view: 'zone1',
-              icon: '🏟️',
-              title: '活動設定',
-              subtitle: '賽前籌備・計時・結案',
-              badge: `<span>進行中場次</span><span class="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/45 mono">${activeCount} 場</span>`
-            })}
-            ${buildCard({
-              view: 'zone2',
-              icon: '📦',
-              title: '結案區',
-              subtitle: '賽後報表・證書・相簿',
-              badge: `<span>已結案場次</span><span class="px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-400/45 text-emerald-200 mono">${finishedCount} 場</span>`
-            })}
-            ${buildCard({
-              view: 'zone-news',
-              icon: '📢',
-              title: '最新消息',
-              subtitle: '公告發布・置頂排程',
-              badge: `<span>本人公告</span><span class="px-2 py-0.5 rounded-full bg-sky-400/20 border border-sky-400/45 text-sky-200 mono">${newsCount} 則</span>`
-            })}
-            ${buildCard({
-              view: 'zone5',
-              icon: '🗄️',
-              title: '資料庫',
-              subtitle: '雲端同步・單場備份還原',
-              badge: `<span>本人活動隔離管理</span><span class="px-2 py-0.5 rounded-full bg-sky-400/20 border border-sky-400/45 text-sky-200 mono">${activeCount + finishedCount} 場</span>`
-            })}
-          </div>
+        <div class="grid grid-cols-2 gap-2 sm:gap-3.5">
+          ${buildCard({
+            view: 'zone1',
+            icon: '🏟️',
+            title: '活動設定',
+            subtitle: '籌備・計時・結案',
+            countText: `進行中 ${activeCount} 場`,
+            countCls: 'bg-amber-400/20 border-amber-400/45 text-amber-300'
+          })}
+          ${buildCard({
+            view: 'zone2',
+            icon: '📦',
+            title: '結案區',
+            subtitle: '報表・證書・相簿',
+            countText: `已結案 ${finishedCount} 場`,
+            countCls: 'bg-emerald-400/20 border-emerald-400/45 text-emerald-200'
+          })}
+          ${buildCard({
+            view: 'zone-news',
+            icon: '📢',
+            title: '最新消息',
+            subtitle: '公告發布・置頂',
+            countText: `公告 ${newsCount} 則`,
+            countCls: 'bg-sky-400/20 border-sky-400/45 text-sky-200'
+          })}
+          ${buildCard({
+            view: 'zone5',
+            icon: '🗄️',
+            title: '資料庫',
+            subtitle: '同步・單場備份',
+            countText: `本人 ${activeCount + finishedCount} 場`,
+            countCls: 'bg-sky-400/20 border-sky-400/45 text-sky-200'
+          })}
         </div>`;
     } else {
-      // 最高管理員（super_admin）上下兩群組
+      // 最高管理員（super_admin）上下兩群組（手機 2×2 ＋ 2×1 一頁完整顯示免翻頁）
       box.innerHTML = `
-        <div class="space-y-5">
-          <div class="space-y-2.5">
-            <div class="flex items-center gap-2 px-1">
-              <span class="w-1.5 h-5 rounded-full bg-sky-500"></span>
-              <h2 class="font-black text-sm sm:text-base text-slate-900">全站賽務流程</h2>
+        <div class="space-y-3 sm:space-y-4">
+          <div class="space-y-1.5 sm:space-y-2">
+            <div class="flex items-center gap-1.5 px-0.5">
+              <span class="w-1.5 h-4 rounded-full bg-sky-500"></span>
+              <h2 class="font-black text-xs sm:text-sm text-slate-900">全站賽務流程</h2>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
               ${buildCard({
                 view: 'zone1',
                 icon: '🏟️',
-                title: '活動設定（全站）',
-                subtitle: '賽前籌備・計時・結案',
-                badge: `<span>進行中</span><span class="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/45 mono">${activeCount} 場</span>`
+                title: '活動設定',
+                subtitle: '全站籌備・計時・結案',
+                countText: `進行中 ${activeCount} 場`,
+                countCls: 'bg-amber-400/20 border-amber-400/45 text-amber-300'
               })}
               ${buildCard({
                 view: 'zone2',
                 icon: '📦',
-                title: '結案區（全站）',
-                subtitle: '賽後報表・證書・相簿',
-                badge: `<span>已結案</span><span class="px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-400/45 text-emerald-200 mono">${finishedCount} 場</span>`
+                title: '結案區',
+                subtitle: '全站報表・證書・相簿',
+                countText: `已結案 ${finishedCount} 場`,
+                countCls: 'bg-emerald-400/20 border-emerald-400/45 text-emerald-200'
               })}
               ${buildCard({
                 view: 'zone4',
                 icon: '📚',
                 title: '歷年成績',
-                subtitle: '智慧匯入・歷年查詢匯出',
-                badge: `<span>歷年紀錄</span><span class="px-2 py-0.5 rounded-full bg-indigo-400/20 border border-indigo-400/45 text-indigo-200 mono">${historyCount.toLocaleString()} 筆</span>`
+                subtitle: '智慧匯入・查詢匯出',
+                countText: `${historyCount.toLocaleString()} 筆`,
+                countCls: 'bg-indigo-400/20 border-indigo-400/45 text-indigo-200'
               })}
               ${buildCard({
                 view: 'zone-news',
                 icon: '📢',
-                title: '最新消息（全站）',
-                subtitle: '公告發布・置頂排程',
-                badge: `<span>全站公告</span><span class="px-2 py-0.5 rounded-full bg-sky-400/20 border border-sky-400/45 text-sky-200 mono">${newsCount} 則</span>`
+                title: '最新消息',
+                subtitle: '全站公告・置頂排程',
+                countText: `公告 ${newsCount} 則`,
+                countCls: 'bg-sky-400/20 border-sky-400/45 text-sky-200'
               })}
             </div>
           </div>
 
-          <div class="space-y-2.5">
-            <div class="flex items-center gap-2 px-1">
-              <span class="w-1.5 h-5 rounded-full bg-amber-500"></span>
-              <h2 class="font-black text-sm sm:text-base text-slate-900">平台建置與維運</h2>
+          <div class="space-y-1.5 sm:space-y-2">
+            <div class="flex items-center gap-1.5 px-0.5">
+              <span class="w-1.5 h-4 rounded-full bg-amber-500"></span>
+              <h2 class="font-black text-xs sm:text-sm text-slate-900">平台建置與維運</h2>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div class="grid grid-cols-2 gap-2 sm:gap-3">
               ${buildCard({
                 view: 'zone3',
                 icon: '👥',
-                title: '帳號與會員管理',
-                subtitle: '管理員・承辦人・作業員・會員',
-                badge: `<span>帳號 ${usersCount} ・會員 ${membersCount}</span><span class="px-2 py-0.5 rounded-full bg-rose-400/20 border border-rose-400/45 text-rose-200">管理員專屬</span>`
+                title: '帳號與會員',
+                subtitle: '管理員・承辦・作業・會員',
+                countText: `帳號 ${usersCount}｜會員 ${membersCount}`,
+                countCls: 'bg-rose-400/20 border-rose-400/45 text-rose-200'
               })}
               ${buildCard({
                 view: 'zone5',
                 icon: '🗄️',
                 title: '資料庫控制台',
-                subtitle: '連線設定・備份還原・系統重置',
-                badge: `<span>待同步佇列</span><span class="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/45 mono">${(App.State.syncQueue || []).length} 筆</span>`
+                subtitle: '連線・備份還原・重置',
+                countText: `待同步 ${(App.State.syncQueue || []).length} 筆`,
+                countCls: 'bg-amber-400/20 border-amber-400/45 text-amber-300'
               })}
             </div>
           </div>
