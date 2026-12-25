@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.25-20261225b" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.25-20261225c" />
   <style>
     :root {
       color-scheme: light;
@@ -2609,8 +2609,11 @@
       <button type="button" id="btnCloseVerLogModal" class="text-slate-300 hover:text-white text-lg px-2 py-0.5 rounded-lg hover:bg-white/10">✕</button>
     </div>
     <div id="verLogModalBody" class="p-4 overflow-y-auto space-y-3 flex-1 bg-slate-50"></div>
-    <div class="px-4 py-2.5 bg-white border-t flex items-center justify-between gap-2 shrink-0">
-      <button type="button" id="btnVerLogOpenGuide" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 font-bold">📖 前往操作須知</button>
+    <div class="px-4 py-2.5 bg-white border-t flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="btnVerLogOpenGuide" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 font-bold">📖 操作須知</button>
+        <button type="button" id="btnVerLogForceRefresh" class="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-black">🔄 強制清除快取更新</button>
+      </div>
       <button type="button" id="btnCloseVerLogModalFooter" class="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black">關閉</button>
     </div>
   </div>
@@ -2637,8 +2640,8 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.25-20261225b"></script>
-<script src="js/tur-core.js?v=8.0.25-20261225b"></script>
-<script src="js/tur-app.js?v=8.0.25-20261225b"></script>
+<script src="config.js?v=8.0.25-20261225c"></script>
+<script src="js/tur-core.js?v=8.0.25-20261225c"></script>
+<script src="js/tur-app.js?v=8.0.25-20261225c"></script>
 </body>
 </html>

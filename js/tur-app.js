@@ -14385,21 +14385,33 @@
 
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
         pwaSwReg = reg;
+        // 啟動時立即向伺服器檢查新版 sw.js，避免手機長駐頁面錯過更新
+        if (navigator.onLine) reg.update().catch(() => {});
+
+        const applyOrShowUpdate = () => {
+          const busyFormOrScan = State.activeView === 'public-register' || State.activeView === 'public-multi' || C.NFC?.isScanning;
+          if (reg.waiting && !busyFormOrScan) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          } else {
+            showUpdateBanner(reg);
+          }
+        };
+
         if (reg.waiting && navigator.serviceWorker.controller) {
-          showUpdateBanner(reg);
+          applyOrShowUpdate();
         }
         reg.addEventListener('updatefound', () => {
           const installing = reg.installing;
           if (!installing) return;
           installing.addEventListener('statechange', () => {
             if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-              showUpdateBanner(reg);
+              applyOrShowUpdate();
             }
           });
         });
-        // 切回分頁（60 秒節流）或每 30 分鐘自動背景偵測新版本
+        // 切回分頁（30 秒節流）或每 30 分鐘自動背景偵測新版本
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible' && navigator.onLine && Date.now() - lastVisUpdateAt > 60000) {
+          if (document.visibilityState === 'visible' && navigator.onLine && Date.now() - lastVisUpdateAt > 30000) {
             lastVisUpdateAt = Date.now();
             reg.update().catch(() => {});
           }
@@ -14408,6 +14420,27 @@
           if (navigator.onLine) reg.update().catch(() => {});
         }, 30 * 60 * 1000);
       }).catch(() => {});
+    }
+
+    // 版本彈窗「🔄 強制清除快取更新」：清除舊版 CacheStorage 與 SW 後強制重抓最新版
+    if ($('#btnVerLogForceRefresh')) {
+      $('#btnVerLogForceRefresh').onclick = async () => {
+        const btn = $('#btnVerLogForceRefresh');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ 清除更新中…'; }
+        try {
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+          }
+          if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.unregister()));
+          }
+        } catch (_) {}
+        const u = new URL(location.href);
+        u.searchParams.set('_r', String(Date.now()));
+        location.replace(u.toString());
+      };
     }
   }
 

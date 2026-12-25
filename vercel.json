@@ -16,6 +16,13 @@
       "dest": "/__blocked_404__"
     },
     {
+      "src": "^/(|index\\.html|public\\.html)$",
+      "headers": {
+        "Cache-Control": "no-cache, no-store, must-revalidate"
+      },
+      "continue": true
+    },
+    {
       "src": "^/manifest\\.webmanifest$",
       "headers": {
         "Content-Type": "application/manifest+json; charset=utf-8",

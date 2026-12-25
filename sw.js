@@ -4,16 +4,16 @@
  * - 連網一律優先取最新程式，絕不卡舊快取；離線時自動回退本機快取
  * - 完全略過 GAS / 外部網域與非 GET 請求，確保同步與金流/報名不受干擾
  */
-const CACHE_NAME = 'tur-run-manager-v8.0.25-20261225b';
+const CACHE_NAME = 'tur-run-manager-v8.0.25-20261225c';
 // 僅預快取首屏必備核心檔案（成績/後台/地圖/350KB Logo 改由 fetch 執行期按需快取，大幅瘦身首屏安裝流量）
 const CORE_ASSETS = [
   './',
   './index.html',
   './public.html',
-  './assets/tailwind.min.css?v=8.0.25-20261225b',
-  './config.js?v=8.0.25-20261225b',
-  './js/tur-core.js?v=8.0.25-20261225b',
-  './js/tur-app.js?v=8.0.25-20261225b',
+  './assets/tailwind.min.css?v=8.0.25-20261225c',
+  './config.js?v=8.0.25-20261225c',
+  './js/tur-core.js?v=8.0.25-20261225c',
+  './js/tur-app.js?v=8.0.25-20261225c',
   './manifest.webmanifest?v=8.0.23-pwa',
   './assets/icon-180.png?v=6.3-icon2',
   './assets/icon-192.png?v=6.3-icon2',
@@ -21,11 +21,16 @@ const CORE_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  // 容錯逐檔預快取（Promise.allSettled），避免單一檔案瞬斷導致整批快取歸零；維持受控平滑更新
+  // 預快取時強制繞過瀏覽器舊 HTTP 快取（cache: 'reload'），安裝完畢立即 skipWaiting 接管，避免手機卡舊版
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => Promise.allSettled(CORE_ASSETS.map((url) => cache.add(url))))
-      .catch(() => {})
+      .then((cache) => Promise.allSettled(
+        CORE_ASSETS.map((url) => fetch(new Request(url, { cache: 'reload' }))
+          .then((res) => (res && res.ok ? cache.put(url, res) : null))
+          .catch(() => null))
+      ))
+      .then(() => self.skipWaiting())
+      .catch(() => self.skipWaiting())
   );
 });
 
@@ -82,8 +87,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const fetchOpts = (req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html'))
+    ? { cache: 'no-cache' }
+    : undefined;
   event.respondWith(
-    fetch(req)
+    (fetchOpts ? fetch(req, fetchOpts) : fetch(req))
       .then((res) => {
         if (res && res.ok && res.type === 'basic') {
           const copy = res.clone();
