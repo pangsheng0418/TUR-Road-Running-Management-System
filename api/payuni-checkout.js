@@ -11,30 +11,38 @@
  */
 import { buildPayuniUppPayload, fetchPayuniSecretFromGas, rotatePayuniTradeNoInGas } from '../lib/payuni.js';
 
-function resolveOrigin(req) {
-  const configured = String(process.env.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
-  if (configured) return configured;
-  const proto = String(req.headers?.['x-forwarded-proto'] || 'https').split(',')[0].trim();
-  const rawHost = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim();
+const DEFAULT_SITE_HOST = 'roadrunning-mu.vercel.app';
+
+function resolveBaseHost(req) {
+  const configured = String(process.env.PUBLIC_SITE_URL || '').trim();
+  if (configured) {
+    try {
+      const normalized = /^https?:\/\//i.test(configured) ? configured : `https://${configured}`;
+      const u = new URL(normalized);
+      if (u.host) return u.host.toLowerCase();
+    } catch (_) {
+      const stripped = configured.replace(/^https?:\/\//i, '').replace(/\/+.*$/, '').trim().toLowerCase();
+      if (/^[a-z0-9.-]+(?::\d{1,5})?$/.test(stripped)) return stripped;
+    }
+  }
+  const rawHost = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
   // 防範 Host Header Injection：僅允許合法主機名稱與選填連接埠
-  const safeHost = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ? rawHost : '';
-  return safeHost ? `${proto === 'http' ? 'http' : 'https'}://${safeHost}` : '';
+  return /^[a-z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ? rawHost : DEFAULT_SITE_HOST;
 }
 
-function resolveSafeReturnUrl(requested, origin, orderId) {
-  const fallback = origin ? `${origin}/?payuniReturn=1&orderId=${encodeURIComponent(orderId)}` : '';
-  const raw = String(requested || '').trim();
-  if (!raw) return fallback;
+function normalizeHttpsUrl(rawUrl) {
+  const raw = String(rawUrl || '').trim();
+  if (!raw) return '';
   try {
-    const u = new URL(raw);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return fallback;
-    if (origin) {
-      const origHost = new URL(origin).host;
-      if (u.host !== origHost) return fallback;
-    }
-    return u.toString();
+    const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw.replace(/^\/+/, '')}`;
+    const u = new URL(normalized);
+    const cleanPath = u.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+    return `https://${u.host.toLowerCase()}${cleanPath}${u.search}${u.hash}`;
   } catch (_) {
-    return fallback;
+    return '';
   }
 }
 
@@ -134,9 +142,9 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: '訂單商店編號長度超過統一金流 20 碼上限，請聯繫承辦人重新產生單號' });
     }
 
-    const origin = resolveOrigin(req);
-    const notifyUrl = String(process.env.PAYUNI_NOTIFY_URL || '').trim() || (origin ? `${origin}/api/payuni-webhook` : '');
-    const returnUrl = resolveSafeReturnUrl(body.returnUrl, origin, resolvedTradeNo);
+    const baseUrl = resolveBaseHost(req);
+    const notifyUrl = normalizeHttpsUrl(process.env.PAYUNI_NOTIFY_URL) || `https://${baseUrl}/api/payuni-webhook`;
+    const returnUrl = `https://${baseUrl}/api/payuni-return`;
     const prodDesc = String(
       body.prodDesc ||
       (Array.isArray(order.eventNames) && order.eventNames.length > 1

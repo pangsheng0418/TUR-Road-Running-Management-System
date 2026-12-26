@@ -1113,10 +1113,9 @@
     }
     try {
       const origin = (typeof location !== 'undefined' && location.origin && !/^file:/i.test(location.origin))
-        ? location.origin
+        ? location.origin.replace(/\/+$/, '')
         : '';
-      const basePath = (typeof location !== 'undefined' && location.pathname) ? location.pathname : '/';
-      const returnUrl = origin ? `${origin}${basePath}?payuniReturn=1&orderId=${encodeURIComponent(cleanOrderId)}` : '';
+      const returnUrl = origin ? `${origin}/api/payuni-return` : '';
       const resp = await fetch('/api/payuni-checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -14695,9 +14694,10 @@
     let payuniReturnOrder = '';
     try {
       const qs = new URLSearchParams(location.search || '');
-      if (qs.get('payuniReturn') === '1') {
+      if (qs.get('payuni_return') === '1' || qs.get('payuniReturn') === '1') {
         payuniReturnOrder = String(qs.get('orderId') || '').trim();
-        toast(`💳 已自統一金流（PAYUNi）付款頁返回${payuniReturnOrder ? `（單號：${payuniReturnOrder}）` : ''}，正在同步最新入帳與號碼布狀態…`, 'success');
+        toast('✅ 付款流程已完成！系統正在背景核對入帳，您可至『查詢／修改報名』確認繳費狀態。', 'success', 4800);
+        qs.delete('payuni_return');
         qs.delete('payuniReturn');
         qs.delete('orderId');
         const cleanQuery = qs.toString();
