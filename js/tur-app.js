@@ -13990,8 +13990,19 @@
         $('#opStationRosterPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     };
+    let lastOpTabPullAt = 0;
+    const triggerOpQuickBgPull = () => {
+      if (State.currentUser?.role !== 'operator' || !isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || isSyncPushing) return;
+      const now = Date.now();
+      if (now - lastOpTabPullAt < 3000) return;
+      lastOpTabPullAt = now;
+      syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+    };
     $$('[data-op-roster-tab]').forEach((btn) => {
-      btn.onclick = () => switchOpRosterTab(btn.dataset.opRosterTab, false);
+      btn.onclick = () => {
+        switchOpRosterTab(btn.dataset.opRosterTab, false);
+        triggerOpQuickBgPull();
+      };
     });
     if ($('#opCapsulePending')) $('#opCapsulePending').onclick = () => switchOpRosterTab('pending', true);
     if ($('#opCapsulePassed')) $('#opCapsulePassed').onclick = () => switchOpRosterTab('passed', true);
@@ -14050,10 +14061,13 @@
       await startOperatorNfcScanning({ silent: false });
     };
 
-    // 手機切回前景時自動恢復螢幕常亮（Wake Lock）與 NFC 前景接管
+    // 手機切回前景時自動恢復螢幕常亮（Wake Lock）、NFC 前景接管，並立即靜默刷新執勤／戰情室最新狀態
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
         armAutoNfcForCurrentContext({ fromUserGesture: false });
+        if (State.currentUser?.role === 'operator' && (State.activeView === 'operator-station' || (State.activeView === 'scores' && State.warRoomLiteMode))) {
+          triggerOpQuickBgPull();
+        }
       }
     });
 
@@ -14106,30 +14120,30 @@
       }
     }, 1000);
 
-    // 志工執勤 12 秒（+0~2 秒隨機錯開）動態背景自動同步（切換至本場戰情室期間持續運作不斷線；上傳中或剛感應 6 秒內自動讓路）
-    const OP_BG_SYNC_BASE_MS = 12000;
-    const BG_SYNC_JITTER_MS = 2000;
+    // 志工執勤 6 秒（+0~1 秒錯開）動態背景自動同步（上一輪結束才計時，手機弱網不堆積；切換至本場戰情室期間持續運作不斷線）
+    const OP_BG_SYNC_BASE_MS = 6000;
+    const BG_SYNC_JITTER_MS = 1000;
     let opBgSyncBusy = false;
     const scheduleOpBgSync = (delayMs) => {
       setTimeout(runOpBgSyncTick, delayMs);
     };
     async function runOpBgSyncTick() {
       if (opBgSyncBusy) {
-        scheduleOpBgSync(3000);
+        scheduleOpBgSync(2000);
         return;
       }
       const isOpActiveView = State.activeView === 'operator-station' || (State.activeView === 'scores' && Boolean(State.warRoomLiteMode));
       if (State.currentUser?.role !== 'operator' || !isOpActiveView) {
-        scheduleOpBgSync(5000);
+        scheduleOpBgSync(4000);
         return;
       }
       if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) {
-        scheduleOpBgSync(5000);
+        scheduleOpBgSync(4000);
         return;
       }
-      // 若正在上傳中或剛刷完卡 6 秒內，本輪讓路給高速感應上傳
-      if (isSyncPushing || (Date.now() - lastOperatorSenseAt < 6000)) {
-        scheduleOpBgSync(4000);
+      // 若正在上傳中或剛刷完卡 2.5 秒內，本輪短暫讓路給高速感應上傳
+      if (isSyncPushing || (Date.now() - lastOperatorSenseAt < 2500)) {
+        scheduleOpBgSync(1500);
         return;
       }
       opBgSyncBusy = true;
@@ -14152,7 +14166,7 @@
         scheduleOpBgSync(OP_BG_SYNC_BASE_MS + Math.floor(Math.random() * BG_SYNC_JITTER_MS));
       }
     }
-    scheduleOpBgSync(OP_BG_SYNC_BASE_MS + Math.floor(Math.random() * BG_SYNC_JITTER_MS));
+    scheduleOpBgSync(3000);
 
     // 分級輕量自動同步（動態排程避免慢網堆積，不中斷輸入框與 NFC 感應）：
     // - 工作人員戰情室（專區 1 晶片控台／即時成績）：6 秒極速刷新
