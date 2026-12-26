@@ -166,6 +166,10 @@
 
   function openCertFromRecord(App, certRow, sourceKey = '') {
     if (!certRow) return;
+    if (App.State.currentUser?.role === 'operator') {
+      App.toast('🔒 作業人員執勤限定模式僅供檢視本場即時戰況', 'warn');
+      return;
+    }
     const chk = C.isCertEligible(certRow.event, certRow);
     if (!chk.ok) {
       App.toast(`🔒 無法列印證書：${chk.reason}`, 'warn');
@@ -247,18 +251,53 @@
    * -------------------------------------------------------------------------- */
   function renderLiveTab(App, box, data) {
     const liveEvents = getLiveEligibleEvents(data);
-    const ev = ensureActiveEvent(data, true);
     const isWarRoomLite = Boolean(S.fromTimingWarRoom && App.State.warRoomLiteMode);
+    const isOpWarRoom = Boolean(isWarRoomLite && App.State.currentUser?.role === 'operator');
+    const opLockedEvId = isOpWarRoom ? String(App.State.opEventId || App.State.currentUser?.allowedEventId || S.activeEventId || '').trim() : '';
+    if (isOpWarRoom && opLockedEvId) {
+      S.activeEventId = opLockedEvId;
+    }
+    const ev = isOpWarRoom
+      ? ((data.events || []).find((e) => e.eventId === opLockedEvId) || ensureActiveEvent(data, true))
+      : ensureActiveEvent(data, true);
     const returnView = S.warRoomReturnView || (App.State.currentUser?.role === 'operator' ? 'operator-station' : 'runner-zone');
     const returnLabel = returnView === 'operator-station' ? '站點執勤' : '選手專區';
-    if (!ev || !liveEvents.length) {
+    const opStationLabel = isOpWarRoom && App.getOperatorLockedStationLabel
+      ? App.getOperatorLockedStationLabel()
+      : (App.State.opLockedStation || '站點');
+    const opStickyBackBarHtml = isOpWarRoom ? `
+      <div id="opWarRoomStickyBar" class="tur-op-warroom-sticky rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 space-y-1.5">
+        <button type="button" id="btnOpWarRoomBackDuty" class="w-full py-2 sm:py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm sm:text-base shadow-md flex items-center justify-center gap-1.5 transition cursor-pointer">
+          <span>📡 返回 ${C.escapeHtml(opStationLabel)} 執勤</span>
+        </button>
+        <div class="text-center text-[11px] sm:text-xs font-bold text-sky-200 leading-snug">
+          💡 選手接近時請點此返回執勤畫面，以維持 NFC 感應待命
+        </div>
+      </div>` : '';
+    const bindOpStickyBack = () => {
+      if ($('#btnOpWarRoomBackDuty')) {
+        $('#btnOpWarRoomBackDuty').onclick = () => {
+          S.fromTimingWarRoom = false;
+          S.warRoomReturnView = '';
+          if (App.returnFromOperatorWarRoom) {
+            App.returnFromOperatorWarRoom({ fromUserGesture: true });
+          } else {
+            App.State.warRoomLiteMode = false;
+            App.switchView('operator-station');
+          }
+        };
+      }
+    };
+
+    if (!ev || (!isOpWarRoom && !liveEvents.length)) {
       box.innerHTML = `
+        ${opStickyBackBarHtml}
         <div class="bg-slate-900 text-slate-200 p-8 sm:p-10 rounded-2xl border border-slate-800 text-center space-y-3">
           <div class="text-3xl">🏁</div>
           <div class="text-base font-black text-white">目前尚無進行中的即時賽事</div>
-          <div class="text-xs text-slate-400">已結案活動請至「歷年成績」或「完賽證書」查詢。</div>
+          <div class="text-xs text-slate-400">${isOpWarRoom ? '本場次尚未完成配號或尚無即時資料。' : '已結案活動請至「歷年成績」或「完賽證書」查詢。'}</div>
           <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
-            ${S.fromTimingWarRoom
+            ${S.fromTimingWarRoom && !isOpWarRoom
               ? `<button type="button" id="btnScEmptyBackRunner" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow">← 返回${returnLabel}</button>`
               : ''}
             ${!isWarRoomLite
@@ -267,6 +306,7 @@
               : ''}
           </div>
         </div>`;
+      bindOpStickyBack();
       if ($('#btnScEmptyBackRunner')) {
         $('#btnScEmptyBackRunner').onclick = () => {
           S.fromTimingWarRoom = false;
@@ -317,7 +357,10 @@
       ? '<span class="px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-200 font-black text-[11px]">📦 已結案</span>'
       : '<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-black text-[11px]">✅ 已配號定案・進行中</span>';
     const mapEnabled = Boolean(App.getMapSettings && App.getMapSettings().enableLiveMap);
-    if (!mapEnabled && S.liveSub === 'map') S.liveSub = 'groups';
+    if (!mapEnabled && S.liveSub === 'map') S.liveSub = isOpWarRoom ? 'ranking' : 'groups';
+    if (isOpWarRoom && !['ranking', 'stations', 'map'].includes(S.liveSub)) {
+      S.liveSub = 'ranking';
+    }
 
     if (global.TurMap?.unmountAll) {
       try { global.TurMap.unmountAll(); } catch (_) {}
@@ -330,16 +373,17 @@
       }
     }
     box.innerHTML = `
+      ${opStickyBackBarHtml}
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg border border-slate-800">
         <!-- 活動明細選擇列（含手機友善「🔄 即時更新」局部刷新鈕） -->
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div class="space-y-1 flex-1 min-w-[240px]">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="text-xs font-bold text-amber-400">${S.fromTimingWarRoom ? '⚡ 賽道戰情室・即時成績' : '📊 即時成績'}</span>
+              <span class="text-xs font-bold text-amber-400">${isOpWarRoom ? '🗺️ 本場即時戰情室（執勤限定模式）' : (S.fromTimingWarRoom ? '⚡ 賽道戰情室・即時成績' : '📊 即時成績')}</span>
               ${statusBadge}
               <span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px] font-bold whitespace-nowrap">${ev.raceType === 'lap_timed' ? `🔁 繞圈計時賽` : '🏃 距離賽'}</span>
-              ${liveAlbum.url ? `<a href="${C.escapeHtml(liveAlbum.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(liveAlbum.label || '開啟活動剪影相簿')}" class="px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/50 text-pink-200 font-black text-xs whitespace-nowrap">📸 活動剪影</a>` : ''}
-              ${S.fromTimingWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs whitespace-nowrap">← 返回${returnLabel}</button>` : ''}
+              ${liveAlbum.url && !isOpWarRoom ? `<a href="${C.escapeHtml(liveAlbum.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(liveAlbum.label || '開啟活動剪影相簿')}" class="px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/50 text-pink-200 font-black text-xs whitespace-nowrap">📸 活動剪影</a>` : ''}
+              ${S.fromTimingWarRoom && !isOpWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs whitespace-nowrap">← 返回${returnLabel}</button>` : ''}
               <button type="button" id="btnScLiveRefresh" class="ml-auto sm:ml-1 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1 whitespace-nowrap">🔄 即時更新</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
@@ -376,17 +420,24 @@
           </div>
         </div>
 
-        <!-- 視角切換：分組進度 / 站點通過 / 即時地圖（可開關） / 成績排名（全裝置同頁完整顯示） -->
-        <div class="grid ${mapEnabled ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-1.5 sm:gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm">
-          <button type="button" data-sc-livesub="groups" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'groups' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📊 分組進度</button>
-          <button type="button" data-sc-livesub="stations" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'stations' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📍 站點通過</button>
-          ${mapEnabled ? `<button type="button" data-sc-livesub="map" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'map' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🗺️ 即時地圖</button>` : ''}
-          <button type="button" data-sc-livesub="ranking" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'ranking' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🏆 成績排名</button>
-        </div>
+        <!-- 視角切換：作業員限定模式僅顯示「成績排名 / 站點通過 / 即時地圖」 -->
+        ${isOpWarRoom
+          ? `<div class="grid ${mapEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 sm:gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm">
+              <button type="button" data-sc-livesub="ranking" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'ranking' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🏆 成績排名</button>
+              <button type="button" data-sc-livesub="stations" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'stations' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📍 站點通過</button>
+              ${mapEnabled ? `<button type="button" data-sc-livesub="map" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'map' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🗺️ 即時地圖</button>` : ''}
+            </div>`
+          : `<div class="grid ${mapEnabled ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-1.5 sm:gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm">
+              <button type="button" data-sc-livesub="groups" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'groups' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📊 分組進度</button>
+              <button type="button" data-sc-livesub="stations" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'stations' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">📍 站點通過</button>
+              ${mapEnabled ? `<button type="button" data-sc-livesub="map" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'map' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🗺️ 即時地圖</button>` : ''}
+              <button type="button" data-sc-livesub="ranking" class="py-2 px-2 sm:px-3 rounded-lg font-black transition whitespace-nowrap ${S.liveSub === 'ranking' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'}">🏆 成績排名</button>
+            </div>`}
 
         <div id="scLiveSubBody" class="space-y-4"></div>
       </div>`;
 
+    bindOpStickyBack();
     if ($('#btnScBackTiming')) {
       $('#btnScBackTiming').onclick = () => {
         S.fromTimingWarRoom = false;

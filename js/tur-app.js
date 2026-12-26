@@ -307,6 +307,7 @@
     lookupSession: null,
     selectedWriterPid: null,
     nfcScanning: false,
+    opNfcWasActiveBeforeWarRoom: false,
     lastScanMap: new Map(),
     pickedOpUser: null,
     // O(1) Memory Indices
@@ -2082,7 +2083,7 @@
             pushed = pushRes.uploaded || 0;
           }
         }
-        const isOpDutySync = State.currentUser?.role === 'operator' && State.activeView === 'operator-station';
+        const isOpDutySync = State.currentUser?.role === 'operator' && (State.activeView === 'operator-station' || (State.activeView === 'scores' && Boolean(State.warRoomLiteMode)));
         const isLiveScoresOnly = State.activeView === 'scores' && State.scoreSubTab === 'live';
         const useLiteMode = Boolean(requestLite || (isOpDutySync && silent) || (isLiveScoresOnly && forceNoCache));
         const scopedEvId = (isOpDutySync && useLiteMode && State.opEventId) ? String(State.opEventId).trim() : '';
@@ -3207,9 +3208,16 @@
   function renderNavAndHeader() {
     const u = State.currentUser;
     const isStaff = u.role !== 'public';
+    const isOperator = u.role === 'operator';
+    const isOpInDuty = isOperator && State.activeView === 'operator-station';
+    const isOpInWarRoom = isOperator && State.activeView === 'scores' && Boolean(State.warRoomLiteMode);
     const isAdminOrOrg = u.role === 'super_admin' || u.role === 'organizer';
     if ($('#btnOpenLogin')) $('#btnOpenLogin').classList.add('hidden');
+    if ($('#btnOpTopWarRoom')) $('#btnOpTopWarRoom').classList.toggle('hidden', !isOpInDuty);
     if ($('#btnLogout')) $('#btnLogout').classList.toggle('hidden', !isStaff);
+    // 作業員執勤期間隱藏頂部分享鈕，確保手機窄螢幕「本場戰情室」與「登出」緊湊橫排不擠壓
+    if ($('#btnShareSystem')) $('#btnShareSystem').classList.toggle('hidden', isOperator);
+    if (isOperator && $('#btnPwaInstallTop')) $('#btnPwaInstallTop').classList.add('hidden');
     const memBtn = $('#btnOpenMemberModal');
     if (memBtn) {
       memBtn.classList.toggle('hidden', isStaff);
@@ -3277,10 +3285,11 @@
       return;
     }
 
-    if (focusBar) focusBar.classList.remove('hidden');
+    if (focusBar) focusBar.classList.toggle('hidden', isOpInWarRoom);
     const isAdminSubZone = pillar === 'admin' && State.activeView !== 'admin-lobby';
     const backBtnEl = $('#btnBackToPortalHome');
     if (backBtnEl) {
+      backBtnEl.classList.toggle('hidden', isOperator);
       if (isAdminSubZone) {
         backBtnEl.textContent = '← 返回賽事管理';
         backBtnEl.onclick = () => {
@@ -3368,9 +3377,10 @@
   function switchView(viewId) {
     const role = State.currentUser?.role || 'public';
 
-    // 作業員採嚴格白名單鎖站：僅允許停留於執勤畫面，杜絕從 Hash 或 zone-news 逃離
-    if (role === 'operator' && viewId !== 'operator-station') {
-      toast('⛔ 權限不足：作業人員執勤中無法切換至其他畫面，請先登出', 'error');
+    // 作業員採嚴格白名單鎖站：僅允許停留於執勤畫面或本場次精簡戰情室，杜絕逃離至首頁大廳或後台專區
+    const allowOpWarRoom = role === 'operator' && viewId === 'scores' && Boolean(State.warRoomLiteMode);
+    if (role === 'operator' && viewId !== 'operator-station' && !allowOpWarRoom) {
+      toast('⛔ 權限不足：作業人員執勤中僅能切換執勤畫面與本場戰情室，請先登出', 'error');
       viewId = 'operator-station';
     } else if (role === 'public' && ['admin-lobby', 'zone1', 'zone2', 'zone-news', 'zone3', 'zone4', 'zone5'].includes(viewId)) {
       toast('🔒 請先登入管理員或承辦人帳號', 'warn');
@@ -3379,6 +3389,9 @@
     } else if (role === 'organizer' && (viewId === 'zone3' || viewId === 'zone4')) {
       toast('⛔ 權限不足：此專區僅限管理員存取', 'error');
       viewId = 'admin-lobby';
+    }
+    if (allowOpWarRoom) {
+      State.scoreSubTab = 'live';
     }
 
     // 離開含地圖之視圖時主動卸載所有地圖實例與輪詢計時器，防止記憶體與背景流量洩漏
@@ -3397,6 +3410,9 @@
 
     if (viewId !== 'portal-home') stopHeroCarousel();
     if (viewId !== 'operator-station' && viewId !== 'runner-zone' && viewId !== 'zone1' && (C.NFC.isScanning || C.NFC.isBusy || State.nfcScanning)) {
+      if (allowOpWarRoom && (C.NFC.isScanning || State.nfcScanning)) {
+        State.opNfcWasActiveBeforeWarRoom = true;
+      }
       C.NFC.stopScanning();
       C.NFC.cancelActiveOperation();
       State.nfcScanning = false;
@@ -10190,9 +10206,62 @@
     if (btn) btn.disabled = false;
   }
 
+  function getOperatorLockedStationLabel() {
+    const stCode = String(State.opLockedStation || State.currentUser?.allowedStation || '').trim().toUpperCase();
+    if (!stCode) return '目前站點';
+    if (stCode === 'WRITER') return '發卡寫入站';
+    const ev = State.events.find((e) => e.eventId === (State.opEventId || State.currentUser?.allowedEventId)) || null;
+    const sop = ev && C.getStationSopInfo ? C.getStationSopInfo(ev, stCode, State.stations) : null;
+    const stName = String(sop?.stationName || State.currentUser?.displayName || '').trim();
+    if (!stName || stName.toUpperCase() === stCode) return stCode;
+    return stName.toUpperCase().includes(stCode) ? stName : `${stCode} ${stName}`;
+  }
+
+  function returnFromOperatorWarRoom({ fromUserGesture = false } = {}) {
+    const shouldResumeNfc = Boolean(State.opNfcWasActiveBeforeWarRoom);
+    State.opNfcWasActiveBeforeWarRoom = false;
+    State.warRoomLiteMode = false;
+    switchView('operator-station');
+    WakeLockMgr.sync();
+
+    if (State.currentUser?.role !== 'operator') return;
+    const stCode = String(State.opLockedStation || '').trim().toUpperCase();
+    if (!stCode || stCode === 'WRITER' || !('NDEFReader' in window) || document.hidden || C.NFC?.isBusy) return;
+    if (State.nfcScanning || C.NFC?.isScanning) return;
+
+    if (shouldResumeNfc || fromUserGesture) {
+      startOperatorNfcScanning({ silent: true }).then((ok) => {
+        if (!ok && shouldResumeNfc) {
+          const dutyEl = $('#opDutyWorkspace');
+          if (dutyEl) {
+            dutyEl.addEventListener('pointerdown', () => {
+              if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator' && !State.nfcScanning && !C.NFC?.isScanning) {
+                startOperatorNfcScanning({ silent: true });
+              }
+            }, { once: true });
+          }
+        }
+      });
+    }
+  }
+
   function openWarRoomFrom(sourceView, preferredEventId) {
-    const evId = String(preferredEventId || '').trim();
-    const returnView = sourceView === 'operator-station' ? 'operator-station' : 'runner-zone';
+    const isOperator = State.currentUser?.role === 'operator';
+    const evId = isOperator
+      ? String(State.opEventId || State.currentUser?.allowedEventId || preferredEventId || '').trim()
+      : String(preferredEventId || '').trim();
+    const returnView = (isOperator || sourceView === 'operator-station') ? 'operator-station' : 'runner-zone';
+    if (isOperator) {
+      if (State.nfcScanning || C.NFC?.isScanning) {
+        State.opNfcWasActiveBeforeWarRoom = true;
+      }
+      State.warRoomLiteMode = true;
+      try {
+        if (history.state?.turOpView !== 'warroom') {
+          history.pushState({ turOpView: 'warroom' }, '', location.pathname + location.search + location.hash);
+        }
+      } catch (_) {}
+    }
     const launch = () => {
       if (global.TurScores?.openLiveForEvent) {
         global.TurScores.openLiveForEvent(AppBridge, evId, 'ranking', { fromTimingWarRoom: true, returnView });
@@ -10209,7 +10278,10 @@
     toast('⏳ 載入賽道戰情室中…', 'info');
     C.ensureAppModule('scores').then((ok) => {
       if (ok && global.TurScores?.openLiveForEvent) launch();
-      else toast('⚠️ 戰情室模組載入失敗，請檢查網路後重試', 'error');
+      else {
+        if (isOperator) State.warRoomLiteMode = false;
+        toast('⚠️ 戰情室模組載入失敗，請檢查網路後重試', 'error');
+      }
     });
   }
 
@@ -11673,6 +11745,8 @@
     State.opEventId = '';
     State.opLockedStation = '';
     State.nfcScanning = false;
+    State.opNfcWasActiveBeforeWarRoom = false;
+    State.warRoomLiteMode = false;
     updateNetworkBadge();
     switchView('portal-home');
     toast('🚪 已安全登出並返回首頁', 'info');
@@ -12338,10 +12412,12 @@
       const evId = $('#opInlineEventSelect')?.value || State.opEventId || '';
       openWarRoomFrom('operator-station', evId);
     };
-    if ($('#btnOpDutyWarRoom')) $('#btnOpDutyWarRoom').onclick = () => {
-      const evId = State.currentUser?.eventId || State.opEventId || $('#opInlineEventSelect')?.value || '';
+    const openOpDutyWarRoom = () => {
+      const evId = State.opEventId || State.currentUser?.allowedEventId || State.currentUser?.eventId || $('#opInlineEventSelect')?.value || '';
       openWarRoomFrom('operator-station', evId);
     };
+    if ($('#btnOpDutyWarRoom')) $('#btnOpDutyWarRoom').onclick = openOpDutyWarRoom;
+    if ($('#btnOpTopWarRoom')) $('#btnOpTopWarRoom').onclick = openOpDutyWarRoom;
     if ($('#opInlineLoginForm')) {
       $('#opInlineLoginForm').onsubmit = async (e) => {
         e.preventDefault();
@@ -14008,8 +14084,8 @@
       }
     }, 1000);
 
-    // 志工執勤 15 秒（+0~2 秒隨機錯開）動態背景自動同步（自動拉取最新報到與棄賽 DNF 通報；上傳中或剛感應 6 秒內自動讓路，絕不搶頻寬）
-    const OP_BG_SYNC_BASE_MS = 15000;
+    // 志工執勤 12 秒（+0~2 秒隨機錯開）動態背景自動同步（切換至本場戰情室期間持續運作不斷線；上傳中或剛感應 6 秒內自動讓路）
+    const OP_BG_SYNC_BASE_MS = 12000;
     const BG_SYNC_JITTER_MS = 2000;
     let opBgSyncBusy = false;
     const scheduleOpBgSync = (delayMs) => {
@@ -14020,7 +14096,8 @@
         scheduleOpBgSync(3000);
         return;
       }
-      if (State.currentUser?.role !== 'operator' || State.activeView !== 'operator-station') {
+      const isOpActiveView = State.activeView === 'operator-station' || (State.activeView === 'scores' && Boolean(State.warRoomLiteMode));
+      if (State.currentUser?.role !== 'operator' || !isOpActiveView) {
         scheduleOpBgSync(5000);
         return;
       }
@@ -14469,6 +14546,7 @@
     rebuildIndices, renderAll, switchView, openLoginModal, saveNavState, isActiveDuplicateIdCard,
     handleOperatorSense, runChipWrite, getPublicSiteUrl, getMapSettings, detectPwaEnv,
     isCloudSyncEnabled, refreshEventComments, openEventScoresAndCert,
+    returnFromOperatorWarRoom, getOperatorLockedStationLabel,
     saveEventSecurely, launchPayuniCheckout
   };
 
@@ -14588,6 +14666,11 @@
       try { return decodeURIComponent(String(s || '')); } catch (_) { return String(s || ''); }
     };
     const applyHashRoute = () => {
+      if (State.currentUser?.role === 'operator') {
+        State.warRoomLiteMode = false;
+        State.activeView = 'operator-station';
+        return;
+      }
       const rawH = String(location.hash || '').replace(/^#/, '');
       if (!rawH) {
         if (State.currentUser?.role !== 'operator') State.activeView = 'portal-home';
@@ -14637,11 +14720,11 @@
       }
     };
     applyHashRoute();
-    // 支援單一活動專屬深連結（?event={eventId}，可選 &roster=1 直接開啟參賽名單公告）
+    // 支援單一活動專屬深連結（?event={eventId}，可選 &roster=1 直接開啟參賽名單公告；作業員執勤鎖定中不跳離）
     try {
       const urlParams = new URLSearchParams(location.search || '');
       const deepEvId = String(urlParams.get('event') || '').trim();
-      if (deepEvId) {
+      if (deepEvId && State.currentUser?.role !== 'operator') {
         State.focusedEventId = deepEvId;
         State.activeView = 'public-home';
         if (urlParams.get('roster') === '1') {
@@ -14649,7 +14732,18 @@
         }
       }
     } catch (_) {}
+    window.addEventListener('popstate', () => {
+      if (State.currentUser?.role === 'operator') {
+        if (State.activeView !== 'operator-station') {
+          returnFromOperatorWarRoom({ fromUserGesture: false });
+        }
+      }
+    });
     window.addEventListener('hashchange', () => {
+      if (State.currentUser?.role === 'operator') {
+        returnFromOperatorWarRoom({ fromUserGesture: false });
+        return;
+      }
       applyHashRoute();
     // 支援單一活動專屬深連結（?event={eventId}，可選 &roster=1 直接開啟參賽名單公告）
     try {

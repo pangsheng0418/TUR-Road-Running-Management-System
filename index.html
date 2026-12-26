@@ -735,6 +735,52 @@
       border-color: #facc15 !important;
       color: #ffffff !important;
     }
+    /* 作業員「本場戰情室」HUD 科技風快捷鈕與戰情室吸頂返回列 */
+    .tur-op-hud-btn {
+      background: linear-gradient(135deg, #0b2d52 0%, #0e4a7b 55%, #07223f 100%);
+      border: 1px solid rgba(56, 189, 248, 0.7);
+      color: #e0f2fe;
+      box-shadow: 0 4px 12px -4px rgba(14, 165, 233, 0.5), inset 0 1px 0 rgba(125, 211, 252, 0.25);
+    }
+    .tur-op-hud-btn:hover {
+      background: linear-gradient(135deg, #0c3b6b 0%, #0284c7 55%, #0b2d52 100%);
+      border-color: rgba(251, 191, 36, 0.85);
+      color: #fef08a;
+    }
+    body.outdoor-mode .tur-op-hud-btn {
+      background: #082032 !important;
+      border: 2px solid #facc15 !important;
+      color: #fef08a !important;
+      box-shadow: none !important;
+    }
+    .tur-op-warroom-sticky {
+      position: sticky;
+      top: 44px;
+      z-index: 30;
+      background: linear-gradient(125deg, #07192f 0%, #0b2d52 55%, #07223f 100%);
+      border: 1.5px solid rgba(56, 189, 248, 0.65);
+      box-shadow: 0 10px 24px -8px rgba(2, 6, 23, 0.72), inset 0 1px 0 rgba(125, 211, 252, 0.22);
+    }
+    body.outdoor-mode .tur-op-warroom-sticky {
+      background: #050505 !important;
+      border: 2px solid #facc15 !important;
+      box-shadow: none !important;
+    }
+    @media (max-width: 639px) {
+      #opStationHeader {
+        flex-wrap: nowrap;
+        gap: 6px;
+        padding: 6px 8px;
+      }
+      #opStationHeader .tur-op-header-actions {
+        flex-wrap: nowrap;
+        gap: 4px;
+      }
+      #topUtilityBar #btnOpTopWarRoom {
+        padding: 0 6px;
+        font-size: 11px;
+      }
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col is-home">
@@ -854,6 +900,9 @@
 
       <!-- 保留相容 ID（不顯示於頂部功能列，避免與「賽事管理」重複） -->
       <button type="button" id="btnOpenLogin" class="hidden" aria-hidden="true" tabindex="-1"></button>
+
+      <!-- 作業員執勤專屬：與「登出」並列之本場戰情室 HUD 快捷鈕（緊湊橫排不折行） -->
+      <button type="button" id="btnOpTopWarRoom" class="hidden tur-util-btn tur-op-hud-btn font-black transition" title="不登出切換查看本場次即時戰情室"><span>🗺️</span><span>本場戰情室</span></button>
 
       <!-- 工作人員登出鈕（僅工作人員登入後顯示） -->
       <button type="button" id="btnLogout" class="hidden tur-util-btn tur-util-icon-btn bg-rose-600 hover:bg-rose-500 text-white font-bold transition" title="登出目前工作人員帳號"><span>🚪</span><span class="hidden sm:inline">登出</span></button>
@@ -1544,11 +1593,11 @@
         <h2 id="opStationTitle" class="text-sm sm:text-base font-black truncate">-</h2>
         <div id="opEventSubtitle" class="text-[11px] text-slate-300 truncate">-</div>
       </div>
-      <div class="flex items-center gap-1.5 text-xs shrink-0">
+      <div class="tur-op-header-actions flex items-center gap-1.5 text-xs shrink-0">
         <span id="opWakeLockBadge" class="hidden px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black text-[11px] whitespace-nowrap" title="執勤畫面已啟用螢幕常亮防休眠">🔆 防休眠</span>
-        <button type="button" id="btnOpDutyWarRoom" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-orange-400/70 font-black text-[11px] whitespace-nowrap" title="開啟賽道戰情室檢視即時成績與各站進度">⚡ 戰情室</button>
-        <button type="button" id="btnOpOpenDnfModal" class="hidden px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px]">🛑 棄賽 0</button>
-        <div id="opClockBox" class="px-2 py-1 rounded-lg bg-slate-800 mono text-sm font-black text-amber-400">00:00:00</div>
+        <button type="button" id="btnOpDutyWarRoom" class="tur-op-hud-btn px-2 sm:px-2.5 py-1 rounded-lg font-black text-[11px] whitespace-nowrap transition" title="不登出切換查看本場次即時戰情室">🗺️ 本場戰情室</button>
+        <button type="button" id="btnOpOpenDnfModal" class="hidden px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] whitespace-nowrap">🛑 棄賽 0</button>
+        <div id="opClockBox" class="px-2 py-1 rounded-lg bg-slate-800 mono text-xs sm:text-sm font-black text-amber-400 whitespace-nowrap">00:00:00</div>
       </div>
     </div>
 
