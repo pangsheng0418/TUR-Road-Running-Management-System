@@ -21,6 +21,7 @@
     liveCatFilter: '',
     liveStageFilter: 'all',
     liveSearch: '',
+    liveExcludeDnf: true,
     liveLastUpdated: '',
     fromTimingWarRoom: false,
     warRoomReturnView: '',
@@ -400,7 +401,8 @@
                 const startTxt = liveSched.isMultiDay
                   ? `${liveSched.dateRangeText}（跨日分組開跑）`
                   : (liveSched.isStaggered ? `${liveSched.earliestStartStr} 起（分組開跑）` : (ev.raceStart || '尚未設定'));
-                return `<span class="text-[11px] text-slate-400 mono">起跑：${C.escapeHtml(startTxt)}${S.liveLastUpdated ? ` ｜ 刷新 ${S.liveLastUpdated}` : ''}</span>`;
+                const syncTimeTxt = S.liveLastUpdated || (App.State.lastCloudSyncAt ? String(App.State.lastCloudSyncAt).slice(11, 19) : '');
+                return `<span class="text-[11px] text-slate-400 mono">起跑：${C.escapeHtml(startTxt)}<span id="scLiveUpdatedStamp">${syncTimeTxt ? ` ｜ 同步 ${C.escapeHtml(syncTimeTxt)}` : ''}</span></span>`;
               })()}
             </div>
           </div>
@@ -643,30 +645,69 @@
     }
     const hasCustomCatRoute = Boolean(activeCat && ev.raceType !== 'lap_timed' && (C.hasCategoryCustomStationOrder ? C.hasCategoryCustomStationOrder(activeCat) : (C.parseCategoryStationRouteCodes && C.parseCategoryStationRouteCodes(activeCat, evSts).length > 0)));
     const catParts = data.participants.filter((p) => p.eventId === ev.eventId && (!S.liveCatFilter || p.catId === S.liveCatFilter));
-    const catA = C.computeEventProgressAnalytics({
+    const isDnfPart = (p) => String(p?.raceStatus || '').trim().toLowerCase() === 'dnf';
+    const dnfParts = catParts.filter(isDnfPart);
+    const nonDnfParts = catParts.filter((p) => !isDnfPart(p));
+    const excludeDnf = S.liveExcludeDnf !== false;
+    const statsParts = excludeDnf ? nonDnfParts : catParts;
+
+    const fullCatA = C.computeEventProgressAnalytics({
       event: ev, categories: data.categories, stations: data.stations,
       participants: catParts, timingLogs: data.timingLogs
     });
+    const catA = excludeDnf
+      ? C.computeEventProgressAnalytics({
+          event: ev, categories: data.categories, stations: data.stations,
+          participants: statsParts, timingLogs: data.timingLogs
+        })
+      : fullCatA;
     const sum = catA.summary;
+    const fullSum = fullCatA.summary;
+    const dnfCount = dnfParts.length;
     const baseDenom = Math.max(1, sum.activeTotal);
     const anaStByCode = new Map(catA.stations.map((st) => [String(st.stationCode || '').toUpperCase(), st]));
     const visibleCatStations = catRaceSts
       .map((st) => anaStByCode.get(String(st.stationCode || '').toUpperCase()))
       .filter(Boolean);
     const funnelRows = [
-      { code: 'CHECKIN', title: '起點現場報到檢錄', count: sum.checkedIn, pct: Math.round((sum.checkedIn / baseDenom) * 100), color: 'bg-indigo-400', sub: `已繳費 ${sum.paid} 人` },
+      {
+        code: 'CHECKIN',
+        title: '起點現場報到檢錄',
+        count: sum.checkedIn,
+        pct: sum.activeTotal > 0 ? Math.round((sum.checkedIn / baseDenom) * 100) : 0,
+        color: 'bg-indigo-400',
+        sub: excludeDnf && dnfCount > 0
+          ? `有效在場 ${sum.paid} 人（已排除棄賽 ${dnfCount} 人）`
+          : `已繳費 ${sum.paid} 人${dnfCount > 0 ? `（含棄賽 ${dnfCount} 人）` : ''}`
+      },
       ...visibleCatStations.map((st, stIdx) => {
         const isFin = String(st.stationCode).toUpperCase() === 'FINISH' || (ev.raceType !== 'lap_timed' && stIdx === visibleCatStations.length - 1);
+        const pct = sum.activeTotal > 0 ? Math.min(100, Math.round((st.passedCount / baseDenom) * 100)) : 0;
+        const remainCnt = Math.max(0, sum.activeTotal - st.passedCount);
         return {
           code: st.stationCode,
           title: `${isFin ? '🏁' : '🚩'} ${st.stationCode} ${st.name}${st.distanceKm ? ` (${C.formatDistanceKm(st.distanceKm)}km)` : ''}`,
           count: st.passedCount,
-          pct: Math.round((st.passedCount / baseDenom) * 100),
-          color: isFin ? 'bg-emerald-400' : 'bg-sky-400',
-          sub: `佔已報到選手 ${st.passRate}%${!isFin && st.currentAtCount > 0 ? ` ｜ 目前停留區間 ${st.currentAtCount} 人` : ''}`
+          pct,
+          color: pct >= 100 ? 'bg-emerald-400' : (isFin ? 'bg-emerald-400' : 'bg-sky-400'),
+          sub: `${excludeDnf ? '佔未棄賽選手' : '佔已報到選手'} ${excludeDnf ? pct : st.passRate}%${remainCnt > 0 ? ` ｜ 未過 ${remainCnt} 人` : ' ｜ ✅ 全數通過'}${!isFin && st.currentAtCount > 0 ? ` ｜ 目前停留區間 ${st.currentAtCount} 人` : ''}`
         };
       })
     ];
+
+    const fullRunnerByPid = new Map((fullCatA.runners || []).map((r) => [r.participant.participantId, r]));
+    const dnfRows = dnfParts.map((p) => {
+      const info = C.getParticipantDnfInfo ? C.getParticipantDnfInfo(p) : { dnfAt: '', dnfNote: '' };
+      const runInfo = fullRunnerByPid.get(p.participantId) || null;
+      return {
+        p,
+        dnfAt: String(info?.dnfAt || '').trim(),
+        dnfNote: String(info?.dnfNote || '').trim(),
+        lastStationCode: runInfo?.lastStationCode || '',
+        lastStationTime: runInfo?.lastStationTime || '',
+        isCheckedIn: Boolean(runInfo?.isCheckedIn)
+      };
+    }).sort((a, b) => String(b.dnfAt || '').localeCompare(String(a.dnfAt || '')) || String(a.p.bibNumber || '').localeCompare(String(b.p.bibNumber || '')));
 
     const partByBib = new Map(catParts.filter((p) => p.bibNumber).map((p) => [String(p.bibNumber).toUpperCase(), p]));
     const catMap = new Map(data.categories.map((c) => [c.catId, c.name]));
@@ -682,30 +723,35 @@
       .sort((a, b) => String(b.sensedTime || '').localeCompare(String(a.sensedTime || '')));
 
     subBox.innerHTML = `
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center gap-1.5 text-xs">
-        <span class="font-bold text-amber-300 mr-1">參賽組別：</span>
-        ${evCats.map((c) => `<button type="button" data-sc-st-cat="${c.catId}" class="px-3 py-1 rounded-lg font-bold ${S.liveCatFilter === c.catId ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">${C.escapeHtml(c.name)}</button>`).join('')}
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-bold text-amber-300 mr-1">參賽組別：</span>
+          ${evCats.map((c) => `<button type="button" data-sc-st-cat="${c.catId}" class="px-3 py-1 rounded-lg font-bold ${S.liveCatFilter === c.catId ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">${C.escapeHtml(c.name)}</button>`).join('')}
+        </div>
+        <button type="button" id="btnScToggleExcludeDnf" class="px-3 py-1.5 rounded-lg font-black text-xs whitespace-nowrap border transition cursor-pointer ${excludeDnf ? 'bg-amber-400 text-slate-950 border-amber-300 shadow' : 'bg-slate-800 text-slate-200 border-slate-600 hover:bg-slate-700'}" title="切換各站點通過率是否排除已棄賽（DNF）人員">
+          ${excludeDnf ? `✅ 已排除棄賽（${dnfCount} 人）` : `🚫 排除棄賽計算（目前含棄賽 ${dnfCount} 人）`}
+        </button>
       </div>
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
         <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-          <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
             <div>
               <h3 class="font-black text-sm text-amber-300">📍 本組各站點通過人數</h3>
               ${hasCustomCatRoute ? `<div class="text-[10px] text-sky-300 mt-0.5 mono">應經順序：${C.escapeHtml(catRaceSts.map((s) => s.stationCode).join(' → '))}</div>` : ''}
             </div>
-            <span class="text-slate-400">本組 ${sum.activeTotal} 人</span>
+            <span class="text-slate-300 font-bold whitespace-nowrap">${excludeDnf ? `在場 ${sum.activeTotal} 人` : `全組 ${fullSum.activeTotal} 人`}${dnfCount > 0 ? ` <span class="text-rose-300">（棄賽 ${dnfCount}）</span>` : ''}</span>
           </div>
           <div class="space-y-2.5">
             ${funnelRows.map((fr) => `
               <div class="space-y-1">
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-bold text-slate-200">${C.escapeHtml(fr.title)}</span>
-                  <span class="mono font-black text-white">${fr.count} 人 <span class="text-slate-400 font-normal">(${fr.pct}%)</span></span>
+                  <span class="mono font-black ${fr.pct >= 100 ? 'text-emerald-300' : 'text-white'}">${fr.count} / ${sum.activeTotal} 人 <span class="text-slate-400 font-normal">(${fr.pct}%)</span></span>
                 </div>
                 <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
                   <div class="h-full ${fr.color} rounded-full" style="width:${Math.min(100, fr.pct)}%"></div>
                 </div>
-                <div class="text-[10px] text-slate-500">${C.escapeHtml(fr.sub)}</div>
+                <div class="text-[10px] text-slate-400">${C.escapeHtml(fr.sub)}</div>
               </div>`).join('')}
           </div>
         </div>
@@ -733,13 +779,14 @@
                 ${logs.slice(0, 120).map((l) => {
                   const p = partByBib.get(String(l.bibNumber || '').toUpperCase());
                   const dg = p && C.getParticipantDowngrade ? C.getParticipantDowngrade(p) : { isDowngraded: false };
+                  const isDnfRow = p && isDnfPart(p);
                   return `
                     <tr class="hover:bg-slate-800/50">
                       <td class="p-2 mono text-emerald-400 font-bold whitespace-nowrap">${C.escapeHtml(String(l.sensedTime || '').slice(11, 19) || l.sensedTime)}</td>
                       <td class="p-2 mono font-black text-amber-300 whitespace-nowrap">${C.escapeHtml(l.stationCode)}</td>
                       <td class="p-2 mono font-black text-white whitespace-nowrap">${C.escapeHtml(l.bibNumber)}</td>
                       <td class="p-2 min-w-[128px] whitespace-nowrap">
-                        <div class="font-bold text-white leading-tight">${C.escapeHtml(p?.name || '-')}</div>
+                        <div class="font-bold text-white leading-tight">${C.escapeHtml(p?.name || '-')}${isDnfRow ? ' <span class="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-black">🛑 DNF</span>' : ''}</div>
                         <div class="text-[10px] text-slate-400 leading-tight mt-0.5">${C.escapeHtml(p ? (catMap.get(p.catId) || '') : '')}${dg.isDowngraded ? ` <span class="text-purple-300 font-bold">· 原${C.escapeHtml(dg.fromCatName)}降組</span>` : ''}</div>
                       </td>
                       <td class="p-2 text-[11px] text-slate-400 mono whitespace-nowrap">${l.lapCount ? `第 ${l.lapCount} 圈 · ` : ''}${C.escapeHtml(l.source || 'nfc')}</td>
@@ -749,8 +796,46 @@
             </table>
           </div>
         </div>
+      </div>
+
+      <!-- 本組棄賽（DNF）人員完整明細 -->
+      <div class="bg-slate-900 border ${dnfCount > 0 ? 'border-rose-500/50' : 'border-slate-800'} rounded-2xl p-4 space-y-2.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 ${dnfCount > 0 ? 'border-b border-slate-800 pb-2' : ''}">
+          <h3 class="font-black text-sm ${dnfCount > 0 ? 'text-rose-300' : 'text-emerald-300'}">${dnfCount > 0 ? `🛑 本組棄賽（DNF）人員明細（${dnfCount} 人）` : '✅ 本組目前無棄賽人員（0 人）'}</h3>
+          ${dnfCount > 0 ? '<span class="text-[11px] text-slate-400">下列選手已標記棄賽，管制站無須再等候過站</span>' : ''}
+        </div>
+        ${dnfCount > 0 ? `
+          <div class="overflow-x-auto max-h-[280px]">
+            <table class="w-full text-left">
+              <thead class="bg-slate-800 text-slate-300 sticky top-0">
+                <tr>
+                  <th class="p-2 whitespace-nowrap">號碼布</th>
+                  <th class="p-2 whitespace-nowrap">姓名</th>
+                  <th class="p-2 whitespace-nowrap">最後通過站點</th>
+                  <th class="p-2 whitespace-nowrap">棄賽通報時間</th>
+                  <th class="p-2 min-w-[140px]">棄賽備註</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800">
+                ${dnfRows.map((dr) => `
+                  <tr class="hover:bg-slate-800/50">
+                    <td class="p-2 mono font-black text-rose-300 whitespace-nowrap">${C.escapeHtml(dr.p.bibNumber || '-')}</td>
+                    <td class="p-2 font-bold text-white whitespace-nowrap">${C.escapeHtml(dr.p.name || '-')}</td>
+                    <td class="p-2 mono whitespace-nowrap text-sky-300">${dr.lastStationCode ? `${C.escapeHtml(dr.lastStationCode)}${dr.lastStationTime ? ` (${C.escapeHtml(dr.lastStationTime)})` : ''}` : (dr.isCheckedIn ? '起點已報到（尚未過站）' : '未報到')}</td>
+                    <td class="p-2 mono whitespace-nowrap text-amber-300">${C.escapeHtml(dr.dnfAt ? (dr.dnfAt.length > 11 ? dr.dnfAt.slice(5, 19) : dr.dnfAt) : '-')}</td>
+                    <td class="p-2 text-slate-300 break-words">${C.escapeHtml(dr.dnfNote || '—')}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : ''}
       </div>`;
 
+    if ($('#btnScToggleExcludeDnf')) {
+      $('#btnScToggleExcludeDnf').onclick = () => {
+        S.liveExcludeDnf = !excludeDnf;
+        renderLiveStationsSub(subBox, ev, A, evSts, data, evCats);
+      };
+    }
     $$('[data-sc-st-cat]').forEach((b) => {
       b.onclick = () => { S.liveCatFilter = b.dataset.scStCat; renderLiveStationsSub(subBox, ev, A, evSts, data, evCats); };
     });

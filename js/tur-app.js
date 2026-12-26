@@ -832,7 +832,10 @@
     const openBtn = $('#btnOpSyncQueueOpen');
     if (bar && txtEl) {
       let barCls = 'bg-emerald-50 border-emerald-400 text-emerald-950';
-      let mainText = '🟢 雲端已同步（本機待上傳 0 筆）';
+      const lastSyncTime = State.lastCloudSyncAt ? String(State.lastCloudSyncAt).slice(11, 19) : '';
+      let mainText = lastSyncTime
+        ? `🟢 雲端已同步（待傳 0 筆 · 同步 ${lastSyncTime}）`
+        : '🟢 雲端已同步（本機待上傳 0 筆）';
       let hintText = '';
       let actLabel = '🔄 立即同步';
       let actCls = 'bg-emerald-700 hover:bg-emerald-600 text-white';
@@ -2119,6 +2122,8 @@
           State.lastCloudSyncAt = C.formatDateTime();
           updateQueueBadge();
           updateNetworkBadge();
+          const stampEl = $('#scLiveUpdatedStamp');
+          if (stampEl) stampEl.textContent = ` ｜ 同步 ${State.lastCloudSyncAt.slice(11, 19)}`;
           if (!silent) {
             const sec0 = ((performance.now() - tSync0) / 1000).toFixed(1);
             toast(`⚡ 雲端已是最新狀態（${sec0}s · 秒速校驗無異動）`, 'success');
@@ -10224,6 +10229,15 @@
     switchView('operator-station');
     WakeLockMgr.sync();
 
+    // 切回執勤頁後背景立即靜默同步一次，即時拉取同站他機或後台之「已過／未過／棄賽」最新狀態
+    if (State.currentUser?.role === 'operator' && isCloudSyncEnabled() && !document.hidden) {
+      setTimeout(() => {
+        if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator' && isCloudSyncEnabled()) {
+          syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+        }
+      }, 120);
+    }
+
     if (State.currentUser?.role !== 'operator') return;
     const stCode = String(State.opLockedStation || '').trim().toUpperCase();
     if (!stCode || stCode === 'WRITER' || !('NDEFReader' in window) || document.hidden || C.NFC?.isBusy) return;
@@ -10269,6 +10283,14 @@
         State.scoreSubTab = 'live';
         State.warRoomLiteMode = Boolean(State.currentUser?.role !== 'super_admin' && State.currentUser?.role !== 'organizer');
         switchView('scores');
+      }
+      // 進入本場戰情室後背景立即靜默同步一次，免空等 6 秒即可看到各站最新通過與名次
+      if (isCloudSyncEnabled() && !document.hidden) {
+        setTimeout(() => {
+          if (State.activeView === 'scores' && State.scoreSubTab === 'live' && isCloudSyncEnabled()) {
+            syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+          }
+        }, 120);
       }
     };
     if (global.TurScores?.openLiveForEvent) {
@@ -14101,7 +14123,7 @@
         scheduleOpBgSync(5000);
         return;
       }
-      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || State.authExpiredPaused) {
+      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) {
         scheduleOpBgSync(5000);
         return;
       }
@@ -14112,12 +14134,17 @@
       }
       opBgSyncBusy = true;
       try {
-        await maybeRefreshAuthToken();
-        // 若本機尚有可推送之待同步紀錄，先專心純上傳不綁定下載全表
-        if (State.syncQueue.some((q) => canPushSyncActionNow(q.action, q))) {
-          await syncPushNow(true);
+        if (!State.authExpiredPaused) {
+          await maybeRefreshAuthToken();
+        }
+        // 若本機尚有可推送之待同步紀錄，先純上傳；若上傳清空則緊接著輕量拉取最新「已過／未過／棄賽」狀態
+        if (!State.authExpiredPaused && State.syncQueue.some((q) => canPushSyncActionNow(q.action, q))) {
+          const pushRes = await syncPushNow(true);
+          if (pushRes && pushRes.ok && !State.syncQueue.some((q) => canPushSyncActionNow(q.action, q))) {
+            await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+          }
         } else {
-          await syncBidirectional(true);
+          await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
         }
       } catch (_) {
       } finally {
