@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>跑管家｜TUR 台灣超級跑者 路跑賽事管理系統</title>
   <!-- PWA / 手機主畫面 App 圖示與全螢幕模式 -->
-  <link rel="manifest" href="manifest.webmanifest?v=8.0.25-20261227d" />
+  <link rel="manifest" href="manifest.webmanifest?v=8.0.25-20261227e" />
   <script>
     (function () {
       window.__turDeferredInstallPrompt = null;
@@ -38,9 +38,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.25-20261227d" />
-  <link rel="preload" href="js/tur-core.js?v=8.0.25-20261227d" as="script" />
-  <link rel="preload" href="js/tur-app.js?v=8.0.25-20261227d" as="script" />
+  <link rel="stylesheet" href="assets/tailwind.min.css?v=8.0.25-20261227e" />
+  <link rel="preload" href="js/tur-core.js?v=8.0.25-20261227e" as="script" />
+  <link rel="preload" href="js/tur-app.js?v=8.0.25-20261227e" as="script" />
   <style>
     .table-fixed { table-layout: fixed; }
     :root {
@@ -777,9 +777,23 @@
         gap: 4px;
       }
       #topUtilityBar #btnOpTopWarRoom {
-        padding: 0 6px;
-        font-size: 11px;
+        padding: 0 7px;
+        font-size: 12px;
       }
+      #topUtilityBar #btnLogout {
+        padding: 0 8px;
+        font-size: 12px;
+      }
+    }
+    @media (max-width: 419px) {
+      #btnOpTopWarRoom .tur-op-war-prefix {
+        display: none;
+      }
+    }
+    body.outdoor-mode #btnLogout {
+      background-color: #dc2626 !important;
+      border: 2px solid #fef08a !important;
+      color: #ffffff !important;
     }
   </style>
 </head>
@@ -902,10 +916,10 @@
       <button type="button" id="btnOpenLogin" class="hidden" aria-hidden="true" tabindex="-1"></button>
 
       <!-- 作業員執勤專屬：與「登出」並列之本場戰情室 HUD 快捷鈕（緊湊橫排不折行） -->
-      <button type="button" id="btnOpTopWarRoom" class="hidden tur-util-btn tur-op-hud-btn font-black transition" title="不登出切換查看本場次即時戰情室"><span>🗺️</span><span>本場戰情室</span></button>
+      <button type="button" id="btnOpTopWarRoom" class="hidden tur-util-btn tur-op-hud-btn font-black transition" title="不登出切換查看本場次即時戰情室"><span>🗺️</span><span><span class="tur-op-war-prefix">本場</span>戰情室</span></button>
 
-      <!-- 工作人員登出鈕（僅工作人員登入後顯示） -->
-      <button type="button" id="btnLogout" class="hidden tur-util-btn tur-util-icon-btn bg-rose-600 hover:bg-rose-500 text-white font-bold transition" title="登出目前工作人員帳號"><span>🚪</span><span class="hidden sm:inline">登出</span></button>
+      <!-- 工作人員登出鈕（僅工作人員登入後顯示；全裝置清楚顯示「🚪 登出」文字與醒目邊框） -->
+      <button type="button" id="btnLogout" class="hidden tur-util-btn bg-rose-600 hover:bg-rose-500 text-white border border-rose-300/75 font-black shadow-sm transition" title="登出目前工作人員帳號"><span>🚪</span><span>登出</span></button>
     </div>
   </div>
 
@@ -2692,8 +2706,8 @@
   </div>
 </div>
 
-<script src="config.js?v=8.0.25-20261227d"></script>
-<script src="js/tur-core.js?v=8.0.25-20261227d"></script>
-<script src="js/tur-app.js?v=8.0.25-20261227d"></script>
+<script src="config.js?v=8.0.25-20261227e"></script>
+<script src="js/tur-core.js?v=8.0.25-20261227e"></script>
+<script src="js/tur-app.js?v=8.0.25-20261227e"></script>
 </body>
 </html>
