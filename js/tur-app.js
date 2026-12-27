@@ -9180,7 +9180,8 @@
     });
 
     const checks = { ...baseRes.checks };
-    if (!checks.idCard && !isEdit && State.members.some((m) => String(m.idCard || '').trim().toUpperCase() === idCard)) {
+    // 僅在離線／本機模式才查本機 State.members，避免雲端已刪除之本機殘留快取誤報重複；雲端模式由後端即時查核最新 Members 表為準
+    if (!checks.idCard && !isEdit && !isCloudSyncEnabled() && State.members.some((m) => String(m.idCard || '').trim().toUpperCase() === idCard)) {
       checks.idCard = '此身分證字號已註冊過會員，請直接切換至「會員登入」';
     }
 
@@ -12582,8 +12583,10 @@
     }
 
     if ($('#memberProfileForm')) {
+      let memFormSubmitting = false;
       $('#memberProfileForm').onsubmit = async (e) => {
         e.preventDefault();
+        if (memFormSubmitting) return;
         const v = validateMemberProfileForm({ showAllErrors: true });
         if (!v.isValid) {
           if (v.firstInvalidSel) {
@@ -12613,11 +12616,6 @@
             passwordHash: pwHash, createdAt: nowStr, updatedAt: nowStr
           };
 
-        const idx = State.members.findIndex((m) => m.memberId === memberRec.memberId);
-        if (idx >= 0) State.members[idx] = memberRec;
-        else State.members.push(memberRec);
-        await C.TurDB.put('members', memberRec);
-
         const syncPayload = {
           member: { ...memberRec, passwordHash: '' },
           isNew: !isEdit,
@@ -12626,50 +12624,79 @@
           plainPassword: rawPw || '',
           siteUrl: getPublicSiteUrl()
         };
-        let mailStatusMsg = '';
-        if (State.syncMode === 'cloud' && C.isValidGasUrl(State.gasUrl) && navigator.onLine) {
-          try {
-            const res = await C.gasPost(State.gasUrl, { action: 'saveMember', ...syncPayload });
-            if (res?.ok) {
-              if (res.memberToken) State.memberToken = String(res.memberToken);
-              mailStatusMsg = res.emailSent
-                ? `，已寄發會員登入資訊通知信至 ${memberRec.email}`
-                : '（已同步雲端，目前未開啟自動寄信或略過寄信）';
-            } else {
-              if (res?.error && /已註冊/.test(res.error)) {
-                State.members = State.members.filter((m) => m.memberId !== memberRec.memberId);
-                await C.TurDB.remove('members', memberRec.memberId);
-                return toast(res.error, 'warn');
+
+        const saveBtn = $('#btnMemberSave');
+        const origBtnText = saveBtn ? saveBtn.textContent : '';
+        memFormSubmitting = true;
+        if (saveBtn) {
+          saveBtn.disabled = true;
+          saveBtn.textContent = isEdit ? '⏳ 儲存中…' : '⏳ 註冊處理中…';
+        }
+
+        try {
+          let mailStatusMsg = '';
+          if (State.syncMode === 'cloud' && C.isValidGasUrl(State.gasUrl) && navigator.onLine) {
+            try {
+              const res = await C.gasPost(State.gasUrl, { action: 'saveMember', ...syncPayload });
+              if (res?.ok) {
+                if (res.memberToken) State.memberToken = String(res.memberToken);
+                mailStatusMsg = res.emailSent
+                  ? `，已寄發會員登入資訊通知信至 ${memberRec.email}`
+                  : '（已同步雲端，目前未開啟自動寄信或略過寄信）';
+              } else {
+                const errTxt = String(res?.error || '').trim();
+                if (errTxt && (/已註冊|重複|權限|密碼|缺少|格式|驗證/.test(errTxt) || res?.code === 'MEMBER_AUTH_REQUIRED')) {
+                  return toast(errTxt, 'warn');
+                }
+                await enqueueSync('saveMember', syncPayload);
+                mailStatusMsg = '（已排入雲端同步，連線後將自動寄發通知信）';
               }
+            } catch (_) {
               await enqueueSync('saveMember', syncPayload);
               mailStatusMsg = '（已排入雲端同步，連線後將自動寄發通知信）';
             }
-          } catch (_) {
+          } else {
             await enqueueSync('saveMember', syncPayload);
-            mailStatusMsg = '（已排入雲端同步，連線後將自動寄發通知信）';
+            if (!isEdit) mailStatusMsg = '（本機離線模式，連線雲端同步後將寄發通知信）';
           }
-        } else {
-          await enqueueSync('saveMember', syncPayload);
-          if (!isEdit) mailStatusMsg = '（本機離線模式，連線雲端同步後將寄發通知信）';
-        }
 
-        const safeSessionMem = { ...memberRec, passwordHash: '' };
-        State.currentMember = safeSessionMem;
-        try {
-          sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({
-            memberId: safeSessionMem.memberId,
-            memberToken: State.memberToken || '',
-            member: safeSessionMem
-          }));
-        } catch (_) {}
-        $('#memberModal').classList.add('hidden');
-        renderNavAndHeader();
-        renderMemberRegBars();
-        if (State.pendingMemberAction) {
-          resumePendingMemberAction();
-        } else if (State.activeView === 'public-register') syncMemberAutoFillForRegForm(true);
-        else if (State.activeView === 'public-multi') applyMemberToRegForm(memberRec, 'm');
-        toast(isEdit ? '✅ 已更新會員中心個資（已報名歷史賽事快照不受影響）' : `🎉 歡迎加入會員，${memberRec.name}！${mailStatusMsg}`, 'success');
+          // 雲端確認成功（或離線排隊）後再寫入本機，並清理同身分證之舊幽靈快取紀錄
+          const staleIds = State.members
+            .filter((m) => m && m.memberId !== memberRec.memberId && String(m.idCard || '').trim().toUpperCase() === idCard)
+            .map((m) => m.memberId);
+          if (staleIds.length) {
+            State.members = State.members.filter((m) => !staleIds.includes(m.memberId));
+            await C.TurDB.bulkRemove('members', staleIds).catch(() => {});
+          }
+          const idx = State.members.findIndex((m) => m.memberId === memberRec.memberId);
+          if (idx >= 0) State.members[idx] = memberRec;
+          else State.members.push(memberRec);
+          await C.TurDB.put('members', memberRec);
+
+          const safeSessionMem = { ...memberRec, passwordHash: '' };
+          State.currentMember = safeSessionMem;
+          try {
+            sessionStorage.setItem('TUR_MEMBER_SESSION', JSON.stringify({
+              memberId: safeSessionMem.memberId,
+              memberToken: State.memberToken || '',
+              member: safeSessionMem
+            }));
+          } catch (_) {}
+          $('#memberModal').classList.add('hidden');
+          renderNavAndHeader();
+          renderMemberRegBars();
+          if (State.pendingMemberAction) {
+            resumePendingMemberAction();
+          } else if (State.activeView === 'public-register') syncMemberAutoFillForRegForm(true);
+          else if (State.activeView === 'public-multi') applyMemberToRegForm(memberRec, 'm');
+          toast(isEdit ? '✅ 已更新會員中心個資（已報名歷史賽事快照不受影響）' : `🎉 歡迎加入會員，${memberRec.name}！${mailStatusMsg}`, 'success');
+        } finally {
+          memFormSubmitting = false;
+          if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = origBtnText || (isEdit ? '💾 儲存修改' : '✅ 立即註冊並登入');
+          }
+        }
       };
     }
 
