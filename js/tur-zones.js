@@ -1760,7 +1760,26 @@
     });
   }
 
+  function getDetailsOpenAttr(App, key, defaultOpen = false) {
+    const map = App.State.z1DetailsOpenMap || (App.State.z1DetailsOpenMap = {});
+    const isOpen = Object.prototype.hasOwnProperty.call(map, key) ? Boolean(map[key]) : Boolean(defaultOpen);
+    return `data-persist-details="${C.escapeHtml(key)}"${isOpen ? ' open' : ''}`;
+  }
+
+  function bindPersistentDetails(App, rootEl) {
+    if (!rootEl) return;
+    const map = App.State.z1DetailsOpenMap || (App.State.z1DetailsOpenMap = {});
+    rootEl.querySelectorAll('details[data-persist-details]').forEach((det) => {
+      const key = det.getAttribute('data-persist-details');
+      if (!key) return;
+      det.addEventListener('toggle', () => {
+        map[key] = Boolean(det.open);
+      });
+    });
+  }
+
   function renderZ1Setup(App, ev) {
+    const prevScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
     const cats = App.State.categories.filter((c) => c.eventId === ev.eventId);
     const evStationsForSetup = App.State.stations.filter((s) => s.eventId === ev.eventId);
     const schema = C.parseJsonSafe(ev.formSchemaJson, C.defaultFormSchema());
@@ -1770,11 +1789,11 @@
     const payLocked = activeRegCount > 0 || ev.status === 'closed' || ev.status === 'finished';
     const box = $('#z1-setup');
 
-    // 基本設定改採 4 個依開辦順序排列之摺疊區（預設僅展開第一塊，不標示數字，完整保留全部欄位與原有儲存鈕）
+    // 基本設定改採 4 個依開辦順序排列之摺疊區（記憶各區開合狀態，儲存重繪後不自動收折）
     box.innerHTML = `
       <div class="space-y-3 text-xs">
         <!-- 摺疊區：基本資訊、賽制與橫幅（預設展開） -->
-        <details open class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <details ${getDetailsOpenAttr(App, `${ev.eventId}:setup:basic`, true)} class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <summary class="px-4 py-3 cursor-pointer flex items-center justify-between gap-2 bg-slate-900 text-white font-black text-sm select-none">
             <span class="flex items-center gap-2"><span class="acc-arrow inline-block text-amber-300">▶</span><span>基本資訊、賽制與橫幅</span></span>
             <span class="text-[11px] font-bold text-sky-200">${isLap ? '🔁 繞圈賽' : '🏃 距離賽'} · ${C.escapeHtml(ev.status || 'open')}</span>
@@ -1866,7 +1885,7 @@
                 <div id="z1BannerPreviewVisual" class="absolute inset-0 overflow-hidden pointer-events-none">${renderZ1BannerLayers2x1Html(ev.bannerUrl, ev.nameZh)}</div>
                 <div class="relative z-10 w-full px-3 py-2 bg-gradient-to-t from-slate-950/80 via-slate-950/35 to-transparent text-white font-black text-sm drop-shadow">${C.escapeHtml(ev.nameZh)}</div>
               </div>
-              <details class="rounded-xl bg-slate-50 border p-2.5">
+              <details ${getDetailsOpenAttr(App, `${ev.eventId}:setup:banner`, false)} class="rounded-xl bg-slate-50 border p-2.5">
                 <summary class="cursor-pointer font-bold text-slate-700 flex items-center justify-between">
                   <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>更換橫幅（上傳裁切 / 外部網址 / 6 款實景 / 漸層）</span></span>
                   <span class="text-[11px] text-sky-700">展開</span>
@@ -1896,7 +1915,7 @@
         </details>
 
         <!-- 摺疊區：分組、早鳥價與 GPX 路線站點 -->
-        <details class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <details ${getDetailsOpenAttr(App, `${ev.eventId}:setup:cats`, false)} class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <summary class="px-4 py-3 cursor-pointer flex items-center justify-between gap-2 bg-slate-800 text-white font-black text-sm select-none">
             <span class="flex items-center gap-2"><span class="acc-arrow inline-block text-amber-300">▶</span><span>分組、早鳥價與 GPX 路線站點</span></span>
             <span class="text-[11px] font-bold text-sky-200">${cats.length} 組${ev.routeConfigJson ? ' · ✅ 含軌跡' : ''}</span>
@@ -2054,7 +2073,7 @@
             </div>
 
             <!-- GPX / KML 軌跡與里程插值標點編輯器 -->
-            <details id="z1SetupRouteMapDetails" class="bg-slate-50 rounded-xl border border-sky-200 overflow-hidden text-xs">
+            <details id="z1SetupRouteMapDetails" ${getDetailsOpenAttr(App, `${ev.eventId}:setup:route`, false)} class="bg-slate-50 rounded-xl border border-sky-200 overflow-hidden text-xs">
               <summary class="px-3.5 py-2.5 cursor-pointer flex flex-wrap items-center justify-between gap-2 bg-sky-50/70 font-black text-sky-950">
                 <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-sky-600">▶</span><span>🗺️ GPX / KML 軌跡與里程插值標點（含輔助標示點）</span></span>
                 <span class="text-[11px] font-bold text-sky-700">${ev.routeConfigJson ? '✅ 已載入軌跡' : '點擊展開'}</span>
@@ -2065,7 +2084,7 @@
         </details>
 
         <!-- 摺疊區：收款金流、降組開關、簡章與自訂欄位 -->
-        <details class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <details ${getDetailsOpenAttr(App, `${ev.eventId}:setup:pay`, false)} class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <summary class="px-4 py-3 cursor-pointer flex items-center justify-between gap-2 bg-slate-800 text-white font-black text-sm select-none">
             <span class="flex items-center gap-2"><span class="acc-arrow inline-block text-amber-300">▶</span><span>收款金流、降組開關、簡章與自訂欄位</span></span>
             <span class="text-[11px] font-bold text-sky-200">${payMode === 'ONLINE_PAYUNi' ? '💳 統一金流' : '🏦 銀行轉帳'}</span>
@@ -2365,7 +2384,7 @@
               });
               if (!delElig.isOwnerOrSuper) return '';
               return `
-                <details class="rounded-xl border ${delElig.canDelete ? 'border-rose-300 bg-rose-50/40' : 'border-amber-300 bg-amber-50/40'} overflow-hidden">
+                <details ${getDetailsOpenAttr(App, `${ev.eventId}:setup:delete`, false)} class="rounded-xl border ${delElig.canDelete ? 'border-rose-300 bg-rose-50/40' : 'border-amber-300 bg-amber-50/40'} overflow-hidden">
                   <summary class="px-3.5 py-2 cursor-pointer flex items-center justify-between font-black ${delElig.canDelete ? 'text-rose-800' : 'text-amber-900'}">
                     <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block">▶</span><span>🗑️ 刪除活動管制區</span></span>
                     <span class="text-[11px]">${delElig.activeCount ? `有效 ${delElig.activeCount} 人` : '無人報名'}</span>
@@ -2383,7 +2402,7 @@
         </details>
 
         <!-- 摺疊區：賽前注意事項（單一編輯入口，同步顯示於前台公開名單公告） -->
-        <details class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <details ${getDetailsOpenAttr(App, `${ev.eventId}:setup:notice`, false)} class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <summary class="px-4 py-3 cursor-pointer flex items-center justify-between gap-2 bg-slate-800 text-white font-black text-sm select-none">
             <span class="flex items-center gap-2"><span class="acc-arrow inline-block text-amber-300">▶</span><span>賽前注意事項</span></span>
             <span class="text-[11px] font-bold text-sky-200">${String(schema.preRaceNotice || '').trim() ? '✅ 已自訂' : '預設精簡版'}</span>
@@ -2423,11 +2442,15 @@
     if ($('#btnZ1DeleteEvent')) {
       $('#btnZ1DeleteEvent').onclick = () => openDeleteEventModal(App, ev);
     }
+    bindPersistentDetails(App, box);
+    if (prevScrollY > 0 && typeof window !== 'undefined') {
+      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+    }
     const routeDetailsEl = $('#z1SetupRouteMapDetails');
     const routeHostEl = $('#z1SetupRouteEditorHost');
     if (routeDetailsEl && routeHostEl) {
       let mounted = false;
-      routeDetailsEl.addEventListener('toggle', async () => {
+      const mountRouteIfOpen = async () => {
         if (routeDetailsEl.open && !mounted) {
           mounted = true;
           if (!global.TurMap?.mountAdminRouteEditor) {
@@ -2443,7 +2466,9 @@
             renderZ1StageGateBar(App, ev);
           });
         }
-      });
+      };
+      routeDetailsEl.addEventListener('toggle', mountRouteIfOpen);
+      if (routeDetailsEl.open) mountRouteIfOpen();
     }
     if ($('#btnZ1DelEvGoRecon')) {
       $('#btnZ1DelEvGoRecon').onclick = () => enterZ1EventDetail(App, ev.eventId, 'recon');
@@ -5381,7 +5406,7 @@
             const evSched = C.getEventScheduleSummary(ev, App.State.categories);
             const nowMs = Date.now();
             return `
-          <details ${evSched.isStaggered ? 'open' : ''} class="bg-white rounded-xl border ${evSched.isStaggered ? 'border-indigo-300' : ''} shadow-sm overflow-hidden">
+          <details ${getDetailsOpenAttr(App, `${ev.eventId}:chip:stagger`, evSched.isStaggered)} class="bg-white rounded-xl border ${evSched.isStaggered ? 'border-indigo-300' : ''} shadow-sm overflow-hidden">
             <summary class="px-4 py-3 cursor-pointer font-black text-slate-800 flex items-center justify-between">
               <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>⏱️ 分組獨立起跑與關門控制（${cats.length} 組${evSched.isMultiDay ? ' · 跨日賽程' : (evSched.isStaggered ? ' · 分時開跑' : '')}）</span></span>
               <span class="text-[11px] ${evSched.isStaggered ? 'text-indigo-700 font-bold' : 'text-sky-700'}">${evSched.isStaggered ? '各組獨立開跑' : '展開微調'}</span>
@@ -5587,6 +5612,7 @@
       renderZ1ChipControl(App, ev);
     });
 
+    bindPersistentDetails(App, body);
     if ($('#btnZ1ToggleRouteMapEditor')) {
       let mapMounted = false;
       $('#btnZ1ToggleRouteMapEditor').onclick = async () => {
@@ -8484,7 +8510,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               ℹ️ 目前已套用自訂上傳底圖，上方內建樣式與色盤暫不影響底圖（按「恢復內建」可切回內建 6 底圖）。
             </div>
 
-            <details id="certCustomBgDetails" open class="rounded-xl bg-indigo-50/70 border-2 border-indigo-300">
+            <details id="certCustomBgDetails" ${getDetailsOpenAttr(App, `${ev.eventId}:cert:free`, true)} class="rounded-xl bg-indigo-50/70 border-2 border-indigo-300">
               <summary class="px-3 py-2.5 cursor-pointer font-black text-indigo-950 flex items-center justify-between">
                 <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-indigo-500">▶</span><span>🖱️ 畫布自由拖曳排版（15 欄位置 / 字級 / 顏色）</span></span>
                 <span id="certDragStatusBadge" class="text-[11px] font-bold ${cfg.useFreeLayout || cfg.customBgDataUrl ? 'text-emerald-700' : 'text-indigo-700'}">${cfg.useFreeLayout || cfg.customBgDataUrl ? '拖曳已啟用 ✓' : '可開啟'}</span>
@@ -8541,7 +8567,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               <input id="certDirectorInput" value="${C.escapeHtml(cfg.raceDirectorName || '')}" placeholder="選填（留空則證書不顯示賽事總監）" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white font-bold" />
             </div>
 
-            <details open class="rounded-xl bg-slate-50 border">
+            <details ${getDetailsOpenAttr(App, `${ev.eventId}:cert:fields`, true)} class="rounded-xl bg-slate-50 border">
               <summary class="px-3 py-2.5 cursor-pointer font-bold text-slate-800 flex items-center justify-between">
                 <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>🎛️ 證書 13 項標準欄位自選開關</span></span>
                 <span class="text-[11px] text-slate-500 font-normal">個別勾選開/關</span>
@@ -8565,7 +8591,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             </details>
 
             <!-- 第 5 階段：彈性「晶片分段時間」元件設定 -->
-            <details class="rounded-xl bg-sky-50/70 border border-sky-200">
+            <details ${getDetailsOpenAttr(App, `${ev.eventId}:cert:splits`, false)} class="rounded-xl bg-sky-50/70 border border-sky-200">
               <summary class="px-3 py-2.5 cursor-pointer font-black text-sky-950 flex items-center justify-between">
                 <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-sky-600">▶</span><span>⏱️ 晶片分段時間元件（格式 / 站點 / 座標）</span></span>
                 <span class="text-[11px] font-bold ${cfg.chipSplitsConfig.enabled ? 'text-emerald-700' : 'text-slate-400'}">${cfg.chipSplitsConfig.enabled ? '啟用中' : '已關閉'}</span>
@@ -8635,7 +8661,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             </details>
 
             <!-- 第 5 階段：高解析向量「官方認證章」元件設定 -->
-            <details class="rounded-xl bg-amber-50/70 border border-amber-300">
+            <details ${getDetailsOpenAttr(App, `${ev.eventId}:cert:seal`, false)} class="rounded-xl bg-amber-50/70 border border-amber-300">
               <summary class="px-3 py-2.5 cursor-pointer font-black text-amber-950 flex items-center justify-between">
                 <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-amber-600">▶</span><span>🏅 官方認證章（5 種向量印章 / 座標 / 透明度）</span></span>
                 <span class="text-[11px] font-bold ${cfg.officialSealConfig.enabled ? 'text-emerald-700' : 'text-slate-400'}">${cfg.officialSealConfig.enabled ? '顯示中' : '已隱藏'}</span>
@@ -8723,6 +8749,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       renderInlineEventComments(App, ev, $('#z2InlineCommentsHost'));
     }
 
+    bindPersistentDetails(App, $('#z2-panel-cert'));
     // 確保 10 欄自訂底圖獨立圖層配置已初始化（預設載入原資訊）
     if (!isHistoryEv) {
       if ($('#btnZ2Comments')) {
