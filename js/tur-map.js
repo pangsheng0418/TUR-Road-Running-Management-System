@@ -2122,21 +2122,46 @@
       if (uMap) { uMap.destroy(); uMap = null; }
     });
 
-    // 背景錯峰輪詢（分頁隱藏或容器卸載時自動停止回收）＋ 本機每 2.5 秒平滑更新推估位置
-    const jitterMs = Math.floor(Math.random() * 4000);
-    pollTimer = setInterval(() => {
-      if (destroyed || !hostEl.isConnected) { cleanup(); return; }
-      if (localState.autoRefresh && document.visibilityState === 'visible') {
-        pullFreshFeed(false);
-      }
-    }, pollSec * 1000 + jitterMs);
+    // 背景錯峰輪詢（分頁隱藏或容器卸載時自動停止回收）＋ 本機每 2 秒平滑更新推估位置並自動同步戰情室增量資料
+    let lastSyncedDataRev = Number(App.State._dataRev || 0);
+    const syncFromSharedAppState = () => {
+      const curRev = Number(App.State._dataRev || 0);
+      if (curRev === lastSyncedDataRev) return false;
+      lastSyncedDataRev = curRev;
+      const evNow = (App.State.events || []).find((e) => e.eventId === event.eventId) || event;
+      localState.liveFeed = {
+        event: evNow,
+        categories: App.State.categories || [],
+        stations: App.State.stations || [],
+        participants: App.State.participants || [],
+        timingLogs: App.State.timingLogs || []
+      };
+      localState.lastFeedTime = App.State.lastCloudSyncAt ? String(App.State.lastCloudSyncAt).slice(11, 19) : C.formatDateTime().slice(11);
+      const tEl = q('[data-lm-sync-time]');
+      if (tEl) tEl.textContent = `更新 ${localState.lastFeedTime}`;
+      return true;
+    };
+
+    // 內嵌於戰情室或即時成績頁時，已有 2~8 秒增量同步驅動 App.State，無需再每 30 秒獨立打 getLiveMapFeed
+    const isSharedWarRoomHost = Boolean(warRoom || App.State.activeView === 'scores' || App.State.activeView === 'zone1');
+    if (!isSharedWarRoomHost) {
+      const jitterMs = Math.floor(Math.random() * 4000);
+      pollTimer = setInterval(() => {
+        if (destroyed || !hostEl.isConnected) { cleanup(); return; }
+        if (localState.autoRefresh && document.visibilityState === 'visible') {
+          pullFreshFeed(false);
+        }
+      }, pollSec * 1000 + jitterMs);
+    }
 
     tickTimer = setInterval(() => {
       if (destroyed || !hostEl.isConnected) { cleanup(); return; }
-      if (localState.mode === 'estimated' && document.visibilityState === 'visible') {
+      if (document.visibilityState !== 'visible') return;
+      const gotFreshDelta = localState.autoRefresh ? syncFromSharedAppState() : false;
+      if (gotFreshDelta || localState.mode === 'estimated') {
         updateUI(false);
       }
-    }, 2500);
+    }, 2000);
 
     bootMapEngine();
   }

@@ -409,15 +409,15 @@
           <div class="grid grid-cols-3 gap-2 text-right mono text-xs w-full sm:w-auto shrink-0">
             <div class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
               <div class="text-[10px] text-slate-400 whitespace-nowrap">正式參賽 / 報到</div>
-              <div class="text-sm sm:text-base font-black text-white whitespace-nowrap">${sum.paid} / <span class="text-indigo-300">${sum.checkedIn}</span></div>
+              <div id="scLiveKpiPaidChk" class="text-sm sm:text-base font-black text-white whitespace-nowrap">${sum.paid} / <span class="text-indigo-300">${sum.checkedIn}</span></div>
             </div>
             <div class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
               <div class="text-[10px] text-slate-400 whitespace-nowrap">進行中 / 已完賽</div>
-              <div class="text-sm sm:text-base font-black text-sky-300 whitespace-nowrap">${sum.onTrack} / <span class="text-emerald-400">${sum.finished}</span></div>
+              <div id="scLiveKpiTrackFin" class="text-sm sm:text-base font-black text-sky-300 whitespace-nowrap">${sum.onTrack} / <span class="text-emerald-400">${sum.finished}</span></div>
             </div>
             <div class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
               <div class="text-[10px] text-slate-400 whitespace-nowrap">完賽率</div>
-              <div class="text-sm sm:text-base font-black text-amber-400 whitespace-nowrap">${sum.finishRate}%</div>
+              <div id="scLiveKpiRate" class="text-sm sm:text-base font-black text-amber-400 whitespace-nowrap">${sum.finishRate}%</div>
             </div>
           </div>
         </div>
@@ -2612,5 +2612,45 @@
     S.liveSub = 'map';
   }
 
-  global.TurScores = { renderScoresView, openCertFromRecord, openLiveForEvent, openHistoryForEvent, openLiveMap };
+  function getActiveLiveEventId(App) {
+    if (S.activeEventId) return String(S.activeEventId);
+    if (!App || !App.State) return '';
+    const data = getPublicData(App);
+    const ev = ensureActiveEvent(data, true);
+    return ev ? String(ev.eventId || '') : '';
+  }
+
+  function refreshLiveFromDelta(App) {
+    if (!App || !App.State || App.State.activeView !== 'scores' || App.State.scoreSubTab !== 'live') return;
+    S.liveLastUpdated = App.State.lastCloudSyncAt ? String(App.State.lastCloudSyncAt).slice(11, 19) : C.formatDateTime().slice(11);
+    // 若使用者正停留在「🗺️ 即時地圖」分頁，僅局部更新頂部統計與時間戳，不重建地圖 DOM（地圖實例會自動偵測 State._dataRev 即時重繪跑者標記）
+    if (S.liveSub === 'map' && $('#scLiveSubBody')) {
+      const stampEl = $('#scLiveUpdatedStamp');
+      if (stampEl) stampEl.textContent = ` ｜ 同步 ${S.liveLastUpdated}`;
+      const data = getPublicData(App);
+      const ev = ensureActiveEvent(data, true);
+      if (ev) {
+        const officialParts = data.participants.filter((p) =>
+          p.eventId === ev.eventId &&
+          String(p.payStatus || '').toUpperCase() === 'PAID' &&
+          Boolean(String(p.bibNumber || '').trim())
+        );
+        const A = C.computeEventProgressAnalytics({
+          event: ev, categories: data.categories, stations: data.stations,
+          participants: officialParts, timingLogs: data.timingLogs
+        });
+        const sum = A.summary;
+        const k1 = $('#scLiveKpiPaidChk');
+        const k2 = $('#scLiveKpiTrackFin');
+        const k3 = $('#scLiveKpiRate');
+        if (k1) k1.innerHTML = `${sum.paid} / <span class="text-indigo-300">${sum.checkedIn}</span>`;
+        if (k2) k2.innerHTML = `${sum.onTrack} / <span class="text-emerald-400">${sum.finished}</span>`;
+        if (k3) k3.textContent = `${sum.finishRate}%`;
+      }
+      return;
+    }
+    renderScoresView(App);
+  }
+
+  global.TurScores = { renderScoresView, openCertFromRecord, openLiveForEvent, openHistoryForEvent, openLiveMap, getActiveLiveEventId, refreshLiveFromDelta };
 })(window);

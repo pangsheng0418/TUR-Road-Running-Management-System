@@ -468,6 +468,17 @@
   let pendingStationAuthRetry = null;
   let lastOperatorSenseAt = 0;
   let lastCloudDataVer = '';
+  const eventDeltaCursorMap = new Map();
+  const idCardHashCache = new Map();
+
+  async function getCachedIdCardHash(rawIdCard) {
+    const key = String(rawIdCard || '');
+    if (idCardHashCache.has(key)) return idCardHashCache.get(key);
+    const h = await C.sha256Hex(key);
+    if (idCardHashCache.size > 4000) idCardHashCache.clear();
+    idCardHashCache.set(key, h);
+    return h;
+  }
 
   function adoptDataVerFromRes(res) {
     if (!res || !res.ok || !res.dataVer) return;
@@ -726,7 +737,7 @@
     // 📴 單機離線模式或無網路／無 GAS 時，只安全暫存於本機佇列，絕不自動上傳
     if (!isCloudSyncEnabled()) return;
 
-    // 賽道高頻刷卡極速通道：閒置時 300ms 內即傳（體感幾乎即刷即上雲）；上傳中連刷則自動打包下一批
+    // 賽道高頻刷卡極速通道：閒置時 150ms 微批次合併（單刷體感無延遲、連刷自動打包省搶鎖）；上傳中連刷則自動打包下一批
     if (action === 'addTimingLog' && !immediate) {
       const pendingLogsCnt = State.syncQueue.filter((q) => q.action === 'addTimingLog').length;
       if (pendingLogsCnt >= 10) {
@@ -735,7 +746,7 @@
         return;
       }
       if (!batchTimer) {
-        const delayMs = isSyncPushing ? 800 : 300;
+        const delayMs = isSyncPushing ? 400 : 150;
         batchTimer = setTimeout(() => {
           batchTimer = null;
           if (isCloudSyncEnabled()) syncPushNow(true);
@@ -1823,7 +1834,7 @@
         updateNetworkBadge();
         if (syncAgainAfter && State.syncQueue.length > 0 && isCloudSyncEnabled() && !State.authExpiredPaused) {
           syncAgainAfter = false;
-          setTimeout(() => syncPushNow(true), 100);
+          setTimeout(() => syncPushNow(true), 0);
         } else {
           syncAgainAfter = false;
         }
@@ -1957,6 +1968,8 @@
       dbWrites.push([k, State[k]]);
     }
     State.lastCloudSyncAt = C.formatDateTime();
+    if (scopedEv) eventDeltaCursorMap.delete(scopedEv);
+    else eventDeltaCursorMap.clear();
     if (historyVersion) {
       State.historyVersion = String(historyVersion);
       try { localStorage.setItem('TUR_HISTORY_VER', State.historyVersion); } catch (_) {}
@@ -2053,10 +2066,10 @@
   }
 
   let deltaSyncPromise = null;
-  // 執勤手機極速增量同步：僅拉取本場 TimingLogs 與選手報到／棄賽精簡狀態（共用 GAS 快取，體積降 85%+）
-  async function syncOpTimingDelta({ forceNoCache = false } = {}) {
+  // 執勤手機／戰情室／公開即時成績通用極速增量同步：支援場次級 Write-Through 快取＋純新增增量回傳（體積降 95%+，0.25s 秒回）
+  async function syncEventTimingDelta(targetEventId = '', { forceNoCache = false } = {}) {
     if (!gasSupportsTimingDelta || !isCloudSyncEnabled()) return { fallback: true };
-    const evId = String(State.opEventId || State.currentUser?.allowedEventId || '').trim();
+    const evId = String(targetEventId || State.opEventId || State.currentUser?.allowedEventId || '').trim();
     if (!evId) return { fallback: true };
     const hasLocalEv = State.events.some((e) => e.eventId === evId);
     const hasLocalParts = State.participants.some((p) => p.eventId === evId);
@@ -2066,9 +2079,20 @@
 
     const runDelta = async () => {
       try {
+        const curCursor = eventDeltaCursorMap.get(evId) || null;
         const q = { action: 'getTimingDelta', eventId: evId };
-        if (forceNoCache) q.nocache = '1';
-        else if (lastCloudDataVer) q.dataVer = lastCloudDataVer;
+        if (forceNoCache) {
+          q.nocache = '1';
+        } else {
+          if (curCursor?.eventVer) q.dataVer = curCursor.eventVer;
+          if (curCursor?.deltaEpoch && typeof curCursor.syncedLogCount === 'number' && curCursor.syncedLogCount >= 0) {
+            q.deltaEpoch = curCursor.deltaEpoch;
+            q.sinceLogCount = curCursor.syncedLogCount;
+          }
+          if (curCursor?.partVer) {
+            q.partVer = curCursor.partVer;
+          }
+        }
 
         let res = State.authToken
           ? await C.gasPost(State.gasUrl, { ...q, authToken: State.authToken }, { timeoutMs: 8000 })
@@ -2078,7 +2102,16 @@
           return { fallback: true };
         }
         if (!res || !res.ok) return { ok: false, error: res?.error || 'delta sync failed' };
-        if (res.dataVer) lastCloudDataVer = String(res.dataVer);
+
+        const nextEvVer = String(res.eventVer || res.dataVer || '');
+        if (nextEvVer) {
+          eventDeltaCursorMap.set(evId, {
+            eventVer: nextEvVer,
+            deltaEpoch: String(res.deltaEpoch || curCursor?.deltaEpoch || ''),
+            partVer: String(res.partVer || curCursor?.partVer || ''),
+            syncedLogCount: (typeof res.totalLogsCount === 'number') ? res.totalLogsCount : (curCursor?.syncedLogCount ?? -1)
+          });
+        }
 
         State.lastCloudSyncAt = C.formatDateTime();
         if (res.notModified) {
@@ -2089,7 +2122,7 @@
           return { ok: true, notModified: true };
         }
 
-        // 1. 合併本場 TimingLogs（保留他場與本機待傳佇列，並計算差量避免整張清空重寫 IndexedDB）
+        // 1. 合併本場 TimingLogs（支援純新增增量 incremental 模式，免重傳與重比整場數千筆）
         const prevEvLogs = [];
         const othersLogs = [];
         for (const l of (State.timingLogs || [])) {
@@ -2097,7 +2130,27 @@
           else othersLogs.push(l);
         }
         const prevLogMap = new Map(prevEvLogs.map((l) => [String(l.logId || ''), l]));
-        const nextEvLogs = Array.isArray(res.timingLogs) ? [...res.timingLogs] : [];
+        const incomingLogs = Array.isArray(res.timingLogs) ? res.timingLogs : [];
+        let nextEvLogs = [];
+        const changedLogs = [];
+        const removedLogIds = [];
+
+        if (res.incremental) {
+          const mergedMap = new Map(prevLogMap);
+          for (const l of incomingLogs) {
+            const lid = String(l?.logId || '');
+            if (!lid) continue;
+            const prev = mergedMap.get(lid);
+            if (!prev || prev.sensedTime !== l.sensedTime || prev.isValid !== l.isValid || Number(prev.lapCount || 0) !== Number(l.lapCount || 0) || (prev.note || '') !== (l.note || '')) {
+              changedLogs.push(l);
+            }
+            mergedMap.set(lid, l);
+          }
+          nextEvLogs = [...mergedMap.values()];
+        } else {
+          nextEvLogs = [...incomingLogs];
+        }
+
         if (State.syncQueue.length > 0) {
           const logById = new Map(nextEvLogs.map((l) => [String(l.logId || ''), l]));
           State.syncQueue.forEach((sq) => {
@@ -2118,28 +2171,29 @@
             }
           });
         }
-        const changedLogs = [];
-        const nextLogIdSet = new Set();
-        for (const l of nextEvLogs) {
-          const lid = String(l?.logId || '');
-          if (!lid) continue;
-          nextLogIdSet.add(lid);
-          const prev = prevLogMap.get(lid);
-          if (!prev || prev.sensedTime !== l.sensedTime || prev.isValid !== l.isValid || Number(prev.lapCount || 0) !== Number(l.lapCount || 0) || (prev.note || '') !== (l.note || '')) {
-            changedLogs.push(l);
+
+        if (!res.incremental) {
+          const nextLogIdSet = new Set();
+          for (const l of nextEvLogs) {
+            const lid = String(l?.logId || '');
+            if (!lid) continue;
+            nextLogIdSet.add(lid);
+            const prev = prevLogMap.get(lid);
+            if (!prev || prev.sensedTime !== l.sensedTime || prev.isValid !== l.isValid || Number(prev.lapCount || 0) !== Number(l.lapCount || 0) || (prev.note || '') !== (l.note || '')) {
+              changedLogs.push(l);
+            }
           }
-        }
-        const removedLogIds = [];
-        for (const [lid] of prevLogMap) {
-          if (!nextLogIdSet.has(lid)) removedLogIds.push(lid);
+          for (const [lid] of prevLogMap) {
+            if (!nextLogIdSet.has(lid)) removedLogIds.push(lid);
+          }
         }
         State.timingLogs = [...othersLogs, ...nextEvLogs];
 
-        // 2. 原地 patch 本場選手報到／棄賽／配號／晶片 UID 精簡狀態（只收集真正異動的選手）
+        // 2. 原地 patch 本場選手報到／棄賽／配號／晶片 UID 精簡狀態（若伺服器標記 participantStatesUnchanged 則直接跳過）
         let partsChanged = false;
         const changedParts = [];
         let hasUnknownNewPart = false;
-        const pStates = Array.isArray(res.participantStates) ? res.participantStates : [];
+        const pStates = (!res.participantStatesUnchanged && Array.isArray(res.participantStates)) ? res.participantStates : [];
         if (pStates.length > 0) {
           const pIdxById = new Map(State.participants.map((p, idx) => [String(p.participantId || ''), idx]));
           for (const ps of pStates) {
@@ -2201,13 +2255,15 @@
         }
         if (hasUnknownNewPart) {
           // 場次有新現場報名選手尚未在本機快取中，交由完整輕量同步補齊
+          eventDeltaCursorMap.delete(evId);
           return { fallback: true };
         }
 
         State._dataRev = (State._dataRev || 0) + 1;
+        if (getZ()?.invalidateZ1Cache) getZ().invalidateZ1Cache();
         if (partsChanged) rebuildIndices();
 
-        // 3. 優先立即更新畫面，再延後 80ms 僅以差量 bulkPut / bulkRemove 寫入異動紀錄（完全不清空整張表，徹底消除手機 IndexedDB 鎖卡）
+        // 3. 優先立即更新當前戰情／執勤畫面，再延後 80ms 僅以差量 bulkPut / bulkRemove 寫入異動紀錄
         if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
           const opEv = State.events.find((e) => e.eventId === evId);
           if (opEv) {
@@ -2222,8 +2278,14 @@
               renderWriterList();
             }
           }
-        } else if (State.activeView === 'scores' && State.scoreSubTab === 'live' && global.TurScores?.renderScoresView) {
-          global.TurScores.renderScoresView(AppBridge);
+        } else if (State.activeView === 'scores' && State.scoreSubTab === 'live') {
+          if (global.TurScores?.refreshLiveFromDelta) {
+            global.TurScores.refreshLiveFromDelta(AppBridge);
+          } else if (global.TurScores?.renderScoresView) {
+            global.TurScores.renderScoresView(AppBridge);
+          }
+        } else if (State.activeView === 'zone1' && State.z1ViewMode === 'detail' && getZ()?.renderZone1) {
+          getZ().renderZone1(AppBridge);
         }
         updateQueueBadge();
         updateNetworkBadge();
@@ -2241,7 +2303,7 @@
           }, 80);
         }
 
-        return { ok: true, delta: true };
+        return { ok: true, delta: true, incremental: Boolean(res.incremental) };
       } catch (err) {
         return { ok: false, error: err?.message || String(err) };
       } finally {
@@ -2250,6 +2312,10 @@
     };
     deltaSyncPromise = runDelta();
     return deltaSyncPromise;
+  }
+
+  async function syncOpTimingDelta(opts = {}) {
+    return syncEventTimingDelta(State.opEventId || State.currentUser?.allowedEventId || '', opts);
   }
 
   let bidirSyncPromise = null;
@@ -11694,14 +11760,15 @@
 
     const log = {
       logId: `LOG-${nowMs}-${Math.floor(100 + Math.random() * 900)}-${p.bibNumber}-${stCode}`, eventId: ev.eventId, stationCode: stCode,
-      bibNumber: p.bibNumber, idCardHash: await C.sha256Hex(p.idCard || ''), sensedTime: nowStr,
+      bibNumber: p.bibNumber, idCardHash: await getCachedIdCardHash(p.idCard || ''), sensedTime: nowStr,
       lapCount, operator: State.currentUser?.username || 'operator', source, isValid, note
     };
     State.timingLogs.push(log);
     lastOperatorSenseAt = Date.now();
     State._dataRev = (State._dataRev || 0) + 1;
     if (getZ()?.invalidateZ1Cache) getZ().invalidateZ1Cache();
-    const shouldImmediateSync = source !== 'nfc' || Boolean(participantPatch);
+    // NFC 刷卡一律走 150ms 微批次通道（即使含 participantPatch），避免連刷多人拆成多筆 POST 搶鎖；手動補登則立即送出
+    const shouldImmediateSync = source !== 'nfc';
 
     // 0ms 樂觀更新（Optimistic UI）：先立刻刷新「未過 → 已過」與狀態膠囊，再於背景非同步落盤 IndexedDB 與推送雲端，手機點補登／刷卡完全不卡鎖
     const postSnap = buildOpStationSnapshot(ev, stCode);
@@ -14361,30 +14428,30 @@
       }
     }, 1000);
 
-    // 志工執勤 3.5 秒（+0~0.5 秒錯開）極速增量動態同步（優先走 getTimingDelta 共享快取；無異動走 dataVer 短路）
-    const OP_BG_SYNC_BASE_MS = 3500;
-    const BG_SYNC_JITTER_MS = 500;
+    // 志工執勤 2.5 秒（+0~0.4 秒錯開）極速增量動態同步（走 getTimingDelta 場次級熱快取＋純新增增量；無異動秒回）
+    const OP_BG_SYNC_BASE_MS = 2500;
+    const BG_SYNC_JITTER_MS = 400;
     let opBgSyncBusy = false;
     const scheduleOpBgSync = (delayMs) => {
       setTimeout(runOpBgSyncTick, delayMs);
     };
     async function runOpBgSyncTick() {
       if (opBgSyncBusy) {
-        scheduleOpBgSync(2000);
+        scheduleOpBgSync(1500);
         return;
       }
       const isOpActiveView = State.activeView === 'operator-station' || (State.activeView === 'scores' && Boolean(State.warRoomLiteMode));
       if (State.currentUser?.role !== 'operator' || !isOpActiveView) {
-        scheduleOpBgSync(4000);
+        scheduleOpBgSync(3500);
         return;
       }
       if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) {
-        scheduleOpBgSync(4000);
+        scheduleOpBgSync(3500);
         return;
       }
-      // 若正在上傳中或剛刷完卡 2.5 秒內，本輪短暫讓路給高速感應上傳
-      if (isSyncPushing || (Date.now() - lastOperatorSenseAt < 2500)) {
-        scheduleOpBgSync(1500);
+      // 若正在上傳中或剛刷完卡 1.8 秒內，本輪短暫讓路給高速感應上傳
+      if (isSyncPushing || (Date.now() - lastOperatorSenseAt < 1800)) {
+        scheduleOpBgSync(1200);
         return;
       }
       opBgSyncBusy = true;
@@ -14413,50 +14480,69 @@
         scheduleOpBgSync(OP_BG_SYNC_BASE_MS + Math.floor(Math.random() * BG_SYNC_JITTER_MS));
       }
     }
-    scheduleOpBgSync(3000);
+    scheduleOpBgSync(2500);
 
-    // 分級輕量自動同步（動態排程避免慢網堆積，不中斷輸入框與 NFC 感應）：
-    // - 工作人員戰情室（專區 1 晶片控台／即時成績）：6 秒極速刷新
-    // - 公開觀眾（未登入看即時成績）：15 秒 + 0~2 秒隨機錯開，保護 GAS 併發額度
-    const STAFF_WAR_ROOM_SYNC_MS = 4000;
-    const PUBLIC_LIVE_SCORES_SYNC_MS = 15000;
+    // 分級輕量自動同步（優先走單場 getTimingDelta Write-Through 增量快取，體積降 95%+）：
+    // - 工作人員戰情室（專區 1 晶片控台／即時成績）：2 秒極速刷新
+    // - 公開觀眾（未登入看即時成績）：8 秒 + 0~1.5 秒隨機錯開，兼顧即時性與 GAS 併發額度
+    const STAFF_WAR_ROOM_SYNC_MS = 2000;
+    const PUBLIC_LIVE_SCORES_SYNC_MS = 8000;
     let warRoomBgSyncBusy = false;
     const scheduleWarRoomBgSync = (delayMs) => {
       setTimeout(runWarRoomBgSyncTick, delayMs);
     };
     async function runWarRoomBgSyncTick() {
       if (warRoomBgSyncBusy) {
-        scheduleWarRoomBgSync(2000);
+        scheduleWarRoomBgSync(1500);
         return;
       }
-      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || State.authExpiredPaused) {
-        scheduleWarRoomBgSync(3000);
+      if (!isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy) {
+        scheduleWarRoomBgSync(2500);
         return;
       }
       const inZ1ChipWarRoom = State.activeView === 'zone1' && State.z1ViewMode === 'detail' && (State.z1ActiveTab === 'chip' || State.z1ActiveTab === 'track' || State.z1ActiveTab === 'ops');
       const inLiveScoresWarRoom = State.activeView === 'scores' && State.scoreSubTab === 'live';
       if (!inZ1ChipWarRoom && !inLiveScoresWarRoom) {
+        scheduleWarRoomBgSync(2500);
+        return;
+      }
+      // 執勤作業員在戰情室已有 opBgSync 負責，避免重複雙重輪詢
+      if (State.currentUser?.role === 'operator' && inLiveScoresWarRoom && State.warRoomLiteMode) {
+        scheduleWarRoomBgSync(3000);
+        return;
+      }
+      if (State.authExpiredPaused && !inLiveScoresWarRoom) {
         scheduleWarRoomBgSync(3000);
         return;
       }
       // 若使用者正在輸入框／下拉選單操作，本輪跳過避免打斷輸入焦點
       const activeTag = String(document.activeElement?.tagName || '').toUpperCase();
       if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
-        scheduleWarRoomBgSync(3000);
+        scheduleWarRoomBgSync(2500);
         return;
       }
       const curRole = String(State.currentUser?.role || '').trim().toLowerCase();
       const isStaffWarRoom = Boolean(curRole && curRole !== 'public');
+      const targetEvId = inZ1ChipWarRoom
+        ? String(State.z1EventId || '').trim()
+        : String((global.TurScores?.getActiveLiveEventId && global.TurScores.getActiveLiveEventId(AppBridge)) || '').trim();
       warRoomBgSyncBusy = true;
       try {
-        await maybeRefreshAuthToken();
-        await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: inLiveScoresWarRoom });
+        if (!State.authExpiredPaused) await maybeRefreshAuthToken();
+        if (targetEvId) {
+          const dRes = await syncEventTimingDelta(targetEvId);
+          if (dRes && dRes.fallback) {
+            await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: inLiveScoresWarRoom });
+          }
+        } else {
+          await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: inLiveScoresWarRoom });
+        }
       } catch (_) {
       } finally {
         warRoomBgSyncBusy = false;
         const nextDelay = isStaffWarRoom
           ? STAFF_WAR_ROOM_SYNC_MS
-          : (PUBLIC_LIVE_SCORES_SYNC_MS + Math.floor(Math.random() * BG_SYNC_JITTER_MS));
+          : (PUBLIC_LIVE_SCORES_SYNC_MS + Math.floor(Math.random() * 1500));
         scheduleWarRoomBgSync(nextDelay);
       }
     }

@@ -1026,5 +1026,35 @@ runGate('Gate 14: 完賽證書自訂底圖／自由拖曳渲染與恢復內建�
   assert.strictEqual(fakeCanvas._customHitBoxes.length, 0, 'Restored builtin mode must clear _customHitBoxes');
 });
 
+runGate('Gate 15: PWA 手機安裝／主畫面捷徑合規性與跨瀏覽器偵測測試', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  assert.strictEqual(manifest.id, './', 'manifest id must be ./');
+  assert.strictEqual(manifest.start_url, './', 'manifest start_url must align with id/scope ./');
+  assert.strictEqual(manifest.scope, './', 'manifest scope must be ./');
+  assert.strictEqual(manifest.display, 'standalone', 'manifest display must be standalone');
+  const iconKeys = new Set((manifest.icons || []).map((i) => `${i.sizes}:${i.purpose}`));
+  assert.ok(iconKeys.has('192x192:any') && iconKeys.has('192x192:maskable'), 'manifest must include 192x192 any & maskable icons');
+  assert.ok(iconKeys.has('512x512:any') && iconKeys.has('512x512:maskable'), 'manifest must include 512x512 any & maskable icons');
+
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  assert.ok(vercelCfg.routes.some((r) => String(r.src || '').includes('manifest') && String(r.headers?.['Content-Type'] || '').includes('application/manifest+json')), 'vercel.json must serve manifest.webmanifest with application/manifest+json');
+  assert.ok(vercelCfg.routes.some((r) => String(r.src || '').includes('sw\\.js') && String(r.headers?.['Cache-Control'] || '').includes('no-cache')), 'vercel.json must serve sw.js with no-cache');
+
+  assert.ok(indexHtml.includes('__turDeferredInstallPrompt'), 'index.html must capture beforeinstallprompt synchronously in <head>');
+  assert.ok(indexHtml.includes('manifest.webmanifest?v=8.0.23-pwa') && swSrc.includes('manifest.webmanifest?v=8.0.23-pwa'), 'index.html and sw.js manifest version query must match');
+  assert.ok(swSrc.includes('isManifestReq'), 'sw.js must keep manifest.webmanifest Network-First');
+  assert.ok(indexHtml.includes('id="btnOpenExternalInApp"'), 'index.html must provide external browser jump button for in-app browsers');
+
+  // 驗證 detectPwaEnv 跨瀏覽器辨識
+  const fnMatch = sources['tur-app.js'].match(/function detectPwaEnv\([\s\S]*?\n  \}/);
+  assert.ok(fnMatch, 'tur-app.js must define detectPwaEnv');
+  const detectFn = new Function('global', `${fnMatch[0]}; return detectPwaEnv;`)({});
+  assert.strictEqual(detectFn('Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36', false).isInAppBrowser, true, 'Android WebView must be detected as in-app browser');
+  assert.strictEqual(detectFn('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Line/14.0', false).isLine, true, 'LINE must be detected');
+  assert.strictEqual(detectFn('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) FB_IAB/FB4A', false).isInAppBrowser, true, 'FB_IAB must be detected as in-app browser');
+  assert.strictEqual(detectFn('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) GSA/300.0', false).isInAppBrowser, true, 'iOS Google App must be detected as in-app browser');
+  assert.strictEqual(detectFn('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) CriOS/125.0 Mobile/15E148 Safari/604.1', false).isIOSChrome, true, 'iOS Chrome (CriOS) must be detected');
+});
+
 console.log(`\n🎉 ALL ${results.length} VERIFICATION GATES PASSED!`);
 process.exit(0);

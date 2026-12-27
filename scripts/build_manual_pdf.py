@@ -6,7 +6,7 @@ WORKSPACE = Path(__file__).resolve().parent.parent
 MEDIA_DIR = WORKSPACE / "video-studio" / "tutorials" / "media"
 ASSETS_DIR = WORKSPACE / "assets"
 OUT_HTML = WORKSPACE / "video-studio" / "tutorials" / "manual_v8_0_21_print.html"
-OUT_PDF = WORKSPACE / "跑管家v8.0.23_詳細操作說明書.pdf"
+OUT_PDF = WORKSPACE / "跑管家v8.0.25_詳細操作說明書.pdf"
 CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 
@@ -57,7 +57,7 @@ def build_html() -> str:
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="UTF-8" />
-<title>跑管家 v8.0.23 詳細操作說明書</title>
+<title>跑管家 v8.0.25 詳細操作說明書</title>
 <style>
   @page {{
     size: A4 portrait;
@@ -361,12 +361,12 @@ def build_html() -> str:
       <img src="{logo_uri}" alt="TUR 台灣超級跑者" />
       <div class="cover-brand-txt">TUR 台灣超級跑者｜路跑賽事管理系統</div>
     </div>
-    <div class="cover-ver">v8.0.23 · 2026-12 強化版</div>
+    <div class="cover-ver">v8.0.25 · 2026-12 強化版</div>
   </div>
 
   <div class="cover-main">
     <div class="cover-kicker">OFFICIAL OPERATIONS MANUAL</div>
-    <div class="cover-title">跑管家 <span>v8.0.23</span><br />詳細操作說明書</div>
+    <div class="cover-title">跑管家 <span>v8.0.25</span><br />詳細操作說明書</div>
     <div class="cover-sub">涵蓋四層角色權限・全流程實機操作圖解・計時防呆・DNF 定位導航・部署維護指南</div>
 
     <div class="cover-roles">
@@ -382,7 +382,7 @@ def build_html() -> str:
     </div>
 
     <div class="cover-highlights">
-      <h4>✨ 2026-12 最新 v8.0.23 六大強化重點</h4>
+      <h4>✨ 2026-12 最新 v8.0.25 六大強化重點</h4>
       <div class="cover-hl-grid">
         <div>1. <strong>雲端校時與順序防呆</strong>：RTT/2 補償誤差，前後端紅黃燈攔截異常時間。</div>
         <div>2. <strong>DNF 選填 GPS 定位導航</strong>：12 秒紅底警示＋授權端一鍵 Google Maps 導航。</div>
@@ -396,13 +396,13 @@ def build_html() -> str:
 
   <div class="cover-footer">
     <span>發行單位：TUR 台灣超級跑者（Taiwan Ultra Runners）</span>
-    <span>文件版本：v8.0.23 詳細操作說明書（2026 年 12 月編印）</span>
+    <span>文件版本：v8.0.25 詳細操作說明書（2026 年 12 月編印）</span>
   </div>
 </section>
 
 <!-- ==================== TOC & OVERVIEW ==================== -->
 <h2>📑 目錄與角色閱讀導覽</h2>
-<p>本手冊為「跑管家 v8.0.23」完整操作與維運參考書。不同角色可依下表快速翻閱對應章節：</p>
+<p>本手冊為「跑管家 v8.0.25」完整操作與維運參考書。不同角色可依下表快速翻閱對應章節：</p>
 
 <div class="toc-grid">
   <div class="toc-card">
@@ -786,10 +786,10 @@ def build_html() -> str:
     <tr><th style="width:14%;">影片編號</th><th style="width:20%;">適用對象</th><th>檔案名稱</th><th class="c" style="width:12%;">片長</th></tr>
   </thead>
   <tbody>
-    <tr><td><strong>教學 01</strong></td><td>跑者／跑團團長</td><td><code>跑管家v8.0.23_教學01_選手操作篇.mp4</code></td><td class="c">02:55</td></tr>
-    <tr><td><strong>教學 02</strong></td><td>現場發卡／計時志工</td><td><code>跑管家v8.0.23_教學02_作業員執勤篇.mp4</code></td><td class="c">02:37</td></tr>
-    <tr><td><strong>教學 03</strong></td><td>賽事主辦／承辦人</td><td><code>跑管家v8.0.23_教學03_承辦人管理篇.mp4</code></td><td class="c">02:54</td></tr>
-    <tr><td><strong>完整合輯</strong></td><td>全體人員教育訓練</td><td><code>跑管家v8.0.23_完整系統操作教學合輯.mp4</code></td><td class="c">08:27</td></tr>
+    <tr><td><strong>教學 01</strong></td><td>跑者／跑團團長</td><td><code>跑管家v8.0.25_教學01_選手操作篇.mp4</code></td><td class="c">02:55</td></tr>
+    <tr><td><strong>教學 02</strong></td><td>現場發卡／計時志工</td><td><code>跑管家v8.0.25_教學02_作業員執勤篇.mp4</code></td><td class="c">02:37</td></tr>
+    <tr><td><strong>教學 03</strong></td><td>賽事主辦／承辦人</td><td><code>跑管家v8.0.25_教學03_承辦人管理篇.mp4</code></td><td class="c">02:54</td></tr>
+    <tr><td><strong>完整合輯</strong></td><td>全體人員教育訓練</td><td><code>跑管家v8.0.25_完整系統操作教學合輯.mp4</code></td><td class="c">08:27</td></tr>
   </tbody>
 </table>
 
@@ -817,7 +817,7 @@ def main():
         header_tpl = """
         <div style="width:100%; font-family:'Microsoft JhengHei',sans-serif; font-size:7.5pt; color:#64748b;
                     padding:0 14mm; display:flex; justify-content:space-between; border-bottom:0.5px solid #cbd5e1; padding-bottom:3px;">
-          <span>跑管家 v8.0.23｜TUR 路跑賽事管理系統 詳細操作說明書</span>
+          <span>跑管家 v8.0.25｜TUR 路跑賽事管理系統 詳細操作說明書</span>
           <span>2026-12 最新強化版</span>
         </div>
         """

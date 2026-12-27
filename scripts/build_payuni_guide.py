@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 WORKSPACE = Path(__file__).resolve().parent.parent
 ASSETS_DIR = WORKSPACE / "assets"
 OUT_HTML = WORKSPACE / "video-studio" / "tutorials" / "payuni_guide_print.html"
-OUT_PDF = WORKSPACE / "跑管家v8.0.23_統一金流設定教學.pdf"
+OUT_PDF = WORKSPACE / "跑管家v8.0.25_統一金流設定教學.pdf"
 CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 
@@ -23,7 +23,7 @@ def build_html() -> str:
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="UTF-8" />
-<title>跑管家 v8.0.23 統一金流（PAYUNi）設定教學</title>
+<title>跑管家 v8.0.25 統一金流（PAYUNi）設定教學</title>
 <style>
   @page {{
     size: A4 portrait;
@@ -159,14 +159,14 @@ def build_html() -> str:
       <img src="{logo_uri}" alt="TUR" />
       <span>TUR 台灣超級跑者｜跑管家系統維運專刊</span>
     </div>
-    <span class="hero-pill">v8.0.23 多商戶加密版</span>
+    <span class="hero-pill">v8.0.25 多商戶加密版</span>
   </div>
   <h1>💳 跑管家｜統一金流（PAYUNi）設定教學指南</h1>
   <p>從統一金流申請、GAS 靜態加密、Vercel Serverless 部署、承辦人多商戶設定到 Sandbox 驗收上線一次搞懂</p>
 </div>
 
 <h2>一、系統交易與多商戶安全架構總覽</h2>
-<p>跑管家 v8.0.23 採用「<strong>一活動一商店</strong>」多商戶動態金鑰架構，承辦人金鑰絕不暴露於前端瀏覽器，並於後端自動完成金額防竄改檢核與秒級銷帳配號：</p>
+<p>跑管家 v8.0.25 採用「<strong>一活動一商店</strong>」多商戶動態金鑰架構，承辦人金鑰絕不暴露於前端瀏覽器，並於後端自動完成金額防竄改檢核與秒級銷帳配號：</p>
 
 <div class="flow-box">
   <div class="flow-title">🔐 跑管家 × 統一金流（PAYUNi UPP）四層加密交易流程</div>
@@ -304,7 +304,7 @@ def main():
         header_tpl = """
         <div style="width:100%; font-family:'Microsoft JhengHei',sans-serif; font-size:7.5pt; color:#64748b;
                     padding:0 14mm; display:flex; justify-content:space-between; border-bottom:0.5px solid #cbd5e1; padding-bottom:3px;">
-          <span>跑管家 v8.0.23｜統一金流（PAYUNi）設定教學指南</span>
+          <span>跑管家 v8.0.25｜統一金流（PAYUNi）設定教學指南</span>
           <span>多商戶靜態加密架構</span>
         </div>
         """
