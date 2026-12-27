@@ -10313,7 +10313,11 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
             </div>
             <div>
               <label class="font-bold text-[11px] text-amber-900">🔑 會員密碼（目前：<span id="z3MemCurPassBadge" class="mono font-black text-amber-950">-</span>）</label>
-              <input id="z3MemNewPass" type="text" autocomplete="off" placeholder="留空不變；輸入新密碼（至少 4 碼）可重設" class="w-full px-2.5 py-1.5 border border-amber-400 rounded-lg bg-white mt-0.5 mono" />
+              <div class="flex items-center gap-1 mt-0.5">
+                <input id="z3MemNewPass" type="text" autocomplete="off" placeholder="留空不變；輸入新密碼（至少 4 碼）可重設" class="flex-1 min-w-0 px-2.5 py-1.5 border border-amber-400 rounded-lg bg-white mono" />
+                <button type="button" id="btnZ3MemGenPass" title="產生 6 碼易讀臨時密碼" class="px-2 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-bold text-[11px] whitespace-nowrap shrink-0">🎲 產生</button>
+                <button type="button" id="btnZ3MemCopyPass" title="複製新密碼" class="px-2 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-[11px] whitespace-nowrap shrink-0">📋 複製</button>
+              </div>
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200">
@@ -10390,9 +10394,10 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
       $('#z3MemNewPass').value = '';
       if ($('#z3MemCurPassBadge')) {
         const rawPw = String(m.passwordHash || '').trim();
-        $('#z3MemCurPassBadge').textContent = !rawPw
-          ? '未設定'
-          : (isSha256Hex64(rawPw) ? '舊版加密（重設後可顯示）' : rawPw);
+        const hasPw = Boolean(m.hasPassword || rawPw);
+        $('#z3MemCurPassBadge').textContent = hasPw
+          ? '🔒 已設定（安全加密）'
+          : '未設定';
       }
       if ($('#z3MemNotifyPass')) $('#z3MemNotifyPass').checked = true;
       $('#z3MemberEditForm').classList.remove('hidden');
@@ -10579,6 +10584,35 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
         App.toast(`匯出失敗：${err?.message || err}`, 'error');
       }
     };
+
+    if ($('#btnZ3MemGenPass')) {
+      $('#btnZ3MemGenPass').onclick = () => {
+        const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        const digits = '23456789';
+        const pick = (pool) => pool[Math.floor(Math.random() * pool.length)];
+        const tempPw = `${pick(letters)}${pick(digits)}${pick(letters)}${pick(digits)}${pick(letters)}${pick(digits)}`;
+        if ($('#z3MemNewPass')) {
+          $('#z3MemNewPass').value = tempPw;
+          $('#z3MemNewPass').focus();
+          $('#z3MemNewPass').select();
+        }
+        if ($('#z3MemNotifyPass')) $('#z3MemNotifyPass').checked = true;
+        App.toast(`🎲 已產生臨時密碼 ${tempPw}，按下「儲存會員資料」後生效`, 'info');
+      };
+    }
+    if ($('#btnZ3MemCopyPass')) {
+      $('#btnZ3MemCopyPass').onclick = async () => {
+        const val = ($('#z3MemNewPass')?.value || '').trim();
+        if (!val) return App.toast('請先輸入或點擊「🎲 產生」新密碼後再複製', 'warn');
+        try {
+          await navigator.clipboard.writeText(val);
+          App.toast(`📋 已複製新密碼：${val}`, 'success');
+        } catch (_) {
+          if ($('#z3MemNewPass')) { $('#z3MemNewPass').focus(); $('#z3MemNewPass').select(); }
+          App.toast(`請手動複製新密碼：${val}`, 'info');
+        }
+      };
+    }
 
     $('#z3MemberEditForm').onsubmit = async (e) => {
       e.preventDefault();

@@ -9274,6 +9274,17 @@
     $('#memberSnapshotNotice').classList.toggle('hidden', !isProfile);
     $('#btnMemberLogout').classList.toggle('hidden', !isProfile);
 
+    // 每次開窗預設恢復密碼遮蔽狀態
+    [
+      ['#memLoginPass', '#btnToggleMemLoginPass'],
+      ['#memPass', '#btnToggleMemPass']
+    ].forEach(([inpSel, btnSel]) => {
+      const inp = $(inpSel);
+      const btn = $(btnSel);
+      if (inp) inp.classList.add('masked-pin-input');
+      if (btn) btn.textContent = '👁️ 顯示';
+    });
+
     if (!isProfile) {
       $('#btnMemberTabLogin').className = `py-2 rounded-xl font-black ${!isReg ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}`;
       $('#btnMemberTabRegister').className = `py-2 rounded-xl font-black ${isReg ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}`;
@@ -12543,6 +12554,22 @@
         }
       };
     }
+
+    // 前台會員登入／註冊／修改密碼欄位：眼睛按鈕切換顯示／隱藏
+    [
+      ['#memLoginPass', '#btnToggleMemLoginPass'],
+      ['#memPass', '#btnToggleMemPass']
+    ].forEach(([inpSel, btnSel]) => {
+      const btn = $(btnSel);
+      if (!btn) return;
+      btn.onclick = () => {
+        const inp = $(inpSel);
+        if (!inp) return;
+        const isMasked = inp.classList.toggle('masked-pin-input');
+        btn.textContent = isMasked ? '👁️ 顯示' : '🙈 隱藏';
+        inp.focus();
+      };
+    });
 
     if ($('#btnToggleMemberForgot')) {
       $('#btnToggleMemberForgot').onclick = () => {
