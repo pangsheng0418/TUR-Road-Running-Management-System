@@ -2089,8 +2089,14 @@
           return { ok: true, notModified: true };
         }
 
-        // 1. 合併本場 TimingLogs（保留他場與本機待傳佇列）
-        const othersLogs = (State.timingLogs || []).filter((l) => String(l?.eventId || '').trim() !== evId);
+        // 1. 合併本場 TimingLogs（保留他場與本機待傳佇列，並計算差量避免整張清空重寫 IndexedDB）
+        const prevEvLogs = [];
+        const othersLogs = [];
+        for (const l of (State.timingLogs || [])) {
+          if (String(l?.eventId || '').trim() === evId) prevEvLogs.push(l);
+          else othersLogs.push(l);
+        }
+        const prevLogMap = new Map(prevEvLogs.map((l) => [String(l.logId || ''), l]));
         const nextEvLogs = Array.isArray(res.timingLogs) ? [...res.timingLogs] : [];
         if (State.syncQueue.length > 0) {
           const logById = new Map(nextEvLogs.map((l) => [String(l.logId || ''), l]));
@@ -2112,10 +2118,26 @@
             }
           });
         }
+        const changedLogs = [];
+        const nextLogIdSet = new Set();
+        for (const l of nextEvLogs) {
+          const lid = String(l?.logId || '');
+          if (!lid) continue;
+          nextLogIdSet.add(lid);
+          const prev = prevLogMap.get(lid);
+          if (!prev || prev.sensedTime !== l.sensedTime || prev.isValid !== l.isValid || Number(prev.lapCount || 0) !== Number(l.lapCount || 0) || (prev.note || '') !== (l.note || '')) {
+            changedLogs.push(l);
+          }
+        }
+        const removedLogIds = [];
+        for (const [lid] of prevLogMap) {
+          if (!nextLogIdSet.has(lid)) removedLogIds.push(lid);
+        }
         State.timingLogs = [...othersLogs, ...nextEvLogs];
 
-        // 2. 原地 patch 本場選手報到／棄賽／配號／晶片 UID 精簡狀態
+        // 2. 原地 patch 本場選手報到／棄賽／配號／晶片 UID 精簡狀態（只收集真正異動的選手）
         let partsChanged = false;
+        const changedParts = [];
         let hasUnknownNewPart = false;
         const pStates = Array.isArray(res.participantStates) ? res.participantStates : [];
         if (pStates.length > 0) {
@@ -2160,7 +2182,7 @@
               (cur.dnfCoords || '') !== nextCoords ||
               (cur.customFieldsJson || '') !== nextCfJson
             ) {
-              State.participants[idx] = {
+              const updatedP = {
                 ...cur,
                 bibNumber: nextBib,
                 payStatus: nextPay,
@@ -2171,6 +2193,8 @@
                 dnfCoords: nextCoords,
                 customFieldsJson: nextCfJson
               };
+              State.participants[idx] = updatedP;
+              changedParts.push(updatedP);
               partsChanged = true;
             }
           }
@@ -2183,7 +2207,7 @@
         State._dataRev = (State._dataRev || 0) + 1;
         if (partsChanged) rebuildIndices();
 
-        // 3. 優先立即更新畫面，再延後 80ms 背景只寫入有異動之表
+        // 3. 優先立即更新畫面，再延後 80ms 僅以差量 bulkPut / bulkRemove 寫入異動紀錄（完全不清空整張表，徹底消除手機 IndexedDB 鎖卡）
         if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
           const opEv = State.events.find((e) => e.eventId === evId);
           if (opEv) {
@@ -2204,20 +2228,18 @@
         updateQueueBadge();
         updateNetworkBadge();
 
-        const logsSnap = [...State.timingLogs];
-        const partsSnap = partsChanged ? [...State.participants] : null;
-        setTimeout(() => {
-          idbPersistChain = idbPersistChain
-            .catch(() => {})
-            .then(async () => {
-              await C.TurDB.clearAndFill('timingLogs', logsSnap);
-              if (partsSnap) {
-                await new Promise((r) => setTimeout(r, 10));
-                await C.TurDB.clearAndFill('participants', partsSnap);
-              }
-            })
-            .catch((e) => console.warn('[TUR IDB delta persist warn]', e));
-        }, 80);
+        if (changedLogs.length || removedLogIds.length || changedParts.length) {
+          setTimeout(() => {
+            idbPersistChain = idbPersistChain
+              .catch(() => {})
+              .then(async () => {
+                if (removedLogIds.length) await C.TurDB.bulkRemove('timingLogs', removedLogIds);
+                if (changedLogs.length) await C.TurDB.bulkPut('timingLogs', changedLogs);
+                if (changedParts.length) await C.TurDB.bulkPut('participants', changedParts);
+              })
+              .catch((e) => console.warn('[TUR IDB delta persist warn]', e));
+          }, 80);
+        }
 
         return { ok: true, delta: true };
       } catch (err) {
@@ -11680,19 +11702,8 @@
     State._dataRev = (State._dataRev || 0) + 1;
     if (getZ()?.invalidateZ1Cache) getZ().invalidateZ1Cache();
     const shouldImmediateSync = source !== 'nfc' || Boolean(participantPatch);
-    try {
-      if (participantPatch) {
-        await C.TurDB.put('participants', p);
-        await enqueueSync('updateParticipant', participantPatch, false);
-      }
-      await C.TurDB.put('timingLogs', log);
-      await enqueueSync('addTimingLog', log, shouldImmediateSync);
-    } catch (dbErr) {
-      console.error('[TUR OperatorSense DB write error]', dbErr);
-      toast('⚠️ 本機儲存空間異常（已保留記憶體紀錄），請盡快執行同步或清理快取', 'warn');
-    }
 
-    // 輕量局部更新（< 15ms）：立即更新橫幅、進度膠囊、三頁籤名單與展開中的補登下拉
+    // 0ms 樂觀更新（Optimistic UI）：先立刻刷新「未過 → 已過」與狀態膠囊，再於背景非同步落盤 IndexedDB 與推送雲端，手機點補登／刷卡完全不卡鎖
     const postSnap = buildOpStationSnapshot(ev, stCode);
     renderOpLiveStatusBar(ev, postSnap);
     renderOpLogs(postSnap);
@@ -11701,6 +11712,20 @@
     if ($('#opSimTestBox')?.open) renderOpSimQuickButtons(ev, stCode, postSnap);
     updateNetworkBadge();
     $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
+
+    (async () => {
+      try {
+        if (participantPatch) {
+          await C.TurDB.put('participants', p);
+          await enqueueSync('updateParticipant', participantPatch, false);
+        }
+        await C.TurDB.put('timingLogs', log);
+        await enqueueSync('addTimingLog', log, shouldImmediateSync);
+      } catch (dbErr) {
+        console.error('[TUR OperatorSense DB write error]', dbErr);
+        toast('⚠️ 本機儲存空間異常（已保留記憶體紀錄），請盡快執行同步或清理快取', 'warn');
+      }
+    })();
     const syncTagHtml = `<div id="senseBannerSyncTag" class="mt-1 text-[11px] font-black text-sky-800">${isCloudSyncEnabled() ? '⏳ 已存本機，同步雲端中…' : `📦 已安全暫存本機（目前待傳 ${State.syncQueue.length} 筆）`}</div>`;
     const dgSense = C.getParticipantDowngrade ? C.getParticipantDowngrade(p) : null;
     const dgBannerTagHtml = dgSense?.isDowngraded
