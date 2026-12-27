@@ -5679,7 +5679,10 @@
             <span class="font-black text-amber-300">📡 賽道即時管制</span>
             <span class="text-[11px] text-slate-300 mono">${lastRefreshTxt ? `更新 ${C.escapeHtml(lastRefreshTxt)}` : '即時就緒'}</span>
           </div>
-          <button type="button" id="btnZ1TrackRefresh" class="px-3 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black shadow flex items-center gap-1 whitespace-nowrap">🔄 更新最新進度</button>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" id="btnZ1TrackClearLogs" title="僅供賽前測試清除本場晶片感應紀錄（需雙重確認）" class="px-2.5 py-1 rounded-lg bg-rose-900 hover:bg-rose-600 border border-rose-500 text-rose-200 font-black whitespace-nowrap">🧹 清除感應資料</button>
+            <button type="button" id="btnZ1TrackRefresh" class="px-3 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black shadow flex items-center gap-1 whitespace-nowrap">🔄 更新最新進度</button>
+          </div>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
           ${isLap ? `
@@ -5989,7 +5992,10 @@
       <div id="z1TrackCellEditor" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 text-xs"></div>
 
       <!-- 逐圈明細管理彈出視窗（繞圈賽點擊彈出） -->
-      <div id="z1TrackLapEditor" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 text-xs"></div>`;
+      <div id="z1TrackLapEditor" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 text-xs"></div>
+
+      <!-- 清除晶片感應資料防呆確認視窗（事前測試專用） -->
+      <div id="z1TrackClearModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 text-xs"></div>`;
 
     const showSenseBanner = (res) => {
       const bn = $('#z1TrackSenseBanner');
@@ -6055,6 +6061,191 @@
             $('#btnZ1TrackRefresh').disabled = false;
             $('#btnZ1TrackRefresh').textContent = '🔄 更新最新進度';
           }
+        }
+      };
+    }
+
+    // 清除本場晶片感應資料（事前測試專用・雙重防呆確認 Modal）
+    if ($('#btnZ1TrackClearLogs')) {
+      $('#btnZ1TrackClearLogs').onclick = () => {
+        const evLogsAll = App.State.timingLogs.filter((l) => l && l.eventId === ev.eventId);
+        const evLogsValid = evLogsAll.filter((l) => l.isValid !== false);
+        const checkinLogCnt = evLogsValid.filter((l) => String(l.stationCode || '').trim().toUpperCase() === 'CHECKIN').length;
+        const trackLogCnt = evLogsValid.length - checkinLogCnt;
+        const activeTrackCnt = onTrackCnt + finishedCnt + dnfCnt;
+
+        if (!evLogsAll.length && checkedCnt === 0 && activeTrackCnt === 0) {
+          return App.toast('本場目前尚無任何晶片感應或報到紀錄可清除', 'info');
+        }
+
+        const modal = $('#z1TrackClearModal');
+        if (!modal) return;
+        modal.classList.remove('hidden');
+        modal.innerHTML = `
+          <div class="bg-white border-2 border-rose-400 p-4 rounded-2xl shadow-2xl w-full max-w-md space-y-3">
+            <div class="flex items-center justify-between gap-2 border-b border-rose-200 pb-2">
+              <div class="font-black text-sm text-rose-800">🧹 清除本場晶片感應資料（測試重置）</div>
+              <button type="button" id="btnCloseClearLogsModal" class="px-2 py-0.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 font-bold">✕ 關閉</button>
+            </div>
+
+            <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 space-y-1">
+              <div class="font-black">⚠️ 警告：此操作將同步清除本機與雲端感應紀錄且無法復原！</div>
+              <div class="text-[11px]">賽事：<b>${C.escapeHtml(ev.name)}</b></div>
+              <div class="text-[11px] mono">有效感應：共 <b>${evLogsValid.length}</b> 筆（報到 ${checkinLogCnt} 筆／賽道・終點・繞圈 ${trackLogCnt} 筆）</div>
+              <div class="text-[11px] mono">目前人數：已報到 <b>${checkedCnt}</b> 人｜賽道上／完賽／DNF <b>${activeTrackCnt}</b> 人</div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="font-black text-slate-800">請選擇清除範圍：</div>
+              <label class="flex items-start gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+                <input type="radio" name="z1ClearScope" value="all" checked class="mt-0.5" />
+                <div>
+                  <div class="font-black text-slate-900">全部清除（含報到檢錄 ＋ 各管制點 ＋ 終點／繞圈）</div>
+                  <div class="text-[11px] text-slate-500">清空本場全部感應紀錄，並將選手重置為「未報到／未起跑」。</div>
+                </div>
+              </label>
+              <label class="flex items-start gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+                <input type="radio" name="z1ClearScope" value="track_only" class="mt-0.5" />
+                <div>
+                  <div class="font-black text-slate-900">僅清除賽道感應（保留報到紀錄與已報到狀態）</div>
+                  <div class="text-[11px] text-slate-500">僅刪除各管制點／終點／繞圈紀錄，保留 CHECKIN 報到狀態。</div>
+                </div>
+              </label>
+              <div class="text-[11px] text-emerald-700 font-bold">✅ 絕不影響：選手報名資料、號碼布、已綁定晶片 UID 與繳費狀態。</div>
+            </div>
+
+            <div class="space-y-2 pt-1 border-t">
+              <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                <input type="checkbox" id="chkZ1ClearConfirm" />
+                <span>我已確認僅為賽前測試重置，且不會影響正式賽事成績</span>
+              </label>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">請輸入「<span class="text-rose-700 font-black">清除</span>」兩字以啟用按鈕：</label>
+                <input id="inpZ1ClearConfirmWord" placeholder="請輸入：清除" autocomplete="off" class="w-full px-2.5 py-1.5 border-2 border-slate-300 rounded-lg font-bold" />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-1 border-t">
+              <button type="button" id="btnCancelClearLogs" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">取消</button>
+              <button type="button" id="btnExecClearLogs" disabled class="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black opacity-50 cursor-not-allowed">🗑️ 確認清除</button>
+            </div>
+          </div>`;
+
+        const closeClearModal = () => {
+          modal.classList.add('hidden');
+          document.removeEventListener('keydown', onClearEsc);
+        };
+        const onClearEsc = (evKey) => {
+          if (evKey.key === 'Escape') closeClearModal();
+        };
+        document.addEventListener('keydown', onClearEsc);
+        modal.onclick = (evClick) => { if (evClick.target === modal) closeClearModal(); };
+        $('#btnCloseClearLogsModal').onclick = closeClearModal;
+        $('#btnCancelClearLogs').onclick = closeClearModal;
+
+        const chkEl = $('#chkZ1ClearConfirm');
+        const wordEl = $('#inpZ1ClearConfirmWord');
+        const execBtn = $('#btnExecClearLogs');
+        const updateExecBtn = () => {
+          const ok = Boolean(chkEl?.checked) && String(wordEl?.value || '').trim() === '清除';
+          if (execBtn) {
+            execBtn.disabled = !ok;
+            execBtn.classList.toggle('opacity-50', !ok);
+            execBtn.classList.toggle('cursor-not-allowed', !ok);
+          }
+        };
+        if (chkEl) chkEl.onchange = updateExecBtn;
+        if (wordEl) wordEl.oninput = updateExecBtn;
+
+        if (execBtn) {
+          execBtn.onclick = async () => {
+            const scopeEl = modal.querySelector('input[name="z1ClearScope"]:checked');
+            const includeCheckin = !scopeEl || scopeEl.value === 'all';
+            execBtn.disabled = true;
+            execBtn.textContent = '⏳ 清除中…';
+            try {
+              let cloudRes = null;
+              if (App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine) {
+                cloudRes = await C.gasPost(App.State.gasUrl, {
+                  action: 'clearEventTimingLogs',
+                  eventId: ev.eventId,
+                  includeCheckin
+                }, { timeoutMs: 45000 });
+                if (!cloudRes || !cloudRes.ok) {
+                  throw new Error((cloudRes && cloudRes.error) || '雲端清除失敗（請確認已重新部署新版 Code.gs）');
+                }
+              }
+
+              // 1. 清除本機 timingLogs
+              const shouldRemoveLog = (l) => {
+                if (!l || l.eventId !== ev.eventId) return false;
+                if (includeCheckin) return true;
+                return String(l.stationCode || '').trim().toUpperCase() !== 'CHECKIN';
+              };
+              const rmLogIds = App.State.timingLogs.filter(shouldRemoveLog).map((l) => l.logId).filter(Boolean);
+              App.State.timingLogs = App.State.timingLogs.filter((l) => !shouldRemoveLog(l));
+              if (rmLogIds.length) await C.TurDB.bulkRemove('timingLogs', rmLogIds);
+
+              // 2. 清理待同步佇列中尚未上傳之本場舊感應資料（避免事後被補上傳）
+              const rmQueueIds = [];
+              const nextQueue = [];
+              for (const qItem of (App.State.syncQueue || [])) {
+                const act = qItem?.action;
+                const pl = qItem?.payload || {};
+                let drop = false;
+                if (act === 'addTimingLog' && pl.log && shouldRemoveLog(pl.log)) drop = true;
+                else if (act === 'adjustTimingLog' && pl.log && shouldRemoveLog(pl.log)) drop = true;
+                else if (act === 'batchTimingLogs' && Array.isArray(pl.logs)) {
+                  const keptSub = pl.logs.filter((lg) => !shouldRemoveLog(lg));
+                  if (keptSub.length === 0) drop = true;
+                  else if (keptSub.length !== pl.logs.length) {
+                    qItem.payload = { ...pl, logs: keptSub };
+                    await C.TurDB.put('syncQueue', qItem);
+                  }
+                }
+                if (drop && qItem?.qid) rmQueueIds.push(qItem.qid);
+                else nextQueue.push(qItem);
+              }
+              if (rmQueueIds.length) {
+                App.State.syncQueue = nextQueue;
+                await C.TurDB.bulkRemove('syncQueue', rmQueueIds);
+              }
+
+              // 3. 重置本場選手賽道狀態（及全部清除模式之報到狀態），保留配號／晶片 UID／繳費狀態
+              const changedParts = [];
+              for (const p of App.State.participants) {
+                if (!p || p.eventId !== ev.eventId) continue;
+                let dirty = false;
+                if (String(p.raceStatus || '').trim().toLowerCase() !== 'dns') {
+                  p.raceStatus = 'dns';
+                  dirty = true;
+                }
+                if (includeCheckin && String(p.checkinStatus || '').trim().toLowerCase() !== 'pending') {
+                  p.checkinStatus = 'pending';
+                  dirty = true;
+                }
+                if (dirty) changedParts.push(p);
+              }
+              if (changedParts.length) await C.TurDB.bulkPut('participants', changedParts);
+
+              App.State._dataRev = (App.State._dataRev || 0) + 1;
+              z1DirtyTabs = new Set(['setup', 'recon', 'chip', 'ops', 'score']);
+              closeClearModal();
+              renderZ1StageGateBar(App, ev);
+              renderZ1ChipControl(App, ev);
+
+              const scopeTxt = includeCheckin ? '全部感應與報到狀態' : '賽道管制點感應（已保留報到）';
+              const cntTxt = cloudRes
+                ? `雲端刪除 ${cloudRes.deletedLogs || 0} 筆、本機清除 ${rmLogIds.length} 筆、重置 ${Math.max(changedParts.length, cloudRes.resetParticipants || 0)} 位選手`
+                : `本機清除 ${rmLogIds.length} 筆、重置 ${changedParts.length} 位選手`;
+              App.toast(`🧹 已清除${scopeTxt}！${cntTxt}`, 'success');
+            } catch (err) {
+              App.toast(`⚠️ 清除感應資料失敗：${err?.message || String(err)}`, 'error');
+              execBtn.disabled = false;
+              execBtn.textContent = '🗑️ 確認清除';
+              updateExecBtn();
+            }
+          };
         }
       };
     }
