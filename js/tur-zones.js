@@ -5684,18 +5684,18 @@
         <div class="flex flex-wrap items-center gap-1.5">
           ${isLap ? `
             ${kpiBtn('all', '已配號', totalPaid, 'bg-slate-800 border-slate-600 text-white')}
-            ${kpiBtn('checked_in', '已報到', checkedCnt, 'bg-sky-900/70 border-sky-500/60 text-sky-200')}
-            <span class="px-2.5 py-1 rounded-lg border border-indigo-500/50 bg-indigo-950/70 text-indigo-200 text-[11px] font-bold">總圈數 <b class="mono text-xs">${totalLapsAll}</b></span>
-            <span class="px-2.5 py-1 rounded-lg border border-emerald-500/50 bg-emerald-950/70 text-emerald-200 text-[11px] font-bold">總里程 <b class="mono text-xs">${totalKmAll.toFixed(1)}km</b></span>
-            <span class="px-2.5 py-1 rounded-lg border border-amber-500/50 bg-amber-950/70 text-amber-200 text-[11px] font-bold">最高 <b class="mono text-xs">${topKm.toFixed(2)}km</b></span>
-            ${dnfCnt > 0 ? kpiBtn('dnf', 'DNF', dnfCnt, 'bg-rose-900/70 border-rose-500/60 text-rose-200') : ''}
+            ${kpiBtn('checked_in', '已報到', checkedCnt, 'bg-sky-900 border-sky-500 text-sky-200')}
+            <span class="px-2.5 py-1 rounded-lg border border-indigo-500 bg-indigo-900 text-indigo-300 text-[11px] font-bold">總圈數 <b class="mono text-xs text-white">${totalLapsAll}</b></span>
+            <span class="px-2.5 py-1 rounded-lg border border-emerald-500 bg-slate-800 text-emerald-300 text-[11px] font-bold">總里程 <b class="mono text-xs text-white">${totalKmAll.toFixed(1)}km</b></span>
+            <span class="px-2.5 py-1 rounded-lg border border-amber-500 bg-slate-800 text-amber-300 text-[11px] font-bold">最高 <b class="mono text-xs text-white">${topKm.toFixed(2)}km</b></span>
+            ${dnfCnt > 0 ? kpiBtn('dnf', 'DNF', dnfCnt, 'bg-rose-900 border-rose-500 text-rose-200') : ''}
           ` : `
             ${kpiBtn('all', '已配號', totalPaid, 'bg-slate-800 border-slate-600 text-white')}
-            ${kpiBtn('checked_in', '已報到', checkedCnt, 'bg-sky-900/70 border-sky-500/60 text-sky-200')}
-            ${kpiBtn('on_track', '賽道上', onTrackCnt, 'bg-amber-900/70 border-amber-500/60 text-amber-200')}
-            ${kpiBtn('finished', '已完賽', finishedCnt, 'bg-emerald-900/70 border-emerald-500/60 text-emerald-200')}
+            ${kpiBtn('checked_in', '已報到', checkedCnt, 'bg-sky-900 border-sky-500 text-sky-200')}
+            ${kpiBtn('on_track', '賽道上', onTrackCnt, 'bg-slate-800 border-amber-500 text-amber-300')}
+            ${kpiBtn('finished', '已完賽', finishedCnt, 'bg-slate-800 border-emerald-500 text-emerald-300')}
             ${kpiBtn('not_checked_in', '未報到', totalPaid - checkedCnt, 'bg-slate-800/80 border-slate-600 text-slate-300')}
-            ${dnfCnt > 0 ? kpiBtn('dnf', 'DNF', dnfCnt, 'bg-rose-900/70 border-rose-500/60 text-rose-200') : ''}
+            ${dnfCnt > 0 ? kpiBtn('dnf', 'DNF', dnfCnt, 'bg-rose-900 border-rose-500 text-rose-200') : ''}
           `}
         </div>
       </div>
@@ -5720,7 +5720,7 @@
             return `
               <div title="${C.escapeHtml(st.name)}（${Number(st.distanceKm || 0)}km）" class="px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-1.5">
                 <span class="font-black mono text-slate-900">${C.escapeHtml(st.stationCode)}</span>
-                <span class="text-[10px] text-slate-500 hidden sm:inline max-w-[84px] truncate">${C.escapeHtml(st.name)}</span>
+                <span class="text-[10px] text-slate-500 hidden sm:inline truncate" style="max-width:84px">${C.escapeHtml(st.name)}</span>
                 <span class="mono font-black text-indigo-800">${passed}/${totalPaid}</span>
                 <span class="text-[10px] text-slate-500 mono">(${pct}%)</span>
               </div>`;
@@ -5835,13 +5835,13 @@
           <span class="text-[11px] text-slate-500 font-bold">顯示 ${filtered.length} 人 · 點擊站點格即可彈窗補登</span>
         </div>
 
-        <div class="overflow-x-auto max-h-[62vh]">
+        <div class="overflow-x-auto overflow-y-auto" style="max-height:62vh">
           <table class="w-full text-left border-collapse">
-            <thead class="bg-slate-100 sticky top-0 z-20">
+            <thead class="bg-slate-100 sticky top-0 z-10">
               ${isLap ? `
                 <tr>
                   <th class="px-2 py-1.5 whitespace-nowrap">總/組名次</th>
-                  <th class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-30 bg-slate-100 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]">選手</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-20 bg-slate-100" style="box-shadow:2px 0 4px -2px rgba(0,0,0,0.12)">選手</th>
                   <th class="px-2 py-1.5 whitespace-nowrap">組別</th>
                   <th class="px-2 py-1.5 whitespace-nowrap">報到時間</th>
                   <th class="px-2 py-1.5 whitespace-nowrap">有效圈數</th>
@@ -5853,11 +5853,11 @@
               ` : `
                 <tr>
                   <th class="px-2 py-1.5 whitespace-nowrap">名次</th>
-                  <th class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-30 bg-slate-100 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]">選手</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-20 bg-slate-100" style="box-shadow:2px 0 4px -2px rgba(0,0,0,0.12)">選手</th>
                   <th class="px-2 py-1.5 whitespace-nowrap">組別</th>
                   <th class="px-2 py-1.5 whitespace-nowrap">狀態／降組</th>
                   <th class="px-2 py-1.5 whitespace-nowrap">報到</th>
-                  ${raceStations.map((st) => `<th class="px-2 py-1.5 whitespace-nowrap">${C.escapeHtml(st.stationCode)}<div class="text-[10px] font-normal text-slate-500 max-w-[72px] truncate">${C.escapeHtml(st.name)}</div></th>`).join('')}
+                  ${raceStations.map((st) => `<th class="px-2 py-1.5 whitespace-nowrap">${C.escapeHtml(st.stationCode)}<div class="text-[10px] font-normal text-slate-500 truncate" style="max-width:72px">${C.escapeHtml(st.name)}</div></th>`).join('')}
                   <th class="px-2 py-1.5 whitespace-nowrap">完賽成績</th>
                 </tr>
               `}
@@ -5866,7 +5866,7 @@
               ${isLap ? (filtered.map((r) => `
                 <tr class="hover:bg-slate-50">
                   <td class="px-2 py-1.5 mono font-black whitespace-nowrap">${r.isUnranked ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px]">⬇️ 降組不計</span>' : `<span class="text-amber-700">${r.overallRank}</span> <span class="text-slate-400 font-normal">/ ${r.catRank}</span>`}</td>
-                  <td class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-10 bg-white shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
+                  <td class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-10 bg-white" style="box-shadow:2px 0 4px -2px rgba(0,0,0,0.08)"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
                   <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">
                     <span>${C.escapeHtml(r.category.name)}</span>
                     ${r.downgrade?.isDowngraded ? `<div class="text-[10px] text-purple-700 font-bold">⬇️ 原 ${C.escapeHtml(r.downgrade.fromCatName)}</div>` : ''}
@@ -5916,7 +5916,7 @@
                 return `
                 <tr class="hover:bg-slate-50 align-middle">
                   <td class="px-2 py-1.5 mono font-black whitespace-nowrap">${r.isUnranked ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px]">⬇️ 降組不計</span>' : `<span class="text-amber-700">${r.overallRank}</span> <span class="text-slate-400 font-normal">/ ${r.catRank}</span>`}</td>
-                  <td class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-10 bg-white shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
+                  <td class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-10 bg-white" style="box-shadow:2px 0 4px -2px rgba(0,0,0,0.08)"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
                   <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">
                     <span>${C.escapeHtml(r.category.name)}</span>
                     ${r.downgrade?.isDowngraded ? `<div class="text-[10px] text-purple-700 font-bold">⬇️ 原 ${C.escapeHtml(r.downgrade.fromCatName)}</div>` : ''}
@@ -5986,10 +5986,10 @@
       </div>
 
       <!-- 單格補登 / 修訂彈出視窗（點擊任一站點格原地彈出） -->
-      <div id="z1TrackCellEditor" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-3 text-xs"></div>
+      <div id="z1TrackCellEditor" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 text-xs"></div>
 
       <!-- 逐圈明細管理彈出視窗（繞圈賽點擊彈出） -->
-      <div id="z1TrackLapEditor" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-3 text-xs"></div>`;
+      <div id="z1TrackLapEditor" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 text-xs"></div>`;
 
     const showSenseBanner = (res) => {
       const bn = $('#z1TrackSenseBanner');
@@ -6358,7 +6358,7 @@
               <input id="lapAddTime" value="${C.formatDateTime()}" placeholder="YYYY-MM-DD HH:mm:ss" class="px-2.5 py-1.5 border rounded-lg bg-white mono font-bold w-52" />
               <button type="button" id="btnLapAddSubmit" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">+ 補登一圈</button>
             </div>
-            <div class="max-h-64 overflow-y-auto bg-white rounded-lg border">
+            <div class="max-h-56 overflow-y-auto bg-white rounded-lg border">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 sticky top-0">
                   <tr><th class="p-1.5">圈次</th><th class="p-1.5">通過時間</th><th class="p-1.5">單圈耗時</th><th class="p-1.5">累積里程</th><th class="p-1.5">操作</th></tr>
