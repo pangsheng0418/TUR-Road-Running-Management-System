@@ -463,6 +463,7 @@
   let syncRetryTimer = null;
   let syncRetryAttempts = 0;
   let gasSupportsBatchSyncTiming = true;
+  let gasSupportsTimingDelta = true;
   let lastSyncPushError = '';
   let pendingStationAuthRetry = null;
   let lastOperatorSenseAt = 0;
@@ -2049,6 +2050,184 @@
       return;
     }
     renderAll();
+  }
+
+  let deltaSyncPromise = null;
+  // 執勤手機極速增量同步：僅拉取本場 TimingLogs 與選手報到／棄賽精簡狀態（共用 GAS 快取，體積降 85%+）
+  async function syncOpTimingDelta({ forceNoCache = false } = {}) {
+    if (!gasSupportsTimingDelta || !isCloudSyncEnabled()) return { fallback: true };
+    const evId = String(State.opEventId || State.currentUser?.allowedEventId || '').trim();
+    if (!evId) return { fallback: true };
+    const hasLocalEv = State.events.some((e) => e.eventId === evId);
+    const hasLocalParts = State.participants.some((p) => p.eventId === evId);
+    if (!hasLocalEv || !hasLocalParts) return { fallback: true };
+    if (bidirSyncPromise) return { ok: true, skipped: true };
+    if (deltaSyncPromise) return deltaSyncPromise;
+
+    const runDelta = async () => {
+      try {
+        const q = { action: 'getTimingDelta', eventId: evId };
+        if (forceNoCache) q.nocache = '1';
+        else if (lastCloudDataVer) q.dataVer = lastCloudDataVer;
+
+        let res = State.authToken
+          ? await C.gasPost(State.gasUrl, { ...q, authToken: State.authToken }, { timeoutMs: 8000 })
+          : await C.gasGet(State.gasUrl, q, { timeoutMs: 8000 });
+        if (res && !res.ok && /Unknown (POST )?action/i.test(String(res.error || ''))) {
+          gasSupportsTimingDelta = false;
+          return { fallback: true };
+        }
+        if (!res || !res.ok) return { ok: false, error: res?.error || 'delta sync failed' };
+        if (res.dataVer) lastCloudDataVer = String(res.dataVer);
+
+        State.lastCloudSyncAt = C.formatDateTime();
+        if (res.notModified) {
+          updateQueueBadge();
+          updateNetworkBadge();
+          const stampEl = $('#scLiveUpdatedStamp');
+          if (stampEl) stampEl.textContent = ` ｜ 同步 ${State.lastCloudSyncAt.slice(11, 19)}`;
+          return { ok: true, notModified: true };
+        }
+
+        // 1. 合併本場 TimingLogs（保留他場與本機待傳佇列）
+        const othersLogs = (State.timingLogs || []).filter((l) => String(l?.eventId || '').trim() !== evId);
+        const nextEvLogs = Array.isArray(res.timingLogs) ? [...res.timingLogs] : [];
+        if (State.syncQueue.length > 0) {
+          const logById = new Map(nextEvLogs.map((l) => [String(l.logId || ''), l]));
+          State.syncQueue.forEach((sq) => {
+            if (!sq || !canPushSyncActionNow(sq.action, sq)) return;
+            if (sq.action === 'addTimingLog' && sq.payload?.logId && String(sq.payload.eventId || '') === evId) {
+              const lid = String(sq.payload.logId);
+              if (!logById.has(lid)) {
+                logById.set(lid, sq.payload);
+                nextEvLogs.push(sq.payload);
+              }
+            } else if (sq.action === 'adjustTimingLog' && sq.payload?.log?.logId && String(sq.payload.log.eventId || '') === evId) {
+              const adj = sq.payload.log;
+              const lid = String(adj.logId);
+              const idx = nextEvLogs.findIndex((x) => String(x.logId || '') === lid);
+              if (idx >= 0) nextEvLogs[idx] = { ...nextEvLogs[idx], ...adj };
+              else nextEvLogs.push(adj);
+              logById.set(lid, adj);
+            }
+          });
+        }
+        State.timingLogs = [...othersLogs, ...nextEvLogs];
+
+        // 2. 原地 patch 本場選手報到／棄賽／配號／晶片 UID 精簡狀態
+        let partsChanged = false;
+        let hasUnknownNewPart = false;
+        const pStates = Array.isArray(res.participantStates) ? res.participantStates : [];
+        if (pStates.length > 0) {
+          const pIdxById = new Map(State.participants.map((p, idx) => [String(p.participantId || ''), idx]));
+          for (const ps of pStates) {
+            const pid = String(ps.participantId || '');
+            if (!pid) continue;
+            const idx = pIdxById.get(pid);
+            if (idx === undefined) {
+              hasUnknownNewPart = true;
+              continue;
+            }
+            const cur = State.participants[idx];
+            let nextCfJson = cur.customFieldsJson || '';
+            if (ps.dnfAt || ps.dnfNote || ps.dnfCoords) {
+              const cf = C.parseJsonSafe(nextCfJson, {});
+              const prevDnf = cf.dnf || {};
+              if (prevDnf.dnfAt !== (ps.dnfAt || prevDnf.dnfAt) || prevDnf.dnfNote !== (ps.dnfNote || prevDnf.dnfNote) || prevDnf.dnfCoords !== (ps.dnfCoords || prevDnf.dnfCoords)) {
+                cf.dnf = {
+                  ...prevDnf,
+                  ...(ps.dnfAt ? { dnfAt: ps.dnfAt } : {}),
+                  ...(ps.dnfNote ? { dnfNote: ps.dnfNote } : {}),
+                  ...(ps.dnfCoords ? { dnfCoords: ps.dnfCoords } : {})
+                };
+                nextCfJson = JSON.stringify(cf);
+              }
+            }
+            const nextBib = ps.bibNumber || cur.bibNumber || '';
+            const nextPay = ps.payStatus || cur.payStatus || 'UNPAID';
+            const nextChk = ps.checkinStatus || cur.checkinStatus || 'pending';
+            const nextRace = ps.raceStatus || cur.raceStatus || 'dns';
+            const nextPen = Number(ps.penaltySeconds ?? cur.penaltySeconds ?? 0);
+            const nextUid = ps.chipUid || cur.chipUid || '';
+            const nextCoords = ps.dnfCoords || cur.dnfCoords || '';
+            if (
+              cur.bibNumber !== nextBib ||
+              cur.payStatus !== nextPay ||
+              cur.checkinStatus !== nextChk ||
+              cur.raceStatus !== nextRace ||
+              Number(cur.penaltySeconds || 0) !== nextPen ||
+              (cur.chipUid || '') !== nextUid ||
+              (cur.dnfCoords || '') !== nextCoords ||
+              (cur.customFieldsJson || '') !== nextCfJson
+            ) {
+              State.participants[idx] = {
+                ...cur,
+                bibNumber: nextBib,
+                payStatus: nextPay,
+                checkinStatus: nextChk,
+                raceStatus: nextRace,
+                penaltySeconds: nextPen,
+                chipUid: nextUid,
+                dnfCoords: nextCoords,
+                customFieldsJson: nextCfJson
+              };
+              partsChanged = true;
+            }
+          }
+        }
+        if (hasUnknownNewPart) {
+          // 場次有新現場報名選手尚未在本機快取中，交由完整輕量同步補齊
+          return { fallback: true };
+        }
+
+        State._dataRev = (State._dataRev || 0) + 1;
+        if (partsChanged) rebuildIndices();
+
+        // 3. 優先立即更新畫面，再延後 80ms 背景只寫入有異動之表
+        if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
+          const opEv = State.events.find((e) => e.eventId === evId);
+          if (opEv) {
+            checkAndNotifyNewDnfForOperator(opEv);
+            const snap = buildOpStationSnapshot(opEv, State.opLockedStation);
+            renderOpLiveStatusBar(opEv, snap);
+            renderOpLogs(snap);
+            if (State.opLockedStation !== 'WRITER') {
+              updateOpFallbackStatsOnly(opEv, State.opLockedStation, snap);
+              if ($('#opManualFallbackBox')?.open) renderOpFallbackPicker(opEv, State.opLockedStation, snap);
+            } else {
+              renderWriterList();
+            }
+          }
+        } else if (State.activeView === 'scores' && State.scoreSubTab === 'live' && global.TurScores?.renderScoresView) {
+          global.TurScores.renderScoresView(AppBridge);
+        }
+        updateQueueBadge();
+        updateNetworkBadge();
+
+        const logsSnap = [...State.timingLogs];
+        const partsSnap = partsChanged ? [...State.participants] : null;
+        setTimeout(() => {
+          idbPersistChain = idbPersistChain
+            .catch(() => {})
+            .then(async () => {
+              await C.TurDB.clearAndFill('timingLogs', logsSnap);
+              if (partsSnap) {
+                await new Promise((r) => setTimeout(r, 10));
+                await C.TurDB.clearAndFill('participants', partsSnap);
+              }
+            })
+            .catch((e) => console.warn('[TUR IDB delta persist warn]', e));
+        }, 80);
+
+        return { ok: true, delta: true };
+      } catch (err) {
+        return { ok: false, error: err?.message || String(err) };
+      } finally {
+        deltaSyncPromise = null;
+      }
+    };
+    deltaSyncPromise = runDelta();
+    return deltaSyncPromise;
   }
 
   let bidirSyncPromise = null;
@@ -10245,13 +10424,16 @@
     switchView('operator-station');
     WakeLockMgr.sync();
 
-    // 切回執勤頁後背景立即靜默同步一次，即時拉取同站他機或後台之「已過／未過／棄賽」最新狀態
+    // 切回執勤頁後背景立即極速增量同步一次，即時拉取同站他機或後台之「已過／未過／棄賽」最新狀態
     if (State.currentUser?.role === 'operator' && isCloudSyncEnabled() && !document.hidden) {
-      setTimeout(() => {
+      setTimeout(async () => {
         if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator' && isCloudSyncEnabled()) {
-          syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+          const dRes = await syncOpTimingDelta();
+          if (dRes && dRes.fallback) {
+            syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+          }
         }
-      }, 120);
+      }, 100);
     }
 
     if (State.currentUser?.role !== 'operator') return;
@@ -10300,13 +10482,18 @@
         State.warRoomLiteMode = Boolean(State.currentUser?.role !== 'super_admin' && State.currentUser?.role !== 'organizer');
         switchView('scores');
       }
-      // 進入本場戰情室後背景立即靜默同步一次，免空等 6 秒即可看到各站最新通過與名次
+      // 進入本場戰情室後背景立即極速同步一次，免空等即可看到各站最新通過與名次
       if (isCloudSyncEnabled() && !document.hidden) {
-        setTimeout(() => {
+        setTimeout(async () => {
           if (State.activeView === 'scores' && State.scoreSubTab === 'live' && isCloudSyncEnabled()) {
-            syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+            if (isOperator) {
+              const dRes = await syncOpTimingDelta();
+              if (dRes && dRes.fallback) syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+            } else {
+              syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+            }
           }
-        }, 120);
+        }, 100);
       }
     };
     if (global.TurScores?.openLiveForEvent) {
@@ -11094,6 +11281,9 @@
       });
       if ($('#stationLogCount')) $('#stationLogCount').textContent = `未過 ${pool.length} 人`;
       const slice = pool.slice(0, limit);
+      const sig = `P|${ev.eventId}|${stCode}|${catFlt}|${q}|${pool.length}|${slice.map((p) => `${p.participantId}:${p.bibNumber}:${p.checkinStatus}`).join(',')}`;
+      if (listBox.dataset.renderSig === sig) return;
+      listBox.dataset.renderSig = sig;
       const html = slice.map((p) => {
         const isChk = String(p.checkinStatus || '').toLowerCase() === 'checked_in';
         const cName = snap.catMap.get(p.catId) || '';
@@ -11137,6 +11327,9 @@
       });
       if ($('#stationLogCount')) $('#stationLogCount').textContent = `${logs.length} 筆紀錄`;
       const slice = logs.slice(0, limit);
+      const sig = `OK|${ev.eventId}|${stCode}|${catFlt}|${q}|${logs.length}|${slice.map((l) => `${l.logId}:${l.sensedTime}:${l.isValid !== false ? 1 : 0}`).join(',')}`;
+      if (listBox.dataset.renderSig === sig) return;
+      listBox.dataset.renderSig = sig;
       const html = slice.map((l, idx) => {
         const bibKey = String(l.bibNumber || '').trim().toUpperCase();
         const runnerObj = State.idxByBib.get(bibKey) || null;
@@ -11174,7 +11367,11 @@
       return `${x.p.bibNumber} ${x.p.name} ${x.catName} ${x.dnfNote}`.toUpperCase().includes(q);
     });
     if ($('#stationLogCount')) $('#stationLogCount').textContent = `棄賽 ${dnfPool.length} 人`;
-    listBox.innerHTML = dnfPool.slice(0, limit).map((x) => `
+    const dnfSlice = dnfPool.slice(0, limit);
+    const dnfSig = `DNF|${ev.eventId}|${stCode}|${catFlt}|${q}|${dnfPool.length}|${dnfSlice.map((x) => `${x.p.participantId}:${x.dnfAt}:${x.dnfNote}`).join(',')}`;
+    if (listBox.dataset.renderSig === dnfSig) return;
+    listBox.dataset.renderSig = dnfSig;
+    listBox.innerHTML = dnfSlice.map((x) => `
       <div class="py-1.5 flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-1">
@@ -14007,12 +14204,15 @@
       }
     };
     let lastOpTabPullAt = 0;
-    const triggerOpQuickBgPull = () => {
+    const triggerOpQuickBgPull = async () => {
       if (State.currentUser?.role !== 'operator' || !isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || isSyncPushing) return;
       const now = Date.now();
       if (now - lastOpTabPullAt < 1500) return;
       lastOpTabPullAt = now;
-      syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+      const dRes = await syncOpTimingDelta();
+      if (dRes && dRes.fallback) {
+        syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+      }
     };
     $$('[data-op-roster-tab]').forEach((btn) => {
       btn.onclick = () => {
@@ -14136,8 +14336,8 @@
       }
     }, 1000);
 
-    // 志工執勤 3 秒（+0~0.5 秒錯開）動態背景自動同步（上一輪結束才計時，手機弱網不堆積；無異動走 dataVer 極速短路）
-    const OP_BG_SYNC_BASE_MS = 3000;
+    // 志工執勤 3.5 秒（+0~0.5 秒錯開）極速增量動態同步（優先走 getTimingDelta 共享快取；無異動走 dataVer 短路）
+    const OP_BG_SYNC_BASE_MS = 3500;
     const BG_SYNC_JITTER_MS = 500;
     let opBgSyncBusy = false;
     const scheduleOpBgSync = (delayMs) => {
@@ -14167,14 +14367,20 @@
         if (!State.authExpiredPaused) {
           await maybeRefreshAuthToken();
         }
-        // 若本機尚有可推送之待同步紀錄，先純上傳；若上傳清空則緊接著輕量拉取最新「已過／未過／棄賽」狀態
+        // 若本機尚有可推送之待同步紀錄，先純上傳；清空後立即走極速增量同步拉取最新「已過／未過／棄賽」
         if (!State.authExpiredPaused && State.syncQueue.some((q) => canPushSyncActionNow(q.action, q))) {
           const pushRes = await syncPushNow(true);
           if (pushRes && pushRes.ok && !State.syncQueue.some((q) => canPushSyncActionNow(q.action, q))) {
-            await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+            const dRes = await syncOpTimingDelta();
+            if (dRes && dRes.fallback) {
+              await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+            }
           }
         } else {
-          await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+          const dRes = await syncOpTimingDelta();
+          if (dRes && dRes.fallback) {
+            await syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
+          }
         }
       } catch (_) {
       } finally {
