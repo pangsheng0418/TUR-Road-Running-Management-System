@@ -7887,8 +7887,6 @@
       ['showPrimaryResult', '完賽時間'],
       ['showSecondaryResult', '里程/圈數'],
       ['showPace', '均速'],
-      ['showChipTime', '晶片時間'],
-      ['showGunTime', '大會時間'],
       ['showCertNo', '證書字號'],
       ['showRemark', '備註']
     ];
@@ -8262,7 +8260,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
 
             <details open class="rounded-xl bg-slate-50 border">
               <summary class="px-3 py-2.5 cursor-pointer font-bold text-slate-800 flex items-center justify-between">
-                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>🎛️ 證書 15 項標準欄位自選開關</span></span>
+                <span class="flex items-center gap-1.5"><span class="acc-arrow inline-block text-slate-400">▶</span><span>🎛️ 證書 13 項標準欄位自選開關</span></span>
                 <span class="text-[11px] text-slate-500 font-normal">個別勾選開/關</span>
               </summary>
               <div class="px-3 pb-3 pt-2 space-y-2 border-t">
@@ -8583,8 +8581,6 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           lapCount: ev.raceType === 'lap_timed' ? 18 : 0,
           elapsedSec: 13512,
           finishTimeText: '03:45:12',
-          chipTimeText: '03:45:05',
-          gunTimeText: '03:45:12',
           avgPace: "5'20\"/km",
           isWarrior800: Boolean(firstCat.isWarrior800),
           isHistoryImport: isHistoryEv,

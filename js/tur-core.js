@@ -3568,10 +3568,8 @@
     { key: 'primaryResult', label: '9. 完賽時間', icon: '⏱️', toggleKey: 'showPrimaryResult', minSize: 28, maxSize: 140, isLogo: false },
     { key: 'secondaryResult', label: '10. 里程/圈數', icon: '📏', toggleKey: 'showSecondaryResult', minSize: 16, maxSize: 72, isLogo: false },
     { key: 'pace', label: '11. 均速', icon: '⚡', toggleKey: 'showPace', minSize: 14, maxSize: 60, isLogo: false },
-    { key: 'chipTime', label: '12. 晶片時間', icon: '📡', toggleKey: 'showChipTime', minSize: 14, maxSize: 60, isLogo: false },
-    { key: 'gunTime', label: '13. 大會時間', icon: '🔫', toggleKey: 'showGunTime', minSize: 14, maxSize: 60, isLogo: false },
-    { key: 'certNo', label: '14. 證書字號', icon: '🔢', toggleKey: 'showCertNo', minSize: 12, maxSize: 44, isLogo: false },
-    { key: 'remark', label: '15. 備註', icon: '📝', toggleKey: 'showRemark', minSize: 12, maxSize: 44, isLogo: false },
+    { key: 'certNo', label: '12. 證書字號', icon: '🔢', toggleKey: 'showCertNo', minSize: 12, maxSize: 44, isLogo: false },
+    { key: 'remark', label: '13. 備註', icon: '📝', toggleKey: 'showRemark', minSize: 12, maxSize: 44, isLogo: false },
     { key: 'logo', label: 'TUR 官方 LOGO', icon: '🖼️', toggleKey: 'showOfficialStamp', minSize: 40, maxSize: 180, isLogo: true },
     { key: 'chipSplits', label: '晶片分段時間', icon: '⏱️', toggleKey: 'showSplitAnalysis', minSize: 14, maxSize: 40, isLogo: false, isChipSplits: true },
     { key: 'officialSeal', label: '官方認證章', icon: '🏅', toggleKey: 'showOfficialStamp', minSize: 48, maxSize: 180, isLogo: true, isSeal: true },
@@ -3659,8 +3657,6 @@
       overallRank:     { visible: true,  x: 0.28, y: isP ? 0.68 : 0.72, size: isP ? 28 : 30, color: '#e2e8f0', align: 'center' },
       catRank:         { visible: true,  x: 0.50, y: isP ? 0.68 : 0.72, size: isP ? 28 : 30, color: '#e2e8f0', align: 'center' },
       pace:            { visible: true,  x: 0.72, y: isP ? 0.68 : 0.72, size: isP ? 28 : 30, color: '#e2e8f0', align: 'center' },
-      chipTime:        { visible: false, x: 0.35, y: isP ? 0.73 : 0.76, size: isP ? 24 : 26, color: '#cbd5e1', align: 'center' },
-      gunTime:         { visible: false, x: 0.65, y: isP ? 0.73 : 0.76, size: isP ? 24 : 26, color: '#cbd5e1', align: 'center' },
       certNo:          { visible: false, x: 0.16, y: isP ? 0.05 : 0.06, size: isP ? 18 : 20, color: '#94a3b8', align: 'left' },
       remark:          { visible: false, x: 0.50, y: isP ? 0.76 : 0.77, size: isP ? 22 : 24, color: '#fde68a', align: 'center' },
       logo:            { visible: true,  x: 0.50, y: isP ? 0.83 : 0.83, size: isP ? 96 : 108, color: '#f59e0b', align: 'center' },
@@ -3748,7 +3744,7 @@
       },
       // 活動賽事總監姓名（預設空白，由承辦人選填；留空時證書頁尾自動省略賽事總監欄）
       raceDirectorName: '',
-      // 15 項標準證書欄位開關
+      // 13 項標準證書欄位開關
       showEventName: true,       // 1. 活動名稱
       showDate: true,            // 2. 活動日期
       showRunnerName: true,      // 3. 選手姓名
@@ -3760,10 +3756,8 @@
       showPrimaryResult: true,   // 9. 完賽時間
       showSecondaryResult: true, // 10. 里程/圈數
       showPace: true,            // 11. 均速
-      showChipTime: false,       // 12. 晶片時間
-      showGunTime: false,        // 13. 大會時間
-      showCertNo: false,         // 14. 證書字號
-      showRemark: false,         // 15. 備註
+      showCertNo: false,         // 12. 證書字號
+      showRemark: false,         // 13. 備註
       // 延伸視覺與拖曳排版開關
       useFreeLayout: false,
       showRaceDirector: true,
@@ -5453,8 +5447,6 @@
         totalDistanceKm: dist,
         elapsedSec: sec !== null ? sec : 0,
         finishTimeText: normTime,
-        chipTimeText: normTime,
-        gunTimeText: normTime,
         certNo,
         remark: remStr,
         avgPace: sec && dist > 0 ? formatPace(sec, dist) : '--:--',
@@ -5566,8 +5558,6 @@
         totalDistanceKm: dist,
         elapsedSec: sec !== null ? sec : 0,
         finishTimeText: normTime,
-        chipTimeText: normTime,
-        gunTimeText: normTime,
         certNo,
         remark: h.remark || '',
         avgPace: sec && dist > 0 ? formatPace(sec, dist) : '--:--',
@@ -5630,8 +5620,6 @@
           catRank: isUnrankedLive ? '-' : r.catRank,
           isUnranked: isUnrankedLive,
           finishTimeText: ft,
-          chipTimeText: ft,
-          gunTimeText: ft,
           certNo: `TUR-${year}-${String(r.participant.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`,
           remark: r.participant.remark || ''
         };
@@ -8043,7 +8031,7 @@
       return [];
     }
 
-    // 1. 自由拖曳排版 / 自訂上傳底圖模式（完整 15 項標準欄位 ＋ LOGO/主辦/總監，皆可開關並於畫布直接點選拖曳）
+    // 1. 自由拖曳排版 / 自訂上傳底圖模式（完整 13 項標準欄位 ＋ LOGO/主辦/總監，皆可開關並於畫布直接點選拖曳）
     const useDraggableEngine = Boolean(userOpts.customBgImg || cfg.useFreeLayout);
     if (useDraggableEngine) {
       if (userOpts.customBgImg) {
@@ -8079,8 +8067,6 @@
       const effDateSrc = row?.effectiveStartStr || ev.raceStart;
       const dateVal = normalizeExcelDate(effDateSrc) || (effDateSrc || formatDateTime()).slice(0, 10);
       const certNoVal = row?.certNo || `TUR-${dateVal.slice(0, 4)}-${String(p.bibNumber || '001').replace(/[^A-Z0-9]/gi, '')}`;
-      const chipVal = row?.chipTimeText || finishStr;
-      const gunVal = row?.gunTimeText || finishStr;
       const certKindCustom = getCertKind(row);
       const isDnfCustom = certKindCustom === 'dnf';
       const isFunCustom = certKindCustom === 'dnf' || certKindCustom === 'downgrade';
@@ -8108,8 +8094,6 @@
         primaryResult: { text: isDnfCustom ? (Number(row?.totalDistanceKm || 0) > 0 ? `${formatDistanceKm(row.totalDistanceKm)} KM` : '勇氣紀念') : primaryTxt, font: NF, weight: '900' },
         secondaryResult: { text: isDnfCustom ? '棄賽鼓勵紀念證書' : secondaryTxt, font: FF, weight: '800' },
         pace: { text: `均速 ${row?.avgPace || '--:--'}`, font: NF, weight: '700' },
-        chipTime: { text: `晶片時間 ${chipVal}`, font: NF, weight: '700' },
-        gunTime: { text: `大會時間 ${gunVal}`, font: NF, weight: '700' },
         certNo: { text: `證書字號：${certNoVal}`, font: NF, weight: '700' },
         remark: { text: remarkVal ? `備註：${remarkVal}` : '備註：完賽榮譽證明', font: FF, weight: '700' },
         organizer: { text: `主辦單位：${ev.organizerZh || 'TUR 台灣超級跑者'}`, font: FF, weight: '800' },
@@ -8430,12 +8414,6 @@
       }
       if (cfg.showPace && !isFunCert) {
         cards.push({ label: 'AVG PACE 平均配速', val: row?.avgPace || '--:--' });
-      }
-      if (cfg.showChipTime && !isFunCert) {
-        cards.push({ label: 'CHIP TIME 晶片時間', val: row?.chipTimeText || finishStrB });
-      }
-      if (cfg.showGunTime && !isFunCert) {
-        cards.push({ label: 'GUN TIME 大會時間', val: row?.gunTimeText || finishStrB });
       }
     }
 
