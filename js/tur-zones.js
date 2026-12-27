@@ -1785,6 +1785,7 @@
     const schema = C.parseJsonSafe(ev.formSchemaJson, C.defaultFormSchema());
     const isLap = ev.raceType === 'lap_timed';
     const payMode = C.getEventPaymentMode(ev);
+    const regWin = C.getEventRegistrationWindowStatus(ev);
     const activeRegCount = App.State.participants.filter((p) => p.eventId === ev.eventId && String(p.payStatus).toUpperCase() !== 'CANCELLED').length;
     const payLocked = activeRegCount > 0 || ev.status === 'closed' || ev.status === 'finished';
     const box = $('#z1-setup');
@@ -1794,9 +1795,12 @@
       <div class="space-y-3 text-xs">
         <!-- 摺疊區：基本資訊、賽制與橫幅（預設展開） -->
         <details ${getDetailsOpenAttr(App, `${ev.eventId}:setup:basic`, true)} class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <summary class="px-4 py-3 cursor-pointer flex items-center justify-between gap-2 bg-slate-900 text-white font-black text-sm select-none">
+          <summary class="px-4 py-3 cursor-pointer flex flex-wrap items-center justify-between gap-2 bg-slate-900 text-white font-black text-sm select-none">
             <span class="flex items-center gap-2"><span class="acc-arrow inline-block text-amber-300">▶</span><span>基本資訊、賽制與橫幅</span></span>
-            <span class="text-[11px] font-bold text-sky-200">${isLap ? '🔁 繞圈賽' : '🏃 距離賽'} · ${C.escapeHtml(ev.status || 'open')}</span>
+            <span class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${regWin.open ? 'bg-emerald-400 text-slate-950' : 'bg-rose-600 text-white'}">${regWin.open ? '🟢 前台報名中' : `🔴 前台未開放：${C.escapeHtml(regWin.label || ev.status || 'closed')}`}</span>
+              <span class="text-[11px] font-bold text-sky-200">${isLap ? '🔁 繞圈賽' : '🏃 距離賽'} · ${C.escapeHtml(ev.status || 'open')}</span>
+            </span>
           </summary>
           <div class="p-4 space-y-3">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1842,10 +1846,22 @@
                 ${C.renderDateTime24Html({ id: 'z1RaceStart', value: ev.raceStart || '', required: true, borderClass: 'border-amber-400' })}
               </div>
               <div>
-                <label class="font-bold">狀態</label>
-                <select id="z1Status" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5">
-                  ${['open', 'draft', 'closed', 'auto'].map((st) => `<option value="${st}" ${ev.status === st ? 'selected' : ''}>${st}</option>`).join('')}
-                </select>
+                <label class="font-bold">活動狀態</label>
+                ${(() => {
+                  const stLabels = {
+                    open: 'open（開放報名中）',
+                    closed: 'closed（停止報名）',
+                    draft: 'draft（草稿／前台隱藏）',
+                    auto: 'auto（依日期自動開放）'
+                  };
+                  const normRe = C.normalizeExcelDate(ev.regEnd);
+                  const closedWarn = String(ev.status || '').toLowerCase() === 'closed' && !C.isEventBibConfirmed(ev) && (!normRe || C.getTodayDateStr() <= normRe);
+                  return `
+                    <select id="z1Status" class="w-full px-2.5 py-1.5 border rounded-lg mt-0.5 font-bold ${closedWarn ? 'border-amber-500 bg-amber-50 text-amber-950' : ''}">
+                      ${['open', 'draft', 'closed', 'auto'].map((st) => `<option value="${st}" ${ev.status === st ? 'selected' : ''}>${stLabels[st] || st}</option>`).join('')}
+                    </select>
+                    ${closedWarn ? '<div class="mt-1 p-1.5 rounded-lg bg-amber-100 border border-amber-400 text-amber-950 text-[11px] font-bold">⚠️ 目前為「停止報名 (closed)」，前台無法報名；若要重開請改選 <b>open</b> 並儲存。</div>' : ''}`;
+                })()}
               </div>
               <div id="z1LapDistWrap" class="${isLap ? '' : 'opacity-45'}">
                 <label class="font-bold">${isLap ? '單圈里程 (km) *' : '單圈里程（免填）'}</label>
@@ -2738,7 +2754,19 @@
       ev.nameZh = $('#z1NameZh').value.trim() || ev.nameZh;
       ev.nameEn = $('#z1NameEn').value.trim() || C.zhToEnEventName(ev.nameZh);
       ev.raceType = $('#z1RaceType').value;
-      ev.status = $('#z1Status').value;
+      let nextStatus = $('#z1Status').value;
+      const todayForReopen = C.getTodayDateStr();
+      if (
+        nextStatus === 'closed' &&
+        !C.isEventBibConfirmed(ev) &&
+        chain.regEnd &&
+        todayForReopen <= chain.regEnd
+      ) {
+        if (confirm(`📢 偵測到報名截止日為 ${chain.regEnd} 且配號未鎖定，但活動狀態仍為「closed（停止報名）」。\n\n是否一併將狀態切換為「open（開放報名中）」，讓前台立即恢復接收報名？`)) {
+          nextStatus = 'open';
+        }
+      }
+      ev.status = nextStatus;
       ev.regStart = `${chain.regStart} 00:00:00`;
       ev.regEnd = `${chain.regEnd} 23:59:59`;
       ev.raceStart = rs.length === 10 ? `${rs} 05:00:00` : rs;
