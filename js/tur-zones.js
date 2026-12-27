@@ -5643,6 +5643,9 @@
     }
     App.State.z1TrackFilter = flt;
 
+    const ui = App.State.z1TrackUi || { stationsOpen: true, senseOpen: true, cardsOpen: false };
+    App.State.z1TrackUi = ui;
+
     const q = String(flt.q || '').trim().toUpperCase();
     const filtered = lbRows.filter((r) => {
       if (flt.catId !== 'all' && r.participant.catId !== flt.catId) return false;
@@ -5662,99 +5665,105 @@
       dns: '<span class="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">未起跑</span>'
     };
 
+    const kpiBtn = (stKey, label, val, toneCls) => {
+      const active = flt.status === stKey;
+      return `<button type="button" data-kpi-status="${stKey}" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer ${toneCls} ${active ? 'ring-2 ring-amber-400 border-amber-400 shadow-sm' : 'opacity-90 hover:opacity-100'}"><span>${label}</span><span class="mono font-black text-xs">${val}</span></button>`;
+    };
+
     const lastRefreshTxt = App.State.z1TrackLastRefresh || (App.State.lastCloudSyncAt ? String(App.State.lastCloudSyncAt).slice(11) : '');
     body.innerHTML = `
-      <!-- 賽道管制頂部原地更新列（防止按瀏覽器重整跳回首頁） -->
-      <div class="bg-slate-900 text-white px-3.5 py-2.5 rounded-xl border border-sky-500/40 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-black text-amber-300">📡 賽道即時管制</span>
-          <span class="text-[11px] text-slate-300 mono">${lastRefreshTxt ? `最後更新 ${C.escapeHtml(lastRefreshTxt)}` : '即時同步就緒'}</span>
+      <!-- 頂部更新列 ＋ 單行緊湊 KPI 快篩膠囊 -->
+      <div class="bg-slate-900 text-white px-3 py-2 rounded-xl border border-sky-500/40 shadow-sm space-y-2 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-black text-amber-300">📡 賽道即時管制</span>
+            <span class="text-[11px] text-slate-300 mono">${lastRefreshTxt ? `更新 ${C.escapeHtml(lastRefreshTxt)}` : '即時就緒'}</span>
+          </div>
+          <button type="button" id="btnZ1TrackRefresh" class="px-3 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black shadow flex items-center gap-1 whitespace-nowrap">🔄 更新最新進度</button>
         </div>
-        <button type="button" id="btnZ1TrackRefresh" class="px-3.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black shadow flex items-center gap-1 whitespace-nowrap">🔄 更新最新進度</button>
+        <div class="flex flex-wrap items-center gap-1.5">
+          ${isLap ? `
+            ${kpiBtn('all', '已配號', totalPaid, 'bg-slate-800 border-slate-600 text-white')}
+            ${kpiBtn('checked_in', '已報到', checkedCnt, 'bg-sky-900/70 border-sky-500/60 text-sky-200')}
+            <span class="px-2.5 py-1 rounded-lg border border-indigo-500/50 bg-indigo-950/70 text-indigo-200 text-[11px] font-bold">總圈數 <b class="mono text-xs">${totalLapsAll}</b></span>
+            <span class="px-2.5 py-1 rounded-lg border border-emerald-500/50 bg-emerald-950/70 text-emerald-200 text-[11px] font-bold">總里程 <b class="mono text-xs">${totalKmAll.toFixed(1)}km</b></span>
+            <span class="px-2.5 py-1 rounded-lg border border-amber-500/50 bg-amber-950/70 text-amber-200 text-[11px] font-bold">最高 <b class="mono text-xs">${topKm.toFixed(2)}km</b></span>
+            ${dnfCnt > 0 ? kpiBtn('dnf', 'DNF', dnfCnt, 'bg-rose-900/70 border-rose-500/60 text-rose-200') : ''}
+          ` : `
+            ${kpiBtn('all', '已配號', totalPaid, 'bg-slate-800 border-slate-600 text-white')}
+            ${kpiBtn('checked_in', '已報到', checkedCnt, 'bg-sky-900/70 border-sky-500/60 text-sky-200')}
+            ${kpiBtn('on_track', '賽道上', onTrackCnt, 'bg-amber-900/70 border-amber-500/60 text-amber-200')}
+            ${kpiBtn('finished', '已完賽', finishedCnt, 'bg-emerald-900/70 border-emerald-500/60 text-emerald-200')}
+            ${kpiBtn('not_checked_in', '未報到', totalPaid - checkedCnt, 'bg-slate-800/80 border-slate-600 text-slate-300')}
+            ${dnfCnt > 0 ? kpiBtn('dnf', 'DNF', dnfCnt, 'bg-rose-900/70 border-rose-500/60 text-rose-200') : ''}
+          `}
+        </div>
       </div>
 
-      <!-- KPI 看板 -->
-      ${isLap ? `
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-          <div class="bg-white p-3 rounded-xl border"><div class="text-slate-500">已配號</div><div class="text-xl font-black mono">${totalPaid}</div></div>
-          <div class="bg-sky-50 p-3 rounded-xl border border-sky-200"><div class="text-sky-800 font-bold">已報到</div><div class="text-xl font-black mono text-sky-900">${checkedCnt}</div></div>
-          <div class="bg-indigo-50 p-3 rounded-xl border border-indigo-200"><div class="text-indigo-800 font-bold">累積總圈數</div><div class="text-xl font-black mono text-indigo-900">${totalLapsAll} 圈</div></div>
-          <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200"><div class="text-emerald-800 font-bold">全場總里程</div><div class="text-xl font-black mono text-emerald-800">${totalKmAll.toFixed(1)} km</div></div>
-          <div class="bg-amber-50 p-3 rounded-xl border border-amber-200"><div class="text-amber-900 font-bold">最高里程</div><div class="text-xl font-black mono text-amber-900">${topKm.toFixed(2)} km</div></div>
-        </div>
-      ` : `
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-          <div class="bg-white p-3 rounded-xl border"><div class="text-slate-500">已配號</div><div class="text-xl font-black mono">${totalPaid}</div></div>
-          <div class="bg-sky-50 p-3 rounded-xl border border-sky-200"><div class="text-sky-800 font-bold">已報到</div><div class="text-xl font-black mono text-sky-900">${checkedCnt}</div></div>
-          <div class="bg-amber-50 p-3 rounded-xl border border-amber-200"><div class="text-amber-900 font-bold">賽道上</div><div class="text-xl font-black mono text-amber-900">${onTrackCnt}</div></div>
-          <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200"><div class="text-emerald-800 font-bold">已完賽</div><div class="text-xl font-black mono text-emerald-800">${finishedCnt}</div></div>
-          <div class="bg-slate-50 p-3 rounded-xl border"><div class="text-slate-500">未報到</div><div class="text-xl font-black mono text-slate-600">${totalPaid - checkedCnt}</div></div>
-        </div>
-      `}
-
-      <!-- 各站通過人數進度 -->
-      <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2 text-xs">
+      <!-- 各管制點即時通過進度（精簡膠囊列 ＋ 可收折） -->
+      <div class="bg-white px-3 py-2 rounded-xl border shadow-sm space-y-2 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="font-black text-slate-800">📍 各管制點即時通過進度</div>
-          ${(App.getMapSettings && App.getMapSettings().enableLiveMap) ? '<button type="button" id="btnZ1TrackToggleWarMap" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow">🗺️ 賽道地圖</button>' : ''}
+          <button type="button" id="btnZ1TrackToggleStations" class="flex items-center gap-1.5 font-black text-slate-800 hover:text-sky-700 cursor-pointer">
+            <span class="text-[10px] text-slate-500">${ui.stationsOpen ? '▼' : '▶'}</span>
+            <span>📍 各管制點進度</span>
+            <span class="text-[11px] font-normal text-slate-500">(${raceStations.length} 站)</span>
+          </button>
+          ${(App.getMapSettings && App.getMapSettings().enableLiveMap) ? '<button type="button" id="btnZ1TrackToggleWarMap" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-[11px] shadow">🗺️ 賽道地圖</button>' : ''}
         </div>
         <div id="z1TrackWarMapHost" class="hidden pt-1"></div>
-        <div class="grid grid-cols-2 sm:grid-cols-${Math.min(6, Math.max(2, raceStations.length + 1))} gap-2">
-          <div class="p-2 rounded-lg bg-sky-50 border border-sky-200">
-            <div class="font-bold text-sky-900">📋 報到檢錄</div>
-            <div class="mono font-black text-base text-sky-950">${checkedCnt} / ${totalPaid}</div>
-          </div>
+        <div class="${ui.stationsOpen ? 'flex flex-wrap gap-1.5' : 'hidden'}">
           ${raceStations.map((st) => {
             const passed = isLap
               ? lbRows.filter((r) => r.lapCount > 0).length
               : lbRows.filter((r) => Boolean(r.splits[st.stationCode])).length;
             const pct = totalPaid ? Math.round((passed / totalPaid) * 100) : 0;
             return `
-              <div class="p-2 rounded-lg bg-slate-50 border">
-                <div class="flex items-center justify-between gap-1">
-                  <span class="font-black mono text-slate-900">${C.escapeHtml(st.stationCode)}</span>
-                  <span class="text-[10px] text-slate-500">${Number(st.distanceKm || 0)}km</span>
-                </div>
-                <div class="text-[11px] text-slate-600 truncate">${C.escapeHtml(st.name)}</div>
-                <div class="mono font-black text-sm text-indigo-800 mt-0.5">${passed}/${totalPaid} <span class="text-[10px] font-bold">(${pct}%)</span></div>
+              <div title="${C.escapeHtml(st.name)}（${Number(st.distanceKm || 0)}km）" class="px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-1.5">
+                <span class="font-black mono text-slate-900">${C.escapeHtml(st.stationCode)}</span>
+                <span class="text-[10px] text-slate-500 hidden sm:inline max-w-[84px] truncate">${C.escapeHtml(st.name)}</span>
+                <span class="mono font-black text-indigo-800">${passed}/${totalPaid}</span>
+                <span class="text-[10px] text-slate-500 mono">(${pct}%)</span>
               </div>`;
           }).join('')}
         </div>
       </div>
 
-      <!-- 後台即時站點感應 / 快刷列 -->
-      <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2 text-xs">
+      <!-- 總部即時站點感應／快刷（精簡單列 ＋ 可收折） -->
+      <div class="bg-white px-3 py-2 rounded-xl border shadow-sm space-y-2 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="font-black text-sm">📡 總部即時站點感應／快刷</div>
-          <button type="button" id="btnZ1TrackToggleNfc" class="nfc-sense-btn nfc-tone-emerald px-3.5 py-1.5 rounded-lg font-black ${C.NFC.isScanning ? 'nfc-btn-active' : ''}">
-            ${C.NFC.isScanning ? '📡 請感應晶片（點擊停止）' : '👆 請先按此鈕啟動感應'}
+          <button type="button" id="btnZ1TrackToggleSense" class="flex items-center gap-1.5 font-black text-slate-800 hover:text-sky-700 cursor-pointer">
+            <span class="text-[10px] text-slate-500">${ui.senseOpen ? '▼' : '▶'}</span>
+            <span>📡 總部快刷／NFC 感應</span>
+            ${C.NFC.isScanning ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black">感應中</span>' : ''}
+          </button>
+          <button type="button" id="btnZ1TrackToggleNfc" class="nfc-sense-btn nfc-tone-emerald px-3 py-1 rounded-lg font-black text-[11px] ${C.NFC.isScanning ? 'nfc-btn-active' : ''}">
+            ${C.NFC.isScanning ? '📡 感應中（點擊停止）' : '👆 啟動 NFC 感應'}
           </button>
         </div>
-        <form id="z1TrackSenseForm" class="flex flex-wrap gap-2">
-          <select id="z1TrackSenseSt" class="px-2.5 py-2 border-2 border-indigo-300 rounded-lg bg-indigo-50/50 font-black">
-            <option value="CHECKIN" ${flt.senseSt === 'CHECKIN' ? 'selected' : ''}>CHECKIN（報到檢錄）</option>
-            ${raceStations.map((s) => `<option value="${C.escapeHtml(s.stationCode)}" ${flt.senseSt === s.stationCode ? 'selected' : ''}>${C.escapeHtml(s.stationCode)}（${C.escapeHtml(s.name)}）</option>`).join('')}
-          </select>
-          <input id="z1TrackQuickInput" placeholder="輸入號碼布 / 身分證 / UID 按 Enter 立即記錄" autocomplete="off" class="flex-1 min-w-[200px] px-3 py-2 border-2 rounded-lg font-bold mono uppercase" />
-          <button type="submit" class="px-4 py-2 rounded-lg bg-slate-900 text-white font-black">⚡ 記錄通過</button>
-        </form>
-        <div id="z1TrackSenseBanner" class="hidden p-2.5 rounded-lg border font-bold"></div>
+        <div class="${ui.senseOpen ? 'space-y-2' : 'hidden'}">
+          <form id="z1TrackSenseForm" class="flex flex-wrap items-center gap-1.5">
+            <select id="z1TrackSenseSt" class="px-2 py-1.5 border-2 border-indigo-300 rounded-lg bg-indigo-50/50 font-black">
+              <option value="CHECKIN" ${flt.senseSt === 'CHECKIN' ? 'selected' : ''}>CHECKIN（報到）</option>
+              ${raceStations.map((s) => `<option value="${C.escapeHtml(s.stationCode)}" ${flt.senseSt === s.stationCode ? 'selected' : ''}>${C.escapeHtml(s.stationCode)}（${C.escapeHtml(s.name)}）</option>`).join('')}
+            </select>
+            <input id="z1TrackQuickInput" placeholder="輸入號碼布 / 身分證 / UID 按 Enter 立即記錄" autocomplete="off" class="flex-1 min-w-[180px] px-2.5 py-1.5 border-2 rounded-lg font-bold mono uppercase" />
+            <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-black whitespace-nowrap">⚡ 記錄通過</button>
+          </form>
+          <div id="z1TrackSenseBanner" class="hidden p-2 rounded-lg border font-bold"></div>
+        </div>
       </div>
 
-      <!-- 單格補登 / 修訂內嵌面板（點擊任一站點格開啟） -->
-      <div id="z1TrackCellEditor" class="hidden bg-sky-50 border-2 border-sky-400 p-3.5 rounded-xl space-y-2 text-xs"></div>
-
-      <!-- 逐圈明細管理內嵌面板（繞圈賽點擊展開） -->
-      <div id="z1TrackLapEditor" class="hidden bg-indigo-50 border-2 border-indigo-400 p-3.5 rounded-xl space-y-2 text-xs"></div>
-
-      <!-- 賽事進度選手卡片摘要（保留選手號碼布編號 ＋ 強制黃框標示最新通過站點） -->
-      <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="font-black text-slate-800">🏃 賽事進度卡片（號碼布 ＋ 最新通過站點黃框）</div>
-          <span class="text-[11px] text-slate-500">共 ${filtered.length} 位選手（依名次／進度排序）</span>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-[260px] overflow-y-auto pr-0.5">
-          ${filtered.slice(0, 24).map((r) => {
+      <!-- 賽事進度選手卡片摘要（預設收折，點擊標題展開） -->
+      <div class="bg-white px-3 py-2 rounded-xl border shadow-sm space-y-2 text-xs">
+        <button type="button" id="btnZ1TrackToggleCards" class="w-full flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer">
+          <div class="flex items-center gap-1.5 font-black text-slate-800 hover:text-sky-700">
+            <span class="text-[10px] text-slate-500">${ui.cardsOpen ? '▼' : '▶'}</span>
+            <span>🏃 賽事進度卡片（號碼布＋最新通過站點黃框）</span>
+          </div>
+          <span class="text-[11px] text-slate-500">共 ${filtered.length} 位 · ${ui.cardsOpen ? '點擊收合' : '點擊展開'}</span>
+        </button>
+        <div class="${ui.cardsOpen ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-[260px] overflow-y-auto pr-0.5 pt-1' : 'hidden'}">
+          ${ui.cardsOpen ? (filtered.slice(0, 24).map((r) => {
             let latestLabel = '未報到';
             let latestTime = '';
             let hasPassed = false;
@@ -5786,10 +5795,10 @@
               }
             }
             return `
-              <div class="p-2.5 rounded-xl border bg-slate-50/70 flex flex-col justify-between gap-1.5">
+              <div class="p-2 rounded-xl border bg-slate-50/70 flex flex-col justify-between gap-1">
                 <div class="flex items-center justify-between gap-1.5">
                   <div class="flex items-center gap-1.5 min-w-0">
-                    <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] shrink-0">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span>
+                    <span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] shrink-0">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span>
                     <span class="font-black text-slate-900 truncate">${C.escapeHtml(r.participant.name)}</span>
                   </div>
                   ${statusBadge[r.status] || statusBadge.dns}
@@ -5801,20 +5810,20 @@
                   </span>
                 </div>
               </div>`;
-          }).join('') || '<div class="col-span-full text-center text-slate-400 py-3">尚無符合條件之選手進度卡片</div>'}
+          }).join('') || '<div class="col-span-full text-center text-slate-400 py-3">尚無符合條件之選手進度卡片</div>') : ''}
         </div>
       </div>
 
-      <!-- 全賽道跑者管制矩陣總表 -->
-      <div class="bg-white p-3.5 rounded-xl border shadow-sm space-y-2.5 text-xs">
+      <!-- 全賽道跑者管制矩陣總表（無配速、緊湊列高、凍結選手欄） -->
+      <div class="bg-white p-3 rounded-xl border shadow-sm space-y-2 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2 flex-1">
-            <input id="z1TrackSearch" value="${C.escapeHtml(flt.q)}" placeholder="🔎 號碼布 / 姓名 / 身分證" class="min-w-[160px] flex-1 max-w-xs px-2.5 py-1.5 border rounded-lg" />
-            <select id="z1TrackCatFilter" class="px-2.5 py-1.5 border rounded-lg bg-slate-50 font-bold">
+          <div class="flex flex-wrap items-center gap-1.5 flex-1">
+            <input id="z1TrackSearch" value="${C.escapeHtml(flt.q)}" placeholder="🔎 號碼布 / 姓名 / 身分證" class="min-w-[150px] flex-1 max-w-xs px-2.5 py-1 border rounded-lg" />
+            <select id="z1TrackCatFilter" class="px-2 py-1 border rounded-lg bg-slate-50 font-bold">
               <option value="all" ${flt.catId === 'all' ? 'selected' : ''}>全部組別</option>
               ${cats.map((c) => `<option value="${c.catId}" ${flt.catId === c.catId ? 'selected' : ''}>${C.escapeHtml(c.name)}</option>`).join('')}
             </select>
-            <select id="z1TrackStatusFilter" class="px-2.5 py-1.5 border rounded-lg bg-slate-50 font-bold">
+            <select id="z1TrackStatusFilter" class="px-2 py-1 border rounded-lg bg-slate-50 font-bold">
               <option value="all" ${flt.status === 'all' ? 'selected' : ''}>全部狀態</option>
               <option value="finished" ${flt.status === 'finished' ? 'selected' : ''}>已完賽</option>
               <option value="on_track" ${flt.status === 'on_track' ? 'selected' : ''}>賽道上</option>
@@ -5823,76 +5832,75 @@
               <option value="dnf" ${flt.status === 'dnf' ? 'selected' : ''}>DNF</option>
             </select>
           </div>
-          <span class="text-[11px] text-slate-500 font-bold">💡 點擊任一站點時間格即可補登或修改</span>
+          <span class="text-[11px] text-slate-500 font-bold">顯示 ${filtered.length} 人 · 點擊站點格即可彈窗補登</span>
         </div>
 
-        <div class="overflow-x-auto max-h-[520px]">
-          <table class="w-full text-left">
-            <thead class="bg-slate-100 sticky top-0 z-10">
+        <div class="overflow-x-auto max-h-[62vh]">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-slate-100 sticky top-0 z-20">
               ${isLap ? `
                 <tr>
-                  <th class="p-2">總/組名次</th>
-                  <th class="p-2">選手</th>
-                  <th class="p-2">組別</th>
-                  <th class="p-2">報到時間</th>
-                  <th class="p-2">有效圈數</th>
-                  <th class="p-2">累積里程</th>
-                  <th class="p-2">累積耗時</th>
-                  <th class="p-2">最速 / 均圈</th>
-                  <th class="p-2">平均配速</th>
-                  <th class="p-2">逐圈管理</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">總/組名次</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-30 bg-slate-100 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]">選手</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">組別</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">報到時間</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">有效圈數</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">累積里程</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">累積耗時</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">最速 / 均圈</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">操作</th>
                 </tr>
               ` : `
                 <tr>
-                  <th class="p-2">名次</th>
-                  <th class="p-2">選手</th>
-                  <th class="p-2">組別</th>
-                  <th class="p-2">狀態</th>
-                  <th class="p-2">報到</th>
-                  ${raceStations.map((st) => `<th class="p-2 whitespace-nowrap">${C.escapeHtml(st.stationCode)}<div class="text-[10px] font-normal text-slate-500">${C.escapeHtml(st.name)}</div></th>`).join('')}
-                  <th class="p-2">配速／ETA</th>
-                  <th class="p-2">完賽成績</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">名次</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-30 bg-slate-100 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]">選手</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">組別</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">狀態／降組</th>
+                  <th class="px-2 py-1.5 whitespace-nowrap">報到</th>
+                  ${raceStations.map((st) => `<th class="px-2 py-1.5 whitespace-nowrap">${C.escapeHtml(st.stationCode)}<div class="text-[10px] font-normal text-slate-500 max-w-[72px] truncate">${C.escapeHtml(st.name)}</div></th>`).join('')}
+                  <th class="px-2 py-1.5 whitespace-nowrap">完賽成績</th>
                 </tr>
               `}
             </thead>
             <tbody class="divide-y">
               ${isLap ? (filtered.map((r) => `
                 <tr class="hover:bg-slate-50">
-                  <td class="p-2 mono font-black whitespace-nowrap">${r.isUnranked ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px]">⬇️ 降組不計</span>' : `<span class="text-amber-700">${r.overallRank}</span> <span class="text-slate-400 font-normal">/ ${r.catRank}</span>`}</td>
-                  <td class="p-2 whitespace-nowrap"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
-                  <td class="p-2 whitespace-nowrap text-slate-600">
-                    <div>${C.escapeHtml(r.category.name)}</div>
-                    ${r.downgrade?.isDowngraded ? `<div class="text-[10px] text-purple-700 font-bold">⬇️ 原 ${C.escapeHtml(r.downgrade.fromCatName)} 降組</div>` : ''}
+                  <td class="px-2 py-1.5 mono font-black whitespace-nowrap">${r.isUnranked ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px]">⬇️ 降組不計</span>' : `<span class="text-amber-700">${r.overallRank}</span> <span class="text-slate-400 font-normal">/ ${r.catRank}</span>`}</td>
+                  <td class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-10 bg-white shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
+                  <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">
+                    <span>${C.escapeHtml(r.category.name)}</span>
+                    ${r.downgrade?.isDowngraded ? `<div class="text-[10px] text-purple-700 font-bold">⬇️ 原 ${C.escapeHtml(r.downgrade.fromCatName)}</div>` : ''}
                   </td>
-                  <td class="p-2 mono whitespace-nowrap">
+                  <td class="px-2 py-1.5 mono whitespace-nowrap">
                     <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border ${r.checkedIn && r.lapCount === 0 ? 'station-latest-highlight' : (r.checkedIn ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'border-dashed border-slate-300 text-slate-400 hover:border-sky-400')}">
                       ${r.checkInTime ? `✅ ${r.checkInTime}` : (r.checkedIn ? '✅ 已報到' : '+ 報到')}
                     </button>
                   </td>
-                  <td class="p-2 mono whitespace-nowrap">
+                  <td class="px-2 py-1.5 mono whitespace-nowrap">
                     <span class="inline-block px-2 py-0.5 rounded font-black ${r.lapCount > 0 ? 'station-latest-highlight' : 'text-indigo-800'}">${r.lapCount} 圈</span>${r.overtimeCount ? ` <span class="text-[10px] text-rose-600">(+${r.overtimeCount}超時)</span>` : ''}
                   </td>
-                  <td class="p-2 mono font-black text-emerald-700 whitespace-nowrap">${C.formatDistanceKm(r.totalDistanceKm)} km</td>
-                  <td class="p-2 mono whitespace-nowrap">${r.elapsedSec !== null ? C.formatDuration(r.elapsedSec) : '--'}</td>
-                  <td class="p-2 mono text-[11px] whitespace-nowrap">${r.bestLapSec !== null ? C.formatDuration(r.bestLapSec) : '--'} / ${r.avgLapSec !== null ? C.formatDuration(r.avgLapSec) : '--'}</td>
-                  <td class="p-2 mono whitespace-nowrap">${C.escapeHtml(r.avgPace)}</td>
-                  <td class="p-2 whitespace-nowrap flex flex-wrap items-center gap-1">
-                    <button type="button" data-open-lap-mgr="${r.participant.participantId}" class="px-2 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">🔁 逐圈 (${r.lapDetails.length})</button>
-                    <button type="button" data-track-downgrade="${r.participant.participantId}" class="px-2 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold">${r.downgrade?.isDowngraded ? '↩️ 降組' : '⬇️ 降組'}</button>
-                    <select data-track-race-status="${r.participant.participantId}" class="px-1.5 py-1 border rounded-lg text-[11px] font-bold ${r.status === 'dnf' ? 'bg-rose-100 border-rose-400 text-rose-800' : 'bg-white'}">
-                      <option value="dns" ${r.participant.raceStatus === 'dns' ? 'selected' : ''}>未起跑</option>
-                      <option value="on_track" ${r.participant.raceStatus === 'on_track' ? 'selected' : ''}>進行中</option>
-                      <option value="finished" ${r.participant.raceStatus === 'finished' ? 'selected' : ''}>已完賽</option>
-                      <option value="dnf" ${r.participant.raceStatus === 'dnf' ? 'selected' : ''}>🛑 棄賽 (DNF)</option>
-                    </select>
-                    ${(() => {
-                      const dInfo = r.status === 'dnf' ? C.getParticipantDnfInfo(r.participant) : null;
-                      return dInfo?.gps?.valid
-                        ? `<a href="${C.escapeHtml(dInfo.gps.navUrl || dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="一鍵 Google Maps 路線導航：${C.escapeHtml(dInfo.dnfCoords)}" class="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 導航</a>`
-                        : '';
-                    })()}
+                  <td class="px-2 py-1.5 mono font-black text-emerald-700 whitespace-nowrap">${C.formatDistanceKm(r.totalDistanceKm)} km</td>
+                  <td class="px-2 py-1.5 mono whitespace-nowrap">${r.elapsedSec !== null ? C.formatDuration(r.elapsedSec) : '--'}</td>
+                  <td class="px-2 py-1.5 mono text-[11px] whitespace-nowrap">${r.bestLapSec !== null ? C.formatDuration(r.bestLapSec) : '--'} / ${r.avgLapSec !== null ? C.formatDuration(r.avgLapSec) : '--'}</td>
+                  <td class="px-2 py-1.5 whitespace-nowrap">
+                    <div class="flex items-center gap-1">
+                      <button type="button" data-open-lap-mgr="${r.participant.participantId}" class="px-2 py-0.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold">🔁 逐圈 (${r.lapDetails.length})</button>
+                      <button type="button" data-track-downgrade="${r.participant.participantId}" class="px-1.5 py-0.5 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold">${r.downgrade?.isDowngraded ? '↩️ 降組' : '⬇️ 降組'}</button>
+                      <select data-track-race-status="${r.participant.participantId}" class="px-1.5 py-0.5 border rounded-lg text-[11px] font-bold ${r.status === 'dnf' ? 'bg-rose-100 border-rose-400 text-rose-800' : 'bg-white'}">
+                        <option value="dns" ${r.participant.raceStatus === 'dns' ? 'selected' : ''}>未起跑</option>
+                        <option value="on_track" ${r.participant.raceStatus === 'on_track' ? 'selected' : ''}>進行中</option>
+                        <option value="finished" ${r.participant.raceStatus === 'finished' ? 'selected' : ''}>已完賽</option>
+                        <option value="dnf" ${r.participant.raceStatus === 'dnf' ? 'selected' : ''}>🛑 DNF</option>
+                      </select>
+                      ${(() => {
+                        const dInfo = r.status === 'dnf' ? C.getParticipantDnfInfo(r.participant) : null;
+                        return dInfo?.gps?.valid
+                          ? `<a href="${C.escapeHtml(dInfo.gps.navUrl || dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="一鍵 Google Maps 路線導航：${C.escapeHtml(dInfo.dnfCoords)}" class="px-1.5 py-0.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 導航</a>`
+                          : '';
+                      })()}
+                    </div>
                   </td>
-                </tr>`).join('') || '<tr><td colspan="10" class="p-6 text-center text-slate-400">查無符合條件之選手</td></tr>'
+                </tr>`).join('') || '<tr><td colspan="9" class="p-6 text-center text-slate-400">查無符合條件之選手</td></tr>'
               ) : (filtered.map((r) => {
                 // 依實際通過時間戳找出該選手最新通過之站點，強制以「黃框加強顯色」標示
                 let latestStCode = '';
@@ -5906,28 +5914,31 @@
                 });
                 const isCheckinLatest = Boolean(r.checkedIn && !latestStCode);
                 return `
-                <tr class="hover:bg-slate-50 align-top">
-                  <td class="p-2 mono font-black whitespace-nowrap">${r.isUnranked ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px]">⬇️ 降組不計</span>' : `<span class="text-amber-700">${r.overallRank}</span> <span class="text-slate-400 font-normal">/ ${r.catRank}</span>`}</td>
-                  <td class="p-2 whitespace-nowrap"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
-                  <td class="p-2 whitespace-nowrap text-slate-600">
-                    <div>${C.escapeHtml(r.category.name)}</div>
-                    ${r.downgrade?.isDowngraded ? `<div class="text-[10px] text-purple-700 font-bold">⬇️ 原 ${C.escapeHtml(r.downgrade.fromCatName)} 降組</div>` : ''}
+                <tr class="hover:bg-slate-50 align-middle">
+                  <td class="px-2 py-1.5 mono font-black whitespace-nowrap">${r.isUnranked ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px]">⬇️ 降組不計</span>' : `<span class="text-amber-700">${r.overallRank}</span> <span class="text-slate-400 font-normal">/ ${r.catRank}</span>`}</td>
+                  <td class="px-2 py-1.5 whitespace-nowrap sticky left-0 z-10 bg-white shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]"><span class="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black text-[11px] mr-1">${C.escapeHtml(r.participant.bibNumber || '未配號')}</span><span class="font-bold">${C.escapeHtml(r.participant.name)}</span></td>
+                  <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">
+                    <span>${C.escapeHtml(r.category.name)}</span>
+                    ${r.downgrade?.isDowngraded ? `<div class="text-[10px] text-purple-700 font-bold">⬇️ 原 ${C.escapeHtml(r.downgrade.fromCatName)}</div>` : ''}
                   </td>
-                  <td class="p-2 whitespace-nowrap space-y-1">
-                    <select data-track-race-status="${r.participant.participantId}" class="px-1.5 py-0.5 border rounded-lg text-[11px] font-bold ${r.status === 'dnf' ? 'bg-rose-100 border-rose-400 text-rose-800' : (r.status === 'finished' ? 'bg-emerald-50 border-emerald-400 text-emerald-800' : 'bg-white')}">
-                      <option value="dns" ${r.participant.raceStatus === 'dns' ? 'selected' : ''}>未起跑</option>
-                      <option value="on_track" ${r.participant.raceStatus === 'on_track' ? 'selected' : ''}>賽道上</option>
-                      <option value="finished" ${r.participant.raceStatus === 'finished' ? 'selected' : ''}>已完賽</option>
-                      <option value="dnf" ${r.participant.raceStatus === 'dnf' ? 'selected' : ''}>🛑 棄賽 (DNF)</option>
-                    </select>
-                    <div><button type="button" data-track-downgrade="${r.participant.participantId}" class="px-1.5 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[10px]">${r.downgrade?.isDowngraded ? '↩️ 調整/還原降組' : '⬇️ 賽中降組'}</button>${(() => {
-                      const dInfo = r.status === 'dnf' ? C.getParticipantDnfInfo(r.participant) : null;
-                      return dInfo?.gps?.valid
-                        ? ` <a href="${C.escapeHtml(dInfo.gps.navUrl || dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="一鍵 Google Maps 路線導航：${C.escapeHtml(dInfo.dnfCoords)}" class="inline-block px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 導航</a>`
-                        : '';
-                    })()}</div>
+                  <td class="px-2 py-1.5 whitespace-nowrap">
+                    <div class="flex items-center gap-1">
+                      <select data-track-race-status="${r.participant.participantId}" class="px-1.5 py-0.5 border rounded-lg text-[11px] font-bold ${r.status === 'dnf' ? 'bg-rose-100 border-rose-400 text-rose-800' : (r.status === 'finished' ? 'bg-emerald-50 border-emerald-400 text-emerald-800' : 'bg-white')}">
+                        <option value="dns" ${r.participant.raceStatus === 'dns' ? 'selected' : ''}>未起跑</option>
+                        <option value="on_track" ${r.participant.raceStatus === 'on_track' ? 'selected' : ''}>賽道上</option>
+                        <option value="finished" ${r.participant.raceStatus === 'finished' ? 'selected' : ''}>已完賽</option>
+                        <option value="dnf" ${r.participant.raceStatus === 'dnf' ? 'selected' : ''}>🛑 DNF</option>
+                      </select>
+                      <button type="button" data-track-downgrade="${r.participant.participantId}" title="${r.downgrade?.isDowngraded ? '調整/還原降組' : '賽中降組'}" class="px-1.5 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[10px]">${r.downgrade?.isDowngraded ? '↩️ 降組' : '⬇️ 降組'}</button>
+                      ${(() => {
+                        const dInfo = r.status === 'dnf' ? C.getParticipantDnfInfo(r.participant) : null;
+                        return dInfo?.gps?.valid
+                          ? `<a href="${C.escapeHtml(dInfo.gps.navUrl || dInfo.gps.mapsUrl)}" target="_blank" rel="noopener noreferrer" title="一鍵 Google Maps 路線導航：${C.escapeHtml(dInfo.dnfCoords)}" class="inline-block px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-black text-[10px] whitespace-nowrap">📍 導航</a>`
+                          : '';
+                      })()}
+                    </div>
                   </td>
-                  <td class="p-2 mono whitespace-nowrap">
+                  <td class="px-2 py-1.5 mono whitespace-nowrap">
                     <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="CHECKIN" data-cell-log="${C.escapeHtml(r.checkInLog?.logId || '')}" class="px-2 py-0.5 rounded border ${isCheckinLatest ? 'station-latest-highlight' : (r.checkedIn ? 'border-emerald-400 bg-emerald-50 text-emerald-800 font-bold' : 'border-dashed border-slate-300 text-slate-400 hover:border-sky-400')}">
                       ${r.checkInTime ? `✅ ${r.checkInTime}` : (r.checkedIn ? '✅ 已報到' : '+ 報到')}
                     </button>
@@ -5947,7 +5958,7 @@
                       ) : null;
                       const archTime = archivedLog ? String(archivedLog.sensedTime || '').slice(11, 16) : '';
                       return `
-                        <td class="p-2 mono whitespace-nowrap text-center">
+                        <td class="px-2 py-1.5 mono whitespace-nowrap text-center">
                           <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="${C.escapeHtml(st.stationCode)}" data-cell-log="${C.escapeHtml(archivedLog?.logId || '')}" title="${archTime ? `非目前組別（${C.escapeHtml(r.category.name)}）應經 CP；保留歷史紀錄 ${C.escapeHtml(archivedLog.sensedTime)}` : `非目前組別（${C.escapeHtml(r.category.name)}）應經 CP，免經過此站`}" class="px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-400 text-[10px] hover:border-slate-300">
                             ${archTime ? `— 免經 (${C.escapeHtml(archTime)})` : '— 免經'}
                           </button>
@@ -5958,27 +5969,27 @@
                       ? 'station-latest-highlight'
                       : (sp ? 'border-sky-400 bg-sky-50 text-sky-900 font-bold' : 'border-slate-300 text-slate-400 hover:border-amber-400 hover:text-amber-700');
                     return `
-                      <td class="p-2 mono whitespace-nowrap">
+                      <td class="px-2 py-1.5 mono whitespace-nowrap">
                         <button type="button" data-cell-edit="${r.participant.participantId}" data-cell-st="${C.escapeHtml(st.stationCode)}" data-cell-log="${C.escapeHtml(sp?.logId || '')}" class="px-2 py-0.5 rounded border ${isLatest ? '' : 'border-dashed'} ${btnCls}">
                           ${sp ? sp.time : '+ 補登'}
                         </button>
                       </td>`;
                   }).join('')}
-                  <td class="p-2 text-[11px] mono">
-                    ${r.splitDetails.map((sp) => `<div>${C.escapeHtml(sp.code)}: <b>${sp.segPace}</b></div>`).join('') || ''}
-                    ${r.etaTimeStr ? `<div class="text-indigo-700 font-bold">預估完賽 ${r.etaTimeStr}</div>` : ''}
-                    ${!r.splitDetails.length && !r.etaTimeStr ? '<span class="text-slate-400">--</span>' : ''}
-                  </td>
-                  <td class="p-2 mono font-black whitespace-nowrap ${r.elapsedSec !== null ? 'text-emerald-700' : 'text-slate-400'}">
-                    ${r.elapsedSec !== null ? C.formatDuration(r.elapsedSec) : '--'}
-                    ${r.elapsedSec !== null ? `<div class="text-[10px] font-normal text-slate-500">${C.escapeHtml(r.avgPace)}</div>` : ''}
+                  <td class="px-2 py-1.5 mono font-black whitespace-nowrap ${r.elapsedSec !== null ? 'text-emerald-700' : 'text-slate-400'}">
+                    ${r.elapsedSec !== null ? C.formatDuration(r.elapsedSec) : (r.etaTimeStr ? `<span class="text-[11px] font-bold text-indigo-700">預計 ${C.escapeHtml(r.etaTimeStr)}</span>` : '--')}
                   </td>
                 </tr>`;
-              }).join('') || `<tr><td colspan="${7 + raceStations.length}" class="p-6 text-center text-slate-400">查無符合條件之選手</td></tr>`)}
+              }).join('') || `<tr><td colspan="${6 + raceStations.length}" class="p-6 text-center text-slate-400">查無符合條件之選手</td></tr>`)}
             </tbody>
           </table>
         </div>
-      </div>`;
+      </div>
+
+      <!-- 單格補登 / 修訂彈出視窗（點擊任一站點格原地彈出） -->
+      <div id="z1TrackCellEditor" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-3 text-xs"></div>
+
+      <!-- 逐圈明細管理彈出視窗（繞圈賽點擊彈出） -->
+      <div id="z1TrackLapEditor" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-3 text-xs"></div>`;
 
     const showSenseBanner = (res) => {
       const bn = $('#z1TrackSenseBanner');
@@ -6048,6 +6059,35 @@
       };
     }
 
+    // KPI 單行膠囊快篩點擊
+    $$('[data-kpi-status]').forEach((btn) => {
+      btn.onclick = () => {
+        const nextSt = btn.dataset.kpiStatus || 'all';
+        flt.status = (flt.status === nextSt && nextSt !== 'all') ? 'all' : nextSt;
+        renderZ1ChipControl(App, ev);
+      };
+    });
+
+    // 各區塊收折開關（記憶於 App.State.z1TrackUi）
+    if ($('#btnZ1TrackToggleStations')) {
+      $('#btnZ1TrackToggleStations').onclick = () => {
+        ui.stationsOpen = !ui.stationsOpen;
+        renderZ1ChipControl(App, ev);
+      };
+    }
+    if ($('#btnZ1TrackToggleSense')) {
+      $('#btnZ1TrackToggleSense').onclick = () => {
+        ui.senseOpen = !ui.senseOpen;
+        renderZ1ChipControl(App, ev);
+      };
+    }
+    if ($('#btnZ1TrackToggleCards')) {
+      $('#btnZ1TrackToggleCards').onclick = () => {
+        ui.cardsOpen = !ui.cardsOpen;
+        renderZ1ChipControl(App, ev);
+      };
+    }
+
     $('#z1TrackSenseSt').onchange = (e) => {
       flt.senseSt = e.target.value;
       if (C.NFC.isScanning) { C.NFC.stopScanning(); renderZ1ChipControl(App, ev); }
@@ -6074,7 +6114,7 @@
         if (!host) return;
         const willOpen = host.classList.contains('hidden');
         host.classList.toggle('hidden', !willOpen);
-        if (btn) btn.textContent = willOpen ? '🔼 收合賽道戰情地圖' : '🗺️ 展開即時賽道戰情地圖';
+        if (btn) btn.textContent = willOpen ? '🔼 收合賽道地圖' : '🗺️ 賽道地圖';
         if (willOpen && !warMapMounted) {
           warMapMounted = true;
           if (!global.TurMap?.mountPublicLiveMap) {
@@ -6147,7 +6187,7 @@
       };
     });
 
-    // 點擊任一站點時間格 → 開啟內嵌補登 / 修訂 / 作廢面板
+    // 點擊任一站點時間格 → 原地彈出輕量補登 / 修訂 / 作廢 Modal
     $$('[data-cell-edit]').forEach((btn) => {
       btn.onclick = () => {
         const pid = btn.dataset.cellEdit;
@@ -6161,21 +6201,58 @@
         const ed = $('#z1TrackCellEditor');
         ed.classList.remove('hidden');
         ed.innerHTML = `
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-200 pb-1.5">
-            <div class="font-black text-sky-950">⏱️ ${existLog ? '修訂' : '補登'}站點時間：${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)} @ ${C.escapeHtml(stLabel)}</div>
-            <button type="button" id="btnCloseCellEd" class="text-slate-500 hover:text-slate-900 font-bold">✕ 關閉</button>
-          </div>
-          <div class="flex flex-wrap items-end gap-2">
-            <div class="flex-1 min-w-[200px]">
-              <label class="font-bold text-[11px] block">通過日期與時間 (YYYY-MM-DD HH:mm:ss)</label>
-              <input id="cellEdTime" value="${C.escapeHtml(existLog ? existLog.sensedTime : C.formatDateTime())}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mono font-bold mt-0.5" />
+          <div class="bg-white border-2 border-sky-400 p-4 rounded-2xl shadow-2xl w-full max-w-md space-y-3">
+            <div class="flex items-center justify-between gap-2 border-b border-sky-200 pb-2">
+              <div class="font-black text-sm text-sky-950">⏱️ ${existLog ? '修訂' : '補登'}站點時間</div>
+              <button type="button" id="btnCloseCellEd" class="px-2 py-0.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 font-bold">✕ 關閉</button>
             </div>
-            <button type="button" id="btnCellEdNow" class="px-2.5 py-1.5 rounded-lg bg-white border font-bold">帶入現在時間</button>
-            <button type="button" id="btnCellEdSave" class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black">💾 儲存</button>
-            ${existLog ? '<button type="button" id="btnCellEdVoid" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 作廢此筆</button>' : ''}
+            <div class="flex flex-wrap items-center gap-1.5 text-xs bg-slate-50 px-2.5 py-1.5 rounded-lg border">
+              <span class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 mono font-black">${C.escapeHtml(p.bibNumber || '未配號')}</span>
+              <span class="font-black text-slate-900">${C.escapeHtml(p.name)}</span>
+              <span class="text-slate-400">@</span>
+              <span class="font-bold text-sky-800">${C.escapeHtml(stLabel)}</span>
+            </div>
+            <div class="space-y-1.5">
+              <label class="font-bold text-[11px] text-slate-700 block">通過日期與時間 (YYYY-MM-DD HH:mm:ss，按 Enter 儲存)</label>
+              <div class="flex gap-1.5">
+                <input id="cellEdTime" value="${C.escapeHtml(existLog ? existLog.sensedTime : C.formatDateTime())}" class="flex-1 px-2.5 py-2 border-2 border-slate-300 focus:border-sky-500 rounded-lg bg-white mono font-bold outline-none" />
+                <button type="button" id="btnCellEdNow" class="px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border font-bold whitespace-nowrap">現在時間</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t">
+              <div>${existLog ? '<button type="button" id="btnCellEdVoid" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold">🗑️ 作廢此筆</button>' : ''}</div>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btnCancelCellEd" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">取消</button>
+                <button type="button" id="btnCellEdSave" class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black shadow">💾 儲存</button>
+              </div>
+            </div>
           </div>`;
-        $('#btnCloseCellEd').onclick = () => ed.classList.add('hidden');
-        $('#btnCellEdNow').onclick = () => { $('#cellEdTime').value = C.formatDateTime(C.getSyncedDate()); };
+
+        const closeCellEd = () => {
+          ed.classList.add('hidden');
+          document.removeEventListener('keydown', onCellEsc);
+        };
+        const onCellEsc = (evKey) => {
+          if (evKey.key === 'Escape') closeCellEd();
+        };
+        document.addEventListener('keydown', onCellEsc);
+        ed.onclick = (evClick) => { if (evClick.target === ed) closeCellEd(); };
+        $('#btnCloseCellEd').onclick = closeCellEd;
+        $('#btnCancelCellEd').onclick = closeCellEd;
+        $('#btnCellEdNow').onclick = () => { $('#cellEdTime').value = C.formatDateTime(C.getSyncedDate()); $('#cellEdTime').focus(); };
+
+        const timeInp = $('#cellEdTime');
+        if (timeInp) {
+          timeInp.focus();
+          timeInp.select();
+          timeInp.onkeydown = (evKey) => {
+            if (evKey.key === 'Enter') {
+              evKey.preventDefault();
+              $('#btnCellEdSave')?.click();
+            }
+          };
+        }
+
         $('#btnCellEdSave').onclick = async () => {
           const tm = $('#cellEdTime').value.trim();
           if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(tm)) return App.toast('格式須為 YYYY-MM-DD HH:mm:ss', 'error');
@@ -6231,6 +6308,7 @@
             if (!res.ok) return App.toast(res.msg, 'error');
             App.toast(res.msg, res.level === 'warn' ? 'warn' : 'success');
           }
+          closeCellEd();
           renderZ1StageGateBar(App, ev);
           renderZ1ChipControl(App, ev);
         };
@@ -6252,6 +6330,7 @@
                 await App.enqueueSync('updateParticipant', { participantId: p.participantId, raceStatus: 'on_track' });
               }
             }
+            closeCellEd();
             renderZ1StageGateBar(App, ev);
             renderZ1ChipControl(App, ev);
             App.toast(`🗑️ 已作廢 ${p.bibNumber} @ ${stCode}`, 'info');
@@ -6260,7 +6339,7 @@
       };
     });
 
-    // 繞圈賽：展開逐圈明細與補刪圈面板
+    // 繞圈賽：彈出逐圈明細與補刪圈 Modal（移除單圈配速）
     $$('[data-open-lap-mgr]').forEach((btn) => {
       btn.onclick = () => {
         const pid = btn.dataset.openLapMgr;
@@ -6270,37 +6349,49 @@
         const lapBox = $('#z1TrackLapEditor');
         lapBox.classList.remove('hidden');
         lapBox.innerHTML = `
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 pb-1.5">
-            <div class="font-black text-indigo-950">🔁 逐圈明細管理：${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}（有效 ${row.lapCount} 圈 / ${row.totalDistanceKm.toFixed(2)} km）</div>
-            <button type="button" id="btnCloseLapEd" class="text-slate-500 hover:text-slate-900 font-bold">✕ 關閉</button>
-          </div>
-          <div class="flex flex-wrap items-end gap-2">
-            <input id="lapAddTime" value="${C.formatDateTime()}" placeholder="YYYY-MM-DD HH:mm:ss" class="px-2.5 py-1.5 border rounded-lg bg-white mono font-bold w-52" />
-            <button type="button" id="btnLapAddSubmit" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">+ 補登一圈</button>
-          </div>
-          <div class="max-h-56 overflow-y-auto bg-white rounded-lg border">
-            <table class="w-full text-left text-xs">
-              <thead class="bg-slate-100 sticky top-0">
-                <tr><th class="p-1.5">圈次</th><th class="p-1.5">通過時間</th><th class="p-1.5">單圈耗時</th><th class="p-1.5">單圈配速</th><th class="p-1.5">累積里程</th><th class="p-1.5">操作</th></tr>
-              </thead>
-              <tbody class="divide-y mono">
-                ${row.lapDetails.map((ld) => `
-                  <tr class="${ld.overtime ? 'bg-rose-50 text-rose-700' : ''}">
-                    <td class="p-1.5 font-black">${ld.overtime ? '超時' : `#${ld.lapNumber}`}</td>
-                    <td class="p-1.5">${C.escapeHtml(ld.fullTime)}</td>
-                    <td class="p-1.5">${ld.segSec !== null ? C.formatDuration(ld.segSec) : '--'}</td>
-                    <td class="p-1.5">${C.escapeHtml(ld.segPace)}</td>
-                    <td class="p-1.5">${ld.cumKm !== null ? `${ld.cumKm.toFixed(2)} km` : '不計入'}</td>
-                    <td class="p-1.5"><button type="button" data-void-lap="${C.escapeHtml(ld.logId)}" class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-sans font-bold">作廢</button></td>
-                  </tr>`).join('') || '<tr><td colspan="6" class="p-4 text-center text-slate-400 font-sans">尚無繞圈紀錄</td></tr>'}
-              </tbody>
-            </table>
+          <div class="bg-white border-2 border-indigo-400 p-4 rounded-2xl shadow-2xl w-full max-w-xl space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 pb-2">
+              <div class="font-black text-sm text-indigo-950">🔁 逐圈明細管理：${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}（有效 ${row.lapCount} 圈 / ${row.totalDistanceKm.toFixed(2)} km）</div>
+              <button type="button" id="btnCloseLapEd" class="px-2 py-0.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 font-bold">✕ 關閉</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="lapAddTime" value="${C.formatDateTime()}" placeholder="YYYY-MM-DD HH:mm:ss" class="px-2.5 py-1.5 border rounded-lg bg-white mono font-bold w-52" />
+              <button type="button" id="btnLapAddSubmit" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black">+ 補登一圈</button>
+            </div>
+            <div class="max-h-64 overflow-y-auto bg-white rounded-lg border">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 sticky top-0">
+                  <tr><th class="p-1.5">圈次</th><th class="p-1.5">通過時間</th><th class="p-1.5">單圈耗時</th><th class="p-1.5">累積里程</th><th class="p-1.5">操作</th></tr>
+                </thead>
+                <tbody class="divide-y mono">
+                  ${row.lapDetails.map((ld) => `
+                    <tr class="${ld.overtime ? 'bg-rose-50 text-rose-700' : ''}">
+                      <td class="p-1.5 font-black">${ld.overtime ? '超時' : `#${ld.lapNumber}`}</td>
+                      <td class="p-1.5">${C.escapeHtml(ld.fullTime)}</td>
+                      <td class="p-1.5">${ld.segSec !== null ? C.formatDuration(ld.segSec) : '--'}</td>
+                      <td class="p-1.5">${ld.cumKm !== null ? `${ld.cumKm.toFixed(2)} km` : '不計入'}</td>
+                      <td class="p-1.5"><button type="button" data-void-lap="${C.escapeHtml(ld.logId)}" class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-sans font-bold">作廢</button></td>
+                    </tr>`).join('') || '<tr><td colspan="5" class="p-4 text-center text-slate-400 font-sans">尚無繞圈紀錄</td></tr>'}
+                </tbody>
+              </table>
+            </div>
           </div>`;
-        $('#btnCloseLapEd').onclick = () => lapBox.classList.add('hidden');
+
+        const closeLapEd = () => {
+          lapBox.classList.add('hidden');
+          document.removeEventListener('keydown', onLapEsc);
+        };
+        const onLapEsc = (evKey) => {
+          if (evKey.key === 'Escape') closeLapEd();
+        };
+        document.addEventListener('keydown', onLapEsc);
+        lapBox.onclick = (evClick) => { if (evClick.target === lapBox) closeLapEd(); };
+        $('#btnCloseLapEd').onclick = closeLapEd;
         $('#btnLapAddSubmit').onclick = async () => {
           const tm = $('#lapAddTime').value.trim();
           const res = await adminSenseRunner(App, ev, 'LAP', p.bibNumber, 'manual', { customTime: tm, bypassDebounce: true, note: '後台補圈' });
           if (!res.ok) return App.toast(res.msg, 'error');
+          closeLapEd();
           renderZ1StageGateBar(App, ev);
           renderZ1ChipControl(App, ev);
           App.toast(res.msg, 'success');
@@ -6312,6 +6403,7 @@
             lg.isValid = false;
             await C.TurDB.put('timingLogs', lg);
             await App.enqueueSync('adjustTimingLog', { log: lg });
+            closeLapEd();
             renderZ1StageGateBar(App, ev);
             renderZ1ChipControl(App, ev);
             App.toast('🗑️ 已作廢該圈紀錄', 'info');
