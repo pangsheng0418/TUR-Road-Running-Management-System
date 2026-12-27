@@ -1990,9 +1990,22 @@
       }
     }
     rebuildIndices();
-    // 效能關鍵：IndexedDB 改由背景逐表串行落盤（每表間讓出主執行緒，絕不與手機刷卡搶 IndexedDB 鎖）
-    if (dbWrites.length) {
-      const writesSnap = dbWrites.map(([storeK, arr]) => [storeK, Array.isArray(arr) ? [...arr] : []]);
+    const scheduleIdbPersist = () => {
+      if (!dbWrites.length) return;
+      const staticTables = new Set(['events', 'categories', 'stations', 'users', 'globalConfig']);
+      if (!State._idbTableSig) State._idbTableSig = new Map();
+      const writesSnap = [];
+      for (const [storeK, arr] of dbWrites) {
+        const list = Array.isArray(arr) ? [...arr] : [];
+        if (opLightMode && silent && staticTables.has(storeK)) {
+          let sig = '';
+          try { sig = JSON.stringify(list); } catch (_) { sig = `${list.length}:${Date.now()}`; }
+          if (State._idbTableSig.get(storeK) === sig) continue;
+          State._idbTableSig.set(storeK, sig);
+        }
+        writesSnap.push([storeK, list]);
+      }
+      if (!writesSnap.length) return;
       idbPersistChain = idbPersistChain
         .catch(() => {})
         .then(async () => {
@@ -2002,8 +2015,8 @@
           }
         })
         .catch((e) => console.warn('[TUR IDB background persist warn]', e));
-    }
-    // 執勤志工背景 15 秒同步：不中斷目前感應畫面與輸入框，僅局部更新三色狀態膠囊、檢查新棄賽通報、三頁籤名單與展開中的補登下拉
+    };
+    // 執勤志工背景同步：優先立刻更新畫面「未過／已過／棄賽」，再延後 80ms 背景落盤 IndexedDB，最大化手機流暢度
     if (State.activeView === 'operator-station' && State.currentUser?.role === 'operator') {
       const opEv = State.events.find((e) => e.eventId === State.opEventId);
       if (opEv) {
@@ -2019,10 +2032,12 @@
             renderWriterList();
           }
           updateNetworkBadge();
+          setTimeout(scheduleIdbPersist, 80);
           return;
         }
       }
     }
+    scheduleIdbPersist();
     // 背景同步時若使用者正在前台表單填寫，避免重繪清空尚未送出的加購與自訂欄位
     const editingFormViews = ['public-register', 'public-multi', 'public-lookup', 'runner-zone'];
     if (silent && editingFormViews.includes(State.activeView)) {
@@ -2108,12 +2123,13 @@
           // 若本機已有歷屆資料且保存過版本戳，傳給 GAS 檢查；未異動時直接跳過 6000+ 列歷屆，速度提升 5~10 倍
           queryParams.historyVer = State.historyVersion;
         }
-        // 資安防護：已登入工作人員優先改用 POST 傳遞 authToken；若雲端 GAS 尚未升版則自動降級回 GET 相容
+        // 資安防護：已登入工作人員優先改用 POST 傳遞 authToken；執勤靜默輪詢採 10 秒快逾時，避免手機弱網乾等 28 秒
+        const bootstrapTimeoutMs = (silent && (isOpDutySync || useLiteMode)) ? 10000 : 28000;
         let res = State.authToken
-          ? await C.gasPost(State.gasUrl, { ...queryParams, authToken: State.authToken }, { timeoutMs: 28000 })
-          : await C.gasGet(State.gasUrl, queryParams, { timeoutMs: 28000 });
+          ? await C.gasPost(State.gasUrl, { ...queryParams, authToken: State.authToken }, { timeoutMs: bootstrapTimeoutMs })
+          : await C.gasGet(State.gasUrl, queryParams, { timeoutMs: bootstrapTimeoutMs });
         if (State.authToken && res && !res.ok && /Unknown POST action/i.test(String(res.error || ''))) {
-          res = await C.gasGet(State.gasUrl, { ...queryParams, token: State.authToken }, { timeoutMs: 28000 });
+          res = await C.gasGet(State.gasUrl, { ...queryParams, token: State.authToken }, { timeoutMs: bootstrapTimeoutMs });
         }
         if (!res || !res.ok) throw new Error(res?.error || '下載雲端資料失敗');
         if (res.dataVer) lastCloudDataVer = String(res.dataVer);
@@ -13994,7 +14010,7 @@
     const triggerOpQuickBgPull = () => {
       if (State.currentUser?.role !== 'operator' || !isCloudSyncEnabled() || document.hidden || C.NFC?.isBusy || isSyncPushing) return;
       const now = Date.now();
-      if (now - lastOpTabPullAt < 3000) return;
+      if (now - lastOpTabPullAt < 1500) return;
       lastOpTabPullAt = now;
       syncBidirectional(true, { liteMode: true, pullEvenIfAuthPaused: true });
     };
@@ -14120,9 +14136,9 @@
       }
     }, 1000);
 
-    // 志工執勤 6 秒（+0~1 秒錯開）動態背景自動同步（上一輪結束才計時，手機弱網不堆積；切換至本場戰情室期間持續運作不斷線）
-    const OP_BG_SYNC_BASE_MS = 6000;
-    const BG_SYNC_JITTER_MS = 1000;
+    // 志工執勤 3 秒（+0~0.5 秒錯開）動態背景自動同步（上一輪結束才計時，手機弱網不堆積；無異動走 dataVer 極速短路）
+    const OP_BG_SYNC_BASE_MS = 3000;
+    const BG_SYNC_JITTER_MS = 500;
     let opBgSyncBusy = false;
     const scheduleOpBgSync = (delayMs) => {
       setTimeout(runOpBgSyncTick, delayMs);
@@ -14171,7 +14187,7 @@
     // 分級輕量自動同步（動態排程避免慢網堆積，不中斷輸入框與 NFC 感應）：
     // - 工作人員戰情室（專區 1 晶片控台／即時成績）：6 秒極速刷新
     // - 公開觀眾（未登入看即時成績）：15 秒 + 0~2 秒隨機錯開，保護 GAS 併發額度
-    const STAFF_WAR_ROOM_SYNC_MS = 6000;
+    const STAFF_WAR_ROOM_SYNC_MS = 4000;
     const PUBLIC_LIVE_SCORES_SYNC_MS = 15000;
     let warRoomBgSyncBusy = false;
     const scheduleWarRoomBgSync = (delayMs) => {
