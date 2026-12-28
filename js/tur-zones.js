@@ -6902,7 +6902,10 @@
         for (let i = 0; i < merged.length; i++) {
           merged[i].orderIndex = i;
           await C.TurDB.put('stations', merged[i]);
-          await App.enqueueSync('saveStation', { station: merged[i] });
+          await App.enqueueSync('saveStation', { station: merged[i] }, false);
+        }
+        if (App.syncPushNow && App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine) {
+          App.syncPushNow(true);
         }
         App.toast(`✨ 已補齊 ${added.length} 站預設檢查站（${added.map((s) => s.stationCode).join('、')}，預設密碼 1234）`, 'success');
         if (onChanged) onChanged();
@@ -7042,7 +7045,7 @@
       };
     });
 
-    const saveCatOrderAndRoute = async (catObj, stationListOrEmpty) => {
+    const saveCatOrderAndRoute = async (catObj, stationListOrEmpty, immediate = true) => {
       if (!stationListOrEmpty || !stationListOrEmpty.length) {
         catObj.stationOrder = '';
         catObj.stationRoute = '';
@@ -7054,7 +7057,7 @@
         catObj.stationRoute = isDef ? '' : codes.join(',');
       }
       await C.TurDB.put('categories', catObj);
-      await App.enqueueSync('saveCategory', { category: catObj });
+      await App.enqueueSync('saveCategory', { category: catObj }, immediate);
     };
 
     if (!isLapEvent && evCats.length >= 1 && defaultChipSts.length > 0) {
@@ -7065,7 +7068,10 @@
       q('[data-st-auto-route]').onclick = async () => {
         for (const cat of evCats) {
           const suggestedList = C.suggestCategoryStationOrder ? C.suggestCategoryStationOrder(cat, sts) : defaultChipSts;
-          await saveCatOrderAndRoute(cat, suggestedList);
+          await saveCatOrderAndRoute(cat, suggestedList, false);
+        }
+        if (App.syncPushNow && App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine) {
+          App.syncPushNow(true);
         }
         App.toast('🪄 已依各組里程自動設定專屬管制站與過站順序！', 'success');
         if (onChanged) onChanged();
@@ -7074,8 +7080,15 @@
 
     if (q('[data-st-reset-route]')) {
       q('[data-st-reset-route]').onclick = async () => {
+        let changedCnt = 0;
         for (const cat of evCats) {
-          if (cat.stationOrder || cat.stationRoute) await saveCatOrderAndRoute(cat, []);
+          if (cat.stationOrder || cat.stationRoute) {
+            await saveCatOrderAndRoute(cat, [], false);
+            changedCnt += 1;
+          }
+        }
+        if (changedCnt > 0 && App.syncPushNow && App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine) {
+          App.syncPushNow(true);
         }
         App.toast('↺ 已將全部組別回復為「預設全部站點」', 'info');
         if (onChanged) onChanged();
@@ -7094,7 +7107,10 @@
         for (let i = 0; i < reordered.length; i++) {
           reordered[i].orderIndex = i;
           await C.TurDB.put('stations', reordered[i]);
-          await App.enqueueSync('saveStation', { station: reordered[i] });
+          await App.enqueueSync('saveStation', { station: reordered[i] }, false);
+        }
+        if (App.syncPushNow && App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine) {
+          App.syncPushNow(true);
         }
         if (onChanged) onChanged();
       };
@@ -12800,10 +12816,14 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
           invalidateZ1Cache();
           App.rebuildIndices();
           App.renderAll();
+          const missingPassSts = sts.filter((s) => !String(s.passcode || '').trim() && !s.hasPasscode);
           if (payuniKeyMissing) {
-            const keyWarnMsg = '✅ 活動資料已還原！基於資安考量，備份檔未包含金流金鑰，請前往「專區 1 → 階段 1」重新輸入 HashKey / HashIV 後再開放收款。';
+            const keyWarnMsg = '✅ 活動資料已還原！基於資安考量，備份檔未包含金流金鑰，請前往「專區 1 → 階段 1」重新輸入 HashKey / HashIV 後再開放收款。'
+              + (missingPassSts.length ? `\n\n🔑 另偵測到 ${missingPassSts.length} 個站點未含密碼，建議至「站點設定」點選「🔑 一鍵設定全站密碼」。` : '');
             App.toast(keyWarnMsg, 'warn');
             alert(keyWarnMsg);
+          } else if (missingPassSts.length > 0) {
+            App.toast(`✅ 已還原「${restoredEv.nameZh}」，偵測到 ${missingPassSts.length} 站尚未設定密碼，請至站點管理點「🔑 一鍵設定全站密碼」補齊。`, 'warn');
           } else {
             App.toast(`✅ 已完成單場活動「${restoredEv.nameZh}」隔離還原（會員與其他場次均完整保留）`, 'success');
           }

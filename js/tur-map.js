@@ -793,16 +793,48 @@
     }
 
     setRunners(runnerItems, onSelect) {
-      this._clearArray(this._runnerMarkers);
-      if (!this.map || !runnerItems || !runnerItems.length) return;
+      if (!this._runnerMarkerMap) this._runnerMarkerMap = new Map();
+      if (!this.map || !runnerItems || !runnerItems.length) {
+        this._clearArray(this._runnerMarkers);
+        this._runnerMarkerMap.clear();
+        return;
+      }
       const dense = runnerItems.length > 80;
+      const activeKeys = new Set();
       runnerItems.forEach((r) => {
         if (!isFinite(r.lat) || !isFinite(r.lng)) return;
+        const key = String(r.participantId || r.bib || '');
+        if (!key) return;
+        activeKeys.add(key);
         const showLabel = r.selected || r.pinned || r.isLeader || !dense;
         const color = r.status === 'finished'
           ? '#10b981'
           : (r.status === 'dnf' ? '#ef4444' : (r.selected || r.pinned ? '#f59e0b' : (r.isLeader ? '#eab308' : (r.catColor || '#0ea5e9'))));
         const z = r.selected ? 950 : (r.pinned ? 880 : (r.isLeader ? 820 : 500));
+        const styleKey = `${showLabel ? 'B' : 'D'}|${r.bib}|${r.pinned ? 1 : 0}|${r.selected ? 1 : 0}|${r.isLeader ? 1 : 0}|${color}|${z}`;
+        const title = showLabel ? `${r.bib} ${r.name} (${r.estKm}km)` : `${r.bib} ${r.name}`;
+        const existing = this._runnerMarkerMap.get(key);
+        if (existing && existing.styleKey === styleKey && existing.marker) {
+          existing.runner = r;
+          existing.onSelect = onSelect;
+          if (Math.abs(existing.lat - r.lat) > 1e-6 || Math.abs(existing.lng - r.lng) > 1e-6) {
+            try { existing.marker.setLatLng([r.lat, r.lng]); } catch (_) {}
+            existing.lat = r.lat;
+            existing.lng = r.lng;
+          }
+          if (existing.title !== title) {
+            try {
+              if (existing.marker.setTooltipContent) existing.marker.setTooltipContent(C.escapeHtml(title));
+            } catch (_) {}
+            existing.title = title;
+          }
+          return;
+        }
+        if (existing && existing.marker) {
+          try { existing.marker.remove(); } catch (_) {}
+        }
+        const entry = { key, styleKey, lat: r.lat, lng: r.lng, title, runner: r, onSelect, marker: null };
+        const handleClick = () => { if (entry.onSelect) entry.onSelect(entry.runner); };
         const m = showLabel
           ? this._createBadgeMarker(r.lat, r.lng, {
               text: `${r.bib}${r.pinned ? '★' : ''}`,
@@ -812,12 +844,22 @@
               zIndex: z,
               pulse: Boolean(r.selected || r.pinned),
               small: true,
-              title: `${r.bib} ${r.name} (${r.estKm}km)`,
-              onClick: () => { if (onSelect) onSelect(r); }
+              title,
+              onClick: handleClick
             })
-          : this._createSimpleDot(r.lat, r.lng, color, z, `${r.bib} ${r.name}`, () => { if (onSelect) onSelect(r); });
-        if (m) this._runnerMarkers.push(m);
+          : this._createSimpleDot(r.lat, r.lng, color, z, title, handleClick);
+        if (m) {
+          entry.marker = m;
+          this._runnerMarkerMap.set(key, entry);
+        }
       });
+      for (const [k, entry] of this._runnerMarkerMap.entries()) {
+        if (!activeKeys.has(k)) {
+          try { entry.marker?.remove(); } catch (_) {}
+          this._runnerMarkerMap.delete(k);
+        }
+      }
+      this._runnerMarkers = Array.from(this._runnerMarkerMap.values()).map((e) => e.marker);
     }
 
     _createDotLabel(lat, lng, text, fg, bg) {
@@ -873,6 +915,7 @@
       this._clearArray(this._mileMarkers);
       this._clearArray(this._stationMarkers);
       this._clearArray(this._runnerMarkers);
+      if (this._runnerMarkerMap) this._runnerMarkerMap.clear();
       if (this._routeLayer) {
         try { this._routeLayer.remove(); } catch (_) {}
         this._routeLayer = null;

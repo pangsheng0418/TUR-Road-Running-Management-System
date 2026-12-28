@@ -752,10 +752,10 @@
     // 📴 單機離線模式或無網路／無 GAS 時，只安全暫存於本機佇列，絕不自動上傳
     if (!isCloudSyncEnabled()) return;
 
-    // 賽道高頻刷卡極速通道：閒置時 150ms 微批次合併（單刷體感無延遲、連刷自動打包省搶鎖）；上傳中連刷則自動打包下一批
+    // 賽道高頻刷卡極速通道：閒置時 150ms 微批次合併（單刷體感無延遲、大批衝線滿 20 筆即打包省 GAS 搶鎖）；上傳中連刷則自動打包下一批
     if (action === 'addTimingLog' && !immediate) {
       const pendingLogsCnt = State.syncQueue.filter((q) => q.action === 'addTimingLog').length;
-      if (pendingLogsCnt >= 10) {
+      if (pendingLogsCnt >= 20) {
         if (batchTimer) { clearTimeout(batchTimer); batchTimer = null; }
         syncPushNow(true);
         return;
@@ -4351,9 +4351,10 @@
       await C.TurDB.bulkPut('categories', cats);
       await C.TurDB.bulkPut('stations', sts);
       if (autoOps.length) await C.TurDB.bulkPut('users', autoOps);
-      for (const cat of cats) await enqueueSync('saveCategory', { category: cat });
-      for (const st of sts) await enqueueSync('saveStation', { station: st });
-      for (const op of autoOps) await enqueueSync('saveUser', { user: op });
+      for (const cat of cats) await enqueueSync('saveCategory', { category: cat }, false);
+      for (const st of sts) await enqueueSync('saveStation', { station: st }, false);
+      for (const op of autoOps) await enqueueSync('saveUser', { user: op }, false);
+      if (isCloudSyncEnabled()) syncPushNow(true);
 
       State.hostReconEventId = evId;
       State.z1EventId = evId;
@@ -14446,8 +14447,9 @@
       if ($('#newEvPayuniHashIv')) $('#newEvPayuniHashIv').value = '';
       State.events.push(ev); State.categories.push(...cats); State.stations.push(...sts);
       await C.TurDB.bulkPut('categories', cats); await C.TurDB.bulkPut('stations', sts);
-      for (const c of cats) await enqueueSync('saveCategory', { category: c });
-      for (const st of sts) await enqueueSync('saveStation', { station: st });
+      for (const c of cats) await enqueueSync('saveCategory', { category: c }, false);
+      for (const st of sts) await enqueueSync('saveStation', { station: st }, false);
+      if (isCloudSyncEnabled()) syncPushNow(true);
       State.z1EventId = evId;
       State.z1ViewMode = 'detail';
       $('#newEventModal').classList.add('hidden');
@@ -14663,9 +14665,9 @@
       }
     }, 1000);
 
-    // 志工執勤 2.5 秒（+0~0.4 秒錯開）極速增量動態同步（走 getTimingDelta 場次級熱快取＋純新增增量；無異動秒回）
+    // 志工執勤 2.5 秒（+0~2.5 秒錯峰）極速增量動態同步（走 getTimingDelta 場次級熱快取＋純新增增量；避免多機同秒搶鎖）
     const OP_BG_SYNC_BASE_MS = 2500;
-    const BG_SYNC_JITTER_MS = 400;
+    const BG_SYNC_JITTER_MS = 2500;
     let opBgSyncBusy = false;
     const scheduleOpBgSync = (delayMs) => {
       setTimeout(runOpBgSyncTick, delayMs);
@@ -14776,8 +14778,8 @@
       } finally {
         warRoomBgSyncBusy = false;
         const nextDelay = isStaffWarRoom
-          ? STAFF_WAR_ROOM_SYNC_MS
-          : (PUBLIC_LIVE_SCORES_SYNC_MS + Math.floor(Math.random() * 1500));
+          ? (STAFF_WAR_ROOM_SYNC_MS + Math.floor(Math.random() * 1500))
+          : (PUBLIC_LIVE_SCORES_SYNC_MS + Math.floor(Math.random() * 2500));
         scheduleWarRoomBgSync(nextDelay);
       }
     }
