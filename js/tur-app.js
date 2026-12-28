@@ -734,7 +734,16 @@
   }
 
   async function enqueueSync(action, payload, immediate = true) {
-    const item = { qid: `Q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, action, payload, createdAt: Date.now() };
+    // 防洗白保護：saveStation 若未帶有效 passcode，一律移除該欄位，絕不以空字串覆蓋雲端既有站點密碼
+    let safePayload = payload;
+    if (action === 'saveStation' && payload && payload.station && typeof payload.station === 'object') {
+      const stCopy = { ...payload.station };
+      if (Object.prototype.hasOwnProperty.call(stCopy, 'passcode') && !String(stCopy.passcode || '').trim()) {
+        delete stCopy.passcode;
+      }
+      safePayload = { ...payload, station: stCopy };
+    }
+    const item = { qid: `Q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, action, payload: safePayload, createdAt: Date.now() };
     State.syncQueue.push(item);
     await C.TurDB.put('syncQueue', item);
     updateQueueBadge();
