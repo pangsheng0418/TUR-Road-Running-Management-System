@@ -1009,7 +1009,7 @@
                       ? C.formatDuration(sp.cumSec)
                       : (sp.cumTime || '-');
                     const segStr = sp.segSec > 0 ? C.formatDuration(sp.segSec) : '-';
-                    const paceStr = sp.segPace && sp.segPace !== '--:--' ? `${sp.segPace}/km` : '';
+                    const paceStr = sp.segPace && sp.segPace !== '--:--' ? (String(sp.segPace).includes('/km') ? sp.segPace : `${sp.segPace}/km`) : '';
                     return `
                       <tr class="hover:bg-slate-800/50">
                         <td class="px-2.5 py-2 whitespace-nowrap font-bold text-amber-300">${C.escapeHtml(sp.code || '')} <span class="text-slate-200 font-semibold">${C.escapeHtml(sp.name || '')}</span></td>

@@ -1794,7 +1794,7 @@
               </div>
               <div class="flex items-center justify-between text-[11px]">
                 <span class="font-bold">${stText}${r.liveOverallRank ? ` · 即時總排 #${r.liveOverallRank}` : ''}</span>
-                <span class="mono opacity-80">配速 ${C.escapeHtml(r.paceStr)}/km</span>
+                <span class="mono opacity-80">配速 ${C.escapeHtml(String(r.paceStr || '').includes('/km') ? r.paceStr : `${r.paceStr}/km`)}</span>
               </div>
               <div class="grid grid-cols-2 gap-1.5">
                 <div class="p-2 rounded-lg ${dark ? 'bg-slate-900' : 'bg-white border'}">
@@ -1915,7 +1915,7 @@
                       ? C.formatDuration(sp.cumSec)
                       : (sp.cumTime || '-');
                     const segStr = sp.segSec > 0 ? C.formatDuration(sp.segSec) : '-';
-                    const paceStr = sp.segPace && sp.segPace !== '--:--' ? `${sp.segPace}/km` : '';
+                    const paceStr = sp.segPace && sp.segPace !== '--:--' ? (String(sp.segPace).includes('/km') ? sp.segPace : `${sp.segPace}/km`) : '';
                     return `
                       <tr class="hover:bg-slate-800/50">
                         <td class="px-2.5 py-2 whitespace-nowrap font-bold text-amber-300">${C.escapeHtml(sp.code || '')} <span class="text-slate-200 font-semibold">${C.escapeHtml(sp.name || '')}</span></td>
