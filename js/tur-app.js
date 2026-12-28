@@ -10485,7 +10485,7 @@
       const picked = State.pickedStation?.stationId === st.stationId;
       const hasPass = Boolean(String(st.passcode || '').trim() || st.hasPasscode);
       return `
-        <button type="button" data-inline-pick-st="${C.escapeHtml(st.stationId)}" class="px-2 py-1.5 rounded-lg border-2 text-center transition cursor-pointer ${picked ? 'border-emerald-600 bg-emerald-50 shadow-sm ring-2 ring-emerald-300' : 'border-slate-200 hover:border-indigo-400 bg-white'}">
+        <button type="button" data-inline-pick-st="${C.escapeHtml(st.stationId)}" class="min-w-0 w-full overflow-hidden px-2 py-1.5 rounded-lg border-2 text-center transition cursor-pointer ${picked ? 'border-emerald-600 bg-emerald-50 shadow-sm ring-2 ring-emerald-300' : 'border-slate-200 hover:border-indigo-400 bg-white'}">
           <div class="font-black text-xs sm:text-sm text-slate-900 leading-tight truncate">${C.escapeHtml(stationTitle)}</div>
           ${showSubCode || !hasPass ? `<div class="text-[10px] font-bold mono leading-tight mt-0.5 truncate ${!hasPass ? 'text-rose-600' : 'text-slate-500'}">${showSubCode ? `${C.escapeHtml(stCode)}${Number(st.distanceKm || 0) > 0 ? ` · ${Number(st.distanceKm)}km` : ''}` : ''}${!hasPass ? `${showSubCode ? ' · ' : ''}⚠️未設密碼` : ''}</div>` : ''}
         </button>`;
