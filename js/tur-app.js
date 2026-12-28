@@ -15299,7 +15299,7 @@
           C.ensureAppModule('scores').then((ok) => {
             if (ok && global.TurScores?.openLiveDeepLink) {
               global.TurScores.openLiveDeepLink(liveEvId);
-              if (State.activeView === 'scores') global.TurScores.renderScoresView(App);
+              if (State.activeView === 'scores') global.TurScores.renderScoresView(AppBridge);
             }
           });
         }
@@ -15421,7 +15421,7 @@
           const targetLiveId = State._pendingLiveDeepLinkEventId;
           if (global.TurScores?.openLiveDeepLink) {
             global.TurScores.openLiveDeepLink(targetLiveId);
-            global.TurScores.renderScoresView(App);
+            global.TurScores.renderScoresView(AppBridge);
           }
         }
         if (State.activeView === 'public-group-hub' && State.groupHub.code && !State.groupHub.leaderView) {

@@ -1598,7 +1598,7 @@
         </div>
 
         <!-- 焦點資訊條（精簡顯示目前選取選手或站點） -->
-        <div data-lm-focus-card class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2"></div>
+        <div data-lm-focus-card class="p-2 sm:p-2.5 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-1.5"></div>
 
         <!-- 下方：極簡化選手清單（點擊姓名彈出完整成績 Modal；點擊該列或 📍 聚焦地圖） -->
         <div class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2.5">
@@ -2299,14 +2299,36 @@
 
     if (q('[data-lm-share]')) {
       q('[data-lm-share]').onclick = async () => {
-        const base = App.getPublicSiteUrl ? App.getPublicSiteUrl().replace(/#.*$/, '') : `${location.origin}${location.pathname}`;
-        const shareUrl = `${base}#scores/live/map/${encodeURIComponent(event.eventId)}`;
-        try {
-          await navigator.clipboard.writeText(shareUrl);
-          App.toast('🔗 已複製公開即時地圖分享網址！', 'success');
-        } catch (_) {
-          prompt('請複製以下公開即時地圖分享網址：', shareUrl);
+        const shareUrl = `${window.location.origin}${window.location.pathname}?openExternalBrowser=1#scores/live/map/${encodeURIComponent(event.eventId)}`;
+        const shareText = `🗺️【${event.nameZh || '路跑賽事'}】即時動態賽道追蹤地圖，免登入立即查看最新位置：`;
+        const fullCopy = `${shareText}${shareUrl}`;
+        if (navigator.share && typeof navigator.share === 'function') {
+          try {
+            await navigator.share({ title: `${event.nameZh || '跑管家'}｜即時賽道地圖`, text: shareText, url: shareUrl });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
         }
+        let copied = false;
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          try { await navigator.clipboard.writeText(fullCopy); copied = true; } catch (_) {}
+        }
+        if (!copied) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = fullCopy;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            copied = document.execCommand('copy');
+            document.body.removeChild(ta);
+          } catch (_) {}
+        }
+        if (copied) App.toast('✅ 已複製即時地圖分享連結！', 'success');
+        else prompt('請複製以下公開即時地圖分享網址：', fullCopy);
       };
     }
 

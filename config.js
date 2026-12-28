@@ -14,5 +14,5 @@ window.TUR_CONFIG = {
   enableLiveMap: true,      // 設為 false 即可一鍵完全隱藏全站即時地圖功能（無痛關閉）
   mapProvider: 'osm',       // 統一採用免費台灣 / OSM / 衛星 / 地形圖資（$0 免 API Key）
   mapPollSeconds: 30,       // 公開即時地圖背景刷新秒數（預設 30 秒，內建防併發快取）
-  version: 'v8.0.23'
+  version: 'v8.0.25'
 };
