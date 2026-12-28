@@ -492,12 +492,18 @@
   function scheduleSyncPushRetry() {
     if (syncRetryTimer) return;
     if (!isCloudSyncEnabled() || State.authExpiredPaused || !State.syncQueue.length) return;
-    if (syncRetryAttempts >= 4) return;
-    const delayMs = Math.min(20000, 3000 * Math.pow(2, syncRetryAttempts));
+    // 前 4 次採指數快速退避（3s→6s→12s→20s），第 5 次起改為穩定每 30 秒持續巡檢，避免山區斷網超過 1 分鐘後永久放棄
+    const delayMs = syncRetryAttempts < 4
+      ? Math.min(20000, 3000 * Math.pow(2, syncRetryAttempts))
+      : 30000;
     syncRetryAttempts++;
     syncRetryTimer = setTimeout(() => {
       syncRetryTimer = null;
       if (isCloudSyncEnabled() && !State.authExpiredPaused && State.syncQueue.length > 0) {
+        if (document.hidden) {
+          scheduleSyncPushRetry();
+          return;
+        }
         syncPushNow(true);
       }
     }, delayMs);
@@ -1637,14 +1643,14 @@
         if (gasSupportsBatchSyncTiming && mergedPartList.length > 0 && logEntries.length > 0 && mergedPartList.length <= 150 && logEntries.length <= 300) {
           const partChunk = mergedPartList.map(([, obj]) => obj);
           const logChunk = logEntries.map((e) => e.item);
-          // 站點高頻感應採 12 秒快斷（retries:0），避免訊號抖動死鎖 60 秒
+          // 站點高頻感應採 25 秒防誤殺超時（retries:0），兼顧 GAS 冷啟動與併發鎖寫入
           const combRes = await C.gasPost(State.gasUrl, {
             action: 'batchSyncTiming',
             participantUpdates: partChunk,
             timingLogs: logChunk,
             siteUrl: pubSiteUrl,
             ...(State.selfToken ? { selfToken: State.selfToken } : {})
-          }, { timeoutMs: 12000, retries: 0 });
+          }, { timeoutMs: 25000, retries: 0 });
           if (combRes && !combRes.ok && /Unknown POST action/i.test(String(combRes.error || ''))) {
             // 舊版 GAS 尚未支援 batchSyncTiming，自動降級回兩階段呼叫
             gasSupportsBatchSyncTiming = false;
@@ -1721,7 +1727,7 @@
               sendMail: false,
               siteUrl: pubSiteUrl,
               ...(State.selfToken ? { selfToken: State.selfToken } : {})
-            }, { timeoutMs: 12000, retries: 0 });
+            }, { timeoutMs: 25000, retries: 0 });
             if (isForbiddenRes(res)) {
               const fMsg = res.error || '目前登入角色或場次無權限更新此選手';
               slice.forEach(([pid]) => {
@@ -1767,7 +1773,7 @@
               action: 'batchUploadLogs',
               timingLogs: chunk,
               ...(State.selfToken ? { selfToken: State.selfToken } : {})
-            }, { timeoutMs: 12000, retries: 0 });
+            }, { timeoutMs: 25000, retries: 0 });
             if (isForbiddenRes(res)) {
               const fMsg = res.error || '目前登入角色或場次無權限上傳此感應紀錄';
               slice.forEach((e) => {
@@ -1804,6 +1810,12 @@
         resetSyncPushRetry();
         updateQueueBadge();
         updateNetworkBadge();
+        // 即時更新感應大橫幅的同步狀態標籤，避免永遠停在「⏳ 同步雲端中…」造成誤判
+        const bannerSyncEl = $('#senseBannerSyncTag');
+        if (bannerSyncEl && State.syncQueue.length === 0) {
+          bannerSyncEl.className = 'mt-1 text-[11px] font-black text-emerald-700';
+          bannerSyncEl.textContent = `✅ 已即時同步至雲端（${C.formatDateTime().slice(11)}）`;
+        }
         if (removedLocalTimingLogCount > 0) {
           scheduleOpStationRefresh();
         }
@@ -12186,6 +12198,32 @@
     }
   }
 
+  async function safeLogoutWithQueueCheck() {
+    const pushablePending = State.syncQueue.filter((q) => canPushSyncActionNow(q.action, q)).length;
+    if (pushablePending > 0) {
+      if (isCloudSyncEnabled()) {
+        toast(`☁️ 登出前先自動上傳本機 ${pushablePending} 筆待同步資料…`, 'info');
+        const res = await syncPushNow(false);
+        const remain = State.syncQueue.filter((q) => canPushSyncActionNow(q.action, q)).length;
+        if (!res?.ok || remain > 0) {
+          const forceOut = confirm(
+            `⚠️ 本機仍有 ${remain || pushablePending} 筆資料尚未上傳雲端！\n\n` +
+            `若現在登出，憑證將被清除，這些資料須待下次重新登入本站才能上傳。\n\n` +
+            `按「取消」留在執勤畫面繼續同步；按「確定」仍要強制登出。`
+          );
+          if (!forceOut) return;
+        }
+      } else {
+        const forceOut = confirm(
+          `⚠️ 目前離線或未連線，本機尚有 ${pushablePending} 筆待上傳資料！\n\n` +
+          `建議待恢復網路並同步完成後再登出。\n確定要強制登出嗎？`
+        );
+        if (!forceOut) return;
+      }
+    }
+    logoutZeroTrace();
+  }
+
   function logoutZeroTrace() {
     if (C.NFC?.isScanning) C.NFC.stopScanning();
     if (C.NFC?.cancelActiveOperation) C.NFC.cancelActiveOperation();
@@ -12309,7 +12347,14 @@
 
     if ($('#btnOpenLogin')) $('#btnOpenLogin').onclick = () => openLoginModal('super_admin');
     $('#btnCloseLogin').onclick = () => $('#loginModal').classList.add('hidden');
-    $('#btnLogout').onclick = logoutZeroTrace;
+    $('#btnLogout').onclick = safeLogoutWithQueueCheck;
+    // 防呆：工作人員執勤或後台作業時若尚有待上傳資料，誤關分頁／重整時給予系統提醒
+    window.addEventListener('beforeunload', (evUnload) => {
+      if (State.currentUser?.role && State.currentUser.role !== 'public' && State.syncQueue.length > 0) {
+        evUnload.preventDefault();
+        evUnload.returnValue = '';
+      }
+    });
     if ($('#btnSyncModeOffline')) $('#btnSyncModeOffline').onclick = () => setSyncMode('offline');
     if ($('#btnSyncModeCloud')) $('#btnSyncModeCloud').onclick = () => setSyncMode('cloud');
     if ($('#btnSyncBidirectional')) $('#btnSyncBidirectional').onclick = () => syncBidirectional(false);
