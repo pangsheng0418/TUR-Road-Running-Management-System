@@ -257,10 +257,17 @@
     const opLockedEvId = isOpWarRoom ? String(App.State.opEventId || App.State.currentUser?.allowedEventId || S.activeEventId || '').trim() : '';
     if (isOpWarRoom && opLockedEvId) {
       S.activeEventId = opLockedEvId;
+    } else if (App.State._pendingLiveDeepLinkEventId) {
+      const deepId = String(App.State._pendingLiveDeepLinkEventId).trim();
+      if (deepId && (data.events || []).some((e) => e.eventId === deepId)) {
+        S.activeEventId = deepId;
+        S.liveCatFilter = '';
+        App.State._pendingLiveDeepLinkEventId = '';
+      }
     }
     const ev = isOpWarRoom
       ? ((data.events || []).find((e) => e.eventId === opLockedEvId) || ensureActiveEvent(data, true))
-      : ensureActiveEvent(data, true);
+      : ((S.activeEventId && (data.events || []).find((e) => e.eventId === S.activeEventId && e.status !== 'finished')) || ensureActiveEvent(data, true));
     const returnView = S.warRoomReturnView || (App.State.currentUser?.role === 'operator' ? 'operator-station' : 'runner-zone');
     const returnLabel = returnView === 'operator-station' ? '站點執勤' : '選手專區';
     const opStationLabel = isOpWarRoom && App.getOperatorLockedStationLabel
@@ -376,24 +383,26 @@
     box.innerHTML = `
       ${opStickyBackBarHtml}
       <div class="bg-slate-950 text-slate-100 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg border border-slate-800">
-        <!-- 活動明細選擇列（含手機友善「🔄 即時更新」局部刷新鈕） -->
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div class="space-y-1 flex-1 min-w-[240px]">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-xs font-bold text-amber-400">${isOpWarRoom ? '🗺️ 本場即時戰情室（執勤限定模式）' : (S.fromTimingWarRoom ? '⚡ 賽道戰情室・即時成績' : '📊 即時成績')}</span>
+        <!-- 活動明細選擇列（含「🔗 分享即時成績」與手機友善「🔄 即時更新」局部刷新鈕） -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3">
+          <div class="space-y-1.5 min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span class="text-xs sm:text-sm font-black text-amber-400 whitespace-nowrap">${isOpWarRoom ? '🗺️ 本場即時戰情室（執勤限定模式）' : (S.fromTimingWarRoom ? '⚡ 賽道戰情室・即時成績' : '📊 即時成績')}</span>
               ${statusBadge}
               <span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px] font-bold whitespace-nowrap">${ev.raceType === 'lap_timed' ? `🔁 繞圈計時賽` : '🏃 距離賽'}</span>
               ${liveAlbum.url && !isOpWarRoom ? `<a href="${C.escapeHtml(liveAlbum.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(liveAlbum.label || '開啟活動剪影相簿')}" class="px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/50 text-pink-200 font-black text-xs whitespace-nowrap">📸 活動剪影</a>` : ''}
               ${S.fromTimingWarRoom && !isOpWarRoom ? `<button type="button" id="btnScBackTiming" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-black text-xs whitespace-nowrap">← 返回${returnLabel}</button>` : ''}
-              <button type="button" id="btnScLiveRefresh" class="ml-auto sm:ml-1 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1 whitespace-nowrap">🔄 即時更新</button>
+              <div class="flex flex-wrap items-center gap-1.5 ml-auto">
+                <button type="button" id="btnScLiveShare" class="px-2.5 sm:px-3 py-1 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs shadow flex items-center gap-1 whitespace-nowrap">🔗 分享即時成績</button>
+                <button type="button" id="btnScLiveRefresh" class="px-2.5 sm:px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow flex items-center gap-1 whitespace-nowrap">🔄 即時更新</button>
+              </div>
             </div>
-            <div class="flex flex-wrap items-center gap-2 pt-1">
+            <div class="flex flex-wrap items-center gap-2 pt-0.5">
               ${isWarRoomLite
-                ? `<div class="bg-slate-950 border border-sky-500/40 text-amber-300 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-black max-w-full truncate">🏟️ ${C.escapeHtml(ev.nameZh)}（${paidBibCountByEv.get(ev.eventId) || 0} 人）</div>`
+                ? `<div class="bg-slate-950 border border-sky-500/40 text-amber-300 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-black max-w-full truncate">🏟️ ${C.escapeHtml(ev.nameZh)}</div>`
                 : `<select id="scLiveEventSelect" class="bg-slate-950 border border-slate-700 text-amber-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-black max-w-full">
                 ${liveEvents.map((e) => {
-                  const cnt = paidBibCountByEv.get(e.eventId) || 0;
-                  return `<option value="${C.escapeHtml(e.eventId)}" ${e.eventId === ev.eventId ? 'selected' : ''}>[已配號進行中] ${C.escapeHtml(e.nameZh)} (${cnt}人)</option>`;
+                  return `<option value="${C.escapeHtml(e.eventId)}" ${e.eventId === ev.eventId ? 'selected' : ''}>[進行中] ${C.escapeHtml(e.nameZh)}</option>`;
                 }).join('')}
               </select>`}
               ${(() => {
@@ -406,18 +415,23 @@
               })()}
             </div>
           </div>
-          <div class="grid grid-cols-3 gap-2 text-right mono text-xs w-full sm:w-auto shrink-0">
-            <div class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
-              <div class="text-[10px] text-slate-400 whitespace-nowrap">正式參賽 / 報到</div>
-              <div id="scLiveKpiPaidChk" class="text-sm sm:text-base font-black text-white whitespace-nowrap">${sum.paid} / <span class="text-indigo-300">${sum.checkedIn}</span></div>
+          <!-- 即時賽況統計膠囊列：一律由「✅ 報到」開始呈現，移除報名／繳費人數 -->
+          <div class="grid grid-cols-4 gap-1.5 sm:gap-2 text-center mono text-xs w-full">
+            <div class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-950 border border-indigo-500/40 whitespace-nowrap">
+              <div class="text-[10px] sm:text-[11px] text-indigo-300 font-bold whitespace-nowrap">✅ 報到</div>
+              <div id="scLiveKpiCheckedIn" class="text-sm sm:text-base font-black text-white whitespace-nowrap">${sum.checkedIn}</div>
             </div>
-            <div class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
-              <div class="text-[10px] text-slate-400 whitespace-nowrap">進行中 / 已完賽</div>
-              <div id="scLiveKpiTrackFin" class="text-sm sm:text-base font-black text-sky-300 whitespace-nowrap">${sum.onTrack} / <span class="text-emerald-400">${sum.finished}</span></div>
+            <div class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-950 border border-sky-500/40 whitespace-nowrap">
+              <div class="text-[10px] sm:text-[11px] text-sky-300 font-bold whitespace-nowrap">🏃 進行中</div>
+              <div id="scLiveKpiOnTrack" class="text-sm sm:text-base font-black text-sky-300 whitespace-nowrap">${sum.onTrack}</div>
             </div>
-            <div class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
-              <div class="text-[10px] text-slate-400 whitespace-nowrap">完賽率</div>
-              <div id="scLiveKpiRate" class="text-sm sm:text-base font-black text-amber-400 whitespace-nowrap">${sum.finishRate}%</div>
+            <div class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-950 border border-emerald-500/40 whitespace-nowrap">
+              <div class="text-[10px] sm:text-[11px] text-emerald-300 font-bold whitespace-nowrap">🏆 完賽</div>
+              <div id="scLiveKpiFinished" class="text-sm sm:text-base font-black text-emerald-400 whitespace-nowrap">${sum.finished}</div>
+            </div>
+            <div class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-950 border border-rose-500/40 whitespace-nowrap">
+              <div class="text-[10px] sm:text-[11px] text-rose-300 font-bold whitespace-nowrap">🛑 棄賽</div>
+              <div id="scLiveKpiDnf" class="text-sm sm:text-base font-black text-rose-400 whitespace-nowrap">${sum.dnf}</div>
             </div>
           </div>
         </div>
@@ -446,6 +460,46 @@
         S.warRoomReturnView = '';
         App.State.warRoomLiteMode = false;
         App.switchView(returnView);
+      };
+    }
+    if ($('#btnScLiveShare')) {
+      $('#btnScLiveShare').onclick = async () => {
+        const shareUrl = window.location.origin + window.location.pathname + '?openExternalBrowser=1#live/' + encodeURIComponent(ev.eventId);
+        const shareText = `⚡【${ev.nameZh || '路跑賽事'}】即時成績與動態賽道追蹤，免登入立即查看最新賽況：`;
+        const fullCopy = `${shareText}${shareUrl}`;
+        if (navigator.share && typeof navigator.share === 'function') {
+          try {
+            await navigator.share({ title: `${ev.nameZh || '跑管家'}｜即時成績`, text: shareText, url: shareUrl });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+        let copied = false;
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          try {
+            await navigator.clipboard.writeText(fullCopy);
+            copied = true;
+          } catch (_) {}
+        }
+        if (!copied) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = fullCopy;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            copied = document.execCommand('copy');
+            document.body.removeChild(ta);
+          } catch (_) {}
+        }
+        if (copied) {
+          App.toast('✅ 已複製即時成績分享連結！', 'success');
+        } else {
+          prompt('請複製以下即時成績分享連結：', fullCopy);
+        }
       };
     }
     $('#btnScLiveRefresh').onclick = async () => {
@@ -588,19 +642,17 @@
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-900/90 text-slate-400 text-[11px]">
                 <tr>
-                  <th class="px-2.5 py-2 text-right whitespace-nowrap">人數</th>
-                  <th class="px-2.5 py-2 text-right whitespace-nowrap">報到</th>
+                  <th class="px-2.5 py-2 text-right whitespace-nowrap">✅ 報到</th>
                   <th class="px-2.5 py-2 text-right whitespace-nowrap">降組</th>
-                  <th class="px-2.5 py-2 text-right whitespace-nowrap">棄賽</th>
+                  <th class="px-2.5 py-2 text-right whitespace-nowrap">🛑 棄賽</th>
                   ${cpCols.map((cp) => `<th class="px-2.5 py-2 text-right whitespace-nowrap text-sky-300" title="${C.escapeHtml(cp.label)}">${C.escapeHtml(cp.code)}</th>`).join('')}
-                  <th class="px-2.5 py-2 text-right whitespace-nowrap text-emerald-300">完賽</th>
+                  <th class="px-2.5 py-2 text-right whitespace-nowrap text-emerald-300">🏆 完賽</th>
                   <th class="px-2.5 py-2 text-right whitespace-nowrap w-32 sm:w-40">完賽率</th>
                 </tr>
               </thead>
               <tbody class="mono">
                 <tr class="hover:bg-slate-800/30">
-                  <td class="px-2.5 py-2.5 text-right font-black text-amber-300">${paidCnt}</td>
-                  <td class="px-2.5 py-2.5 text-right font-bold text-indigo-300">${checkedCnt}</td>
+                  <td class="px-2.5 py-2.5 text-right font-black text-indigo-300">${checkedCnt}</td>
                   <td class="px-2.5 py-2.5 text-right font-bold ${lateDgCnt > 0 ? 'text-purple-300' : 'text-slate-500'}">${lateDgCnt}</td>
                   <td class="px-2.5 py-2.5 text-right font-bold ${dnfCnt > 0 ? 'text-rose-400' : 'text-slate-500'}">${dnfCnt}</td>
                   ${cpCols.map((cp) => `<td class="px-2.5 py-2.5 text-right font-bold text-sky-300">${cp.count}</td>`).join('')}
@@ -624,7 +676,7 @@
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
           <h3 class="font-black text-sm text-amber-300">📊 各分組即時進度統計</h3>
-          <span class="text-[11px] text-slate-400">共 ${orderedCats.length} 組 · 僅計已繳費有效人數｜降組僅計逾期／賽中臨時降組</span>
+          <span class="text-[11px] text-slate-400">共 ${orderedCats.length} 組 · 依各組報到與實際賽道進度統計｜降組僅計逾期／賽中臨時降組</span>
         </div>
         <div class="space-y-2.5">${cardsHtml || '<div class="text-center text-slate-500 py-6">尚無分組統計資料</div>'}</div>
       </div>`;
@@ -672,13 +724,13 @@
     const funnelRows = [
       {
         code: 'CHECKIN',
-        title: '起點現場報到檢錄',
+        title: '✅ 起點現場報到檢錄',
         count: sum.checkedIn,
         pct: sum.activeTotal > 0 ? Math.round((sum.checkedIn / baseDenom) * 100) : 0,
         color: 'bg-indigo-400',
         sub: excludeDnf && dnfCount > 0
-          ? `有效在場 ${sum.paid} 人（已排除棄賽 ${dnfCount} 人）`
-          : `已繳費 ${sum.paid} 人${dnfCount > 0 ? `（含棄賽 ${dnfCount} 人）` : ''}`
+          ? `已完成報到檢錄（已排除棄賽 ${dnfCount} 人）`
+          : `已完成報到檢錄${dnfCount > 0 ? `（含棄賽 ${dnfCount} 人）` : ''}`
       },
       ...visibleCatStations.map((st, stIdx) => {
         const isFin = String(st.stationCode).toUpperCase() === 'FINISH' || (ev.raceType !== 'lap_timed' && stIdx === visibleCatStations.length - 1);
@@ -885,16 +937,12 @@
       if (!tbody) return;
       tbody.innerHTML = list.map((r) => {
         const chk = C.isCertEligible(ev, r.leaderboardRow);
-        // 優先找出最新通過的實際賽道／計時站點（排除僅報名／繳費階段），強制以黃框加強顯示
+        // 進度節點一律從「報到 (CHK)」開始呈現，移除「報名 (REG) / 繳費 (PAY)」
+        const visibleSteps = (r.steps || []).filter((st) => !['REG', 'PAY'].includes(String(st.code || '').toUpperCase()));
         let latestDoneIdx = -1;
-        r.steps.forEach((st, i) => {
-          const code = String(st.code || '').toUpperCase();
-          const isCourseStep = code && !['REG', 'PAY'].includes(code);
-          if (isCourseStep && (st.state === 'done' || st.state === 'active')) latestDoneIdx = i;
+        visibleSteps.forEach((st, i) => {
+          if (st.state === 'done' || st.state === 'active') latestDoneIdx = i;
         });
-        if (latestDoneIdx < 0) {
-          r.steps.forEach((st, i) => { if (st.state === 'done' || st.state === 'active') latestDoneIdx = i; });
-        }
         const isUnranked = Boolean(r.stage === 'dnf' || r.isUnranked || r.leaderboardRow?.isUnranked);
         const dg = r.downgrade || r.leaderboardRow?.downgrade || (C.getParticipantDowngrade ? C.getParticipantDowngrade(r.participant) : { isDowngraded: false });
         const dynCatRank = (typeof r.liveCatRank === 'number' && r.liveCatRank > 0)
@@ -931,7 +979,7 @@
             </td>
             <td class="p-1.5 sm:p-2.5">
               <div class="tur-track-steps-compact flex flex-wrap items-center gap-0.5 sm:gap-1">
-                ${r.steps.map((st, idx) => {
+                ${visibleSteps.map((st, idx) => {
                   const isLatest = idx === latestDoneIdx;
                   const cls = isLatest ? 'station-latest-highlight-dark' : (stepDot[st.state] || stepDot.pending);
                   return `${idx > 0 ? '<span class="text-slate-600 text-[9px] sm:text-[10px]">→</span>' : ''}<div class="px-1.5 py-0.5 rounded border text-[9px] sm:text-[10px] leading-tight whitespace-nowrap ${cls}"><b>${C.escapeHtml(st.label)}</b> <span class="mono opacity-90">${C.escapeHtml(st.detail)}</span></div>`;
@@ -2612,6 +2660,18 @@
     S.liveSub = 'map';
   }
 
+  function openLiveDeepLink(eventId = '') {
+    const evId = String(eventId || '').trim();
+    if (evId) S.activeEventId = evId;
+    S.liveSub = 'groups';
+    S.liveCatFilter = '';
+    S.liveStationFilter = 'all';
+    S.liveStageFilter = 'all';
+    S.liveSearch = '';
+    S.fromTimingWarRoom = false;
+    S.warRoomReturnView = '';
+  }
+
   function getActiveLiveEventId(App) {
     if (S.activeEventId) return String(S.activeEventId);
     if (!App || !App.State) return '';
@@ -2640,17 +2700,19 @@
           participants: officialParts, timingLogs: data.timingLogs
         });
         const sum = A.summary;
-        const k1 = $('#scLiveKpiPaidChk');
-        const k2 = $('#scLiveKpiTrackFin');
-        const k3 = $('#scLiveKpiRate');
-        if (k1) k1.innerHTML = `${sum.paid} / <span class="text-indigo-300">${sum.checkedIn}</span>`;
-        if (k2) k2.innerHTML = `${sum.onTrack} / <span class="text-emerald-400">${sum.finished}</span>`;
-        if (k3) k3.textContent = `${sum.finishRate}%`;
+        const kChk = $('#scLiveKpiCheckedIn');
+        const kTrack = $('#scLiveKpiOnTrack');
+        const kFin = $('#scLiveKpiFinished');
+        const kDnf = $('#scLiveKpiDnf');
+        if (kChk) kChk.textContent = String(sum.checkedIn);
+        if (kTrack) kTrack.textContent = String(sum.onTrack);
+        if (kFin) kFin.textContent = String(sum.finished);
+        if (kDnf) kDnf.textContent = String(sum.dnf);
       }
       return;
     }
     renderScoresView(App);
   }
 
-  global.TurScores = { renderScoresView, openCertFromRecord, openLiveForEvent, openHistoryForEvent, openLiveMap, getActiveLiveEventId, refreshLiveFromDelta };
+  global.TurScores = { renderScoresView, openCertFromRecord, openLiveForEvent, openHistoryForEvent, openLiveMap, openLiveDeepLink, getActiveLiveEventId, refreshLiveFromDelta };
 })(window);

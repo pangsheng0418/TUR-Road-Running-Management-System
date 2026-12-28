@@ -1009,8 +1009,8 @@
     });
     const anaByPid = new Map(analytics.runners.map((r) => [r.participant.participantId, r]));
 
-    // 計算組別平均配速作為沒有個人區段配速時的參考值
-    const DEFAULT_PACE_SEC_PER_KM = 420; // 7'00"/km
+    // 起跑後尚未感應首站之預設推進配速：6:00 min/km（每分鐘前進 1/6 公里）
+    const DEFAULT_PACE_SEC_PER_KM = 360; // 6'00"/km
     const runnerModels = lbRows.map((lb, idx) => {
       const p = lb.participant;
       const cat = lb.category;
@@ -1018,6 +1018,8 @@
       const stage = ana ? ana.stage : lb.status;
       const startDt = C.parseDateTime(lb.effectiveStartStr);
       const startMs = startDt ? startDt.getTime() : null;
+      const hasStarted = Boolean(startMs && nowMs >= startMs);
+      const isActiveRunner = stage === 'on_track' || (stage === 'checked_in' && hasStarted);
       const countForFocusStats = (focusCatId === 'all' || !focusCatId || p.catId === focusCatId);
       const runnerRoute = getRunnerRoute(p.catId);
       const hasRunnerRoute = Boolean(runnerRoute && runnerRoute.points && runnerRoute.points.length >= 2);
@@ -1054,6 +1056,9 @@
           if (lastSp.segSec > 0) paceSecPerKm = clampPace(lastSp.segSec / lapDist);
           else if (lb.avgLapSec > 0) paceSecPerKm = clampPace(lb.avgLapSec / lapDist);
           lastOfficialKm = lb.totalDistanceKm;
+        } else {
+          lastStationCode = 'START';
+          lastStationName = hasStarted ? '已起跑（6:00/km 推估前進中）' : '起跑待機';
         }
         const lapSt = stByCode.get('LAP') || mapStations[0] || null;
         nextStation = lapSt;
@@ -1061,11 +1066,11 @@
         if (stage === 'finished' || stage === 'dnf') {
           estRouteKm = 0;
           estDisplayKm = lb.totalDistanceKm;
-        } else if (stage === 'on_track' && mode === 'estimated' && lastSensedMs && nowMs > lastSensedMs) {
+        } else if (isActiveRunner && mode === 'estimated' && lastSensedMs && nowMs > lastSensedMs) {
           const dtSec = (nowMs - lastSensedMs) / 1000;
           stalledMinutes = Math.floor(dtSec / 60);
           const rawInLapKm = dtSec / paceSecPerKm;
-          const maxInLap = Math.max(0.05, lapDist - 0.1);
+          const maxInLap = Math.max(0.05, lapDist > 0.2 ? (lapDist - 0.1) : (lapDist * 0.95));
           if (rawInLapKm >= maxInLap) {
             waitingNextStation = true;
             estRouteKm = hasRunnerRoute ? (maxInLap / lapDist) * runnerRouteTotalKm : maxInLap;
@@ -1118,7 +1123,7 @@
           }
         } else {
           lastStationCode = 'START';
-          lastStationName = startMs && nowMs >= startMs ? '已起跑（尚未過首站）' : '起跑待機';
+          lastStationName = hasStarted ? '已起跑（尚未過首站）' : '起跑待機';
           lastIdxInSeq = (runnerSeq[0] && (runnerSeq[0].isVirtualStart || String(runnerSeq[0].stationCode).toUpperCase() === 'START')) ? 0 : -1;
         }
 
@@ -1144,7 +1149,7 @@
         } else if (stage === 'dnf') {
           estRouteKm = lastRouteKm;
           estDisplayKm = lastOfficialKm;
-        } else if (stage === 'on_track') {
+        } else if (isActiveRunner) {
           if (countForFocusStats) {
             const curStObj = stByCode.get(String(lastStationCode).toUpperCase()) || runnerSeq[0];
             if (curStObj) curStObj.atCount++;
@@ -1164,10 +1169,10 @@
             const nextRouteKm = nextStation ? toRunnerRouteKm(nextStation, nextStation.distanceKm) : runnerRouteTotalKm;
 
             if (nextStation && nextRouteKm > lastRouteKm) {
-              // 嚴格鎖定於實質站點區間：未感應下一站前，最高封頂停留在「下一站里程 - 0.1 km」
-              const capRouteKm = Math.max(lastRouteKm, nextRouteKm - 0.1);
+              // 嚴格站點封頂防呆：未感應下一站前，絕不超過該站（最多停留在下一站里程 - 0.1 km 或 95%）
+              const capRouteKm = Math.max(lastRouteKm, nextRouteKm > 0.2 ? (nextRouteKm - 0.1) : (nextRouteKm * 0.95));
               const nextOff = Number(nextStation.distanceKm || nextRouteKm);
-              const capOffKm = Math.max(lastOfficialKm, nextOff - 0.1);
+              const capOffKm = Math.max(lastOfficialKm, nextOff > 0.2 ? (nextOff - 0.1) : (nextOff * 0.95));
               if (rawRouteKm >= capRouteKm || rawOfficialKm >= capOffKm) {
                 waitingNextStation = true;
                 estRouteKm = capRouteKm;
@@ -1178,8 +1183,9 @@
               }
             } else {
               // 無下一站資訊時亦絕不超前於終點（鎖定於終點前 0.1 km，待實際感應完賽）
-              const maxFinRoute = Math.max(lastRouteKm, runnerRouteTotalKm - 0.1);
-              const maxFinOff = Math.max(lastOfficialKm, Number(cat.distanceKm || refTotalKm) - 0.1);
+              const maxFinRoute = Math.max(lastRouteKm, runnerRouteTotalKm > 0.2 ? (runnerRouteTotalKm - 0.1) : (runnerRouteTotalKm * 0.95));
+              const finDistRef = Number(cat.distanceKm || refTotalKm);
+              const maxFinOff = Math.max(lastOfficialKm, finDistRef > 0.2 ? (finDistRef - 0.1) : (finDistRef * 0.95));
               if (rawRouteKm >= maxFinRoute || rawOfficialKm >= maxFinOff) {
                 waitingNextStation = true;
                 estRouteKm = hasRunnerRoute ? maxFinRoute : maxFinOff;
@@ -1215,7 +1221,7 @@
           lng = stFallback.lng;
         }
       }
-      if (lat !== null && lng !== null && (mode === 'exact' || stage === 'finished' || stage === 'checked_in' || waitingNextStation)) {
+      if (lat !== null && lng !== null && (mode === 'exact' || stage === 'finished' || (stage === 'checked_in' && !isActiveRunner) || waitingNextStation)) {
         const angle = (idx * 2.39996) % (Math.PI * 2);
         const radius = 0.00018 * (1 + (idx % 3) * 0.45);
         lat = Number((lat + Math.cos(angle) * radius).toFixed(6));
@@ -1232,6 +1238,7 @@
             ? (nextTargetKm - estDisplayKm)
             : (Math.abs(nextTargetKm - lastOfficialKm) - Math.max(0, estDisplayKm - lastOfficialKm))).toFixed(2))
           : null);
+      const isSimulatedStartAdvance = Boolean(!lb.splitDetails.length && isActiveRunner && mode === 'estimated' && estDisplayKm > 0);
 
       return {
         participantId: p.participantId,
@@ -1243,9 +1250,16 @@
         catName: cat.name,
         catColor,
         catDistanceKm: Number(cat.distanceKm || 0),
-        status: stage,
+        status: (stage === 'checked_in' && isActiveRunner) ? 'on_track' : stage,
+        rawStage: stage,
         liveOverallRank: ana ? ana.liveOverallRank : null,
         liveCatRank: ana ? ana.liveCatRank : null,
+        overallRank: lb.overallRank ?? null,
+        catRank: lb.catRank ?? null,
+        elapsedSec: lb.elapsedSec ?? null,
+        avgPace: lb.avgPace || C.formatPace(paceSecPerKm, 1),
+        effectiveStartStr: lb.effectiveStartStr || '',
+        isSimulatedStartAdvance,
         lapCount: lb.lapCount || 0,
         lastStationCode,
         lastStationName,
@@ -1534,12 +1548,13 @@
         <!-- 焦點資訊條（精簡顯示目前選取選手或站點） -->
         <div data-lm-focus-card class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2"></div>
 
-        <!-- 下方：選手明細動態清單（保留分組篩選、號碼布、亮黃最新站點、累計里程、均速與親友釘選） -->
+        <!-- 下方：極簡化選手清單（點擊姓名彈出完整成績 Modal；點擊該列或 📍 聚焦地圖） -->
         <div class="p-3 rounded-xl border ${dark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'} space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">🏃 選手明細動態追蹤（點擊定位地圖）</span>
+              <span class="font-black text-sm ${dark ? 'text-amber-300' : 'text-slate-900'}">🏃 選手清單</span>
               <span data-lm-count class="px-2 py-0.5 rounded-full mono font-bold ${dark ? 'bg-slate-800 text-amber-300' : 'bg-slate-200 text-slate-800'}">0 人</span>
+              <span class="text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}">點姓名看完整成績 · 點列或 📍 定位地圖</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               <select data-lm-cat class="px-2.5 py-1.5 rounded-lg font-bold border ${dark ? 'bg-slate-900 border-slate-700 text-amber-300' : 'bg-white border-slate-300 text-slate-900'}">
@@ -1562,14 +1577,10 @@
             <table class="w-full text-left">
               <thead class="${dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700'} sticky top-0 z-10">
                 <tr>
-                  <th class="p-2 whitespace-nowrap">釘選</th>
-                  <th class="p-2 whitespace-nowrap">狀態</th>
                   <th class="p-2 whitespace-nowrap">號碼布</th>
-                  <th class="p-2 whitespace-nowrap">姓名 / 組別</th>
-                  <th class="p-2">最新過站進度</th>
-                  <th class="p-2 whitespace-nowrap text-right">推估里程</th>
-                  <th class="p-2 whitespace-nowrap text-right">均速</th>
-                  <th class="p-2 whitespace-nowrap text-right">距下站</th>
+                  <th class="p-2 whitespace-nowrap">選手姓名</th>
+                  <th class="p-2">最新進度與過站</th>
+                  <th class="p-2 whitespace-nowrap text-center">定位</th>
                 </tr>
               </thead>
               <tbody data-lm-list class="divide-y ${dark ? 'divide-slate-800' : 'divide-slate-200'}"></tbody>
@@ -1784,7 +1795,145 @@
         uMap.openPopup(target.lat, target.lng, popupHtml);
       };
 
-      // 選手明細表格（上圖下表：完整呈現號碼布徽章、最新站點亮黃框、推估里程、均速、距下站與釘選）
+      const openRunnerDetailModal = (target) => {
+        if (!target) return;
+        let modal = document.getElementById('turMapRunnerDetailModal');
+        if (!modal) {
+          modal = document.createElement('div');
+          modal.id = 'turMapRunnerDetailModal';
+          modal.className = 'fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-3 sm:p-4';
+          document.body.appendChild(modal);
+        }
+        const stText = target.status === 'finished'
+          ? '🏆 已完賽'
+          : (target.status === 'dnf'
+            ? '🛑 已棄賽 (DNF)'
+            : (target.status === 'on_track' ? '🏃 進行中' : (target.status === 'checked_in' ? '✅ 已報到' : '⏳ 待起跑')));
+        const catRankVal = target.liveCatRank || target.catRank;
+        const ovRankVal = target.liveOverallRank || target.overallRank;
+        const rankText = (target.status === 'dnf')
+          ? '—'
+          : (catRankVal ? `組 #${catRankVal}${ovRankVal ? `（總 #${ovRankVal}）` : ''}` : (ovRankVal ? `總 #${ovRankVal}` : '—'));
+        const distText = `${target.estKm} km${model.isLap ? `（${target.lapCount} 圈）` : ''}`;
+        const rawPace = String(target.avgPace || target.paceStr || '--:--').trim();
+        const displayPace = rawPace.includes('/km') || rawPace === '--:--' ? rawPace : `${rawPace}/km`;
+        const splits = Array.isArray(target.splitDetails) ? target.splitDetails : [];
+        const splitsHtml = splits.length
+          ? `<div class="overflow-x-auto max-h-64 rounded-xl border border-slate-700">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-800 text-slate-300 sticky top-0">
+                  <tr>
+                    <th class="px-2.5 py-2 whitespace-nowrap">站點</th>
+                    <th class="px-2.5 py-2 whitespace-nowrap">通過時間</th>
+                    <th class="px-2.5 py-2 whitespace-nowrap text-right">累積時間</th>
+                    <th class="px-2.5 py-2 whitespace-nowrap text-right">分段 / 配速</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800 mono">
+                  ${splits.map((sp) => {
+                    const cumStr = sp.cumSec !== undefined && sp.cumSec !== null && isFinite(sp.cumSec)
+                      ? C.formatDuration(sp.cumSec)
+                      : (sp.cumTime || '-');
+                    const segStr = sp.segSec > 0 ? C.formatDuration(sp.segSec) : '-';
+                    const paceStr = sp.segPace && sp.segPace !== '--:--' ? `${sp.segPace}/km` : '';
+                    return `
+                      <tr class="hover:bg-slate-800/50">
+                        <td class="px-2.5 py-2 whitespace-nowrap font-bold text-amber-300">${C.escapeHtml(sp.code || '')} <span class="text-slate-200 font-semibold">${C.escapeHtml(sp.name || '')}</span></td>
+                        <td class="px-2.5 py-2 whitespace-nowrap text-emerald-300 font-bold">${C.escapeHtml(sp.time || '-')}</td>
+                        <td class="px-2.5 py-2 whitespace-nowrap text-right text-white font-bold">${C.escapeHtml(cumStr)}</td>
+                        <td class="px-2.5 py-2 whitespace-nowrap text-right text-sky-300">${C.escapeHtml(segStr)}${paceStr ? ` <span class="text-slate-400">(${C.escapeHtml(paceStr)})</span>` : ''}</td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>`
+          : `<div class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-center text-slate-400 text-xs">
+              ${target.isSimulatedStartAdvance
+                ? `🏃 選手已起跑，目前尚未感應到第一個晶片站點（依 6:00/km 推估約 ${target.estKm} km）`
+                : '尚無晶片站點過站紀錄'}
+            </div>`;
+
+        modal.innerHTML = `
+          <div class="bg-slate-900 text-slate-100 border border-sky-500/50 rounded-2xl max-w-lg w-full p-4 sm:p-5 space-y-3.5 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="px-2.5 py-0.5 rounded-lg bg-amber-400 text-slate-950 mono font-black text-sm">${C.escapeHtml(target.bib)}</span>
+                <h3 class="font-black text-base sm:text-lg text-white truncate">${C.escapeHtml(target.name)}</h3>
+                ${target.gender ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 text-[11px] font-bold">${target.gender === 'M' ? '男' : (target.gender === 'F' ? '女' : C.escapeHtml(target.gender))}</span>` : ''}
+              </div>
+              <button type="button" data-rdm-close class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-sm shrink-0">✕</button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                <div class="text-[11px] text-slate-400">參賽組別</div>
+                <div class="font-black text-amber-300 mt-0.5 truncate">${C.escapeHtml(target.catName)}</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                <div class="text-[11px] text-slate-400">目前排名</div>
+                <div class="font-black text-white mono mt-0.5">${C.escapeHtml(rankText)}</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                <div class="text-[11px] text-slate-400">目前狀態</div>
+                <div class="font-black text-emerald-300 mt-0.5">${C.escapeHtml(stText)}</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                <div class="text-[11px] text-slate-400">累積里程 / 配速</div>
+                <div class="font-black text-sky-300 mono mt-0.5">${C.escapeHtml(distText)} · ${C.escapeHtml(displayPace)}</div>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-black text-amber-300">📍 已通過站點與分段紀錄（${splits.length} 站）</span>
+                ${target.elapsedSec !== null && target.elapsedSec !== undefined ? `<span class="mono font-bold text-emerald-400">總耗時 ${C.escapeHtml(C.formatDuration(target.elapsedSec))}</span>` : ''}
+              </div>
+              ${splitsHtml}
+            </div>
+
+            <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button type="button" data-rdm-locate class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs shadow">📍 在地圖上定位</button>
+              <button type="button" data-rdm-close class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-bold text-xs">關閉</button>
+            </div>
+          </div>`;
+        modal.classList.remove('hidden');
+
+        const closeModal = () => {
+          modal.classList.add('hidden');
+          document.removeEventListener('keydown', onEsc);
+        };
+        const onEsc = (e) => { if (e.key === 'Escape') closeModal(); };
+        document.addEventListener('keydown', onEsc);
+        modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+        modal.querySelectorAll('[data-rdm-close]').forEach((b) => { b.onclick = closeModal; });
+        const locBtn = modal.querySelector('[data-rdm-locate]');
+        if (locBtn) {
+          locBtn.onclick = () => {
+            closeModal();
+            focusRunnerOnMap(target.bib);
+          };
+        }
+      };
+
+      const focusRunnerOnMap = (bib) => {
+        localState.focusType = 'runner';
+        localState.focusId = bib;
+        if (localState.mapCollapsed) {
+          localState.mapCollapsed = false;
+          q('[data-lm-map-wrap]')?.classList.remove('hidden');
+          if (q('[data-lm-toggle-map]')) q('[data-lm-toggle-map]').textContent = '🔼 收合地圖';
+          setTimeout(() => { try { if (uMap && uMap.engine === 'osm' && uMap.map) uMap.map.invalidateSize(); } catch (_) {} }, 120);
+        }
+        const target = model.runners.find((x) => x.bib === bib);
+        if (uMap && target && isFinite(target.lat) && isFinite(target.lng)) {
+          uMap.panTo(target.lat, target.lng, 15);
+          openRunnerPopupOnMap(target);
+          try { q('[data-lm-map-wrap]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+        }
+        updateUI(false);
+      };
+
+      // 極簡化下方選手清單（號碼布｜可點擊選手姓名｜最新進度與過站｜定位圖示）
       if (list) {
         const sorted = [...filtered].sort((a, b) => {
           const ap = localState.pinned.has(a.bib) ? 1 : 0;
@@ -1793,88 +1942,61 @@
           return b.estKm - a.estKm;
         });
         const stageBadge = {
-          finished: { txt: '🏁 完賽', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+          finished: { txt: '🏆 完賽', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
           on_track: { txt: '🏃 進行中', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
-          dnf: { txt: '🛑 DNF', cls: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
+          dnf: { txt: '🛑 棄賽', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
           checked_in: { txt: '✅ 已報到', cls: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' }
         };
         list.innerHTML = sorted.slice(0, 150).map((r) => {
           const isFocus = localState.focusType === 'runner' && localState.focusId === r.bib;
           const isPin = localState.pinned.has(r.bib);
           const sb = stageBadge[r.status] || { txt: '⏳ 待起跑', cls: 'bg-slate-700/60 text-slate-300 border-slate-600' };
-          const courseSteps = (r.steps || []).filter((st) => !['REG', 'PAY'].includes(String(st.code || '').toUpperCase()));
-          let latestIdx = -1;
-          courseSteps.forEach((st, i) => { if (st.state === 'done' || st.state === 'active') latestIdx = i; });
-          const stepsHtml = courseSteps.length
-            ? courseSteps.map((st, idx) => {
-                const isLatest = idx === latestIdx;
-                const cls = isLatest
-                  ? 'station-latest-highlight-dark'
-                  : (st.state === 'done' ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300' : (st.state === 'fail' ? 'bg-rose-500/20 border-rose-500/50 text-rose-300' : 'bg-slate-900 border-slate-700 text-slate-500'));
-                return `<span class="inline-block px-1 py-0.5 sm:px-1.5 rounded border text-[9px] sm:text-[10px] leading-tight whitespace-nowrap ${cls}"><b>${C.escapeHtml(st.label)}</b> <span class="mono">${C.escapeHtml(st.detail)}</span></span>`;
-              }).join('<span class="text-slate-600 mx-0.5 text-[9px]">→</span>')
-            : `<span class="opacity-75">${C.escapeHtml(r.lastStationCode)} ${C.escapeHtml(r.lastStationTime || '')}</span>`;
-          const remainStr = r.status === 'finished'
-            ? '已完賽'
-            : (r.status === 'dnf'
-              ? 'DNF'
-              : (r.waitingNextStation
-                ? `⏳ 尚未感應 ${r.nextStationCode || '下站'}`
-                : (r.nextStationCode && r.remainToNextKm !== null ? `${r.remainToNextKm}K → ${r.nextStationCode}` : '-')));
+          const latestInfo = r.lastStationTime
+            ? `${r.lastStationCode}${r.lastStationName && r.lastStationName !== r.lastStationCode ? ' ' + r.lastStationName : ''} · ${r.lastStationTime}`
+            : (r.isSimulatedStartAdvance
+              ? `起跑前進中 · 推估 ${r.estKm} km`
+              : (r.lastStationName || '尚未過站'));
           return `
             <tr data-lm-pick="${C.escapeHtml(r.bib)}" class="tur-track-row-mobile cursor-pointer transition ${isFocus
               ? (dark ? 'bg-amber-500/15' : 'bg-sky-50')
               : (dark ? 'hover:bg-slate-800/60' : 'hover:bg-slate-100')}">
-              <td class="p-1.5 sm:p-2 whitespace-nowrap">
-                <button type="button" data-lm-row-pin="${C.escapeHtml(r.bib)}" class="px-1.5 py-0.5 rounded border text-[11px] font-black ${isPin ? 'bg-amber-400 text-slate-950 border-amber-500' : (dark ? 'border-slate-700 text-slate-400 hover:text-amber-300' : 'border-slate-300 text-slate-500')}" title="釘選追蹤">${isPin ? '⭐' : '☆'}</button>
+              <td class="p-2 whitespace-nowrap">
+                <span class="px-2 py-0.5 rounded bg-slate-800 border border-amber-400/60 mono font-black text-amber-300 text-xs">${C.escapeHtml(r.bib)}${isPin ? '★' : ''}</span>
               </td>
-              <td class="p-1.5 sm:p-2 whitespace-nowrap">
-                <span class="px-1.5 py-0.5 rounded-full border text-[10px] font-bold ${sb.cls}">${sb.txt}</span>
+              <td class="p-2 whitespace-nowrap">
+                <button type="button" data-lm-open-detail="${C.escapeHtml(r.bib)}" class="inline-flex items-center gap-1 text-left font-black text-xs sm:text-sm underline underline-offset-2 decoration-2 transition cursor-pointer ${dark ? 'text-sky-300 hover:text-amber-300 decoration-sky-400/75' : 'text-sky-700 hover:text-sky-900 decoration-sky-500/75'}" title="點擊查看完整成績資料">
+                  <span>${C.escapeHtml(r.name)}</span>
+                  <span class="text-[11px] opacity-80" aria-hidden="true">📋</span>
+                </button>
               </td>
-              <td class="p-1.5 sm:p-2 whitespace-nowrap">
-                <span class="px-1.5 sm:px-2 py-0.5 rounded bg-slate-800 border border-amber-400/60 mono font-black text-amber-300 text-[11px] sm:text-xs">${C.escapeHtml(r.bib)}</span>
+              <td class="p-2 min-w-[140px]">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="px-1.5 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${sb.cls}">${sb.txt}</span>
+                  <span class="text-[11px] sm:text-xs font-bold ${dark ? 'text-slate-200' : 'text-slate-700'} mono">${C.escapeHtml(latestInfo)}</span>
+                </div>
               </td>
-              <td class="p-1.5 sm:p-2 whitespace-nowrap">
-                <div class="font-bold text-[11px] sm:text-xs leading-tight ${dark ? 'text-white' : 'text-slate-900'}">${C.escapeHtml(r.name)}${warRoom && r.isStalledAlert ? ' <span title="長時間未過站">⚠️</span>' : ''}</div>
-                <div class="text-[9px] sm:text-[10px] ${dark ? 'text-slate-400' : 'text-slate-500'} inline-flex items-center gap-1"><span style="width:6px;height:6px;border-radius:999px;background:${r.catColor || '#0ea5e9'};display:inline-block;"></span>${C.escapeHtml(r.catName)}</div>
+              <td class="p-2 whitespace-nowrap text-center">
+                <button type="button" data-lm-locate-btn="${C.escapeHtml(r.bib)}" class="px-2 py-1 rounded-lg border text-xs font-black transition ${dark ? 'bg-slate-800 border-slate-700 hover:border-amber-400 text-amber-300' : 'bg-white border-slate-300 hover:border-sky-500 text-sky-700'}" title="在地圖上聚焦定位">📍</button>
               </td>
-              <td class="p-1.5 sm:p-2"><div class="tur-track-steps-compact flex flex-wrap items-center gap-0.5">${stepsHtml}</div></td>
-              <td class="p-1.5 sm:p-2 whitespace-nowrap text-right mono text-[11px] sm:text-xs">
-                <div class="font-black ${dark ? 'text-sky-300' : 'text-sky-700'}">${r.estKm} km</div>
-                ${model.isLap ? `<div class="text-[10px] opacity-75">${r.lapCount} 圈</div>` : ''}
-              </td>
-              <td class="p-1.5 sm:p-2 whitespace-nowrap text-right mono text-[11px] sm:text-xs">${C.escapeHtml(r.paceStr)}</td>
-              <td class="p-1.5 sm:p-2 whitespace-nowrap text-right mono text-[10px] sm:text-[11px] ${dark ? 'text-amber-300' : 'text-amber-700'} font-bold">${C.escapeHtml(remainStr)}</td>
             </tr>`;
-        }).join('') || '<tr><td colspan="8" class="text-center py-6 opacity-60">無符合篩選條件的選手</td></tr>';
+        }).join('') || '<tr><td colspan="4" class="text-center py-6 opacity-60">無符合篩選條件的選手</td></tr>';
 
-        list.querySelectorAll('[data-lm-row-pin]').forEach((pb) => {
-          pb.onclick = (evClick) => {
+        list.querySelectorAll('[data-lm-open-detail]').forEach((btn) => {
+          btn.onclick = (evClick) => {
             evClick.stopPropagation();
-            const bib = pb.dataset.lmRowPin;
-            if (localState.pinned.has(bib)) localState.pinned.delete(bib);
-            else localState.pinned.add(bib);
-            savePinnedSet(event.eventId, localState.pinned);
-            updateUI(false);
+            const target = model.runners.find((x) => x.bib === btn.dataset.lmOpenDetail);
+            if (target) openRunnerDetailModal(target);
+          };
+        });
+        list.querySelectorAll('[data-lm-locate-btn]').forEach((btn) => {
+          btn.onclick = (evClick) => {
+            evClick.stopPropagation();
+            focusRunnerOnMap(btn.dataset.lmLocateBtn);
           };
         });
         list.querySelectorAll('[data-lm-pick]').forEach((rowEl) => {
           rowEl.onclick = () => {
-            localState.focusType = 'runner';
-            localState.focusId = rowEl.dataset.lmPick;
-            if (localState.mapCollapsed) {
-              localState.mapCollapsed = false;
-              q('[data-lm-map-wrap]')?.classList.remove('hidden');
-              if (q('[data-lm-toggle-map]')) q('[data-lm-toggle-map]').textContent = '🔼 收合地圖';
-              setTimeout(() => { try { if (uMap && uMap.engine === 'osm' && uMap.map) uMap.map.invalidateSize(); } catch (_) {} }, 120);
-            }
-            const target = model.runners.find((x) => x.bib === rowEl.dataset.lmPick);
-            if (uMap && target && isFinite(target.lat) && isFinite(target.lng)) {
-              uMap.panTo(target.lat, target.lng, 15);
-              openRunnerPopupOnMap(target);
-              try { q('[data-lm-map-wrap]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
-            }
-            updateUI(false);
+            focusRunnerOnMap(rowEl.dataset.lmPick);
           };
         });
       }

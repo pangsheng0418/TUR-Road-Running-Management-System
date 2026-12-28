@@ -766,15 +766,100 @@
       border: 2px solid #facc15 !important;
       box-shadow: none !important;
     }
-    @media (max-width: 639px) {
-      #opStationHeader {
-        flex-wrap: nowrap;
+    /* 站點執勤「目前站點名稱」醒目高對比 HUD 橫幅與徽章 */
+    .tur-op-station-banner {
+      background: linear-gradient(125deg, #07192f 0%, #0b2d52 58%, #07223f 100%);
+      border: 1.5px solid rgba(56, 189, 248, 0.55);
+    }
+    .tur-op-station-badge {
+      background: linear-gradient(90deg, #fbbf24 0%, #f59e0b 100%);
+      color: #0f172a;
+      padding: 0.2rem 0.65rem;
+      border-radius: 0.65rem;
+      border: 2px solid #fef08a;
+      box-shadow: 0 3px 12px -3px rgba(251, 191, 36, 0.55);
+      line-height: 1.2;
+    }
+    body.outdoor-mode .tur-op-station-banner {
+      background: #000000 !important;
+      border: 2px solid #facc15 !important;
+      box-shadow: none !important;
+    }
+    body.outdoor-mode .tur-op-station-badge {
+      background: #facc15 !important;
+      color: #000000 !important;
+      border: 2px solid #ffffff !important;
+      box-shadow: none !important;
+    }
+    /* 全站手機版（<= 640px）最上列導覽列與各頁頂部工具列防重疊：空間不足自動整齊折成二列 */
+    @media (max-width: 640px) {
+      #topUtilityBar {
+        height: auto !important;
+        min-height: 44px;
+        max-height: none !important;
+        display: flex;
+        flex-wrap: wrap !important;
+        align-items: center;
+        justify-content: space-between;
         gap: 6px;
-        padding: 6px 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+      }
+      #topUtilityBar > div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        max-width: 100%;
+      }
+      #topUtilityBar .tur-account-pill {
+        max-width: 120px;
+      }
+      .tur-hero-inner {
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+      }
+      .tur-hero-admin {
+        max-width: 100%;
+      }
+      #sectionFocusBar > div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      #sectionFocusBar > div > div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        max-width: 100%;
+      }
+      #opStationHeader {
+        display: flex;
+        flex-wrap: wrap !important;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 8px 10px;
       }
       #opStationHeader .tur-op-header-actions {
-        flex-wrap: nowrap;
-        gap: 4px;
+        display: flex;
+        flex-wrap: wrap !important;
+        align-items: center;
+        gap: 6px;
+      }
+      #runnerZoneEventBar > div:first-child,
+      #regBannerHero > div:first-child,
+      #view-public-multi > div:first-child,
+      #view-public-group-hub > div:first-child,
+      #z1LockBar {
+        display: flex;
+        flex-wrap: wrap !important;
+        align-items: center;
+        gap: 6px;
       }
       #topUtilityBar #btnOpTopWarRoom {
         padding: 0 7px;
@@ -783,6 +868,9 @@
       #topUtilityBar #btnLogout {
         padding: 0 8px;
         font-size: 12px;
+      }
+      .tur-op-warroom-sticky {
+        top: 0;
       }
     }
     @media (max-width: 419px) {
@@ -1415,8 +1503,8 @@
   <section id="view-runner-zone" class="app-view hidden space-y-2 max-w-3xl mx-auto text-xs">
     <!-- 場次選擇 ＋ 賽道戰情室入口（手機一頁緊湊版） -->
     <div id="runnerZoneEventBar" class="bg-white rounded-2xl border-2 border-emerald-300 shadow-sm p-2.5 space-y-1.5">
-      <div class="flex items-center justify-between gap-1.5">
-        <div class="flex items-center gap-1.5 min-w-0">
+      <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
           <h2 class="text-sm sm:text-base font-black text-slate-900 whitespace-nowrap">🏃 選手專區</h2>
           <span id="runnerZoneSyncBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 whitespace-nowrap">🌐 雲端</span>
         </div>
@@ -1601,13 +1689,15 @@
 
     <!-- 作業人員執勤主畫面（瘦身精簡：一頁免捲動） -->
     <div id="opDutyWorkspace" class="space-y-2">
-    <!-- 精簡抬頭列（移除重複之高對比、連線狀態與「執行中」標籤） -->
-    <div id="opStationHeader" class="bg-slate-900 text-white rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow">
-      <div class="min-w-0 flex-1">
-        <h2 id="opStationTitle" class="text-sm sm:text-base font-black truncate">-</h2>
-        <div id="opEventSubtitle" class="text-[11px] text-slate-300 truncate">-</div>
+    <!-- 精簡醒目執勤抬頭列（加大加粗站點徽章，確保志工一眼辨識執勤站名） -->
+    <div id="opStationHeader" class="tur-op-station-banner text-white rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-md">
+      <div class="min-w-0 flex-1 space-y-0.5">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h2 id="opStationTitle" class="tur-op-station-badge inline-flex items-center gap-1 text-lg sm:text-2xl font-black tracking-wide max-w-full truncate">-</h2>
+        </div>
+        <div id="opEventSubtitle" class="text-[11px] sm:text-xs font-bold text-sky-200 truncate">-</div>
       </div>
-      <div class="tur-op-header-actions flex items-center gap-1.5 text-xs shrink-0">
+      <div class="tur-op-header-actions flex flex-wrap items-center gap-1.5 text-xs shrink-0">
         <span id="opWakeLockBadge" class="hidden px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black text-[11px] whitespace-nowrap" title="執勤畫面已啟用螢幕常亮防休眠">🔆 防休眠</span>
         <button type="button" id="btnOpDutyWarRoom" class="tur-op-hud-btn px-2 sm:px-2.5 py-1 rounded-lg font-black text-[11px] whitespace-nowrap transition" title="不登出切換查看本場次即時戰情室">🗺️ 本場戰情室</button>
         <button type="button" id="btnOpOpenDnfModal" class="hidden px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] whitespace-nowrap">🛑 棄賽 0</button>

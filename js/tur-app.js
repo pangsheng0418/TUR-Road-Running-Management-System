@@ -10873,7 +10873,11 @@
     const scopeNote = (!snap.isAllCategories && snap.expectedCatNames.length && ev.raceType !== 'lap_timed' && stCode !== 'WRITER')
       ? ` · 本站組別：${snap.expectedCatNames.join('、')}`
       : '';
-    $('#opStationTitle').textContent = stCode === 'WRITER' ? '📡 發卡寫入站 (WRITER)' : `⏱️ ${stCode} ${sop.stationName}`;
+    const stIcon = stCode === 'WRITER' ? '📡' : (stCode === 'FINISH' ? '🏁' : (stCode === 'CHECKIN' ? '✅' : '📍'));
+    const stCleanName = sop.stationName && String(sop.stationName).trim().toUpperCase() !== String(stCode).trim().toUpperCase()
+      ? `${stCode} ${sop.stationName}`
+      : stCode;
+    $('#opStationTitle').textContent = stCode === 'WRITER' ? '📡 發卡寫入站 (WRITER)' : `${stIcon} ${stCleanName}`;
     $('#opEventSubtitle').textContent = `${ev.nameZh}${scopeNote}`;
     renderOpLiveStatusBar(ev, snap);
 
@@ -15118,6 +15122,22 @@
       else if (head === 'public-register') {
         if (parts[1] && State.events.some((e) => e.eventId === parts[1])) State.regEventId = parts[1];
         State.activeView = 'public-register';
+      } else if (head === 'live') {
+        const liveEvId = parts[1] ? safeDecodeHash(parts[1]).trim() : '';
+        State.scoreSubTab = 'live';
+        State.warRoomLiteMode = false;
+        State._pendingLiveDeepLinkEventId = liveEvId;
+        if (global.TurScores?.openLiveDeepLink) {
+          global.TurScores.openLiveDeepLink(liveEvId);
+        } else {
+          C.ensureAppModule('scores').then((ok) => {
+            if (ok && global.TurScores?.openLiveDeepLink) {
+              global.TurScores.openLiveDeepLink(liveEvId);
+              if (State.activeView === 'scores') global.TurScores.renderScoresView(App);
+            }
+          });
+        }
+        State.activeView = 'scores';
       } else if (head === 'scores') {
         const rawSub = (parts[1] || 'live').toLowerCase();
         const sub = rawSub === 'warrior' ? 'warriors' : rawSub;
@@ -15231,6 +15251,13 @@
     // 僅在 🌐 雲端連線模式且連網已綁定 GAS 時，背景自動同步雲端最新資料（單機離線模式絕不自動請求）
     if (isCloudSyncEnabled()) {
       syncBidirectional(true).then(() => {
+        if (State._pendingLiveDeepLinkEventId && State.activeView === 'scores') {
+          const targetLiveId = State._pendingLiveDeepLinkEventId;
+          if (global.TurScores?.openLiveDeepLink) {
+            global.TurScores.openLiveDeepLink(targetLiveId);
+            global.TurScores.renderScoresView(App);
+          }
+        }
         if (State.activeView === 'public-group-hub' && State.groupHub.code && !State.groupHub.leaderView) {
           loadGroupDraftPublic(State.groupHub.code, true);
         }
