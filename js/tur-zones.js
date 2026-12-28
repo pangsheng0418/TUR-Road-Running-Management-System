@@ -6687,18 +6687,26 @@
     ];
     const existingStCodes = new Set(sts.map((s) => String(s.stationCode || '').trim().toUpperCase()));
     const missingDefaultCps = isLapEvent ? [] : defaultCpDefs.filter((cp) => !existingStCodes.has(cp.stationCode));
+    const unsetPassCount = sts.filter((s) => !String(s.passcode || '').trim() && !s.hasPasscode).length;
 
     hostEl.innerHTML = `
       <div class="bg-white p-4 rounded-xl border shadow-sm space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <h3 class="font-black text-sm">📍 站點與專屬密碼設定</h3>
             <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold mono">${sts.length} 站</span>
+            ${unsetPassCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-black">⚠️ ${unsetPassCount} 站尚未設定密碼</span>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
+            ${sts.length > 0 ? `<button type="button" data-st-batch-pass class="px-2.5 py-1 rounded-lg ${unsetPassCount > 0 ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow-sm' : 'bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold'}">🔑 一鍵設定全站密碼</button>` : ''}
             ${missingDefaultCps.length > 0 ? '<button type="button" data-st-fill-default-cps class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">✨ 補齊預設五站 (CP1～CP5)</button>' : ''}
             <button type="button" data-st-open-add class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">+ 新增站點</button>
           </div>
+        </div>
+        <div class="px-2.5 py-1.5 rounded-lg ${unsetPassCount > 0 ? 'bg-rose-50 border border-rose-200 text-rose-900' : 'bg-slate-50 border border-slate-200 text-slate-600'} text-[11px] font-bold">
+          ${unsetPassCount > 0
+            ? '⚠️ 未設定密碼之站點將無法從「站點執勤」登入！請點上方「🔑 一鍵設定全站密碼」或各站「🔑 改密碼」補齊並同步雲端；發卡寫入站（WRITER）共用起點報到站（CHECKIN）密碼。'
+            : '💡 志工由首頁「站點執勤」點選站點並輸入下列密碼即可進站；發卡寫入站（WRITER）共用起點報到站（CHECKIN）密碼。'}
         </div>
 
         <div data-st-editor class="hidden p-3 rounded-xl bg-sky-50/80 border-2 border-sky-300 space-y-2.5">
@@ -6745,7 +6753,12 @@
         <div class="space-y-1.5">
           ${sts.map((s, idx) => {
             const tm = stTypeMeta[s.stationType] || stTypeMeta.checkpoint;
-            const passTxt = String(s.passcode || '').trim() || '1234';
+            const rawPass = String(s.passcode || '').trim();
+            const passBadgeHtml = rawPass
+              ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-100 text-emerald-900 mono">🔑 ${C.escapeHtml(rawPass)}</span>`
+              : (s.hasPasscode
+                ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-sky-100 text-sky-900">🔑 已設定</span>'
+                : '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300">⚠️ 未設密碼</span>');
             const expInfo = (!isLapEvent && evCats.length > 1 && C.getExpectedCategoriesForStation)
               ? C.getExpectedCategoriesForStation(s.stationCode, evCats, sts)
               : null;
@@ -6760,7 +6773,7 @@
                   <b class="text-slate-900">${C.escapeHtml(s.name)}</b>
                   <span class="px-1.5 py-0.5 rounded font-bold text-[10px] ${tm.badge}">${tm.label}</span>
                   <span class="text-slate-500 mono">${Number(s.distanceKm || 0)} km</span>
-                  <span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-100 text-emerald-900 mono">🔑 ${C.escapeHtml(passTxt)}</span>
+                  ${passBadgeHtml}
                   ${catScopeBadge}
                 </div>
                 <div class="flex flex-wrap items-center gap-1 shrink-0">
@@ -6919,7 +6932,7 @@
         fName.value = stObj.name || '';
         fType.value = stObj.stationType || 'checkpoint';
         fKm.value = String(Number(stObj.distanceKm || 0));
-        if (fPass) fPass.value = String(stObj.passcode || '').trim() || '1234';
+        if (fPass) fPass.value = String(stObj.passcode || '').trim();
         if (logCnt > 0) {
           lockHint.textContent = `🔒 本站已有 ${logCnt} 筆感應紀錄，站點代碼鎖定不可改（仍可自由修改站名、類型、里程與密碼）`;
           lockHint.classList.remove('hidden');
@@ -6981,16 +6994,47 @@
       if (onChanged) onChanged();
     };
 
+    if (q('[data-st-batch-pass]')) {
+      q('[data-st-batch-pass]').onclick = async () => {
+        const chkSt = sts.find((x) => String(x.stationCode || '').toUpperCase() === 'CHECKIN');
+        const suggested = String(chkSt?.passcode || sts.find((x) => String(x.passcode || '').trim())?.passcode || '1234').trim();
+        const nextPw = prompt(`🔑 一鍵設定「${ev.nameZh}」全場 ${sts.length} 個站點密碼：\n（將同步套用至本場次所有站點，含報到站與發卡寫入站共用密碼）`, suggested);
+        if (nextPw === null) return;
+        const cleaned = String(nextPw).trim();
+        if (!cleaned) return App.toast('站點密碼不可空白', 'warn');
+        const btn = q('[data-st-batch-pass]');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ 批次寫入中…'; }
+        try {
+          for (const stObj of sts) {
+            stObj.passcode = cleaned;
+            stObj.hasPasscode = true;
+            await C.TurDB.put('stations', stObj);
+            await App.enqueueSync('saveStation', { station: stObj }, false);
+          }
+          if (App.syncPushNow && App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine) {
+            await App.syncPushNow(true);
+          }
+          App.toast(`✅ 已批次設定全場 ${sts.length} 站密碼為「${cleaned}」並同步雲端！`, 'success');
+          if (onChanged) onChanged();
+        } catch (err) {
+          App.toast(`⚠️ 批次設定密碼失敗：${err?.message || '請稍後再試'}`, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = '🔑 一鍵設定全站密碼'; }
+        }
+      };
+    }
+
     qAll('[data-st-quick-pass]').forEach((b) => {
       b.onclick = async () => {
         const stObj = App.State.stations.find((x) => x.stationId === b.dataset.stQuickPass);
         if (!stObj) return;
-        const curPw = String(stObj.passcode || '').trim() || '1234';
-        const nextPw = prompt(`🔑 設定「${stObj.stationCode} ${stObj.name}」站點密碼：\n（志工於首頁「站點執勤」點選本站卡片後輸入此密碼即可進站）`, curPw);
+        const curPw = String(stObj.passcode || '').trim();
+        const nextPw = prompt(`🔑 設定「${stObj.stationCode} ${stObj.name}」站點密碼：\n（志工於首頁「站點執勤」點選本站卡片後輸入此密碼即可進站）`, curPw || '1234');
         if (nextPw === null) return;
         const cleaned = String(nextPw).trim();
         if (!cleaned) return App.toast('站點密碼不可空白', 'warn');
         stObj.passcode = cleaned;
+        stObj.hasPasscode = true;
         await C.TurDB.put('stations', stObj);
         await App.enqueueSync('saveStation', { station: stObj });
         App.toast(`✅ 已更新「${stObj.stationCode} ${stObj.name}」站點密碼為 ${cleaned}`, 'success');

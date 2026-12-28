@@ -10461,9 +10461,11 @@
 
     // 以本活動站點清單直接建立執勤卡片（含發卡寫入站 WRITER，免另設作業員帳號）
     const hasExplicitWriter = evStations.some((s) => String(s.stationCode || '').toUpperCase() === 'WRITER');
+    const checkinSt = evStations.find((s) => String(s.stationCode || '').toUpperCase() === 'CHECKIN') || null;
+    const checkinHasPass = Boolean(checkinSt && (String(checkinSt.passcode || '').trim() || checkinSt.hasPasscode));
     const cardList = [
       ...(!hasExplicitWriter && evId
-        ? [{ stationId: `WRITER::${evId}`, eventId: evId, stationCode: 'WRITER', name: '發卡寫入站', stationType: 'writer', distanceKm: 0, passcode: '' }]
+        ? [{ stationId: `WRITER::${evId}`, eventId: evId, stationCode: 'WRITER', name: '發卡寫入站', stationType: 'writer', distanceKm: 0, passcode: '', hasPasscode: checkinHasPass, _virtualWriter: true }]
         : []),
       ...evStations
     ];
@@ -10481,10 +10483,11 @@
       const stationTitle = st.name || (stCode === 'WRITER' ? '發卡寫入站' : stCode);
       const showSubCode = Boolean(stationTitle && stCode && stationTitle.toUpperCase() !== stCode);
       const picked = State.pickedStation?.stationId === st.stationId;
+      const hasPass = Boolean(String(st.passcode || '').trim() || st.hasPasscode);
       return `
-        <button type="button" data-inline-pick-st="${C.escapeHtml(st.stationId)}" class="px-3 py-2.5 rounded-xl border-2 text-center transition cursor-pointer ${picked ? 'border-emerald-600 bg-emerald-50 shadow-sm ring-2 ring-emerald-300' : 'border-slate-200 hover:border-indigo-400 bg-white'}">
-          <div class="font-black text-sm text-slate-900 truncate">${C.escapeHtml(stationTitle)}</div>
-          ${showSubCode ? `<div class="text-[11px] font-bold mono text-slate-500 mt-0.5">${C.escapeHtml(stCode)}${Number(st.distanceKm || 0) > 0 ? ` · ${Number(st.distanceKm)}km` : ''}</div>` : ''}
+        <button type="button" data-inline-pick-st="${C.escapeHtml(st.stationId)}" class="px-2 py-1.5 rounded-lg border-2 text-center transition cursor-pointer ${picked ? 'border-emerald-600 bg-emerald-50 shadow-sm ring-2 ring-emerald-300' : 'border-slate-200 hover:border-indigo-400 bg-white'}">
+          <div class="font-black text-xs sm:text-sm text-slate-900 leading-tight truncate">${C.escapeHtml(stationTitle)}</div>
+          ${showSubCode || !hasPass ? `<div class="text-[10px] font-bold mono leading-tight mt-0.5 truncate ${!hasPass ? 'text-rose-600' : 'text-slate-500'}">${showSubCode ? `${C.escapeHtml(stCode)}${Number(st.distanceKm || 0) > 0 ? ` · ${Number(st.distanceKm)}km` : ''}` : ''}${!hasPass ? `${showSubCode ? ' · ' : ''}⚠️未設密碼` : ''}</div>` : ''}
         </button>`;
     }).join('');
     $$('[data-inline-pick-st]').forEach((b) => {
@@ -10493,7 +10496,10 @@
         if (State.pickedStation) {
           const stCode = String(State.pickedStation.stationCode || '').toUpperCase();
           const label = State.pickedStation.name || stCode;
-          if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = `已選：${label}`;
+          const hintText = State.pickedStation._virtualWriter
+            ? `已選：${label}（輸入報到站密碼）`
+            : `已選：${label}`;
+          if ($('#opInlinePickedHint')) $('#opInlinePickedHint').textContent = hintText;
           if ($('#opInlinePass')) $('#opInlinePass').focus();
         }
         renderOpInlineStationGrid();
@@ -12536,7 +12542,10 @@
                 return;
               }
               if (res && res.error && !/Unknown POST action/i.test(res.error)) {
-                return toast(res.error, 'error');
+                const msg = /尚未.*設定站點密碼|站點密碼錯誤/.test(res.error)
+                  ? `${res.error}（請承辦人至「賽事管理 → 活動設定 → 晶片起跑 → 站點設定」按「🔑 一鍵設定全站密碼」並完成雲端同步）`
+                  : res.error;
+                return toast(msg, 'error', 5500);
               }
             } catch (_) {}
           }
@@ -12892,7 +12901,10 @@
                 return;
               }
               if (res && res.error && !/Unknown POST action/i.test(res.error)) {
-                return toast(res.error, 'error');
+                const msg = /尚未.*設定站點密碼|站點密碼錯誤/.test(res.error)
+                  ? `${res.error}（請承辦人至「賽事管理 → 活動設定 → 晶片起跑 → 站點設定」按「🔑 一鍵設定全站密碼」並完成雲端同步）`
+                  : res.error;
+                return toast(msg, 'error', 5500);
               }
             } catch (netErr) {
               return toast(`⚠️ 雲端站點驗證連線失敗（${netErr?.message || '請檢查網路'}），請重試或切至單機離線模式`, 'error');

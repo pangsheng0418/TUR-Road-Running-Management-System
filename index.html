@@ -1655,33 +1655,27 @@
 
   <!-- ==================== 視圖 D：📡 站點執勤（選場次 → 選站點 → 輸入站點密碼進站） ==================== -->
   <section id="view-operator-station" class="app-view hidden space-y-2">
-    <!-- 志工進站登入入口（免帳號：選活動 → 點站點卡片 → 輸入站點密碼） -->
-    <div id="timingEntryGateway" class="hidden max-w-3xl mx-auto space-y-2.5 text-xs">
-      <div class="bg-white rounded-2xl border-2 border-indigo-300 shadow-sm p-3 sm:p-4 space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-base sm:text-lg font-black text-slate-900">📡 站點執勤</h2>
-          <button type="button" id="btnTimingWarRoom" class="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-orange-400/70 font-black text-[11px]">⚡ 戰情室</button>
+    <!-- 志工進站登入入口（一頁式精簡：選場次 → 點站點卡片 → 輸密碼進站） -->
+    <div id="timingEntryGateway" class="hidden max-w-3xl mx-auto text-xs">
+      <div id="opInlineLoginCard" class="bg-white rounded-2xl border-2 border-indigo-300 shadow-sm p-2.5 sm:p-3 space-y-2">
+        <!-- 頂部精簡列：標題 ＋ 已選站點提示 ＋ 戰情室 -->
+        <div class="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-slate-200">
+          <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+            <h2 class="text-sm sm:text-base font-black text-slate-900 whitespace-nowrap">📡 站點執勤</h2>
+            <span id="opInlinePickedHint" class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-[11px] font-bold text-indigo-700 truncate max-w-[180px] sm:max-w-xs">請點選站點</span>
+          </div>
+          <button type="button" id="btnTimingWarRoom" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 border border-orange-400/70 font-black text-[11px] whitespace-nowrap shrink-0">⚡ 戰情室</button>
         </div>
-        <div class="space-y-1">
-          <label class="block font-black text-xs text-slate-800">① 選擇活動場次</label>
-          <select id="opInlineEventSelect" class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl text-sm font-bold bg-slate-50"></select>
-        </div>
-      </div>
 
-      <!-- 選站點 ＋ 輸入站點專屬密碼 -->
-      <div id="opInlineLoginCard" class="bg-white rounded-2xl border-2 border-indigo-300 shadow-sm p-3.5 space-y-2.5 text-xs">
-        <div class="border-b pb-1.5 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-black text-slate-900">② 點選執勤站點 ＆ 輸入站點密碼</h3>
-          <span id="opInlinePickedHint" class="text-[11px] font-bold text-indigo-700">請點選站點</span>
-        </div>
-        <form id="opInlineLoginForm" autocomplete="off" class="space-y-2.5">
-          <div id="opInlineStationGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
-          <div class="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end p-2.5 rounded-xl bg-slate-50 border">
-            <div class="flex-1">
-              <label class="block font-bold mb-0.5 text-slate-700">🔑 站點密碼</label>
-              <input id="opInlinePass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="請輸入本站密碼" class="w-full px-3 py-2 border rounded-lg text-sm bg-white masked-pin-input font-bold" />
-            </div>
-            <button type="submit" id="btnOpInlineSubmit" class="px-6 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm shadow whitespace-nowrap">📡 進入站點執勤</button>
+        <!-- ① 場次選擇（精簡單行） -->
+        <select id="opInlineEventSelect" aria-label="選擇活動場次" class="w-full px-2.5 py-1.5 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold bg-slate-50"></select>
+
+        <!-- ② 站點卡片網格（縮小頁卡尺寸）＋ 底部密碼單行並排 -->
+        <form id="opInlineLoginForm" autocomplete="off" class="space-y-2">
+          <div id="opInlineStationGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 max-h-[42vh] overflow-y-auto p-0.5"></div>
+          <div class="flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl bg-slate-50 border border-slate-200">
+            <input id="opInlinePass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" aria-label="站點密碼" placeholder="🔑 輸入本站密碼" class="flex-1 min-w-0 px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm bg-white masked-pin-input font-bold" />
+            <button type="submit" id="btnOpInlineSubmit" class="px-3.5 sm:px-5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs sm:text-sm shadow whitespace-nowrap shrink-0">📡 進入執勤</button>
           </div>
         </form>
       </div>
