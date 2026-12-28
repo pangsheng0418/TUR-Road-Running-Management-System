@@ -9,7 +9,7 @@
 
   const APP_VERSION = 'v8.0.25';
   const APP_UPDATED_AT = '2026-12-27 14:10';
-  const APP_ASSET_TAG = '8.0.25-20261228a';
+  const APP_ASSET_TAG = '8.0.25-20261228d';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const APP_CHANGELOG = [
     {
@@ -4370,17 +4370,28 @@
     if (!event) return [];
     const isEventW800 = isEventNameWarrior800(event.nameZh) || isEventNameWarrior800(event.nameEn);
     const catMap = new Map(categories.filter((c) => c.eventId === event.eventId).map((c) => [c.catId, c]));
+    const evIdClean = String(event.eventId || '').trim();
+    const normBibKey = (raw) => {
+      const s = String(raw || '').trim().toUpperCase();
+      return /^\d+$/.test(s) ? String(Number(s)) : s;
+    };
     const evStations = stations
-      .filter((s) => s.eventId === event.eventId && String(s.stationCode).toUpperCase() !== 'CHECKIN')
+      .filter((s) => String(s.eventId || '').trim() === evIdClean && String(s.stationCode || '').trim().toUpperCase() !== 'CHECKIN')
       .sort((a, b) => Number(a.orderIndex) - Number(b.orderIndex));
-    const evParts = participants.filter((p) => p.eventId === event.eventId && String(p.payStatus).toUpperCase() === 'PAID' && p.bibNumber);
-    const validLogs = timingLogs.filter((l) => l.eventId === event.eventId && l.isValid !== false);
+    const evParts = participants.filter((p) => String(p.eventId || '').trim() === evIdClean && String(p.payStatus || '').trim().toUpperCase() === 'PAID' && String(p.bibNumber || '').trim());
+    const validLogs = timingLogs.filter((l) => l && String(l.eventId || '').trim() === evIdClean && l.isValid !== false);
 
     const logsByBib = new Map();
+    const pushBibLog = (key, log) => {
+      if (!key) return;
+      if (!logsByBib.has(key)) logsByBib.set(key, []);
+      logsByBib.get(key).push(log);
+    };
     for (const l of validLogs) {
-      const b = String(l.bibNumber || '').toUpperCase();
-      if (!logsByBib.has(b)) logsByBib.set(b, []);
-      logsByBib.get(b).push(l);
+      const bExact = String(l.bibNumber || '').trim().toUpperCase();
+      const bNorm = normBibKey(bExact);
+      pushBibLog(bExact, l);
+      if (bNorm && bNorm !== bExact) pushBibLog(bNorm, l);
     }
     for (const arr of logsByBib.values()) {
       arr.sort((a, b) => (parseDateTime(a.sensedTime)?.getTime() || 0) - (parseDateTime(b.sensedTime)?.getTime() || 0));
@@ -4392,12 +4403,20 @@
       const isUnranked = Boolean(dg.isDowngraded && dg.excludeRanking);
       const effectiveStartStr = getEffectiveParticipantRaceStart(event, p, categories);
       const startDt = parseDateTime(effectiveStartStr);
-      const bib = String(p.bibNumber).toUpperCase();
-      const pLogs = logsByBib.get(bib) || [];
-      const checkInLog = pLogs.find((l) => String(l.stationCode).toUpperCase() === 'CHECKIN') || null;
+      const bibExact = String(p.bibNumber || '').trim().toUpperCase();
+      const bibNorm = normBibKey(bibExact);
+      const rawPLogs = logsByBib.get(bibExact) || (bibNorm ? logsByBib.get(bibNorm) : null) || [];
+      const seenLogIds = new Set();
+      const pLogs = rawPLogs.filter((l) => {
+        const lid = l.logId ? String(l.logId) : `${l.stationCode}|${l.sensedTime}`;
+        if (seenLogIds.has(lid)) return false;
+        seenLogIds.add(lid);
+        return true;
+      });
+      const checkInLog = pLogs.find((l) => String(l.stationCode || '').trim().toUpperCase() === 'CHECKIN') || null;
       const checkedIn = Boolean(checkInLog || String(p.checkinStatus || '').toLowerCase() === 'checked_in');
       const checkInTime = checkInLog ? String(checkInLog.sensedTime).slice(11) : '';
-      const trackLogs = pLogs.filter((l) => String(l.stationCode).toUpperCase() !== 'CHECKIN');
+      const trackLogs = pLogs.filter((l) => String(l.stationCode || '').trim().toUpperCase() !== 'CHECKIN');
       const penaltySec = Math.round(Number(p.penaltySeconds || 0));
 
       if (event.raceType === 'lap_timed') {
@@ -4509,9 +4528,9 @@
 
         for (let stIdx = 0; stIdx < catStations.length; stIdx++) {
           const st = catStations[stIdx];
-          const stCodeU = String(st.stationCode || '').toUpperCase();
-          const found = trackLogs.find((l) => !usedLogIds.has(l.logId) && String(l.stationCode).toUpperCase() === stCodeU)
-            || trackLogs.find((l) => String(l.stationCode).toUpperCase() === stCodeU);
+          const stCodeU = String(st.stationCode || '').trim().toUpperCase();
+          const found = trackLogs.find((l) => !usedLogIds.has(l.logId) && String(l.stationCode || '').trim().toUpperCase() === stCodeU)
+            || trackLogs.find((l) => String(l.stationCode || '').trim().toUpperCase() === stCodeU);
           if (found) {
             if (found.logId) usedLogIds.add(found.logId);
             const dt = parseDateTime(found.sensedTime);
@@ -4547,8 +4566,45 @@
           }
         }
 
-        const finLog = trackLogs.find((l) => String(l.stationCode).toUpperCase() === 'FINISH')
-          || (lastCatStation ? trackLogs.find((l) => String(l.stationCode).toUpperCase() === lastCatStCode) : null);
+        // 若有實際有效過站紀錄未被收錄於 catStations（例如站點順序調整後遺留），自動依時間補入 splitDetails 不靜默丟棄
+        const stInfoByCode = new Map(evStations.map((s) => [String(s.stationCode || '').trim().toUpperCase(), s]));
+        for (const extraLog of trackLogs) {
+          const codeU = String(extraLog.stationCode || '').trim().toUpperCase();
+          if (!codeU || (extraLog.logId && usedLogIds.has(extraLog.logId)) || splits[codeU]) continue;
+          if (extraLog.logId) usedLogIds.add(extraLog.logId);
+          const stMeta = stInfoByCode.get(codeU) || null;
+          const dt = parseDateTime(extraLog.sensedTime);
+          const cumSec = (startDt && dt) ? Math.max(0, Math.round((dt.getTime() - startDt.getTime()) / 1000)) : null;
+          const stKm = codeU === 'FINISH'
+            ? Number(cat.distanceKm || stMeta?.distanceKm || 0)
+            : Number(stMeta?.distanceKm || 0);
+          const spObj = {
+            logId: extraLog.logId,
+            code: stMeta?.stationCode || codeU,
+            stationId: stMeta?.stationId || '',
+            name: stMeta?.name || codeU,
+            km: stKm,
+            cumKm: stKm,
+            fullTime: extraLog.sensedTime,
+            time: String(extraLog.sensedTime || '').slice(11),
+            timeMs: dt ? dt.getTime() : 0,
+            source: extraLog.source || 'nfc',
+            cumSec,
+            segSec: null,
+            segPace: '--:--'
+          };
+          splits[spObj.code] = spObj;
+          if (codeU !== spObj.code) splits[codeU] = spObj;
+          splitDetails.push(spObj);
+          maxKm = Math.max(maxKm, stKm);
+          if (cumSec !== null) lastCumSec = cumSec;
+        }
+        if (splitDetails.length > 1) {
+          splitDetails.sort((a, b) => (a.timeMs || 0) - (b.timeMs || 0));
+        }
+
+        const finLog = trackLogs.find((l) => String(l.stationCode || '').trim().toUpperCase() === 'FINISH')
+          || (lastCatStation ? trackLogs.find((l) => String(l.stationCode || '').trim().toUpperCase() === lastCatStCode) : null);
         const missingStations = finLog
           ? catStations
               .filter((st, stIdx) => {

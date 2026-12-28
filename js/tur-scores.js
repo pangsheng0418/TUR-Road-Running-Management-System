@@ -958,7 +958,35 @@
           ? '—'
           : (dynCatRank ? `${r.stage === 'on_track' ? '即時' : ''}組 #${dynCatRank}${dynOverallRank ? `（總 #${dynOverallRank}）` : ''}` : (dynOverallRank ? `總 #${dynOverallRank}` : '—'));
         const visibleSteps = (r.steps || []).filter((st) => !['REG', 'PAY'].includes(String(st.code || '').toUpperCase()));
-        const splits = Array.isArray(r.leaderboardRow?.splitDetails) ? r.leaderboardRow.splitDetails : [];
+        let splits = Array.isArray(r.leaderboardRow?.splitDetails) ? r.leaderboardRow.splitDetails : [];
+        // 若 splitDetails 為空，回退掃描本場原始 timingLogs（含前導零相容與曾標記非本組之留存紀錄）
+        if (!splits.length) {
+          const normBib = (v) => { const s = String(v || '').trim().toUpperCase(); return /^\d+$/.test(s) ? String(Number(s)) : s; };
+          const pBibU = String(r.participant.bibNumber || '').trim().toUpperCase();
+          const pBibN = normBib(pBibU);
+          const evIdU = String(ev.eventId || '').trim();
+          const stNameByCode = new Map((App.State.stations || []).filter((s) => String(s.eventId || '').trim() === evIdU).map((s) => [String(s.stationCode || '').trim().toUpperCase(), s.name || s.stationCode]));
+          const rawLogs = (App.State.timingLogs || [])
+            .filter((l) => {
+              if (!l || String(l.eventId || '').trim() !== evIdU) return false;
+              const codeU = String(l.stationCode || '').trim().toUpperCase();
+              if (!codeU || codeU === 'CHECKIN') return false;
+              const lbU = String(l.bibNumber || '').trim().toUpperCase();
+              return lbU === pBibU || (pBibN && normBib(lbU) === pBibN);
+            })
+            .sort((a, b) => String(a.sensedTime || '').localeCompare(String(b.sensedTime || '')));
+          splits = rawLogs.map((l) => {
+            const codeU = String(l.stationCode || '').trim().toUpperCase();
+            return {
+              code: codeU,
+              name: `${stNameByCode.get(codeU) || codeU}${l.isValid === false ? ' (留存)' : ''}`,
+              time: String(l.sensedTime || '').slice(11) || l.sensedTime || '-',
+              cumSec: null,
+              segSec: null,
+              segPace: '--:--'
+            };
+          });
+        }
         const rawPace = String(r.avgPace || '--:--').trim();
         const displayPace = rawPace.includes('/km') || rawPace === '--:--' ? rawPace : `${rawPace}/km`;
         const distText = r.totalDistanceKm > 0 ? `${C.formatDistanceKm(r.totalDistanceKm)} km${r.lapCount ? `（${r.lapCount} 圈）` : ''}` : '-';

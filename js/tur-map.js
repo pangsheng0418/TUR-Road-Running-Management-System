@@ -1868,7 +1868,36 @@
         const distText = `${target.estKm} km${model.isLap ? `（${target.lapCount} 圈）` : ''}`;
         const rawPace = String(target.avgPace || target.paceStr || '--:--').trim();
         const displayPace = rawPace.includes('/km') || rawPace === '--:--' ? rawPace : `${rawPace}/km`;
-        const splits = Array.isArray(target.splitDetails) ? target.splitDetails : [];
+        let splits = Array.isArray(target.splitDetails) ? target.splitDetails : [];
+        if (!splits.length) {
+          const normBib = (v) => { const s = String(v || '').trim().toUpperCase(); return /^\d+$/.test(s) ? String(Number(s)) : s; };
+          const pBibU = String(target.bib || '').trim().toUpperCase();
+          const pBibN = normBib(pBibU);
+          const evIdU = String(event.eventId || '').trim();
+          const stPool = localState.liveFeed.stations || App.State.stations || [];
+          const stNameByCode = new Map(stPool.filter((s) => String(s.eventId || '').trim() === evIdU).map((s) => [String(s.stationCode || '').trim().toUpperCase(), s.name || s.stationCode]));
+          const logPool = localState.liveFeed.timingLogs?.length ? localState.liveFeed.timingLogs : (App.State.timingLogs || []);
+          const rawLogs = logPool
+            .filter((l) => {
+              if (!l || String(l.eventId || '').trim() !== evIdU) return false;
+              const codeU = String(l.stationCode || '').trim().toUpperCase();
+              if (!codeU || codeU === 'CHECKIN') return false;
+              const lbU = String(l.bibNumber || '').trim().toUpperCase();
+              return lbU === pBibU || (pBibN && normBib(lbU) === pBibN);
+            })
+            .sort((a, b) => String(a.sensedTime || '').localeCompare(String(b.sensedTime || '')));
+          splits = rawLogs.map((l) => {
+            const codeU = String(l.stationCode || '').trim().toUpperCase();
+            return {
+              code: codeU,
+              name: `${stNameByCode.get(codeU) || codeU}${l.isValid === false ? ' (留存)' : ''}`,
+              time: String(l.sensedTime || '').slice(11) || l.sensedTime || '-',
+              cumSec: null,
+              segSec: null,
+              segPace: '--:--'
+            };
+          });
+        }
         const splitsHtml = splits.length
           ? `<div class="overflow-x-auto max-h-64 rounded-xl border border-slate-700">
               <table class="w-full text-left text-xs">

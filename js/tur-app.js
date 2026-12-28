@@ -10652,10 +10652,17 @@
       };
     }
     const evId = ev.eventId;
+    const stCodeU = String(stCode || '').trim().toUpperCase();
     const evCats = State.categories.filter((c) => c.eventId === evId);
     const evStations = State.stations.filter((s) => s.eventId === evId);
+    const curStObj = evStations.find((s) => String(s.stationCode || '').trim().toUpperCase() === stCodeU) || null;
+    const isFinishStation = stCodeU === 'FINISH' || String(curStObj?.stationType || '').toLowerCase() === 'finish';
+    const normBibNum = (raw) => {
+      const s = String(raw || '').trim().toUpperCase();
+      return /^\d+$/.test(s) ? String(Number(s)) : s;
+    };
     const expInfo = C.getExpectedCategoriesForStation
-      ? C.getExpectedCategoriesForStation(stCode, evCats, evStations)
+      ? C.getExpectedCategoriesForStation(stCodeU, evCats, evStations)
       : { expectedCats: evCats, isAllCategories: true };
     const expectedCatIds = new Set(expInfo.expectedCats.map((c) => c.catId));
     const catMap = new Map(evCats.map((c) => [c.catId, c.name]));
@@ -10670,8 +10677,13 @@
       if (String(p.payStatus || '').toUpperCase() !== 'PAID' || !p.bibNumber) continue;
       paid.push(p);
       const bibU = String(p.bibNumber).trim().toUpperCase();
+      const bibN = normBibNum(bibU);
       nameByBib.set(bibU, p.name || '');
       catByBib.set(bibU, catMap.get(p.catId) || '');
+      if (bibN && bibN !== bibU) {
+        if (!nameByBib.has(bibN)) nameByBib.set(bibN, p.name || '');
+        if (!catByBib.has(bibN)) catByBib.set(bibN, catMap.get(p.catId) || '');
+      }
       if (String(p.checkinStatus || '').toLowerCase() === 'checked_in') checkedInCount++;
     }
 
@@ -10685,12 +10697,17 @@
       const l = State.timingLogs[i];
       if (!l || l.eventId !== evId) continue;
       const bibU = String(l.bibNumber || '').trim().toUpperCase();
+      const bibN = normBibNum(bibU);
       const lCode = String(l.stationCode || '').trim().toUpperCase();
-      if (l.isValid !== false && lCode === 'FINISH' && bibU) finishBibSet.add(bibU);
-      if (lCode !== stCode) continue;
+      if (l.isValid !== false && lCode === 'FINISH' && bibU) {
+        finishBibSet.add(bibU);
+        if (bibN) finishBibSet.add(bibN);
+      }
+      if (lCode !== stCodeU) continue;
       stLogs.push(l);
       if (l.isValid === false || !bibU) continue;
       passedBibSet.add(bibU);
+      if (bibN) passedBibSet.add(bibN);
       lapCountMap.set(bibU, (lapCountMap.get(bibU) || 0) + 1);
       const tStr = String(l.sensedTime || '');
       if (!latestTimeMap.has(bibU) || tStr >= latestTimeMap.get(bibU)) {
@@ -10702,10 +10719,11 @@
     const passed = [];
     const dnf = [];
     const manualEligible = [];
-    const useCatScope = !expInfo.isAllCategories && ev.raceType !== 'lap_timed' && stCode !== 'WRITER';
+    const useCatScope = !expInfo.isAllCategories && ev.raceType !== 'lap_timed' && stCodeU !== 'WRITER';
     for (let i = 0; i < paid.length; i++) {
       const p = paid[i];
       const bibU = String(p.bibNumber).trim().toUpperCase();
+      const bibN = normBibNum(bibU);
       const isExpectedCat = !useCatScope || expectedCatIds.has(p.catId);
       const isDnf = String(p.raceStatus || '').toLowerCase() === 'dnf';
       if (isDnf) {
@@ -10715,10 +10733,14 @@
         }
         continue;
       }
-      const isFinishedLap = stCode === 'LAP' && (String(p.raceStatus || '').toLowerCase() === 'finished' || finishBibSet.has(bibU));
-      const isPassed = stCode === 'CHECKIN'
+      const isFinishedRunner = String(p.raceStatus || '').toLowerCase() === 'finished' || finishBibSet.has(bibU) || (bibN && finishBibSet.has(bibN));
+      const isFinishedLap = stCodeU === 'LAP' && isFinishedRunner;
+      const hasStationLog = passedBibSet.has(bibU) || (bibN && passedBibSet.has(bibN));
+      const isPassed = stCodeU === 'CHECKIN'
         ? String(p.checkinStatus || '').toLowerCase() === 'checked_in'
-        : (stCode === 'WRITER' ? Boolean(p.chipUid) : passedBibSet.has(bibU));
+        : (stCodeU === 'WRITER'
+          ? Boolean(p.chipUid)
+          : (hasStationLog || (isFinishStation && isFinishedRunner)));
 
       if (!isExpectedCat) {
         // 非本站應經組別：絕不灌水「未過本站」與「補登下拉」；但若實際已誤刷過站仍可於紀錄頁查閱
@@ -10727,7 +10749,7 @@
       if (isPassed) passed.push(p);
       else pending.push(p);
 
-      if (stCode === 'LAP') {
+      if (stCodeU === 'LAP') {
         if (!isFinishedLap) manualEligible.push(p);
       } else if (!isPassed) {
         manualEligible.push(p);
@@ -11399,7 +11421,7 @@
         const cName = snap.catMap.get(p.catId) || '';
         const dgInfo = C.getParticipantDowngrade ? C.getParticipantDowngrade(p) : null;
         return `
-          <button type="button" data-op-quick-pass="${C.escapeHtml(p.bibNumber)}" data-op-quick-name="${C.escapeHtml(p.name)}" class="w-full text-left py-2 px-2 rounded-lg hover:bg-sky-50 active:bg-sky-100 flex items-center justify-between gap-1.5 transition cursor-pointer">
+          <button type="button" data-op-quick-pass="${C.escapeHtml(p.bibNumber)}" data-op-quick-pid="${C.escapeHtml(p.participantId)}" data-op-quick-name="${C.escapeHtml(p.name)}" class="w-full text-left py-2 px-2 rounded-lg hover:bg-sky-50 active:bg-sky-100 flex items-center justify-between gap-1.5 transition cursor-pointer">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1">
                 <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-black mono">${C.escapeHtml(p.bibNumber)}</span>
@@ -11427,13 +11449,45 @@
 
     if (tab === 'passed') {
       const catByBib = snap.catByBib;
-      const catIdByBib = new Map(snap.paid.map((p) => [String(p.bibNumber).trim().toUpperCase(), p.catId]));
-      const logs = snap.stLogsDesc.filter((l) => {
+      const catIdByBib = new Map();
+      snap.paid.forEach((p) => {
+        const bu = String(p.bibNumber || '').trim().toUpperCase();
+        const bn = /^\d+$/.test(bu) ? String(Number(bu)) : bu;
+        catIdByBib.set(bu, p.catId);
+        if (bn && bn !== bu && !catIdByBib.has(bn)) catIdByBib.set(bn, p.catId);
+      });
+      const loggedBibs = new Set();
+      snap.stLogsDesc.forEach((l) => {
+        const bu = String(l.bibNumber || '').trim().toUpperCase();
+        const bn = /^\d+$/.test(bu) ? String(Number(bu)) : bu;
+        if (bu) loggedBibs.add(bu);
+        if (bn) loggedBibs.add(bn);
+      });
+      // 若選手已判定完賽／已過（例如 raceStatus === 'finished'）但無本站獨立 log，補齊列示以確保計數與清單一致
+      const extraPassedRows = (snap.passed || [])
+        .filter((p) => {
+          const bu = String(p.bibNumber || '').trim().toUpperCase();
+          const bn = /^\d+$/.test(bu) ? String(Number(bu)) : bu;
+          return !loggedBibs.has(bu) && (!bn || !loggedBibs.has(bn));
+        })
+        .map((p) => ({
+          logId: `STATUS-${p.participantId}`,
+          bibNumber: p.bibNumber,
+          sensedTime: '',
+          source: 'status_finished',
+          isValid: true,
+          note: '🏁 已完賽（依選手完賽狀態歸類）',
+          _runner: p
+        }));
+      const combinedLogs = [...snap.stLogsDesc, ...extraPassedRows];
+      const logs = combinedLogs.filter((l) => {
         const bibU = String(l.bibNumber || '').trim().toUpperCase();
-        if (catFlt !== 'all' && catIdByBib.get(bibU) !== catFlt) return false;
+        const bibN = /^\d+$/.test(bibU) ? String(Number(bibU)) : bibU;
+        const cid = l._runner?.catId || catIdByBib.get(bibU) || catIdByBib.get(bibN) || '';
+        if (catFlt !== 'all' && cid !== catFlt) return false;
         if (!q) return true;
-        const nm = snap.nameByBib.get(bibU) || State.idxByBib.get(bibU)?.name || '';
-        return `${bibU} ${nm} ${catByBib.get(bibU) || ''}`.toUpperCase().includes(q);
+        const nm = l._runner?.name || snap.nameByBib.get(bibU) || snap.nameByBib.get(bibN) || State.idxByBib.get(bibU)?.name || '';
+        return `${bibU} ${nm} ${catByBib.get(bibU) || catByBib.get(bibN) || ''}`.toUpperCase().includes(q);
       });
       if ($('#stationLogCount')) $('#stationLogCount').textContent = `${logs.length} 筆紀錄`;
       const slice = logs.slice(0, limit);
@@ -11442,9 +11496,10 @@
       listBox.dataset.renderSig = sig;
       const html = slice.map((l, idx) => {
         const bibKey = String(l.bibNumber || '').trim().toUpperCase();
-        const runnerObj = State.idxByBib.get(bibKey) || null;
-        const runnerName = snap.nameByBib.get(bibKey) || runnerObj?.name || '';
-        const cName = catByBib.get(bibKey) || '';
+        const bibN = /^\d+$/.test(bibKey) ? String(Number(bibKey)) : bibKey;
+        const runnerObj = l._runner || State.idxByBib.get(bibKey) || null;
+        const runnerName = runnerObj?.name || snap.nameByBib.get(bibKey) || snap.nameByBib.get(bibN) || '';
+        const cName = catByBib.get(bibKey) || catByBib.get(bibN) || '';
         const dgInfo = runnerObj && C.getParticipantDowngrade ? C.getParticipantDowngrade(runnerObj) : null;
         return `
           <div class="py-1.5 px-1 flex items-start justify-between gap-2 ${idx === 0 && !q ? 'bg-emerald-50/70 rounded-lg' : ''}">
@@ -11456,11 +11511,12 @@
                 ${dgInfo?.isDowngraded ? `<span class="px-1 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold">⬇️原${C.escapeHtml(dgInfo.fromCatName || dgInfo.originalCategory)}</span>` : ''}
                 ${l.lapCount ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 text-[10px] font-bold">第${l.lapCount}圈</span>` : ''}
                 ${l.source === 'manual_fallback' ? '<span class="px-1 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">🛠️補登</span>' : ''}
+                ${l.source === 'status_finished' ? '<span class="px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">🏁已完賽</span>' : ''}
                 ${l.isValid === false ? '<span class="text-rose-600 font-bold">(無效)</span>' : ''}
               </div>
               ${l.note && l.source === 'manual_fallback' ? `<div class="text-[10px] text-slate-500 truncate">${C.escapeHtml(l.note)}</div>` : ''}
             </div>
-            <span class="mono font-bold text-emerald-800 shrink-0">${String(l.sensedTime || '').slice(11)}</span>
+            <span class="mono font-bold text-emerald-800 shrink-0">${l.sensedTime ? String(l.sensedTime).slice(11) : '已完賽'}</span>
           </div>`;
       }).join('');
       const moreBtn = logs.length > slice.length
@@ -11498,12 +11554,13 @@
       </div>`).join('') || '<p class="text-slate-400 text-center py-6">✅ 目前無選手棄賽通報</p>';
   }
 
-  function resolveParticipantFromScanInput(rawOrTag) {
+  function resolveParticipantFromScanInput(rawOrTag, scopeEventId = '', preferredPid = '') {
     let displayToken = '';
     let candId = '';
     let candUid = '';
     let candBib = '';
     let rawStr = '';
+    const evId = String(scopeEventId || State.opEventId || '').trim();
     if (rawOrTag && typeof rawOrTag === 'object') {
       candId = String(rawOrTag.idNumber || '').trim().toUpperCase();
       candUid = C.normalizeChipUid(rawOrTag.nfcUid);
@@ -11527,13 +11584,30 @@
         candId = rawStr;
       }
     }
-    // 三段級聯比對：① 身分證字號 → ② 實體晶片 UID（忽略假字串）→ ③ 號碼布
+    const isInScope = (x) => Boolean(x && (!evId || String(x.eventId || '').trim() === evId) && String(x.payStatus || '').toUpperCase() !== 'CANCELLED');
+    // 優先依明確傳入之 participantId 鎖定本場選手
     let p = null;
-    if (candId) p = State.idxByIdCard.get(candId) || null;
-    if (!p && candUid) p = State.idxByUid.get(candUid) || null;
-    if (!p && candBib) p = State.idxByBib.get(candBib) || null;
+    if (preferredPid) {
+      const byPid = State.idxById.get(preferredPid) || State.participants.find((x) => x.participantId === preferredPid) || null;
+      if (isInScope(byPid)) p = byPid;
+    }
+    // 三段級聯比對：① 身分證字號 → ② 實體晶片 UID（忽略假字串）→ ③ 號碼布（皆嚴格驗證屬於本場）
+    if (!p && candId) { const x = State.idxByIdCard.get(candId); if (isInScope(x)) p = x; }
+    if (!p && candUid) { const x = State.idxByUid.get(candUid); if (isInScope(x)) p = x; }
+    if (!p && candBib) { const x = State.idxByBib.get(candBib); if (isInScope(x)) p = x; }
     if (!p && rawStr) {
-      p = State.idxByBib.get(rawStr) || State.idxByUid.get(C.normalizeChipUid(rawStr)) || State.idxByIdCard.get(rawStr) || null;
+      const x = State.idxByBib.get(rawStr) || State.idxByUid.get(C.normalizeChipUid(rawStr)) || State.idxByIdCard.get(rawStr) || null;
+      if (isInScope(x)) p = x;
+    }
+    // 索引過期或曾切換場次時，直接回退掃描本場 State.participants
+    if (!p && evId) {
+      const evParts = State.participants.filter(isInScope);
+      if (candId) p = evParts.find((x) => String(x.idCard || '').trim().toUpperCase() === candId) || null;
+      if (!p && candUid) p = evParts.find((x) => C.normalizeChipUid(x.chipUid) === candUid) || null;
+      if (!p && candBib) p = evParts.find((x) => String(x.bibNumber || '').trim().toUpperCase() === candBib) || null;
+      if (!p && rawStr) {
+        p = evParts.find((x) => String(x.bibNumber || '').trim().toUpperCase() === rawStr || String(x.idCard || '').trim().toUpperCase() === rawStr) || null;
+      }
     }
     return { p, displayToken };
   }
@@ -11544,15 +11618,20 @@
     const ev = State.events.find((e) => e.eventId === State.opEventId);
     if (!raw || !ev) return;
 
-    const { p, displayToken: token } = resolveParticipantFromScanInput(raw);
+    const { p, displayToken: token } = resolveParticipantFromScanInput(raw, ev.eventId, opts.participantId || '');
     if (!token && !p) return;
 
     const banner = $('#senseResultBanner');
+    const scrollToSenseBanner = () => {
+      try { if (banner && banner.scrollIntoView) banner.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+    };
     // 階段 5 防呆：已結案活動禁止任何感應寫入
     if (ev.status === 'finished') {
       Feedback.error();
       banner.className = 'p-5 rounded-xl bg-rose-100 border-2 border-rose-500 text-center';
       banner.innerHTML = `<div class="text-xs font-bold text-rose-700">🔒 階段 5 結案鎖定攔截</div><div class="text-xl font-black text-rose-900 mt-1">本活動已結案鎖定，禁止寫入站點感應！</div>`;
+      toast('🔒 本活動已結案鎖定，禁止寫入站點感應！', 'error');
+      scrollToSenseBanner();
       return;
     }
     // 階段 3/4 時間防呆：CHECKIN 可於報名前／開賽前提前報到；其餘管制站須達活動／組別設定之開始日期與時間方可感應
@@ -11573,13 +11652,16 @@
       Feedback.error();
       banner.className = 'p-5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
       banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🔒 開賽時間防呆攔截 (${C.escapeHtml(stCode)})</div><div class="text-lg sm:text-xl font-black text-amber-950 mt-1">${C.escapeHtml(preTimeGuard.reason)}</div>`;
-      if (opts.customTime) toast(`🔒 ${preTimeGuard.reason}`, 'error');
+      toast(`🔒 ${preTimeGuard.reason}`, 'error');
+      scrollToSenseBanner();
       return;
     }
     if (!p || String(p.payStatus).toUpperCase() !== 'PAID' || !p.bibNumber) {
       Feedback.error();
       banner.className = 'p-5 rounded-xl bg-rose-100 border-2 border-rose-500 text-center';
       banner.innerHTML = `<div class="text-xs font-bold text-rose-700">🔴 階段 2 攔截：非本場選手、未繳費或尚未配號</div><div class="text-2xl font-black text-rose-900 mono mt-1">${C.escapeHtml(token || '-')}</div>`;
+      toast(`🔴 攔截：找不到本場已繳費配號選手（${token || '-'}）`, 'error');
+      scrollToSenseBanner();
       $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
       return;
     }
@@ -11610,6 +11692,8 @@
       Feedback.warn();
       banner.className = 'p-5 rounded-xl bg-amber-100 border-2 border-amber-500 text-center';
       banner.innerHTML = `<div class="text-xs font-bold text-amber-800">🟡 階段 4 防重覆衝線：此選手已完賽，保留首次衝線成績</div><div class="text-2xl font-black mono mt-1">${p.bibNumber} ${C.escapeHtml(p.name)}</div>`;
+      toast(`🟡 ${p.bibNumber} ${p.name} 已完賽，保留首次衝線紀錄`, 'warn');
+      scrollToSenseBanner();
       return;
     }
     if (String(p.raceStatus || '').toLowerCase() === 'dnf') {
@@ -11621,6 +11705,7 @@
         <div class="text-2xl sm:text-3xl font-black text-rose-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>
         ${dnfInfo.dnfNote || dnfInfo.dnfAt ? `<div class="text-xs font-bold text-amber-950 mt-0.5">通報時間：${C.escapeHtml(dnfInfo.dnfAt ? dnfInfo.dnfAt.slice(11) : '已標記')}${dnfInfo.dnfNote ? ` ｜ ${C.escapeHtml(dnfInfo.dnfNote)}` : ''}</div>` : ''}`;
       toast(`⚠️ 注意：${p.bibNumber} ${p.name} 已通報棄賽（DNF），請確認安全狀況！`, 'error');
+      scrollToSenseBanner();
       return;
     }
     // 計圈賽完賽／限時鎖定防呆：選手已標記 FINISH 或比賽限時已到，嚴禁再新增圈數
@@ -11676,15 +11761,36 @@
         <div class="text-xs sm:text-sm font-black text-rose-800">🔴 嚴格時間防呆攔截（禁止寫入）</div>
         <div class="text-2xl font-black text-rose-950 mono mt-0.5">${C.escapeHtml(p.bibNumber)} ${C.escapeHtml(p.name)}</div>
         <div class="text-xs sm:text-sm font-bold text-rose-900 mt-1">${C.escapeHtml(seqValidation.blockReason)}</div>`;
-      toast(`🔴 ${seqValidation.blockReason}`, 'error');
+      toast(`🔴 ${seqValidation.blockReason}`, 'error', 5500);
+      scrollToSenseBanner();
       $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
       return;
     }
 
-    // 前站未感應防呆攔截：不自動寫入，顯示「第幾站未感應」由志工人工判斷原因（確認屬前站漏登才可放行寫入，保留原感應時間）
+    // 前站未感應防呆攔截：人工補登直接跳出二次確認視窗，避免手機版按鈕落在畫面最上方造成「看似無效」
     if (seqValidation.needsSkippedConfirm && !opts.allowSkippedOverride) {
-      Feedback.error();
       const skipTxt = seqValidation.skippedSummary || (seqValidation.skippedStations || []).map((s) => s.displayLabel || s.name || s.stationCode).join('、');
+      if (source === 'manual_fallback') {
+        const okOverride = confirm(
+          `🛑 前站未感應提醒（尚未寫入）\n\n` +
+          `選手：${p.bibNumber} ${p.name}\n` +
+          `未感應前站：${skipTxt}\n\n` +
+          `請確認為「前站漏登」（非走錯路或抄近路）？\n` +
+          `按「確定」立即放行補登本站（${stCode} · ${nowStr.slice(11)}）；按「取消」不寫入。`
+        );
+        if (okOverride) {
+          return handleOperatorSense(p.bibNumber, source, {
+            ...opts,
+            participantId: p.participantId,
+            customTime: nowStr,
+            allowSkippedOverride: true,
+            reason: opts.reason || '志工確認前站漏登放行'
+          });
+        }
+        toast(`🚫 已取消補登 ${p.bibNumber} ${p.name}（未寫入）`, 'info');
+        return;
+      }
+      Feedback.error();
       const dgInfo = C.getParticipantDowngrade ? C.getParticipantDowngrade(p) : null;
       const catLabel = pCat?.name
         ? `${pCat.name}${dgInfo?.isDowngraded ? `（⬇️原 ${dgInfo.fromCatName || dgInfo.originalCategory} 降組）` : ''}`
@@ -11709,6 +11815,7 @@
         allowBtn.onclick = () => {
           handleOperatorSense(p.bibNumber, source, {
             ...opts,
+            participantId: p.participantId,
             customTime: nowStr,
             allowSkippedOverride: true,
             reason: opts.reason || '志工確認前站漏登放行'
@@ -11724,6 +11831,7 @@
         };
       }
       toast(`🛑 攔截 ${p.bibNumber} ${p.name}：${skipTxt} 未感應（請志工人工確認）`, 'error', 5500);
+      scrollToSenseBanner();
       $('#lastSenseLatency').textContent = `${(performance.now() - t0).toFixed(1)} ms`;
       return;
     }
@@ -14403,10 +14511,11 @@
         const passBtn = e.target.closest('[data-op-quick-pass]');
         if (passBtn) {
           const bib = passBtn.dataset.opQuickPass;
+          const pid = passBtn.dataset.opQuickPid || '';
           const nm = passBtn.dataset.opQuickName || '';
-          if (!bib) return;
+          if (!bib && !pid) return;
           if (!confirm(`確認為「${bib} ${nm}」執行本站（${State.opLockedStation}）人工補登通過嗎？`)) return;
-          await handleOperatorSense(bib, 'manual_fallback', { reason: '現場目視通過人工補登' });
+          await handleOperatorSense(bib || pid, 'manual_fallback', { participantId: pid, reason: '現場目視通過人工補登' });
         }
       };
     }
