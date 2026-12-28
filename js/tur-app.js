@@ -3255,24 +3255,18 @@
     const sub = $('#verLogModalSub');
     const body = $('#verLogModalBody');
     if (sub) sub.textContent = C.APP_VERSION_LABEL || C.APP_VERSION || '';
-    const logs = Array.isArray(C.APP_CHANGELOG) ? C.APP_CHANGELOG : [];
     if (body) {
-      body.innerHTML = logs.length
-        ? logs.map((entry, idx) => `
-            <div class="rounded-xl border ${idx === 0 ? 'border-sky-300 bg-sky-50/70' : 'border-slate-200 bg-white'} p-3.5 space-y-2 shadow-sm">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5">
-                  <span class="px-2 py-0.5 rounded-full text-[11px] font-black mono ${idx === 0 ? 'bg-slate-900 text-amber-300' : 'bg-slate-100 text-slate-700'}">${C.escapeHtml(entry.version || '')}</span>
-                  ${idx === 0 ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black">最新</span>' : ''}
-                </div>
-                <span class="text-[11px] text-slate-500 mono">${C.escapeHtml(entry.date || '')}</span>
-              </div>
-              ${entry.title ? `<div class="font-black text-slate-900 text-xs sm:text-sm">${C.escapeHtml(entry.title)}</div>` : ''}
-              <ul class="space-y-1 text-slate-700 leading-relaxed">
-                ${(entry.highlights || []).map((h) => `<li class="flex items-start gap-1.5"><span class="text-sky-600 font-black shrink-0">•</span><span>${C.escapeHtml(h)}</span></li>`).join('')}
-              </ul>
-            </div>`).join('')
-        : '<div class="text-center text-slate-500 py-4">暫無版本更新紀錄</div>';
+      body.innerHTML = `
+        <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5 shadow-sm">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-black text-slate-900 text-sm">目前系統版本</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-black mono bg-slate-900 text-amber-300">${C.escapeHtml(C.APP_VERSION || '')}</span>
+          </div>
+          <div class="text-xs text-slate-600">更新時間：<span class="mono font-bold text-slate-800">${C.escapeHtml(C.APP_UPDATED_AT || '')}</span></div>
+          <div class="text-xs text-slate-600 leading-relaxed pt-1 border-t border-slate-100">
+            若手機畫面未顯示最新功能，請點選下方「🔄 強制清除快取更新」立即重新載入最新版本。
+          </div>
+        </div>`;
     }
     const close = () => modal.classList.add('hidden');
     if ($('#btnCloseVerLogModal')) $('#btnCloseVerLogModal').onclick = close;
@@ -3281,7 +3275,7 @@
     if ($('#btnVerLogOpenGuide')) {
       $('#btnVerLogOpenGuide').onclick = () => {
         close();
-        State.guideSection = 'system';
+        State.guideSection = 'runner';
         switchView('guide');
       };
     }
@@ -3289,225 +3283,180 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 📖 操作須知（三層導覽：系統功能介紹 / 選手與團長指南 / 承辦人作業手冊）
-   * ⚠️ 維護規範：未來每次系統功能更新時，須同步更新這三份操作須知之對應內容，
-   *    並同步維護獨立網頁檔（manual-runner.html、manual-organizer.html、manual-admin.html）。
+   * 📖 簡易操作導引（單頁直出、4 角色分頁、免開完整手冊）
    * -------------------------------------------------------------------------- */
   function renderGuideView() {
     const box = $('#view-guide');
     if (!box) return;
-    const sec = State.guideSection || '';
 
-    const changelogItems = (Array.isArray(C.APP_CHANGELOG) ? C.APP_CHANGELOG : []).map((entry) => {
-      const head = `${entry.version}（${entry.date}）${entry.title ? `：${entry.title}` : ''}`;
-      const detail = Array.isArray(entry.highlights) && entry.highlights.length ? ` — ${entry.highlights.join('；')}` : '';
-      return `${head}${detail}`;
-    });
-
-    const GUIDE_SECTIONS = {
-      system: {
-        id: 'system',
-        icon: '🧭',
-        accent: '#38bdf8',
-        badge: '系統概覽',
-        title: '系統功能介紹',
-        summary: '跑管家定位、五大核心模組、雲端架構與最新特色一覽',
-        extHref: '',
-        extLabel: '',
-        blocks: [
-          {
-            heading: `🆕 近期版本更新重點（最新 ${C.APP_VERSION || ''}）`,
-            items: changelogItems.length ? changelogItems : ['目前為最新版本。']
-          },
-          {
-            heading: '🎯 系統定位與特色',
-            items: [
-              '專為超馬、距離賽與定時繞圈賽打造的一站式雲端賽事管理平台（免安裝、支援手機 PWA 捷徑與戶外高對比模式）。',
-              '整合「線上報名 → 核帳配號 → NFC 感應計時 → 即時戰情地圖 → 完賽證書與 DUV 匯出」全流程。',
-              '採本機快取優先架構：登入、進站與感應皆即時回應，背景自動與雲端試算表雙向同步。'
-            ]
-          },
-          {
-            heading: '🧩 五大核心入口模組',
-            items: [
-              '📝 活動報名：切換「🏁 開放報名」與「📦 已結案」；支援個人、單機團報、協作線上團報、多場聯報及報名查詢修改。',
-              '🏆 成績查詢：整合「即時成績（分組進度／站點通過／即時地圖／成績排名）」、「歷年成績」、「八百壯士」與「完賽證書」。',
-              '🏃 選手專區：提供參賽選手自助寫卡報到、查晶片、棄賽回報（DNF）與自助申請降組。',
-              '📡 站點執勤：採「選場次 → 選站點 → 輸入站點密碼」免帳號直入設計，單頁完成 NFC 感應與點擊補登。',
-              '⚙️ 賽事管理：供承辦人與管理員設定活動、對帳配號、起跑與站點設定、成績結案、最新消息與活動資料庫管理。'
-            ]
-          },
-          {
-            heading: '🛡️ 安全與權限分級',
-            items: [
-              '民眾與跑者會員：免登入瀏覽成績與證書；登入跑者會員即可一鍵帶入個資報名與留言。',
-              '現場站點志工：依單一活動＋單一站點專屬密碼鎖定執勤，無須另建作業員帳號。',
-              '活動承辦人：僅管理本人名下活動、最新消息與單場備份／還原／刪除，維持雲端即時連線。',
-              '系統管理員：全平台總覽、帳號與會員管理、歷屆成績匯入與全域系統參數設定。'
-            ]
-          }
-        ]
-      },
+    const GUIDE_TABS = {
       runner: {
         id: 'runner',
         icon: '🏃',
+        tabLabel: '跑友／團長',
         accent: '#10b981',
-        badge: '跑者 / 團長',
-        title: '選手與團長指南',
-        summary: '會員註冊登入、個人／團體／聯合報名、選手專區自助報到與領證流程',
-        extHref: './manual-runner.html',
-        extLabel: '開啟完整選手指南 ↗',
-        blocks: [
+        subtitle: '從線上報名、報到寫卡、即時查成績到下載完賽證書，4 步驟一次看懂。',
+        steps: [
           {
-            heading: '1️⃣ 會員登入、活動分享與線上報名',
-            items: [
-              '點右上角「👤 會員」註冊或登入（身分證字號＋密碼），進入報名表即自動帶入個資免重複填寫；各組名額即時連動後台設定。',
-              '活動報名頁支援單一活動專屬連結（?event=活動代碼）與一鍵「🔗 複製連結／📤 分享活動」；配號確認後自動開放個資遮蔽之「📋 參賽名單與注意事項」。',
-              '支援「個人報名」、「團體報名（單機／協作線上開團）」與「🛒 聯合報名」；協作團報同活動每位團長限開一團（重複開團會引導返回原團長管理頁或複製原連結，未結單前可點「🗑️ 取消本次開團」重開），團員亦不可跨團重複加入未結單草稿。'
-            ]
+            no: '1',
+            title: '線上報名（個人／團報／聯報）',
+            desc: '點首頁「📝 活動報名」選場次；登入右上角「👤 會員」可自動帶入個資，免重複填表。協作團報由團長開團分享連結，每人同場限開一團。'
           },
           {
-            heading: '2️⃣ 選手專區（賽前與賽中自助服務）',
-            items: [
-              '✍️ 自助寫卡／報到：選場次 → 輸入姓名與身分證 → Android Chrome 開啟 NFC 靠卡秒速完成報到；舊卡會直接覆寫免詢問（iPhone 請至現場櫃檯協助）。',
-              '🔍 自助查詢晶片：貼卡即刻核對姓名、組別、號碼布與報到狀態。',
-              '🛑 棄賽回報（DNF）＋選填 GPS 定位：支援 NFC 與「🤝 無 NFC 代辦棄賽」，可手動點擊「📍 帶入目前 GPS 定位」（離線可用、8 秒逾時不阻擋；遠端代辦請留空改以文字填寫），送出立即通報承辦人 Email 與全站紅底警示（GPS 座標嚴格僅限授權人員查看）。',
-              '⬇️ 雙軌自助降組：依承辦人獨立開關動態顯示「賽前期限內降組（計名次）」與「逾期限／賽中臨時降組（不計名次，核發降組官章鼓勵完成證書）」。'
-            ]
+            no: '2',
+            title: '報到與自助寫卡（選手專區）',
+            desc: '承辦人確認配號後，進入「🏃 選手專區」輸入姓名與身分證，Android 手機開啟 NFC 靠卡即完成報到（iPhone 請至現場櫃檯由志工協助）。'
           },
           {
-            heading: '3️⃣ 成績查詢、智慧歷年歸戶與完賽／鼓勵完成證書',
-            items: [
-              '📊 即時成績與單獨分享：支援 #live/{活動代碼} 免登入專屬深連結，點「🔗 分享即時成績」自動帶入 LINE 外開參數並呼叫原生分享；頂部統計一律由「✅ 報到｜🏃 進行中｜🏆 完賽｜🛑 棄賽」起算，手機端零橫捲。',
-              '📋 極簡名單與個人完整成績視窗：「🏆 成績排名」（4 欄）與「🗺️ 即時地圖」下方名單（3 欄）僅顯示最新進度；點擊任一選手姓名即可彈出完整成績視窗（查看各站通過時間、分段配速與證書入口），地圖上點擊列或 📍 維持平滑定位。',
-              '🗺️ 即時動態賽道地圖：已報到選手起跑後未感應首站前以 6:00/km 沿賽道動態推進，且嚴格鎖定於實質站點區間（未感應下一站前絕不超前跨越）；從選手專區進入採單場精簡模式。',
-              '📚 歷年成績與完賽證書：查詢時智慧合併舊歷年無身分證之同姓名紀錄；完賽可下載官方／客製化照片證書，棄賽（DNF）與臨時降組亦保留當場紀錄並核發專屬「棄賽官章／降組官章」鼓勵完成證書。'
-            ]
+            no: '3',
+            title: '查看即時成績與動態地圖',
+            desc: '免登入點「🏆 成績查詢 → 即時成績」或親友分享連結即可看最新戰況；點選手「姓名」開個人各站明細，點「📍」可於地圖定位。'
+          },
+          {
+            no: '4',
+            title: '下載完賽／鼓勵紀念證書',
+            desc: '活動結案後至「🏆 成績查詢 → 完賽證書」查詢姓名或身分證，可下載官方證書，或上傳個人完賽照製作紀念證書（棄賽與降組亦有鼓勵證書）。'
+          }
+        ]
+      },
+      volunteer: {
+        id: 'volunteer',
+        icon: '📡',
+        tabLabel: '站點志工',
+        accent: '#38bdf8',
+        subtitle: '免建帳號、一頁式進站，手機靠卡或點名單即可完成晶片感應與補登。',
+        steps: [
+          {
+            no: '1',
+            title: '選場次 → 選站點 → 輸入站點密碼',
+            desc: '首頁點「📡 站點執勤」，點選負責場次與站點卡片，輸入承辦人提供的站點密碼即可進站（頂部會以醒目黃底大字顯示目前站名）。'
+          },
+          {
+            no: '2',
+            title: 'NFC 靠卡感應或名單補登',
+            desc: 'Android Chrome 開啟 NFC 靠卡即自動計時並顯示大字結果；若選手忘帶卡或需補登，直接至「未過名單」搜尋號碼布點擊補登即可。'
+          },
+          {
+            no: '3',
+            title: '山區斷網免驚，自動暫存補傳',
+            desc: '訊號不穩時感應資料會安全存於手機，恢復訊號每 30 秒自動補傳；上方橫幅顯示「✅ 已即時同步至雲端」即代表入庫完成。'
+          },
+          {
+            no: '4',
+            title: '撤站登出前確認「待傳 0 筆」',
+            desc: '執勤結束請確認頂部同步狀態為「🟢 雲端已同步（待傳 0 筆）」再登出或關閉分頁，確保無任何紀錄遺漏。'
           }
         ]
       },
       organizer: {
         id: 'organizer',
         icon: '⚙️',
+        tabLabel: '活動承辦人',
         accent: '#f59e0b',
-        badge: '承辦人 / 志工',
-        title: '承辦人作業手冊',
-        summary: '活動建置、對帳配號、起跑與站點密碼設定、現場執勤與活動資料庫操作',
-        extHref: './manual-organizer.html',
-        extLabel: '開啟完整承辦人手冊 ↗',
-        blocks: [
+        subtitle: '建立賽事、對帳配號、設定全站密碼到結案出證，全程雲端即時同步。',
+        steps: [
           {
-            heading: '1️⃣ 建立活動、GPX 抽稀、名單對帳與配號',
-            items: [
-              '登入「⚙️ 賽事管理」點「+ 建立新活動」，簡章範本會自動帶入承辦人 Email、各組距離限時與管制站點明細；支援獨立開關「賽前降組」與「逾期限／賽中臨時降組」，並提供一鍵複製／分享單一活動專屬連結。',
-              '匯入 GPX/KML 軌跡時自動抽稀至 400～800 個關鍵點（嚴控 25,000 字元內）；編輯站點或標示點採本機即時預覽，調整完畢再點「💾 儲存路線與標示設定」一次性上傳。',
-              '至「名單（手動匯入／對帳）」核對入帳並完成配號，點「✅ 確認完成最終配號」即解鎖選手專區、即時成績與活動頁個資遮蔽「📋 參賽名單與注意事項」。'
-            ]
+            no: '1',
+            title: '建立活動、組別與站點密碼',
+            desc: '登入「⚙️ 賽事管理」點「+ 建立新活動」，設定組別、起跑時間與管制站，並於站點管理點「🔑 一鍵設定全站密碼」供志工進站使用。'
           },
           {
-            heading: '2️⃣ 🏁 起跑與站點密碼、一頁式執勤與上傳穩定防呆',
-            items: [
-              '🔑 站點密碼管理：站點直接綁定專屬密碼（免建作業員帳號），未設密碼站點顯示「⚠️ 未設密碼」紅標，並提供「🔑 一鍵設定全站密碼」一次寫入並同步雲端；發卡寫入站（WRITER）共用起點報到站（CHECKIN）密碼，遇舊卡直接覆寫免詢問。',
-              '📡 一頁式執勤首頁與醒目站名徽章：志工進站首頁收斂為單一一頁式緊湊卡片；進入執勤後頂部以亮黃大字高對比徽章顯示目前站名（手機版自動上下二列防重疊，支援戶外高對比與 A / A+ / A++ 縮放）。',
-              '🕒 校時防呆與補登強化：同步自動補償手機時鐘誤差（> 3 秒頂部警示）；硬性攔截早於鳴槍與時間倒流；名單人工補登若遇前站未感應會直接跳出確認視窗（按確定立即放行補登）；終點站（FINISH）自動將已完賽選手歸類至「✅ 已過」並相容純數字前導零號碼布。',
-              '☁️ 山區穩定上傳與登出防呆：感應批次上傳超時放寬至 25 秒（兼顧雲端冷啟動與併發鎖），斷網後每 30 秒持續自動巡檢補傳；登出前與誤關分頁皆有未上傳資料防呆提醒，感應橫幅上傳完成即刻轉綠顯示「✅ 已即時同步至雲端」。'
-            ]
+            no: '2',
+            title: '核對繳費並確認最終配號',
+            desc: '於名單管理核對入帳狀態並自動配號，完成後點「✅ 確認完成最終配號」，系統即自動開放公開參賽名單、選手專區與即時成績。'
           },
           {
-            heading: '3️⃣ 成績結案、月結瘦身與承辦人活動資料庫',
-            items: [
-              '成績結案移入「📦 已結案區」後，可設定證書底圖、匯出 Excel／DUV 報表；棄賽與臨時降組自動核發鼓勵完成證書。最高管理員另可於專區 2 執行「🧹 備份並清除本場晶片明細」月結瘦身，或於專區 4 一鍵歸戶無身分證歷年紀錄。',
-              '📢 最新消息：承辦人可發布或編輯首頁公告，設定顯示起訖日期並可置頂。',
-              '🗄️ 活動資料庫（承辦人專區 5）：全程維持雲端即時連線，可針對本人名下活動執行「📥 單場備份」、「📤 單場還原」與「🗑️ 單場刪除」。'
-            ]
+            no: '3',
+            title: '賽中監看戰情與處理棄賽／降組',
+            desc: '賽中可從戰情室即時檢視各站進度與 DNF 通報；賽後點「結案」移入已結案區，並可一鍵匯出 Excel 與 DUV 國際成績報表。'
+          },
+          {
+            no: '4',
+            title: '客製完賽證書與單場備份',
+            desc: '於證書設計挑選 10 款內建樣式（含 4 款特別版主題）或上傳專屬底圖；專區 5 提供本人名下活動的單場備份、還原與刪除。'
+          }
+        ]
+      },
+      faq: {
+        id: 'faq',
+        icon: '💡',
+        tabLabel: '常見問題',
+        accent: '#a78bfa',
+        subtitle: '現場最常遇到的 4 個操作狀況與快速排除方式。',
+        steps: [
+          {
+            no: 'Q1',
+            title: '在 LINE 裡面點開無法下載證書或安裝捷徑？',
+            desc: 'LINE 內建瀏覽器功能受限，請點畫面右上角「⋮」或右下角分享圖示，選擇「以預設瀏覽器（Chrome / Safari）開啟」即可正常使用。'
+          },
+          {
+            no: 'Q2',
+            title: '進站點執勤顯示「尚未設定密碼」或密碼錯誤？',
+            desc: '請通知活動承辦人進入「賽事管理 → 晶片起跑 → 站點設定」，點選「🔑 一鍵設定全站密碼」重新寫入即可立即生效。'
+          },
+          {
+            no: 'Q3',
+            title: '選手賽中不適要棄賽（DNF）或降組怎麼辦？',
+            desc: '選手本人或隊友可至「🏃 選手專區」點「🛑 棄賽回報」或「⬇️ 申請降組」（無 NFC 亦可代辦），送出後系統立即通報承辦人並停止計時。'
+          },
+          {
+            no: 'Q4',
+            title: '戶外大太陽看不清楚，或手機字體太小？',
+            desc: '可點擊網頁最上方「A / A+ / A++」立即放大全站字體；執勤畫面另提供「☀️ 戶外高對比模式」一鍵切換強光易讀配色。'
           }
         ]
       }
     };
 
-    if (!sec || !GUIDE_SECTIONS[sec]) {
-      const cards = [GUIDE_SECTIONS.system, GUIDE_SECTIONS.runner, GUIDE_SECTIONS.organizer];
-      box.innerHTML = `
-        <div class="max-w-4xl mx-auto space-y-4">
-          <div class="hud-banner rounded-2xl p-5 sm:p-6 text-white border border-sky-400/35 shadow-xl relative overflow-hidden">
-            <div class="hud-grid absolute inset-0 opacity-30 pointer-events-none"></div>
-            <div class="relative z-10 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div class="text-xs font-black text-amber-300 tracking-wider">TUR 台灣超級跑者 · 跑管家 ${C.escapeHtml(C.APP_VERSION || '')}</div>
-                <h1 class="text-xl sm:text-2xl font-black mt-1">📖 操作須知</h1>
-                <p class="text-xs sm:text-sm text-sky-100/85 mt-1">請依您的使用身分點選下方對應指南，快速掌握最新操作重點。</p>
-              </div>
+    const activeKey = GUIDE_TABS[State.guideSection] ? State.guideSection : 'runner';
+    const active = GUIDE_TABS[activeKey];
+
+    box.innerHTML = `
+      <div class="max-w-3xl mx-auto space-y-3.5">
+        <div class="hud-banner rounded-2xl p-4 sm:p-5 text-white border border-sky-400/35 shadow-lg relative overflow-hidden">
+          <div class="hud-grid absolute inset-0 opacity-25 pointer-events-none"></div>
+          <div class="relative z-10 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-[11px] font-black text-amber-300 tracking-wider">跑管家 · TUR 台灣超級跑者</div>
+              <h1 class="text-lg sm:text-xl font-black mt-0.5">📖 簡易操作導引</h1>
+              <p class="text-xs text-sky-100/85 mt-0.5">選擇您的身分，4 步驟快速上手（免另開手冊）。</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-white/10 border border-sky-300/35 text-[11px] font-bold text-amber-300 mono">${C.escapeHtml(C.APP_VERSION || '')}</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${Object.values(GUIDE_TABS).map((t) => {
+            const on = t.id === activeKey;
+            return `<button type="button" data-guide-tab="${t.id}" class="px-3 py-2.5 rounded-xl text-xs sm:text-sm font-black border-2 transition flex items-center justify-center gap-1.5 ${on ? 'bg-slate-900 text-amber-300 border-amber-400 shadow-md' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}">
+              <span>${t.icon}</span><span>${C.escapeHtml(t.tabLabel)}</span>
+            </button>`;
+          }).join('')}
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+          <div class="flex items-center gap-2 pb-2.5 border-b border-slate-100">
+            <span class="w-8 h-8 rounded-xl flex items-center justify-center text-lg shrink-0" style="background:${active.accent}20;color:${active.accent};">${active.icon}</span>
+            <div class="min-w-0">
+              <h2 class="font-black text-sm sm:text-base text-slate-900">${C.escapeHtml(active.tabLabel)} 操作步驟</h2>
+              <p class="text-xs text-slate-500">${C.escapeHtml(active.subtitle)}</p>
             </div>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            ${cards.map((c, idx) => `
-              <button type="button" data-guide-open="${c.id}" class="portal-card group rounded-2xl p-5 text-left flex flex-col justify-between gap-4 cursor-pointer min-h-[168px]">
-                <div class="hud-grid absolute inset-0 opacity-35 pointer-events-none"></div>
-                <div class="absolute inset-y-0 left-0 w-1.5 pointer-events-none" style="background:${c.accent};box-shadow:0 0 12px ${c.accent};"></div>
-                <div class="relative z-10 space-y-2.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="w-11 h-11 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-2xl icon-motion">${c.icon}</span>
-                    <span class="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/20 text-[11px] font-black text-amber-300">${idx + 1}. ${C.escapeHtml(c.badge)}</span>
-                  </div>
-                  <div class="text-lg font-black text-white group-hover:text-amber-200 transition">${C.escapeHtml(c.title)}</div>
-                  <p class="text-xs text-sky-100/80 leading-relaxed">${C.escapeHtml(c.summary)}</p>
+          <div class="space-y-2.5">
+            ${active.steps.map((st) => `
+              <div class="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3.5 flex items-start gap-3">
+                <span class="w-7 h-7 rounded-lg font-black text-xs flex items-center justify-center shrink-0 text-white shadow-sm" style="background:${active.accent};">${C.escapeHtml(st.no)}</span>
+                <div class="min-w-0 space-y-0.5">
+                  <div class="font-black text-xs sm:text-sm text-slate-900">${C.escapeHtml(st.title)}</div>
+                  <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">${C.escapeHtml(st.desc)}</p>
                 </div>
-                <div class="relative z-10 flex items-center justify-between text-xs font-black text-amber-300 pt-2 border-t border-sky-400/20">
-                  <span>點擊查看重點</span>
-                  <span class="group-hover:translate-x-1 transition">進入 →</span>
-                </div>
-              </button>
+              </div>
             `).join('')}
           </div>
-        </div>`;
-      $$('[data-guide-open]').forEach((b) => {
-        b.onclick = () => {
-          State.guideSection = b.dataset.guideOpen;
-          renderGuideView();
-        };
-      });
-      return;
-    }
-
-    const active = GUIDE_SECTIONS[sec];
-    box.innerHTML = `
-      <div class="max-w-4xl mx-auto space-y-4">
-        <div class="hud-banner rounded-2xl p-4 sm:p-5 text-white border border-sky-400/35 shadow-lg flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-3 min-w-0">
-            <button type="button" id="btnGuideBackHub" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0 shadow">← 返回須知總覽</button>
-            <div class="min-w-0">
-              <div class="text-[11px] text-amber-300 font-bold">${C.escapeHtml(active.badge)}</div>
-              <h1 class="text-lg sm:text-xl font-black truncate">${active.icon} ${C.escapeHtml(active.title)}</h1>
-            </div>
-          </div>
-          ${active.extHref ? `<a href="${C.escapeHtml(active.extHref)}" target="_blank" rel="noopener noreferrer" class="btn-tactile px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-sky-300/50 text-sky-100 font-bold text-xs whitespace-nowrap">${C.escapeHtml(active.extLabel)}</a>` : ''}
-        </div>
-
-        <div class="flex flex-wrap gap-1.5">
-          ${Object.values(GUIDE_SECTIONS).map((g) => `
-            <button type="button" data-guide-tab="${g.id}" class="px-3 py-1.5 rounded-xl text-xs font-black border transition ${g.id === sec ? 'bg-slate-900 text-amber-300 border-slate-900 shadow' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">${g.icon} ${C.escapeHtml(g.title)}</button>
-          `).join('')}
-        </div>
-
-        <div class="space-y-3">
-          ${active.blocks.map((blk) => `
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-2.5">
-              <h2 class="font-black text-sm sm:text-base text-slate-900 border-b border-slate-100 pb-2">${C.escapeHtml(blk.heading)}</h2>
-              <ul class="space-y-2 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                ${blk.items.map((it) => `<li class="flex items-start gap-2"><span class="text-sky-600 font-black shrink-0 mt-0.5">•</span><span>${C.escapeHtml(it)}</span></li>`).join('')}
-              </ul>
-            </div>
-          `).join('')}
         </div>
       </div>`;
 
-    if ($('#btnGuideBackHub')) {
-      $('#btnGuideBackHub').onclick = () => {
-        State.guideSection = '';
-        renderGuideView();
-      };
-    }
     $$('[data-guide-tab]').forEach((b) => {
       b.onclick = () => {
         State.guideSection = b.dataset.guideTab;
