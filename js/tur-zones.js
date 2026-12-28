@@ -8580,6 +8580,21 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               </div>
             </div>
 
+            <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-black text-amber-950 text-[11px]">✨ 特別版主題一鍵套用（同步切換樣式＋底圖＋字型）</span>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${(C.CERT_SPECIAL_PRESETS || []).map((pr) => {
+                  const isActive = cfg.layoutId === pr.layoutId && cfg.paletteId === pr.paletteId && cfg.fontId === pr.fontId;
+                  return `<button type="button" data-cert-preset="${pr.id}" class="px-2 py-1.5 rounded-lg border text-left transition ${isActive ? 'border-amber-600 bg-amber-500 text-slate-950 shadow-sm' : 'border-amber-200 bg-white hover:bg-amber-100/70 text-slate-800'}" title="${C.escapeHtml(pr.desc)}">
+                    <div class="font-black text-[11px] leading-tight">${pr.label}</div>
+                    <div class="text-[10px] ${isActive ? 'text-slate-900' : 'text-slate-500'} truncate">${pr.desc}</div>
+                  </button>`;
+                }).join('')}
+              </div>
+            </div>
+
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="font-bold block mb-1">內建樣式</label>
@@ -8595,7 +8610,7 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
               </div>
             </div>
             <div id="certBuiltinLockHint" class="${cfg.customBgDataUrl ? '' : 'hidden'} text-[10px] text-indigo-700 bg-indigo-50/70 px-2.5 py-1 rounded-lg border border-indigo-200">
-              ℹ️ 目前已套用自訂上傳底圖，上方內建樣式與色盤暫不影響底圖（按「恢復內建」可切回內建 6 底圖）。
+              ℹ️ 目前已套用自訂上傳底圖，上方內建樣式與色盤暫不影響底圖（按「恢復內建」可切回內建 10 底圖）。
             </div>
 
             <details id="certCustomBgDetails" ${getDetailsOpenAttr(App, `${ev.eventId}:cert:free`, true)} class="rounded-xl bg-indigo-50/70 border-2 border-indigo-300">
@@ -9237,6 +9252,28 @@ Sr. No. | Last Name | 1st Name | Gender | BIB No. | DOB        | City   | Countr
     };
     $('#certLayoutSel').onchange = (e) => { cfg.layoutId = e.target.value; redraw(); };
     $('#certPaletteSel').onchange = (e) => { cfg.paletteId = e.target.value; redraw(); };
+    document.querySelectorAll('[data-cert-preset]').forEach((btn) => {
+      btn.onclick = () => {
+        const preset = (C.CERT_SPECIAL_PRESETS || []).find((pr) => pr.id === btn.dataset.certPreset);
+        if (!preset) return;
+        cfg.layoutId = preset.layoutId;
+        cfg.paletteId = preset.paletteId;
+        cfg.fontId = preset.fontId;
+        if ($('#certLayoutSel')) $('#certLayoutSel').value = preset.layoutId;
+        if ($('#certPaletteSel')) $('#certPaletteSel').value = preset.paletteId;
+        if ($('#certFontSel')) $('#certFontSel').value = preset.fontId;
+        C.ensureCertFonts();
+        document.querySelectorAll('[data-cert-preset]').forEach((b) => {
+          const on = b.dataset.certPreset === preset.id;
+          b.className = `px-2 py-1.5 rounded-lg border text-left transition ${on ? 'border-amber-600 bg-amber-500 text-slate-950 shadow-sm' : 'border-amber-200 bg-white hover:bg-amber-100/70 text-slate-800'}`;
+        });
+        redraw();
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(() => { if ($('#z2CertCanvas')) redraw(); }).catch(() => {});
+        }
+        App.toast(`✨ 已套用特別版證書主題「${preset.label}」（${preset.desc}）`, 'success');
+      };
+    });
     C.bindFastInput($('#certDirectorInput'), (e) => { cfg.raceDirectorName = e.target.value; redraw(); }, 150);
     $('#certPreviewRunner').onchange = redraw;
     if ($('#z2ChipEnabled')) {

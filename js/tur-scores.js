@@ -1998,6 +1998,14 @@
     };
     try {
       C.renderCertificateCanvas(cv, S.selectedRow, cfg, renderOpts);
+      if (document.fonts && document.fonts.ready && !cv._turFontsRedrawn) {
+        cv._turFontsRedrawn = true;
+        document.fonts.ready.then(() => {
+          if (cv.isConnected && S.selectedRow) {
+            try { C.renderCertificateCanvas(cv, S.selectedRow, cfg, renderOpts); } catch (_) {}
+          }
+        }).catch(() => {});
+      }
     } catch (err) {
       console.error('[TurScores] renderCertificateCanvas failed, falling back to builtin:', err);
       try {

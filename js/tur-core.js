@@ -8,8 +8,8 @@
   'use strict';
 
   const APP_VERSION = 'v8.0.25';
-  const APP_UPDATED_AT = '2026-12-28 17:50';
-  const APP_ASSET_TAG = '8.0.25-20261228i';
+  const APP_UPDATED_AT = '2026-12-28 21:25';
+  const APP_ASSET_TAG = '8.0.25-20261228j';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const APP_CHANGELOG = [
     {
@@ -7169,7 +7169,11 @@
     { id: 'minimal', name: '3. 超馬極簡' },
     { id: 'trail', name: '4. 山水越野' },
     { id: 'neon', name: '5. 夜間霓虹' },
-    { id: 'podium', name: '6. 金獎頒獎台' }
+    { id: 'podium', name: '6. 金獎頒獎台' },
+    { id: 'ink-scroll', name: '7. 🏮 東方水墨國風（特別版）' },
+    { id: 'topo-blueprint', name: '8. 🗺️ 等高線越野藍圖（特別版）' },
+    { id: 'art-deco-gold', name: '9. 🏛️ 歐式金箔獎狀（特別版）' },
+    { id: 'cyber-pulse', name: '10. ⚡ 賽博光速流線（特別版）' }
   ];
 
   const CERT_PALETTES = [
@@ -7178,7 +7182,11 @@
     { id: 'forest', name: '3. 越野森綠底圖', bg1: '#052e16', bg2: '#14532d', accent: '#4ade80', accent2: '#facc15', text: '#f0fdf4', sub: '#bbf7d0' },
     { id: 'lava', name: '4. 日出熔岩底圖', bg1: '#431407', bg2: '#7c2d12', accent: '#fb923c', accent2: '#fde047', text: '#fff7ed', sub: '#fed7aa' },
     { id: 'aurora', name: '5. 櫻花極光底圖', bg1: '#3b0764', bg2: '#831843', accent: '#f472b6', accent2: '#38bdf8', text: '#fdf2f8', sub: '#fbcfe8' },
-    { id: 'royal', name: '6. 皇室白金底圖', bg1: '#f8fafc', bg2: '#e2e8f0', accent: '#0f172a', accent2: '#d97706', text: '#0f172a', sub: '#475569' }
+    { id: 'royal', name: '6. 皇室白金底圖', isLight: true, bg1: '#f8fafc', bg2: '#e2e8f0', accent: '#0f172a', accent2: '#d97706', text: '#0f172a', sub: '#475569' },
+    { id: 'xuan-paper', name: '7. 🏮 宣紙水墨底圖（特別版）', isLight: true, bg1: '#faf6ee', bg2: '#ece2ce', accent: '#b91c1c', accent2: '#b45309', text: '#1c1917', sub: '#57534e' },
+    { id: 'blueprint-cyan', name: '8. 🗺️ 工程藍圖底圖（特別版）', bg1: '#071b2e', bg2: '#0c2d48', accent: '#38bdf8', accent2: '#fde047', text: '#f0f9ff', sub: '#bae6fd' },
+    { id: 'emerald-gold', name: '9. 🏛️ 皇家翠綠金箔底圖（特別版）', bg1: '#062c24', bg2: '#0d3b31', accent: '#eab308', accent2: '#fef08a', text: '#fefce8', sub: '#d1fae5' },
+    { id: 'cyber-violet', name: '10. ⚡ 電光賽博紫底圖（特別版）', bg1: '#09051a', bg2: '#1b1038', accent: '#22d3ee', accent2: '#e879f9', text: '#f8fafc', sub: '#c4b5fd' }
   ];
 
   const CERT_FONTS = [
@@ -7187,7 +7195,18 @@
     { id: 'kai-calligraphy', name: '3. 🖌️ 國風榮耀楷體（推薦）', family: '"DFKai-SB", "BiauKai", "標楷體", "Kaiti TC", serif', numFamily: 'Georgia, "DFKai-SB", "Noto Serif TC", serif' },
     { id: 'rounded-sport', name: '4. 動感圓體', family: '"Zen Maru Gothic", "Microsoft JhengHei UI", "Hiragino Maru Gothic ProN", sans-serif', numFamily: '"Zen Maru Gothic", sans-serif' },
     { id: 'condensed-race', name: '5. 競速窄體', family: '"Oswald", "Arial Narrow", "Microsoft JhengHei", sans-serif', numFamily: '"Oswald", "Arial Narrow", sans-serif' },
-    { id: 'mono-tech', name: '6. 數位計時體', family: '"JetBrains Mono", Consolas, "Courier New", "Microsoft JhengHei", monospace', numFamily: '"JetBrains Mono", Consolas, monospace' }
+    { id: 'mono-tech', name: '6. 數位計時體', family: '"JetBrains Mono", Consolas, "Courier New", "Microsoft JhengHei", monospace', numFamily: '"JetBrains Mono", Consolas, monospace' },
+    { id: 'brush-ink', name: '7. 🏮 霸氣行書毛筆體（水墨國風）', family: '"LXGW WenKai TC", "DFKai-SB", "BiauKai", "標楷體", serif', numFamily: '"Cinzel", "Noto Serif TC", Georgia, serif' },
+    { id: 'stencil-sport', name: '8. 🗺️ 越野軍規幾何體（藍圖推薦）', family: '"Chakra Petch", "Noto Sans TC", "Microsoft JhengHei", sans-serif', numFamily: '"Chakra Petch", "JetBrains Mono", sans-serif' },
+    { id: 'art-deco-serif', name: '9. 🏛️ 歐式殿堂襯線體（金箔推薦）', family: '"Cinzel", "Noto Serif TC", Georgia, serif', numFamily: '"Cinzel", Georgia, "Noto Serif TC", serif' },
+    { id: 'cyber-italic', name: '10. ⚡ 未來斜體競速體（賽博推薦）', family: '"Orbitron", "Rajdhani", "Noto Sans TC", sans-serif', numFamily: '"Orbitron", "Rajdhani", "Oswald", sans-serif' }
+  ];
+
+  const CERT_SPECIAL_PRESETS = [
+    { id: 'ink-scroll', label: '🏮 東方水墨國風', layoutId: 'ink-scroll', paletteId: 'xuan-paper', fontId: 'brush-ink', desc: '宣紙水墨山嵐＋行書毛筆體' },
+    { id: 'topo-blueprint', label: '🗺️ 等高線越野藍圖', layoutId: 'topo-blueprint', paletteId: 'blueprint-cyan', fontId: 'stencil-sport', desc: '地形等高線＋軍規幾何體' },
+    { id: 'art-deco-gold', label: '🏛️ 歐式金箔獎狀', layoutId: 'art-deco-gold', paletteId: 'emerald-gold', fontId: 'art-deco-serif', desc: 'Art Deco 金框＋殿堂襯線體' },
+    { id: 'cyber-pulse', label: '⚡ 賽博光速流線', layoutId: 'cyber-pulse', paletteId: 'cyber-violet', fontId: 'cyber-italic', desc: '霓虹速度流線＋未來競速體' }
   ];
 
   function roundRectPath(ctx, x, y, w, h, r) {
@@ -7267,6 +7286,220 @@
       const podiumH = isPortrait ? 268 : 254;
       ctx.fillStyle = pal.accent; ctx.fillRect(0, 0, W, podiumH);
       ctx.fillStyle = pal.accent2; ctx.fillRect(0, podiumH, W, 10);
+    } else if (layoutId === 'ink-scroll') {
+      // 7. 🏮 東方水墨國風：宣紙直紋＋三層水墨遠山暈染＋傳統雙細框回紋角飾
+      ctx.save();
+      ctx.strokeStyle = pal.text;
+      ctx.globalAlpha = 0.035;
+      ctx.lineWidth = 1;
+      for (let x = 24; x < W; x += 28) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+      ctx.restore();
+
+      // 三層水墨遠山剪影
+      const drawInkWave = (baseY, amp, alpha, fillClr) => {
+        ctx.save();
+        ctx.fillStyle = fillClr;
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        ctx.lineTo(0, baseY);
+        ctx.quadraticCurveTo(W * 0.16, baseY - amp * 1.15, W * 0.34, baseY - amp * 0.35);
+        ctx.quadraticCurveTo(W * 0.52, baseY + amp * 0.35, W * 0.70, baseY - amp * 1.25);
+        ctx.quadraticCurveTo(W * 0.86, baseY - amp * 1.75, W, baseY - amp * 0.45);
+        ctx.lineTo(W, H);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      };
+      drawInkWave(H * 0.84, H * 0.13, 0.07, pal.text);
+      drawInkWave(H * 0.90, H * 0.09, 0.10, pal.text);
+      drawInkWave(H * 0.95, H * 0.05, 0.12, pal.accent2);
+
+      // 傳統雙細框與四角回紋裝飾
+      ctx.strokeStyle = pal.text;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(36, 36, W - 72, H - 72);
+      ctx.strokeStyle = pal.accent;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(52, 52, W - 104, H - 104);
+
+      const corners = [
+        [52, 52, 1, 1], [W - 52, 52, -1, 1],
+        [52, H - 52, 1, -1], [W - 52, H - 52, -1, -1]
+      ];
+      ctx.lineWidth = 4;
+      corners.forEach(([x0, y0, dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 + dy * 42);
+        ctx.lineTo(x0, y0);
+        ctx.lineTo(x0 + dx * 42, y0);
+        ctx.moveTo(x0 + dx * 14, y0 + dy * 28);
+        ctx.lineTo(x0 + dx * 14, y0 + dy * 14);
+        ctx.lineTo(x0 + dx * 28, y0 + dy * 14);
+        ctx.stroke();
+      });
+      // 上下朱紅印泥點綴條
+      ctx.fillStyle = pal.accent;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(cx - 110, 48, 220, 8);
+      ctx.fillRect(cx - 80, H - 56, 160, 6);
+    } else if (layoutId === 'topo-blueprint') {
+      // 8. 🗺️ 等高線越野藍圖：精密工程網格＋多層地形等高線＋四角對位準星
+      ctx.save();
+      ctx.strokeStyle = pal.accent;
+      ctx.globalAlpha = 0.06;
+      ctx.lineWidth = 1;
+      for (let x = 40; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = 40; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+      ctx.globalAlpha = 0.13;
+      ctx.lineWidth = 1.5;
+      for (let x = 120; x < W; x += 120) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = 120; y < H; y += 120) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+      ctx.restore();
+
+      // 左上與右下同心等高線群
+      const drawTopoCluster = (ox, oy, baseR, rings) => {
+        ctx.save();
+        ctx.strokeStyle = pal.accent;
+        for (let r = 1; r <= rings; r++) {
+          ctx.globalAlpha = 0.10 + (rings - r) * 0.035;
+          ctx.lineWidth = r % 2 === 0 ? 2.2 : 1.2;
+          const rx = baseR * r * 1.18;
+          const ry = baseR * r * 0.78;
+          ctx.beginPath();
+          for (let a = 0; a <= Math.PI * 2 + 0.12; a += 0.15) {
+            const wobble = 1 + 0.12 * Math.sin(a * 3 + r) + 0.07 * Math.cos(a * 5 - r);
+            const px = ox + Math.cos(a) * rx * wobble;
+            const py = oy + Math.sin(a) * ry * wobble;
+            if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+      drawTopoCluster(W * 0.12, H * 0.18, isPortrait ? 44 : 52, 5);
+      drawTopoCluster(W * 0.88, H * 0.82, isPortrait ? 48 : 58, 5);
+
+      // 工程對位框與刻度
+      ctx.strokeStyle = pal.accent;
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(42, 42, W - 84, H - 84);
+      ctx.strokeStyle = pal.accent2;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 2;
+      for (let x = 90; x <= W - 90; x += 60) {
+        ctx.beginPath(); ctx.moveTo(x, 42); ctx.lineTo(x, 54); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, H - 42); ctx.lineTo(x, H - 54); ctx.stroke();
+      }
+      // 四角工程十字準星
+      [[64, 64], [W - 64, 64], [64, H - 64], [W - 64, H - 64]].forEach(([px, py]) => {
+        ctx.beginPath();
+        ctx.moveTo(px - 14, py); ctx.lineTo(px + 14, py);
+        ctx.moveTo(px, py - 14); ctx.lineTo(px, py + 14);
+        ctx.stroke();
+      });
+    } else if (layoutId === 'art-deco-gold') {
+      // 9. 🏛️ 歐式金箔獎狀：Art Deco 頂部放射光芒＋多層折角奢華金框＋鑽石菱形徽飾
+      ctx.save();
+      ctx.strokeStyle = pal.accent;
+      ctx.globalAlpha = 0.075;
+      ctx.lineWidth = 2;
+      for (let i = -14; i <= 14; i++) {
+        const ang = (Math.PI / 2) + i * 0.085;
+        ctx.beginPath();
+        ctx.moveTo(cx, -20);
+        ctx.lineTo(cx + Math.cos(ang) * Math.max(W, H) * 0.9, -20 + Math.sin(ang) * Math.max(W, H) * 0.9);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const drawNotchedFrame = (m, n, lw, color, alpha) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.moveTo(m + n, m);
+        ctx.lineTo(W - m - n, m);
+        ctx.lineTo(W - m, m + n);
+        ctx.lineTo(W - m, H - m - n);
+        ctx.lineTo(W - m - n, H - m);
+        ctx.lineTo(m + n, H - m);
+        ctx.lineTo(m, H - m - n);
+        ctx.lineTo(m, m + n);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawNotchedFrame(34, 34, 6, pal.accent, 0.92);
+      drawNotchedFrame(48, 28, 2, pal.accent2, 0.78);
+      drawNotchedFrame(60, 22, 1.5, pal.accent, 0.55);
+
+      // 對稱菱形金箔徽飾
+      const drawDiamond = (dx, dy, r) => {
+        ctx.save();
+        ctx.fillStyle = pal.accent;
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(dx, dy - r); ctx.lineTo(dx + r, dy);
+        ctx.lineTo(dx, dy + r); ctx.lineTo(dx - r, dy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      };
+      drawDiamond(cx, 34, 12);
+      drawDiamond(cx, H - 34, 12);
+      drawDiamond(34, H / 2, 10);
+      drawDiamond(W - 34, H / 2, 10);
+    } else if (layoutId === 'cyber-pulse') {
+      // 10. ⚡ 賽博光速流線：動態斜向速度線＋雙色能量光帶＋霓虹切角邊框
+      ctx.save();
+      for (let i = 0; i < 14; i++) {
+        const yPos = 90 + i * ((H - 180) / 13);
+        const len = 110 + (i % 4) * 55;
+        ctx.fillStyle = i % 2 === 0 ? pal.accent : pal.accent2;
+        ctx.globalAlpha = 0.14;
+        ctx.fillRect(0, yPos, len, 4);
+        ctx.fillRect(W - len, yPos + 16, len, 4);
+      }
+      // 左上與右下斜向賽道光帶
+      ctx.fillStyle = pal.accent;
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(W * 0.28, 0); ctx.lineTo(W * 0.16, 84); ctx.lineTo(0, 84); ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = pal.accent2;
+      ctx.beginPath();
+      ctx.moveTo(W, H); ctx.lineTo(W * 0.72, H); ctx.lineTo(W * 0.84, H - 84); ctx.lineTo(W, H - 84); ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 雙層霓虹切角邊框
+      const drawChamfer = (m, c, color, lw, glow) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lw;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = glow;
+        ctx.beginPath();
+        ctx.moveTo(m + c, m);
+        ctx.lineTo(W - m, m);
+        ctx.lineTo(W - m, H - m - c);
+        ctx.lineTo(W - m - c, H - m);
+        ctx.lineTo(m, H - m);
+        ctx.lineTo(m, m + c);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawChamfer(38, 46, pal.accent, 5, 22);
+      drawChamfer(54, 36, pal.accent2, 2, 12);
     }
     ctx.restore();
   }
@@ -7576,7 +7809,7 @@
         if (fmt === 'compact') {
           ctx.fillStyle = isCustomBg
             ? 'rgba(15, 23, 42, 0.48)'
-            : (pal.id === 'royal' ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.08)');
+            : (pal.isLight ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.08)');
           roundRectPath(ctx, safeLeft, boxTop, blockW, boxH, 14);
           ctx.fill();
           ctx.strokeStyle = isCustomBg ? 'rgba(253,224,71,0.35)' : pal.accent;
@@ -7612,7 +7845,7 @@
 
         ctx.fillStyle = isCustomBg
           ? 'rgba(15, 23, 42, 0.54)'
-          : (pal.id === 'royal' ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.08)');
+          : (pal.isLight ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.08)');
         roundRectPath(ctx, safeLeft, boxTop, blockW, boxH, 14);
         ctx.fill();
 
@@ -7634,7 +7867,7 @@
         showSplits.forEach((sp, i) => {
           const ry = boxTop + headH + i * rowH;
           ctx.save();
-          ctx.strokeStyle = isCustomBg ? 'rgba(255,255,255,0.2)' : (pal.id === 'royal' ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.14)');
+          ctx.strokeStyle = isCustomBg ? 'rgba(255,255,255,0.2)' : (pal.isLight ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.14)');
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(safeLeft + 16, ry);
@@ -7711,7 +7944,7 @@
 
       if (cfg.showOfficialStamp) {
         drawTurLogoBadge(ctx, Math.round(cx - logoW / 2), logoY, logoW, logoH, pal.accent, {
-          lightBg: !isCustomBg && pal.id === 'royal'
+          lightBg: !isCustomBg && Boolean(pal.isLight)
         });
       }
       // 獨立高解析向量官方認證章（依 officialSealConfig 座標、縮放、透明度與 5 種風格繪製）
@@ -8226,7 +8459,7 @@
           const lx = Math.round(px - logoW / 2);
           const ly = Math.round(py - logoH / 2);
           drawTurLogoBadge(ctx, lx, ly, logoW, logoH, el.color || pal.accent, {
-            lightBg: userOpts.customBgImg ? (cfg.customBgTextShadow === false) : (pal.id === 'royal')
+            lightBg: userOpts.customBgImg ? (cfg.customBgTextShadow === false) : Boolean(pal.isLight)
           });
           hitBoxes.push({ key: meta.key, label: meta.label, x: lx - 8, y: ly - 8, w: logoW + 16, h: logoH + 16, cx: px, cy: py });
           return;
@@ -8574,12 +8807,12 @@
         const x = contentLeft + col * (cardW + gap);
         const y = curY + r * (cardH + cardGapY);
         const cardCx = x + cardW / 2;
-        ctx.fillStyle = pal.id === 'royal' ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.10)';
+        ctx.fillStyle = pal.isLight ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.10)';
         roundRectPath(ctx, x, y, cardW, cardH, 18);
         ctx.fill();
         ctx.save();
-        ctx.strokeStyle = pal.id === 'royal' ? 'rgba(15,23,42,0.16)' : pal.accent;
-        ctx.globalAlpha = pal.id === 'royal' ? 0.5 : 0.28;
+        ctx.strokeStyle = pal.isLight ? 'rgba(15,23,42,0.16)' : pal.accent;
+        ctx.globalAlpha = pal.isLight ? 0.5 : 0.28;
         ctx.lineWidth = 2;
         roundRectPath(ctx, x, y, cardW, cardH, 18);
         ctx.stroke();
@@ -9041,7 +9274,7 @@
     _certFontsLoaded = true;
     const l = global.document.createElement('link');
     l.rel = 'stylesheet';
-    l.href = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;800&family=Noto+Sans+TC:wght@700;900&family=Noto+Serif+TC:wght@600;900&family=Oswald:wght@600;700&family=Zen+Maru+Gothic:wght@500;700;900&display=swap';
+    l.href = 'https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Cinzel:wght@600;800&family=JetBrains+Mono:wght@600;800&family=LXGW+WenKai+TC:wght@700&family=Noto+Sans+TC:wght@700;900&family=Noto+Serif+TC:wght@600;900&family=Orbitron:wght@700;900&family=Oswald:wght@600;700&family=Rajdhani:wght@600;700&family=Zen+Maru+Gothic:wght@500;700;900&display=swap';
     global.document.head.appendChild(l);
   }
 
@@ -10026,7 +10259,7 @@
     buildGroupShareUrl, buildGroupLineInviteText, recalcDraftMemberAmount,
     FONT_SCALE_MODES, applyFontScale, getSavedFontScale, getRaceTypeWorkflow, getStationSopInfo,
     bindFastInput, ensureExternalLib, ensureAppModule, ensureCertFonts,
-    CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_CUSTOM_ELEMENTS, CHIP_SPLIT_FORMATS, defaultChipSplitsConfig, defaultOfficialSealConfig, getMergedChipSplitsConfig, getMergedOfficialSealConfig, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, resolveRunnerPhotoBox, renderCertificateCanvas, renderCertificateBackgroundOnlyCanvas,
+    CERT_LAYOUTS, CERT_PALETTES, CERT_FONTS, CERT_SPECIAL_PRESETS, CERT_CUSTOM_ELEMENTS, CHIP_SPLIT_FORMATS, defaultChipSplitsConfig, defaultOfficialSealConfig, getMergedChipSplitsConfig, getMergedOfficialSealConfig, defaultCustomBgElements, getMergedCustomBgElements, compressCustomBgImage, resolveRunnerPhotoBox, renderCertificateCanvas, renderCertificateBackgroundOnlyCanvas,
     buildFull5EventsSeed, buildCleanBaseUsers
   };
 })(window);
