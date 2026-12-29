@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>跑管家｜簡易操作說明手冊（選手・作業員・承辦人）</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F6F8FB;
+      --surface: #FFFFFF;
+      --navy: #0F172A;
+      --navy-soft: #1E293B;
+      --runner: #0284C7;
+      --runner-bg: #E0F2FE;
+      --staff: #D97706;
+      --staff-bg: #FEF3C7;
+      --host: #059669;
+      --host-bg: #D1FAE5;
+      --faq: #4F46E5;
+      --faq-bg: #EEF2FF;
+      --alert-bg: #FFF1F2;
+      --alert-bd: #FECDD3;
+      --alert-tx: #BE123C;
+      --text: #1E293B;
+      --muted: #475569;
+      --border: #E2E8F0;
+      --radius: 18px;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+      --font-scale: 1;
+    }
+
+    body.large-font { --font-scale: 1.14; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Noto Sans TC", -apple-system, BlinkMacSystemFont, "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: calc(16px * var(--font-scale));
+      line-height: 1.65;
+    }
+
+    /* Header */
+    .topbar {
+      background: var(--navy);
+      color: #fff;
+      padding: 18px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
+    }
+    .topbar-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-badge {
+      background: #F59E0B;
+      color: var(--navy);
+      font-weight: 900;
+      padding: 4px 11px;
+      border-radius: 10px;
+      font-size: 0.95em;
+    }
+    .brand-title {
+      font-weight: 900;
+      font-size: 1.12em;
+      letter-spacing: 0.02em;
+    }
+    .top-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 15px;
+      border-radius: 999px;
+      font-size: 0.88em;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+      text-decoration: none;
+      font-family: inherit;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); opacity: 0.94; }
+    .btn-ghost { background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.22); }
+    .btn-gold { background: #F59E0B; color: var(--navy); }
+
+    /* Container */
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 20px 60px;
+    }
+
+    /* Intro Hero */
+    .intro-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 26px;
+      box-shadow: var(--shadow);
+      margin-bottom: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .intro-box h1 {
+      font-size: 1.55em;
+      font-weight: 900;
+      color: var(--navy);
+      margin-bottom: 6px;
+    }
+    .intro-box p {
+      color: var(--muted);
+      font-size: 0.96em;
+    }
+    .browser-tip {
+      background: #EFF6FF;
+      border: 1px solid #BFDBFE;
+      color: #1E40AF;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 0.88em;
+      font-weight: 700;
+    }
+
+    /* Role Tabs */
+    .role-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 26px;
+    }
+    .role-tab {
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 12px;
+      text-align: center;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.18s ease;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .role-tab:hover { border-color: #94A3B8; transform: translateY(-2px); }
+    .role-tab .rt-icon { font-size: 1.7em; display: block; margin-bottom: 4px; }
+    .role-tab .rt-name { font-size: 1.05em; font-weight: 900; color: var(--navy); display: block; }
+    .role-tab .rt-sub { font-size: 0.8em; color: var(--muted); display: block; margin-top: 2px; }
+
+    .role-tab.active[data-role="runner"] { background: var(--runner-bg); border-color: var(--runner); }
+    .role-tab.active[data-role="staff"]  { background: var(--staff-bg);  border-color: var(--staff); }
+    .role-tab.active[data-role="host"]   { background: var(--host-bg);   border-color: var(--host); }
+    .role-tab.active[data-role="faq"]    { background: var(--faq-bg);    border-color: var(--faq); }
+
+    /* Role Panel */
+    .role-panel { display: none; }
+    .role-panel.active { display: block; }
+
+    .panel-header {
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      color: #fff;
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .ph-runner { background: linear-gradient(135deg, #0369A1, #0284C7); }
+    .ph-staff  { background: linear-gradient(135deg, #B45309, #D97706); }
+    .ph-host   { background: linear-gradient(135deg, #047857, #059669); }
+    .ph-faq    { background: linear-gradient(135deg, #3730A3, #4F46E5); }
+    .panel-header h2 { font-size: 1.38em; font-weight: 900; }
+    .panel-header p { font-size: 0.92em; opacity: 0.92; margin-top: 2px; }
+    .panel-tag {
+      background: rgba(255,255,255,0.2);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.85em;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    /* Step Cards */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .step-top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .step-num {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      color: #fff;
+      font-weight: 900;
+      font-size: 1.15em;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .sn-runner { background: var(--runner); }
+    .sn-staff  { background: var(--staff); }
+    .sn-host   { background: var(--host); }
+    .step-title {
+      font-size: 1.12em;
+      font-weight: 900;
+      color: var(--navy);
+      line-height: 1.3;
+    }
+
+    /* UI Button Path Chips */
+    .path-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      background: #F8FAFC;
+      border: 1px dashed #CBD5E1;
+      padding: 9px 12px;
+      border-radius: 12px;
+      font-size: 0.86em;
+    }
+    .chip {
+      display: inline-block;
+      background: var(--navy);
+      color: #fff;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+    .arrow { color: #64748B; font-weight: 900; }
+
+    .step-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.94em;
+      color: var(--muted);
+    }
+    .step-list li {
+      padding-left: 20px;
+      position: relative;
+    }
+    .step-list li::before {
+      content: "✔";
+      position: absolute;
+      left: 0;
+      color: #10B981;
+      font-weight: 900;
+    }
+    .step-list strong { color: var(--navy); }
+
+    /* Alert Callout */
+    .alert-box {
+      background: var(--alert-bg);
+      border: 1.5px solid var(--alert-bd);
+      border-radius: 16px;
+      padding: 16px 20px;
+      color: var(--alert-tx);
+      font-size: 0.94em;
+    }
+    .alert-box strong { display: inline-block; margin-bottom: 4px; font-size: 1.02em; }
+    .alert-box ul { padding-left: 20px; margin-top: 4px; }
+    .alert-box li { margin-bottom: 4px; }
+
+    /* FAQ & Tools */
+    .faq-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .faq-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .faq-q {
+      font-weight: 900;
+      color: var(--navy);
+      font-size: 1.02em;
+      margin-bottom: 8px;
+    }
+    .faq-a {
+      color: var(--muted);
+      font-size: 0.93em;
+    }
+
+    .footer-bar {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.86em;
+      margin-top: 32px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+    }
+    .footer-bar a { color: var(--runner); font-weight: 700; text-decoration: none; }
+
+    /* Responsive */
+    @media (max-width: 760px) {
+      .role-tabs { grid-template-columns: repeat(2, 1fr); }
+      .steps-grid, .faq-grid { grid-template-columns: 1fr; }
+    }
+
+    /* Print: 1 Role per A4 Page! */
+    @media print {
+      .topbar, .role-tabs, .intro-box { display: none !important; }
+      body { background: #fff; font-size: 11pt; }
+      .container { max-width: 100%; padding: 0; }
+      .role-panel { display: block !important; page-break-after: always; }
+      .role-panel:last-of-type { page-break-after: auto; }
+      .step-card, .faq-card { box-shadow: none !important; border: 1px solid #CBD5E1 !important; page-break-inside: avoid; }
+      .panel-header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .chip, .step-num, .alert-box { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">跑管家</span>
+        <span class="brand-title">簡易操作說明手冊（1 分鐘快速上手）</span>
+      </div>
+      <div class="top-actions">
+        <button class="btn btn-ghost" id="fontToggle" type="button">🔍 切換大字版</button>
+        <button class="btn btn-ghost" onclick="window.print()" type="button">🖨️ 列印 / 存 PDF</button>
+        <a class="btn btn-gold" href="https://roadrunning-mu.vercel.app/" target="_blank" rel="noopener">🚀 開啟跑管家</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Intro -->
+    <section class="intro-box">
+      <div>
+        <h1>請點選您的身分，只要 4 步驟就會用！</h1>
+        <p>適用系統：TUR 台灣超級跑者「跑管家」路跑賽事管理系統（v8.0）</p>
+      </div>
+      <div class="browser-tip">
+        💡 提醒：請用 <strong>Chrome</strong> 或 <strong>Safari</strong> 開啟，勿直接用 LINE 內建瀏覽器！
+      </div>
+    </section>
+
+    <!-- Role Tabs -->
+    <nav class="role-tabs" aria-label="選擇身分">
+      <button class="role-tab active" data-role="runner" type="button">
+        <span class="rt-icon">🏃</span>
+        <span class="rt-name">我是選手</span>
+        <span class="rt-sub">報名・寫卡・查成績</span>
+      </button>
+      <button class="role-tab" data-role="staff" type="button">
+        <span class="rt-icon">📡</span>
+        <span class="rt-name">我是作業員</span>
+        <span class="rt-sub">站點執勤・感應計時</span>
+      </button>
+      <button class="role-tab" data-role="host" type="button">
+        <span class="rt-icon">⚙️</span>
+        <span class="rt-name">我是承辦人</span>
+        <span class="rt-sub">開賽・配號・戰情結案</span>
+      </button>
+      <button class="role-tab" data-role="faq" type="button">
+        <span class="rt-icon">💡</span>
+        <span class="rt-name">常見問題</span>
+        <span class="rt-sub">字體・高對比・排解</span>
+      </button>
+    </nav>
+
+    <!-- ==================== 1. 選手篇 ==================== -->
+    <section class="role-panel active" id="panel-runner">
+      <div class="panel-header ph-runner">
+        <div>
+          <h2>🏃 選手操作手冊（跑友／團長）</h2>
+          <p>從線上報名、賽前自助寫卡、賽中查成績到下載完賽證書，4 步搞定。</p>
+        </div>
+        <span class="panel-tag">跑管家｜選手速查卡</span>
+      </div>
+
+      <div class="steps-grid">
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-runner">1</span>
+            <h3 class="step-title">登入會員並報名賽事</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">👤 會員</span><span class="arrow">→</span>
+            <span class="chip">活動報名</span><span class="arrow">→</span>
+            <span class="chip">🏁 場次報名 / 🛒 聯合報名</span>
+          </div>
+          <ul class="step-list">
+            <li>先點右上角 <strong>👤 會員</strong> 註冊或登入，報名時會自動帶入個資。</li>
+            <li>支援<strong>個人報名</strong>、<strong>協作團報</strong>（團長開團分享連結）與<strong>聯合報名</strong>。</li>
+            <li>想查訂單或改電話地址，點 <strong>🔍 查詢與修改</strong>（已繳費僅鎖定金額項目）。</li>
+          </ul>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-runner">2</span>
+            <h3 class="step-title">賽前報到與自助寫卡</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">🏃 選手專區</span><span class="arrow">→</span>
+            <span class="chip">✍️ 寫卡報到</span><span class="arrow">→</span>
+            <span class="chip">🔍 驗證資料</span>
+          </div>
+          <ul class="step-list">
+            <li>等承辦人「確認最終配號」後，進入 <strong>🏃 選手專區</strong> 選場次。</li>
+            <li>輸入姓名與身分證字號，<strong>Android 手機開啟 NFC</strong> 靠卡即可完成寫卡。</li>
+            <li>寫完可點 <strong>🔍 查卡</strong> 感應確認晶片資料是否正確。</li>
+          </ul>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-runner">3</span>
+            <h3 class="step-title">看即時成績・棄賽／降組回報</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">成績查詢</span><span class="arrow">→</span>
+            <span class="chip">📊 即時成績</span>
+            <span class="arrow">｜</span>
+            <span class="chip">🛑 棄賽</span> / <span class="chip">⬇️ 降組</span>
+          </div>
+          <ul class="step-list">
+            <li>免登入即可點 <strong>📊 即時成績</strong> 看戰況；點姓名看各站時間、點 📍 看地圖位置。</li>
+            <li>賽中若需退出或降組，進 <strong>🏃 選手專區</strong> 點 <strong>🛑 棄賽</strong> 或 <strong>⬇️ 降組</strong>。</li>
+            <li>棄賽與降組<strong>免感應晶片</strong>，本人或隊友都能幫忙送出通報承辦人。</li>
+          </ul>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-runner">4</span>
+            <h3 class="step-title">賽後下載完賽／紀念證書</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">成績查詢</span><span class="arrow">→</span>
+            <span class="chip">🏆 完賽證書</span><span class="arrow">→</span>
+            <span class="chip">⬇️ PNG / 📄 PDF</span>
+          </div>
+          <ul class="step-list">
+            <li>活動結案後，選年度與場次並搜尋姓名或號碼布即可找到成績。</li>
+            <li>可下載 <strong>🏛️ 官方證書</strong>，或點 <strong>📸 客製化照片證書</strong> 上傳美照留念。</li>
+            <li>即使棄賽或降組，系統同樣貼心提供鼓勵紀念證書。</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="alert-box">
+        <strong>⚠️ 選手防呆提醒</strong>
+        <ul>
+          <li><strong>iPhone 無法自行寫卡</strong>：使用 iPhone 的跑友免緊張，報到當天直接找現場櫃檯志工協助寫卡即可。</li>
+          <li><strong>證書無法下載時</strong>：請跳出 LINE，改用手機預設的 <strong>Chrome</strong> 或 <strong>Safari</strong> 瀏覽器開啟跑管家。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== 2. 作業員篇 ==================== -->
+    <section class="role-panel" id="panel-staff">
+      <div class="panel-header ph-staff">
+        <div>
+          <h2>📡 作業員操作手冊（站點志工）</h2>
+          <p>免申請個人帳號！一頁進站、靠卡自動計時、斷網自動暫存，輕鬆顧站零失誤。</p>
+        </div>
+        <span class="panel-tag">跑管家｜作業員速查卡</span>
+      </div>
+
+      <div class="steps-grid">
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-staff">1</span>
+            <h3 class="step-title">免建帳號，輸入站點密碼進站</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">站點執勤</span><span class="arrow">→</span>
+            <span class="chip">選場次與站點</span><span class="arrow">→</span>
+            <span class="chip">🔑 站點密碼</span><span class="arrow">→</span>
+            <span class="chip">📡 進入執勤</span>
+          </div>
+          <ul class="step-list">
+            <li>作業員<strong>不需要註冊帳號</strong>，直接向承辦人索取「本站密碼」。</li>
+            <li>進站後，請先確認畫面頂部<strong>黃底大字顯示的站名</strong>是否正確，避免刷錯站。</li>
+          </ul>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-staff">2</span>
+            <h3 class="step-title">NFC 靠卡感應 or 名單補登</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">Android Chrome 開 NFC</span>
+            <span class="arrow">｜</span>
+            <span class="chip">未過名單 → 點號碼布補登</span>
+          </div>
+          <ul class="step-list">
+            <li>選手經過時，請將晶片卡輕靠手機背面 NFC 感應區，系統會<strong>自動紀錄時間</strong>。</li>
+            <li>若選手忘帶晶片、或感應不到，直接切到<strong>「未過名單」</strong>搜尋號碼布點擊補登。</li>
+          </ul>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-staff">3</span>
+            <h3 class="step-title">山區斷網免緊張，自動補傳</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">離線暫存手機</span><span class="arrow">→</span>
+            <span class="chip">每 30 秒自動補傳</span><span class="arrow">→</span>
+            <span class="chip">✅ 已即時同步</span>
+          </div>
+          <ul class="step-list">
+            <li>山區沒訊號時照常靠卡與補登，資料會安全暫存在手機內，<strong>千萬不要清除瀏覽器資料</strong>。</li>
+            <li>只要手機恢復訊號，系統每 30 秒自動上傳；看到上方出現<strong>「✅ 已即時同步至雲端」</strong>即入庫成功。</li>
+          </ul>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-staff">4</span>
+            <h3 class="step-title">撤站前必查「待傳 0 筆」</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">頂部 🟢 雲端</span><span class="arrow">→</span>
+            <span class="chip">☁️ 同步 ( 0 )</span><span class="arrow">→</span>
+            <span class="chip">安全登出</span>
+          </div>
+          <ul class="step-list">
+            <li>關門撤站前，務必確認頂部顯示 <strong>🟢 雲端已同步（待傳 0 筆）</strong>。</li>
+            <li>若仍有待傳筆數，請移動到有訊號處點一下 <strong>☁️ 同步</strong>，待數字歸零再關網頁。</li>
+            <li>需要看前後站人數時，可點頂部 <strong>⚡ 戰情室</strong> 即時檢視。</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="alert-box">
+        <strong>🚨 作業員 3 大鐵律（現場必看）</strong>
+        <ul>
+          <li><strong>一律使用 Android 手機 ＋ Chrome 瀏覽器</strong>（需開啟手機 NFC 功能，iPhone 不支援網頁 NFC 讀卡）。</li>
+          <li><strong>站點密碼無法登入？</strong> 馬上聯絡承辦人至後台點「🔑 一鍵設定全站密碼」。</li>
+          <li><strong>待傳沒歸零前，絕對不要關閉分頁或清除快取！</strong></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 承辦人篇 ==================== -->
+    <section class="role-panel" id="panel-host">
+      <div class="panel-header ph-host">
+        <div>
+          <h2>⚙️ 承辦人操作手冊（活動主辦）</h2>
+          <p>賽前開活動設密碼、配號解鎖、賽中看戰情室、賽後一鍵結案出報表，4 階段全掌握。</p>
+        </div>
+        <span class="panel-tag">跑管家｜承辦人速查卡</span>
+      </div>
+
+      <div class="steps-grid">
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-host">1</span>
+            <h3 class="step-title">建立活動、管制站與站點密碼</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">賽事管理</span><span class="arrow">→</span>
+            <span class="chip">👤 承辦人</span><span class="arrow">→</span>
+            <span class="chip">+ 建立新活動</span><span class="arrow">→</span>
+            <span class="chip">🔑 一鍵設定全站密碼</span>
+          </div>
+          <ul class="step-list">
+            <li>登入「承辦人活動專區」建立活動，設定組別、起跑與關門時間、各 CP 管制站。</li>
+            <li>進入「站點設定」點 <strong>🔑 一鍵設定全站密碼</strong>，並將各站密碼提前發給作業員。</li>
+          </ul>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-host">2</span>
+            <h3 class="step-title">核對繳費並「確認最終配號」</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">名單管理</span><span class="arrow">→</span>
+            <span class="chip">核對入帳與自動配號</span><span class="arrow">→</span>
+            <span class="chip">✅ 確認完成最終配號</span>
+          </div>
+          <ul class="step-list">
+            <li>報名截止後，於名單管理確認所有選手繳費狀態並執行自動配號。</li>
+            <li><strong>最關鍵一步</strong>：按下 <strong>✅ 確認完成最終配號</strong>，系統才會自動開放「公開參賽名單」、「選手專區寫卡」與「即時成績」。</li>
+          </ul>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-host">3</span>
+            <h3 class="step-title">賽中監看戰情室與處理異動</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">⚡ 戰情室 LIVE</span><span class="arrow">→</span>
+            <span class="chip">監看各站過站</span><span class="arrow">→</span>
+            <span class="chip">處理 DNF / 降組</span>
+          </div>
+          <ul class="step-list">
+            <li>活動當天透過<strong>戰情室</strong>即時查看各站過站人數、落隊選手與即時進度。</li>
+            <li>選手透過選手專區送出棄賽或降組時，系統會即時通報，方便迅速核對安全。</li>
+          </ul>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num sn-host">4</span>
+            <h3 class="step-title">客製證書、結案與備份匯出</h3>
+          </div>
+          <div class="path-row">
+            <span class="chip">證書設計</span><span class="arrow">→</span>
+            <span class="chip">結案移入已結案區</span><span class="arrow">→</span>
+            <span class="chip">匯出 Excel / DUV</span>
+          </div>
+          <ul class="step-list">
+            <li>於證書設計挑選 10 款內建樣式或上傳活動專屬底圖，供選手賽後下載。</li>
+            <li>確認所有作業員「待傳 0 筆」後按下<strong>結案</strong>，即可一鍵匯出 Excel 與 DUV 國際報表，並於專區 5 做<strong>單場備份</strong>。</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="alert-box">
+        <strong>✅ 承辦人開賽前 Check List</strong>
+        <ul>
+          <li>是否已按 <strong>「✅ 確認完成最終配號」</strong>？（沒按這顆，選手無法自助寫卡！）</li>
+          <li>是否已按 <strong>「🔑 一鍵設定全站密碼」</strong> 並把各站密碼傳給志工群組？</li>
+          <li>是否提醒現場報到志工準備 1–2 支 <strong>Android 手機</strong> 協助 iPhone 跑友寫卡？</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 常見問題與小撇步 ==================== -->
+    <section class="role-panel" id="panel-faq">
+      <div class="panel-header ph-faq">
+        <div>
+          <h2>💡 通用小撇步與常見問題（全角色適用）</h2>
+          <p>遇到字太小、大太陽反光、或打不開下載按鈕？看這裡 10 秒解決！</p>
+        </div>
+        <span class="panel-tag">跑管家｜排解指南</span>
+      </div>
+
+      <div class="faq-grid">
+        <div class="faq-card">
+          <div class="faq-q">Q1：為什麼點下載證書或安裝捷徑沒反應？</div>
+          <div class="faq-a">通常是因為用 <strong>LINE 內建瀏覽器</strong>開啟。請點畫面右下角或右上角「以預設瀏覽器開啟」，改用 <strong>Chrome（Android）</strong> 或 <strong>Safari（iPhone）</strong> 即可正常使用。</div>
+        </div>
+        <div class="faq-card">
+          <div class="faq-q">Q2：大太陽下螢幕反光、字太小看不清楚怎麼辦？</div>
+          <div class="faq-a">跑管家頂部內建兩大貼心功能：點 <strong>A / A+ / A++</strong> 可直接放大全站字體；點 <strong>☀️ 高對比</strong> 可切換成戶外強光高對比模式！</div>
+        </div>
+        <div class="faq-card">
+          <div class="faq-q">Q3：每次都要找網址很麻煩，可以像 App 一樣點開嗎？</div>
+          <div class="faq-a">可以！點選頂部的 <strong>💻 安裝桌面版</strong>（或瀏覽器選單「加入主畫面」），跑管家就會直接出現在手機桌面上，一點即開。</div>
+        </div>
+        <div class="faq-card">
+          <div class="faq-q">Q4：賽中臨時不跑了（棄賽）要怎麼通知大會？</div>
+          <div class="faq-a">免感應晶片！選手本人或同行隊友打開 <strong>🏃 選手專區 → 🛑 棄賽</strong>，輸入資料送出即可立即通報承辦人並停止計時，確保人員安全。</div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer-bar">
+      跑管家官方網址：<a href="https://roadrunning-mu.vercel.app/" target="_blank" rel="noopener">https://roadrunning-mu.vercel.app/</a>｜TUR 台灣超級跑者 路跑賽事管理系統<br />
+      小提示：點擊右上角「🖨️ 列印 / 存 PDF」，會自動將「選手、作業員、承辦人、常見問題」排版為一頁一角色 A4 速查手冊！
+    </footer>
+  </main>
+
+  <script>
+    // Role tabs
+    const tabs = document.querySelectorAll(".role-tab");
+    const panels = document.querySelectorAll(".role-panel");
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        tabs.forEach((t) => t.classList.remove("active"));
+        panels.forEach((p) => p.classList.remove("active"));
+        tab.classList.add("active");
+        document.getElementById("panel-" + tab.dataset.role).classList.add("active");
+      });
+    });
+
+    // Large font toggle
+    const fontBtn = document.getElementById("fontToggle");
+    fontBtn.addEventListener("click", () => {
+      const isLarge = document.body.classList.toggle("large-font");
+      fontBtn.textContent = isLarge ? "🔍 恢復標準字" : "🔍 切換大字版";
+    });
+  </script>
+</body>
+</html>

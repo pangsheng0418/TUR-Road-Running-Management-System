@@ -3454,6 +3454,15 @@
               </div>
             `).join('')}
           </div>
+
+          <div class="pt-3 mt-1 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="text-slate-500 font-bold">📚 更多完整版與列印版手冊：</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <a href="./跑管家_簡易操作手冊.html" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-black transition">📄 簡易操作手冊（圖文版）</a>
+              <a href="./manual-runner.html" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 font-bold transition">🏃 跑者完整指南</a>
+              <a href="./manual-organizer.html" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold transition">⚙️ 承辦與志工手冊</a>
+            </div>
+          </div>
         </div>
       </div>`;
 
