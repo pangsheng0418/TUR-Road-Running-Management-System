@@ -844,7 +844,40 @@
               ${cpCols.length ? `應經管制點：${C.escapeHtml(cpCols.map((x) => x.code).join(' → '))}` : '直達終點'}
             </div>
           </div>
-          <div class="overflow-x-auto">
+          <!-- 手機版：免橫滑核心 KPI 格 ＋ 管制點折行膠囊 -->
+          <div class="sm:hidden p-2.5 space-y-2 text-xs mono">
+            <div class="grid grid-cols-4 gap-1.5 text-center">
+              <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div class="text-[10px] text-slate-400 font-sans">✅ 報到</div>
+                <div class="font-black text-indigo-300 text-sm">${checkedCnt}</div>
+              </div>
+              <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div class="text-[10px] text-slate-400 font-sans">降組</div>
+                <div class="font-bold ${lateDgCnt > 0 ? 'text-purple-300' : 'text-slate-500'} text-sm">${lateDgCnt}</div>
+              </div>
+              <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div class="text-[10px] text-slate-400 font-sans">🛑 棄賽</div>
+                <div class="font-bold ${dnfCnt > 0 ? 'text-rose-400' : 'text-slate-500'} text-sm">${dnfCnt}</div>
+              </div>
+              <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div class="text-[10px] text-slate-400 font-sans">🏆 完賽</div>
+                <div class="font-black text-emerald-400 text-sm">${finishedCnt}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 px-1">
+              <span class="text-[11px] text-slate-400 font-sans shrink-0">完賽率</span>
+              <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full bg-emerald-400 rounded-full" style="width:${Math.min(100, finishRate)}%"></div>
+              </div>
+              <span class="font-black text-emerald-300 shrink-0">${finishRate}%</span>
+            </div>
+            ${cpCols.length ? `
+              <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/80">
+                ${cpCols.map((cp) => `<span class="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px]"><b class="text-sky-300">${C.escapeHtml(cp.code)}</b> <span class="text-white font-black">${cp.count}</span></span>`).join('')}
+              </div>` : ''}
+          </div>
+          <!-- 桌機版：完整寬表 -->
+          <div class="hidden sm:block overflow-x-auto">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-900/90 text-slate-400 text-[11px]">
                 <tr>
@@ -1022,34 +1055,33 @@
               ${catRaceSts.map((s) => `<option value="${C.escapeHtml(String(s.stationCode).toUpperCase())}" ${S.liveStationFilter === String(s.stationCode).toUpperCase() ? 'selected' : ''}>${C.escapeHtml(s.stationCode)} ${C.escapeHtml(s.name)}</option>`).join('')}
             </select>
           </div>
-          <div class="overflow-x-auto max-h-[420px]">
-            <table class="w-full text-left">
-              <thead class="bg-slate-800 text-slate-300 sticky top-0">
+          <div class="max-h-[420px] overflow-y-auto">
+            <table class="w-full text-left table-fixed" style="table-layout:fixed">
+              <thead class="bg-slate-800 text-slate-300 sticky top-0 text-[11px]">
                 <tr>
-                  <th class="p-2 whitespace-nowrap">時間</th>
-                  <th class="p-2 whitespace-nowrap">站點</th>
-                  <th class="p-2 whitespace-nowrap">號碼</th>
-                  <th class="p-2 min-w-[128px] whitespace-nowrap">選手</th>
-                  <th class="p-2 whitespace-nowrap">圈數</th>
+                  <th class="px-1.5 sm:px-2 py-2" style="width:24%">時間</th>
+                  <th class="px-1.5 sm:px-2 py-2" style="width:18%">站點</th>
+                  <th class="px-1.5 sm:px-2 py-2" style="width:18%">號碼</th>
+                  <th class="px-1.5 sm:px-2 py-2" style="width:40%">選手／備註</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-800">
+              <tbody class="divide-y divide-slate-800 text-xs">
                 ${logs.slice(0, 120).map((l) => {
                   const p = partByBib.get(String(l.bibNumber || '').toUpperCase());
                   const dg = p && C.getParticipantDowngrade ? C.getParticipantDowngrade(p) : { isDowngraded: false };
                   const isDnfRow = p && isDnfPart(p);
+                  const lapTxt = l.lapCount ? `第${l.lapCount}圈` : '';
                   return `
-                    <tr class="hover:bg-slate-800/50">
-                      <td class="p-2 mono text-emerald-400 font-bold whitespace-nowrap">${C.escapeHtml(String(l.sensedTime || '').slice(11, 19) || l.sensedTime)}</td>
-                      <td class="p-2 mono font-black text-amber-300 whitespace-nowrap">${C.escapeHtml(l.stationCode)}</td>
-                      <td class="p-2 mono font-black text-white whitespace-nowrap">${C.escapeHtml(l.bibNumber)}</td>
-                      <td class="p-2 min-w-[128px] whitespace-nowrap">
-                        <div class="font-bold text-white leading-tight">${C.escapeHtml(p?.name || '-')}${isDnfRow ? ' <span class="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-black">🛑 DNF</span>' : ''}</div>
-                        <div class="text-[10px] text-slate-400 leading-tight mt-0.5">${C.escapeHtml(p ? (catMap.get(p.catId) || '') : '')}${dg.isDowngraded ? ` <span class="text-purple-300 font-bold">· 原${C.escapeHtml(dg.fromCatName)}降組</span>` : ''}</div>
+                    <tr class="hover:bg-slate-800/50 align-middle">
+                      <td class="px-1.5 sm:px-2 py-2 mono text-emerald-400 font-bold text-[11px] sm:text-xs truncate">${C.escapeHtml(String(l.sensedTime || '').slice(11, 19) || l.sensedTime)}</td>
+                      <td class="px-1.5 sm:px-2 py-2 mono font-black text-amber-300 text-[11px] sm:text-xs truncate">${C.escapeHtml(l.stationCode)}</td>
+                      <td class="px-1.5 sm:px-2 py-2 mono font-black text-white text-[11px] sm:text-xs truncate">${C.escapeHtml(l.bibNumber)}</td>
+                      <td class="px-1.5 sm:px-2 py-2 min-w-0">
+                        <div class="font-bold text-white leading-tight truncate">${C.escapeHtml(p?.name || '-')}${isDnfRow ? ' <span class="px-1 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-black">DNF</span>' : ''}</div>
+                        <div class="text-[10px] text-slate-400 leading-tight mt-0.5 truncate">${C.escapeHtml(p ? (catMap.get(p.catId) || '') : '')}${lapTxt ? ` · ${lapTxt}` : ''}${dg.isDowngraded ? ` · 原${C.escapeHtml(dg.fromCatName)}降組` : ''}</div>
                       </td>
-                      <td class="p-2 text-[11px] text-slate-400 mono whitespace-nowrap">${l.lapCount ? `第 ${l.lapCount} 圈 · ` : ''}${C.escapeHtml(l.source || 'nfc')}</td>
                     </tr>`;
-                }).join('') || '<tr><td colspan="5" class="p-8 text-center text-slate-500">本組尚無站點通過感應紀錄</td></tr>'}
+                }).join('') || '<tr><td colspan="4" class="p-8 text-center text-slate-500">本組尚無站點通過感應紀錄</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -1063,7 +1095,21 @@
           ${dnfCount > 0 ? '<span class="text-[11px] text-slate-400">下列選手已標記棄賽，管制站無須再等候過站</span>' : ''}
         </div>
         ${dnfCount > 0 ? `
-          <div class="overflow-x-auto max-h-[280px]">
+          <div class="sm:hidden divide-y divide-slate-800 max-h-[280px] overflow-y-auto">
+            ${dnfRows.map((dr) => `
+              <div class="py-2 space-y-1 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="mono font-black text-rose-300 shrink-0">${C.escapeHtml(dr.p.bibNumber || '-')}</span>
+                    <span class="font-bold text-white truncate">${C.escapeHtml(dr.p.name || '-')}</span>
+                  </div>
+                  <span class="mono text-[11px] text-amber-300 shrink-0">${C.escapeHtml(dr.dnfAt ? (dr.dnfAt.length > 11 ? dr.dnfAt.slice(5, 16) : dr.dnfAt) : '-')}</span>
+                </div>
+                <div class="text-[11px] text-sky-300 mono">最後通過：${dr.lastStationCode ? `${C.escapeHtml(dr.lastStationCode)}${dr.lastStationTime ? ` (${C.escapeHtml(dr.lastStationTime)})` : ''}` : (dr.isCheckedIn ? '起點已報到' : '未報到')}</div>
+                ${dr.dnfNote ? `<div class="text-[11px] text-slate-300 break-words">備註：${C.escapeHtml(dr.dnfNote)}</div>` : ''}
+              </div>`).join('')}
+          </div>
+          <div class="hidden sm:block overflow-x-auto max-h-[280px]">
             <table class="w-full text-left">
               <thead class="bg-slate-800 text-slate-300 sticky top-0">
                 <tr>
@@ -1199,7 +1245,33 @@
         const timeText = r.elapsedSec !== null ? C.formatDuration(r.elapsedSec) : (r.lastStationTime ? `最新 ${r.lastStationTime}` : '--:--:--');
 
         const splitsHtml = splits.length
-          ? `<div class="overflow-x-auto max-h-60 rounded-xl border border-slate-700">
+          ? `
+            <!-- 手機版：免橫滑 2 列緊湊卡片（一次完整呈現站點、通過時間、累積時間、分段/配速） -->
+            <div class="sm:hidden max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/70 divide-y divide-slate-800 text-xs">
+              ${splits.map((sp) => {
+                const cumStr = sp.cumSec !== undefined && sp.cumSec !== null && isFinite(sp.cumSec)
+                  ? C.formatDuration(sp.cumSec)
+                  : (sp.cumTime || '-');
+                const segStr = sp.segSec > 0 ? C.formatDuration(sp.segSec) : '-';
+                const paceStr = sp.segPace && sp.segPace !== '--:--' ? (String(sp.segPace).includes('/km') ? sp.segPace : `${sp.segPace}/km`) : '';
+                return `
+                  <div class="px-2.5 py-2 space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="min-w-0 truncate">
+                        <span class="mono font-black text-amber-300 mr-1">${C.escapeHtml(sp.code || '')}</span>
+                        <span class="text-slate-200 font-semibold">${C.escapeHtml(sp.name || '')}</span>
+                      </div>
+                      <span class="mono text-emerald-300 font-black shrink-0">${C.escapeHtml(sp.time || '-')}</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 text-[11px] mono">
+                      <span class="text-slate-400">累積 <b class="text-white">${C.escapeHtml(cumStr)}</b></span>
+                      <span class="text-sky-300">分段 <b>${C.escapeHtml(segStr)}</b>${paceStr ? ` <span class="text-slate-400">(${C.escapeHtml(paceStr)})</span>` : ''}</span>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>
+            <!-- 桌機版：完整 4 欄寬表 -->
+            <div class="hidden sm:block overflow-x-auto max-h-60 rounded-xl border border-slate-700">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-800 text-slate-300 sticky top-0">
                   <tr>
@@ -1337,19 +1409,19 @@
         const scoreLine2 = r.totalDistanceKm > 0 ? `${C.formatDistanceKm(r.totalDistanceKm)}K${r.lapCount ? `·${r.lapCount}圈` : ''}` : '';
         return `
           <tr class="hover:bg-slate-800/50 align-middle">
-            <td class="px-1.5 sm:px-2.5 py-2 whitespace-nowrap text-center mono">${rankHtml}</td>
-            <td class="px-1.5 sm:px-2.5 py-2 min-w-0">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="px-1.5 py-0.5 rounded bg-slate-800 border border-amber-400/60 mono font-black text-amber-300 text-[11px] shrink-0">${C.escapeHtml(r.participant.bibNumber || '-')}</span>
+            <td class="px-1 sm:px-2.5 py-2 text-center mono">${rankHtml}</td>
+            <td class="px-1 sm:px-2.5 py-2 min-w-0">
+              <div class="flex items-center gap-1 min-w-0">
+                <span class="px-1 py-0.5 rounded bg-slate-800 border border-amber-400/60 mono font-black text-amber-300 text-[10px] sm:text-[11px] shrink-0">${C.escapeHtml(r.participant.bibNumber || '-')}</span>
                 <button type="button" data-sc-rank-detail="${C.escapeHtml(r.participant.participantId)}" class="text-left font-black text-xs sm:text-sm text-sky-300 hover:text-amber-300 underline decoration-sky-400/75 underline-offset-2 truncate cursor-pointer" title="點擊展開完整成績明細">${C.escapeHtml(r.participant.name)}</button>
               </div>
             </td>
-            <td class="px-1.5 sm:px-2.5 py-2 whitespace-nowrap">
-              <span class="inline-block px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold mono ${badgeCls[r.stage] || badgeCls.cancelled}">${C.escapeHtml(latestProgressText.trim())}</span>
+            <td class="px-1 sm:px-2.5 py-2 min-w-0">
+              <span class="inline-block max-w-full truncate px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold mono ${badgeCls[r.stage] || badgeCls.cancelled}">${C.escapeHtml(latestProgressText.trim())}</span>
             </td>
-            <td class="px-1.5 sm:px-2.5 py-2 whitespace-nowrap text-right mono">
-              <div class="font-black text-emerald-400 text-[11px] sm:text-xs leading-tight">${C.escapeHtml(scoreLine1)}</div>
-              ${scoreLine2 && r.elapsedSec !== null ? `<div class="text-[10px] text-slate-400 leading-tight">${C.escapeHtml(scoreLine2)}</div>` : ''}
+            <td class="px-1 sm:px-2.5 py-2 text-right mono">
+              <div class="font-black text-emerald-400 text-[11px] sm:text-xs leading-tight whitespace-nowrap">${C.escapeHtml(scoreLine1)}</div>
+              ${scoreLine2 && r.elapsedSec !== null ? `<div class="text-[10px] text-slate-400 leading-tight truncate">${C.escapeHtml(scoreLine2)}</div>` : ''}
             </td>
           </tr>`;
       }).join('') || '<tr><td colspan="4" class="p-8 text-center text-slate-500">無符合篩選條件之選手</td></tr>';
@@ -1370,7 +1442,7 @@
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
-            <input id="scRankSearch" type="text" value="${C.escapeHtml(S.liveSearch)}" placeholder="🔎 搜尋號碼布 / 姓名 / 跑團" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white w-56" />
+            <input id="scRankSearch" type="text" value="${C.escapeHtml(S.liveSearch)}" placeholder="🔎 搜尋號碼布 / 姓名 / 跑團" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white w-full sm:w-56" />
             <select id="scRankStage" class="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-slate-200 font-bold">
               <option value="all" ${S.liveStageFilter === 'all' ? 'selected' : ''}>全部狀態</option>
               <option value="finished" ${S.liveStageFilter === 'finished' ? 'selected' : ''}>🏁 已完賽</option>
@@ -1387,13 +1459,13 @@
         <div class="px-3 py-1.5 bg-slate-950/60 border-b border-slate-800 text-[11px] text-slate-400">
           💡 點選選手姓名可展開完整各站分段、均速與證書資訊
         </div>
-        <table class="w-full text-left">
+        <table class="w-full text-left table-fixed" style="table-layout:fixed">
           <thead class="bg-slate-800 text-slate-200 text-[11px]">
             <tr>
-              <th class="px-1.5 sm:px-2.5 py-2 whitespace-nowrap text-center">名次</th>
-              <th class="px-1.5 sm:px-2.5 py-2">號碼 / 選手</th>
-              <th class="px-1.5 sm:px-2.5 py-2 whitespace-nowrap">最新進度</th>
-              <th class="px-1.5 sm:px-2.5 py-2 whitespace-nowrap text-right">成績</th>
+              <th class="px-1 sm:px-2.5 py-2 whitespace-nowrap text-center" style="width:16%">名次</th>
+              <th class="px-1 sm:px-2.5 py-2" style="width:36%">號碼 / 選手</th>
+              <th class="px-1 sm:px-2.5 py-2 whitespace-nowrap" style="width:25%">最新進度</th>
+              <th class="px-1 sm:px-2.5 py-2 whitespace-nowrap text-right" style="width:23%">成績</th>
             </tr>
           </thead>
           <tbody id="scRankBody" class="divide-y divide-slate-800"></tbody>
