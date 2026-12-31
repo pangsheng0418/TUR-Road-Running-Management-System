@@ -8956,18 +8956,23 @@
     textIds.forEach((s) => {
       const el = $(s);
       if (!el) return;
-      el.readOnly = locked;
-      el.dataset.memberLocked = locked ? '1' : '';
-      el.classList.toggle('bg-emerald-50/70', locked);
-      el.classList.toggle('text-slate-700', locked);
-      if (locked) el.classList.remove('bg-amber-50', 'text-slate-600');
+      // 僅鎖定「已有值」之欄位；若會員資料該欄為空（例如舊會員未填緊急聯絡人），放行讓跑者現場補填避免紅框卡死
+      const hasVal = Boolean(String(el.value || '').trim());
+      const effLock = Boolean(locked && hasVal);
+      el.readOnly = effLock;
+      el.dataset.memberLocked = effLock ? '1' : '';
+      el.classList.toggle('bg-emerald-50/70', effLock);
+      el.classList.toggle('text-slate-700', effLock);
+      if (effLock) el.classList.remove('bg-amber-50', 'text-slate-600');
     });
     selIds.forEach((s) => {
       const el = $(s);
       if (!el) return;
-      el.disabled = locked;
-      el.dataset.memberLocked = locked ? '1' : '';
-      el.classList.toggle('bg-emerald-50/70', locked);
+      const hasVal = Boolean(String(el.value || '').trim());
+      const effLock = Boolean(locked && hasVal);
+      el.disabled = effLock;
+      el.dataset.memberLocked = effLock ? '1' : '';
+      el.classList.toggle('bg-emerald-50/70', effLock);
     });
   }
 
@@ -14390,12 +14395,14 @@
         routeUrl: c.routeUrl || ''
       }));
       const maxDistKm = Math.max(...cats.map((c) => Number(c.distanceKm || 0)), 42.195);
+      // 建賽自動產生 8 碼隨機強密碼（杜絕預設弱密碼 1234）
+      const defaultStrongPass = `Tur#${String(Math.floor(1000 + Math.random() * 9000))}`;
       const sts = C.buildDefaultEventStations({
         eventId: evId,
         raceType,
         maxDistKm,
         lapDistKm: lapDist,
-        defaultPasscode: '1234'
+        defaultPasscode: defaultStrongPass
       });
       const saveRes = await saveEventSecurely(ev, payMode === 'ONLINE_PAYUNi' ? { hashKey: payuniHashKey, hashIv: payuniHashIv } : {});
       if (!saveRes || !saveRes.ok) {
@@ -14412,7 +14419,7 @@
       State.z1ViewMode = 'detail';
       $('#newEventModal').classList.add('hidden');
       renderAll();
-      toast(`✅ 已建立【${isLap ? '計時繞圈賽' : '一般距離賽'}】「${nameZh}」（${cats.length} 組・${sts.length} 站已設預設密碼 1234）！`, 'success');
+      toast(`✅ 已建立【${isLap ? '計時繞圈賽' : '一般距離賽'}】「${nameZh}」（${cats.length} 組・${sts.length} 站已自動配發強密碼 ${defaultStrongPass}）！`, 'success');
     };
 
     // Operator Workspace Controls
