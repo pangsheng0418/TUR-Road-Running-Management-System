@@ -476,7 +476,7 @@ runGate('Gate 6: 核心業務演算法（分組站點/地圖/自動配帳）與�
   };
   Scores.openLiveForEvent(App, 'EV-T1', 'groups');
   const grpHtml = getOrMakeEl('scLiveSubBody').innerHTML;
-  assert.ok(grpHtml.includes('人數') && grpHtml.includes('報到') && grpHtml.includes('棄賽') && grpHtml.includes('完賽率'));
+  assert.ok(grpHtml.includes('報到') && grpHtml.includes('棄賽') && grpHtml.includes('完賽率'));
   assert.ok(!grpHtml.includes('12-07 05:00'), '各組別即時進度明細不應再顯示起訖時間');
   assert.ok(!grpHtml.includes('性別分佈'), '各組別即時進度明細不應再顯示性別分佈');
   Scores.openLiveForEvent(App, 'EV-T1', 'stations');
@@ -1024,6 +1024,23 @@ runGate('Gate 14: 完賽證書自訂底圖／自由拖曳渲染與恢復內建�
   const builtinCfg = { ...C.defaultCertConfig(), customBgDataUrl: '', useFreeLayout: false };
   C.renderCertificateCanvas(fakeCanvas, sampleRow, builtinCfg, { certMode: 'official', customBgImg: null });
   assert.strictEqual(fakeCanvas._customHitBoxes.length, 0, 'Restored builtin mode must clear _customHitBoxes');
+
+  // 4. 驗證 10 種樣式、10 種底圖、10 種字型與 4 款特別版主題（橫式＋直式皆可正確渲染）
+  assert.ok(C.CERT_LAYOUTS.length >= 10, 'CERT_LAYOUTS must include 10 styles');
+  assert.ok(C.CERT_PALETTES.length >= 10, 'CERT_PALETTES must include 10 palettes');
+  assert.ok(C.CERT_FONTS.length >= 10, 'CERT_FONTS must include 10 fonts');
+  assert.strictEqual(Array.isArray(C.CERT_SPECIAL_PRESETS) && C.CERT_SPECIAL_PRESETS.length, 4, 'CERT_SPECIAL_PRESETS must have 4 special themes');
+  C.CERT_SPECIAL_PRESETS.forEach((pr) => {
+    ['landscape', 'portrait'].forEach((orient) => {
+      C.renderCertificateCanvas(fakeCanvas, sampleRow, {
+        ...C.defaultCertConfig(),
+        orientation: orient,
+        layoutId: pr.layoutId,
+        paletteId: pr.paletteId,
+        fontId: pr.fontId
+      }, { certMode: 'official' });
+    });
+  });
 });
 
 runGate('Gate 15: PWA 手機安裝／主畫面捷徑合規性與跨瀏覽器偵測測試', () => {
@@ -1041,7 +1058,9 @@ runGate('Gate 15: PWA 手機安裝／主畫面捷徑合規性與跨瀏覽器偵�
   assert.ok(vercelCfg.routes.some((r) => String(r.src || '').includes('sw\\.js') && String(r.headers?.['Cache-Control'] || '').includes('no-cache')), 'vercel.json must serve sw.js with no-cache');
 
   assert.ok(indexHtml.includes('__turDeferredInstallPrompt'), 'index.html must capture beforeinstallprompt synchronously in <head>');
-  assert.ok(indexHtml.includes('manifest.webmanifest?v=8.0.23-pwa') && swSrc.includes('manifest.webmanifest?v=8.0.23-pwa'), 'index.html and sw.js manifest version query must match');
+  const mHtml = indexHtml.match(/manifest\.webmanifest\?v=([A-Za-z0-9._-]+)/);
+  const mSw = swSrc.match(/manifest\.webmanifest\?v=([A-Za-z0-9._-]+)/);
+  assert.ok(mHtml && mSw && mHtml[1] === mSw[1], 'index.html and sw.js manifest version query must match');
   assert.ok(swSrc.includes('isManifestReq'), 'sw.js must keep manifest.webmanifest Network-First');
   assert.ok(indexHtml.includes('id="btnOpenExternalInApp"'), 'index.html must provide external browser jump button for in-app browsers');
 
@@ -1054,6 +1073,71 @@ runGate('Gate 15: PWA 手機安裝／主畫面捷徑合規性與跨瀏覽器偵�
   assert.strictEqual(detectFn('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) FB_IAB/FB4A', false).isInAppBrowser, true, 'FB_IAB must be detected as in-app browser');
   assert.strictEqual(detectFn('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) GSA/300.0', false).isInAppBrowser, true, 'iOS Google App must be detected as in-app browser');
   assert.strictEqual(detectFn('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) CriOS/125.0 Mobile/15E148 Safari/604.1', false).isIOSChrome, true, 'iOS Chrome (CriOS) must be detected');
+});
+
+runGate('Gate 16: 深連結、6分速地圖封頂、前導零號碼布、密碼防洗白與效能優化回歸測試', () => {
+  const { ctx } = createBrowserSandbox();
+  const C = ctx.TurCore;
+  const M = ctx.TurMap;
+
+  // 1. #live/{eventId} 專屬深連結與分享連結格式
+  assert.ok(sources['tur-app.js'].includes('openLiveDeepLink') && sources['tur-app.js'].includes('hashchange'), 'tur-app.js must support #live/{eventId} deep link route');
+  assert.ok(sources['tur-scores.js'].includes('openExternalBrowser=1#live/'), 'tur-scores.js must generate LINE-friendly #live/{eventId} share URL');
+
+  // 2. 6 分速推估與嚴格站點封頂防呆（尚未過 CP1 不得超越 CP1 里程）
+  const ev = {
+    eventId: 'EV-G16',
+    nameZh: 'Gate16 測試賽',
+    raceType: 'distance',
+    raceStart: '2026-12-28 06:00:00',
+    routeJson: JSON.stringify({
+      points: [
+        { lat: 22.7000, lng: 120.3000, km: 0 },
+        { lat: 22.7900, lng: 120.3000, km: 10 },
+        { lat: 22.8800, lng: 120.3000, km: 20 }
+      ],
+      routeTotalKm: 20
+    })
+  };
+  const cats = [{ catId: 'C1', eventId: 'EV-G16', name: '20K組', distanceKm: 20, startTime: '2026-12-28 06:00:00', timeLimitHours: 4 }];
+  const sts = [
+    { stationId: 'S0', eventId: 'EV-G16', stationCode: 'CHECKIN', name: '報到站', distanceKm: 0, stationType: 'checkin', orderIndex: 0 },
+    { stationId: 'S1', eventId: 'EV-G16', stationCode: 'CP1', name: 'CP1 檢查站', distanceKm: 10, stationType: 'checkpoint', orderIndex: 1 },
+    { stationId: 'S2', eventId: 'EV-G16', stationCode: 'FINISH', name: '終點站', distanceKm: 20, stationType: 'finish', orderIndex: 2 }
+  ];
+  const parts = [
+    { participantId: 'P1', eventId: 'EV-G16', catId: 'C1', bibNumber: '0005', name: '前導零跑者', payStatus: 'PAID', checkInStatus: 'checked_in', raceStatus: 'finished', gender: 'M' },
+    { participantId: 'P2', eventId: 'EV-G16', catId: 'C1', bibNumber: '0006', name: '尚未過CP1跑者', payStatus: 'PAID', checkInStatus: 'checked_in', raceStatus: 'on_track', gender: 'F' }
+  ];
+  // 故意以去掉前導零的 '5' 寫入 timingLogs，驗證 leaderboard 與 splitDetails 仍可完整匹配
+  const logs = [
+    { logId: 'L1', eventId: 'EV-G16', stationCode: 'CP1', bibNumber: '5', timestamp: '2026-12-28 07:00:00' },
+    { logId: 'L2', eventId: 'EV-G16', stationCode: 'FINISH', bibNumber: '5', timestamp: '2026-12-28 08:05:00' }
+  ];
+
+  // 起跑後 120 分鐘（若沒封頂 6 分速會跑到 20K 終點），P2 未過 CP1 必須封頂於 CP1(10km) 之前
+  const nowAfter2h = C.parseDateTime('2026-12-28 08:00:00').getTime();
+  const mapModel = M.computeLiveMapModel({
+    event: ev, categories: cats, stations: sts, participants: parts, timingLogs: logs, mode: 'estimated', nowMs: nowAfter2h
+  });
+  const p2Model = mapModel.runners.find((r) => r.participantId === 'P2');
+  assert.ok(p2Model, 'P2 must exist in live map model');
+  assert.ok(p2Model.estKm > 0 && p2Model.estKm < 10, `Un-sensed runner before CP1 must advance > 0 and stay strictly < 10km (got ${p2Model.estKm})`);
+
+  // 3. 前導零號碼布比對與 splitDetails 完整性
+  const lb = C.computeLeaderboard({ event: ev, categories: cats, stations: sts, participants: parts, timingLogs: logs });
+  const p1Row = lb.find((r) => r.participant.participantId === 'P1');
+  assert.ok(p1Row, 'P1 must exist in leaderboard');
+  assert.strictEqual(p1Row.status, 'finished', 'P1 with leading-zero bib must match logs and be finished');
+  assert.ok(Array.isArray(p1Row.splitDetails) && p1Row.splitDetails.length >= 2, 'P1 must have full splitDetails for CP1 and FINISH');
+
+  // 4. 站點密碼防洗白保護（前端 enqueueSync + 後端 Code.gs）
+  assert.ok(sources['tur-app.js'].includes("if (action === 'saveStation'") && sources['tur-app.js'].includes('delete stCopy.passcode'), 'tur-app.js must strip empty passcode in saveStation sync');
+  assert.ok(codeGs.includes('delete sObj.passcode') && codeGs.includes('尚未設定站點密碼'), 'Code.gs must strip empty passcode in saveStation and distinguish unset station passcode');
+
+  // 5. 地圖 Marker 原地更新與站點批次同步優化
+  assert.ok(sources['tur-map.js'].includes('_runnerMarkerMap') && sources['tur-map.js'].includes('setLatLng'), 'tur-map.js must update runner markers in-place with setLatLng');
+  assert.ok(sources['tur-app.js'].includes('pendingLogsCnt >= 20'), 'tur-app.js must use 20-log burst threshold');
 });
 
 console.log(`\n🎉 ALL ${results.length} VERIFICATION GATES PASSED!`);

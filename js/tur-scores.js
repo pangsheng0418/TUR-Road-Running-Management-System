@@ -30,9 +30,11 @@
     hisWarriorOnly: false,
     hisSearch: '',
     hisApplied: null, // null | { year, event, search, warriorOnly }
+    hisPrevApplied: null, // 進入單場前之查詢狀態，供「← 返回」一鍵復原
     hisDirty: false,
     hisPage: 1,
     hisPageSize: 50,
+    certReturnSubTab: '', // 從歷年/八百壯士/即時賽事切入完整證書編輯器時之來源頁籤
     warMode: 'year', // 'year' | 'hall'
     warYear: '',
     warHallYear: '',
@@ -165,19 +167,11 @@
     }
   }
 
-  function openCertFromRecord(App, certRow, sourceKey = '') {
+  function openCertFullEditor(App, certRow, sourceKey = '', returnSubTab = '') {
     if (!certRow) return;
-    if (App.State.currentUser?.role === 'operator') {
-      App.toast('🔒 作業人員執勤限定模式僅供檢視本場即時戰況', 'warn');
-      return;
-    }
-    const chk = C.isCertEligible(certRow.event, certRow);
-    if (!chk.ok) {
-      App.toast(`🔒 無法列印證書：${chk.reason}`, 'warn');
-      return;
-    }
     S.selectedRow = certRow;
     S.selectedIsExternalCert = true;
+    S.certReturnSubTab = returnSubTab || App.State.scoreSubTab || '';
     const evDateStr = String(certRow.event?.raceStart || certRow.event?.eventDate || '').trim();
     const yrMatch = evDateStr.match(/^(\d{4})/);
     if (yrMatch) S.certYear = yrMatch[1];
@@ -198,6 +192,214 @@
       const target = $('#scCertPreviewSection') || $('#scCertCanvas');
       if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 80);
+  }
+
+  function closeCertQuickModal(fromPopState = false) {
+    const host = document.getElementById('scCertQuickModal');
+    if (host) {
+      if (host._keyHandler) {
+        document.removeEventListener('keydown', host._keyHandler);
+        host._keyHandler = null;
+      }
+      if (host._popHandler) {
+        window.removeEventListener('popstate', host._popHandler);
+        host._popHandler = null;
+      }
+      const pushed = Boolean(host._pushedHistory);
+      host.remove();
+      if (pushed && !fromPopState && window.history && window.history.state && window.history.state._turCertModal) {
+        try { window.history.back(); } catch (_) {}
+      }
+    }
+  }
+
+  function openCertFromRecord(App, certRow, sourceKey = '', opts = {}) {
+    if (!certRow) return;
+    if (App.State.currentUser?.role === 'operator') {
+      App.toast('🔒 作業人員執勤限定模式僅供檢視本場即時戰況', 'warn');
+      return;
+    }
+    const chk = C.isCertEligible(certRow.event, certRow);
+    if (!chk.ok) {
+      App.toast(`🔒 無法列印證書：${chk.reason}`, 'warn');
+      return;
+    }
+    const originSubTab = String(opts.originSubTab || App.State.scoreSubTab || '');
+    if (opts.forceFullEditor) {
+      openCertFullEditor(App, certRow, sourceKey, originSubTab);
+      return;
+    }
+
+    // 方案 A：原頁浮動證書燈箱預覽（看完按 ✕ / 背景 / ESC / 手機返回鍵立即回原清單不跑位）
+    closeCertQuickModal(true);
+    if (typeof C.ensureCertFonts === 'function') C.ensureCertFonts();
+
+    const ev = certRow.event || {};
+    const baseCfg = C.parseJsonSafe(ev.certConfigJson, C.defaultCertConfig());
+    const isFun = chk.certKind === 'dnf' || chk.certKind === 'downgrade';
+    const rowSig = `${certRow.participant?.participantId || certRow.participant?.bibNumber || certRow.participant?.name || ''}:${chk.certKind}`;
+    let curFunQuote = isFun && C.pickFunCertQuote ? C.pickFunCertQuote(chk.certKind, '', rowSig) : '';
+    let customBgImgObj = null;
+
+    const titleBadge = chk.certKind === 'dnf'
+      ? '🎖️ 棄賽鼓勵紀念證書'
+      : (chk.certKind === 'downgrade' ? '🏅 降組鼓勵完成證書' : '🏆 官方完賽證書預覽');
+    const runnerName = certRow.participant?.name || '-';
+    const catName = certRow.category?.name || '';
+    const evName = ev.nameZh || '';
+
+    const modal = document.createElement('div');
+    modal.id = 'scCertQuickModal';
+    modal.className = 'fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4';
+    modal.style.zIndex = '9999';
+    modal.innerHTML = `
+      <div class="w-full max-w-4xl max-h-[94vh] bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-100">
+        <div class="px-3.5 py-2.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-black text-sm text-amber-300">${titleBadge}</span>
+              <span class="font-black text-sm text-white truncate">${C.escapeHtml(runnerName)}</span>
+              ${catName ? `<span class="px-2 py-0.5 rounded-full bg-slate-800 text-sky-300 text-[11px] font-bold">${C.escapeHtml(catName)}</span>` : ''}
+            </div>
+            ${evName ? `<div class="text-[11px] text-slate-400 truncate mt-0.5">${C.escapeHtml(evName)}</div>` : ''}
+          </div>
+          <button type="button" id="btnScQuickCertClose" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-600 text-white font-black text-xs shrink-0 transition">✕ 關閉</button>
+        </div>
+
+        <div class="flex-1 overflow-auto p-3 sm:p-4 bg-slate-950/60 flex items-center justify-center">
+          <canvas id="scQuickCertCanvas" class="max-w-full max-h-[68vh] w-auto h-auto rounded-xl shadow-xl border border-slate-700 bg-white"></canvas>
+        </div>
+
+        <div class="px-3.5 py-2.5 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" id="btnScQuickDlPng" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black shadow">⬇️ 下載 PNG</button>
+            <button type="button" id="btnScQuickDlPdf" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow">📄 下載 PDF</button>
+            <button type="button" id="btnScQuickNewTab" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black">🖼️ 另開新視窗檢視</button>
+            ${isFun ? '<button type="button" id="btnScQuickReroll" class="px-3 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-white font-black">✨ 換語錄</button>' : ''}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${baseCfg.allowPublicPhotoQuote !== false ? '<button type="button" id="btnScQuickGoEditor" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black">📸 客製化照片證書</button>' : ''}
+            <button type="button" id="btnScQuickCertCloseFoot" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold">關閉返回</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    const qcv = modal.querySelector('#scQuickCertCanvas');
+    const cfg = {
+      ...baseCfg,
+      certMode: 'official',
+      orientation: baseCfg.orientation || 'landscape',
+      layoutId: baseCfg.layoutId || 'classic',
+      paletteId: baseCfg.paletteId || 'tur-gold',
+      fontId: baseCfg.fontId || 'sans-modern'
+    };
+    const redrawQuick = () => {
+      if (!qcv || !qcv.isConnected) return;
+      const rOpts = {
+        certMode: 'official',
+        customBgImg: customBgImgObj,
+        photoImg: null,
+        showPhotoPlaceholder: false,
+        quote: '',
+        funQuote: isFun ? curFunQuote : ''
+      };
+      try {
+        C.renderCertificateCanvas(qcv, certRow, cfg, rOpts);
+      } catch (_) {
+        try {
+          C.renderCertificateCanvas(qcv, certRow, { ...cfg, customBgDataUrl: '', useFreeLayout: false }, { ...rOpts, customBgImg: null });
+        } catch (__) {}
+      }
+    };
+
+    if (baseCfg.customBgDataUrl) {
+      const bgIm = new Image();
+      if (!/^data:/i.test(baseCfg.customBgDataUrl)) bgIm.crossOrigin = 'anonymous';
+      bgIm.onload = () => { customBgImgObj = bgIm; redrawQuick(); };
+      bgIm.src = baseCfg.customBgDataUrl;
+    }
+    redrawQuick();
+    if (C.onLogoReady) C.onLogoReady(() => redrawQuick());
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => redrawQuick()).catch(() => {});
+    }
+
+    const doClose = () => closeCertQuickModal(false);
+    modal.querySelector('#btnScQuickCertClose').onclick = doClose;
+    modal.querySelector('#btnScQuickCertCloseFoot').onclick = doClose;
+    modal.onclick = (e) => { if (e.target === modal) doClose(); };
+    modal._keyHandler = (e) => { if (e.key === 'Escape') doClose(); };
+    document.addEventListener('keydown', modal._keyHandler);
+    try {
+      if (window.history && window.history.pushState) {
+        window.history.pushState({ _turCertModal: true }, '');
+        modal._pushedHistory = true;
+        modal._popHandler = () => closeCertQuickModal(true);
+        window.addEventListener('popstate', modal._popHandler);
+      }
+    } catch (_) {}
+
+    const rerollBtn = modal.querySelector('#btnScQuickReroll');
+    if (rerollBtn) {
+      rerollBtn.onclick = () => {
+        if (C.pickFunCertQuote) curFunQuote = C.pickFunCertQuote(chk.certKind, curFunQuote);
+        redrawQuick();
+      };
+    }
+    modal.querySelector('#btnScQuickDlPng').onclick = () => {
+      try {
+        redrawQuick();
+        const dataUrl = qcv.toDataURL('image/png', 1.0);
+        const a = document.createElement('a');
+        a.download = `TUR_Cert_${certRow.participant?.bibNumber || runnerName || 'FINISHER'}.png`;
+        a.href = dataUrl;
+        a.click();
+      } catch (_) {
+        App.toast('⚠️ 無法直接匯出 PNG，請改用「另開新視窗檢視」或列印', 'error');
+      }
+    };
+    modal.querySelector('#btnScQuickDlPdf').onclick = async () => {
+      await C.ensureExternalLib('jspdf');
+      const orient = qcv.height > qcv.width ? 'portrait' : 'landscape';
+      if (global.jspdf?.jsPDF) {
+        try {
+          redrawQuick();
+          const imgData = qcv.toDataURL('image/jpeg', 0.94);
+          const pdf = new global.jspdf.jsPDF({ orientation: orient, unit: 'mm', format: 'a4' });
+          pdf.addImage(imgData, 'JPEG', 0, 0, orient === 'portrait' ? 210 : 297, orient === 'portrait' ? 297 : 210);
+          pdf.save(`TUR_Cert_${certRow.participant?.bibNumber || runnerName || 'FINISHER'}.pdf`);
+        } catch (_) {
+          App.toast('⚠️ 無法直接匯出 PDF，請改按「下載 PNG」', 'error');
+        }
+      } else {
+        App.toast('⚠️ PDF 模組載入失敗，請改按「下載 PNG」', 'warn');
+      }
+    };
+    modal.querySelector('#btnScQuickNewTab').onclick = () => {
+      try {
+        redrawQuick();
+        qcv.toBlob((blob) => {
+          if (!blob) return App.toast('⚠️ 無法產生證書大圖', 'warn');
+          const url = URL.createObjectURL(blob);
+          const win = window.open(url, '_blank', 'noopener,noreferrer');
+          if (!win) {
+            App.toast('⚠️ 瀏覽器阻擋新視窗，已改為直接下載 PNG', 'warn');
+            modal.querySelector('#btnScQuickDlPng')?.click();
+          }
+          setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 120000);
+        }, 'image/png', 1.0);
+      } catch (_) {
+        App.toast('⚠️ 無法另開大圖，請改按「下載 PNG」', 'error');
+      }
+    };
+    const goEditorBtn = modal.querySelector('#btnScQuickGoEditor');
+    if (goEditorBtn) {
+      goEditorBtn.onclick = () => {
+        closeCertQuickModal(false);
+        openCertFullEditor(App, certRow, sourceKey, originSubTab);
+      };
+    }
   }
 
   let _unifiedHisCache = { key: '', rows: null };
@@ -1384,6 +1586,11 @@
         return;
       }
 
+      if (evVal && S.hisApplied && !S.hisApplied.event) {
+        S.hisPrevApplied = { ...S.hisApplied };
+      } else if (!evVal) {
+        S.hisPrevApplied = null;
+      }
       S.hisApplied = { year: yearVal, event: evVal, search: qVal, warriorOnly: false };
       S.hisPage = 1;
       updateDirtyUi();
@@ -1477,6 +1684,15 @@
           const eventDateLabel = eventDates.length ? eventDates.join(' ～ ') : `${evSpec.year || applied.year} 年度`;
           const alb = albumByEventName.get(evSpec.name) || { url: '', label: '' };
           evHeader.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800/80">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <button type="button" id="btnScHisBackToList" class="px-3 py-1 rounded-xl bg-slate-800 hover:bg-sky-600 border border-slate-600 hover:border-sky-400 text-sky-200 hover:text-white font-black text-xs whitespace-nowrap transition shadow-sm">← 返回活動列表</button>
+                <span class="text-[11px] text-slate-400 truncate hidden sm:inline">歷年成績 / ${C.escapeHtml(evSpec.year || applied.year || '全年度')} / ${C.escapeHtml(evSpec.name)}</span>
+              </div>
+              ${alb.url
+                ? `<a href="${C.escapeHtml(alb.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(alb.label || '開啟本場活動剪影相簿')}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/60 text-pink-200 font-black text-xs whitespace-nowrap shrink-0">📸 剪影</a>`
+                : ''}
+            </div>
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="space-y-1 min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
@@ -1485,14 +1701,32 @@
                   ${applied.search ? `<span class="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-200 font-bold text-[11px]">🔎 ${C.escapeHtml(applied.search)}</span>` : ''}
                 </div>
               </div>
-              ${alb.url
-                ? `<a href="${C.escapeHtml(alb.url)}" target="_blank" rel="noopener noreferrer" title="${C.escapeHtml(alb.label || '開啟本場活動剪影相簿')}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/60 text-pink-200 font-black text-xs whitespace-nowrap shrink-0">📸 剪影</a>`
-                : ''}
             </div>
             <div class="grid grid-cols-2 gap-2 mono">
               <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">選手明細：<b class="text-white text-sm">${list.length}</b> 筆（${uniqRunners}人）</div>
               <div class="p-2 rounded-xl bg-slate-950/90 border border-slate-800 whitespace-nowrap">累計里程：<b class="text-amber-400 text-sm">${totalKmDisplay.toLocaleString()} km</b></div>
             </div>`;
+          const backBtn = $('#btnScHisBackToList');
+          if (backBtn) {
+            backBtn.onclick = () => {
+              if (S.hisPrevApplied) {
+                const prev = { ...S.hisPrevApplied };
+                S.hisPrevApplied = null;
+                executeSearch(prev);
+              } else {
+                S.hisEvent = '';
+                if ($('#scHisEventSel')) $('#scHisEventSel').value = '';
+                if ((S.hisYear && S.hisYear !== 'ALL') || (S.hisSearch || '').trim()) {
+                  executeSearch({ event: '' });
+                } else {
+                  S.hisApplied = null;
+                  S.hisDirty = false;
+                  updateDirtyUi();
+                  drawHistoryTable();
+                }
+              }
+            };
+          }
         } else {
           const condTags = [];
           condTags.push(applied.year === 'ALL' ? '📅 全年度' : `📅 ${applied.year} 年度`);
@@ -1614,7 +1848,7 @@
           <tr class="hover:bg-slate-800/60 align-middle">
             <td class="px-1.5 sm:px-2.5 py-2 min-w-0">
               <div class="text-[10px] mono text-amber-300 font-bold leading-tight">${C.escapeHtml(rowDate)}</div>
-              <div class="font-bold text-slate-200 text-[11px] truncate leading-snug">${C.escapeHtml(rowEvName)}</div>
+              <button type="button" data-sc-his-open-ev="${C.escapeHtml(`EVKEY::${h.year || ''}::${rowEvName}`)}" class="block max-w-full text-left font-bold text-sky-300 hover:text-amber-300 hover:underline text-[11px] truncate leading-snug cursor-pointer" title="點此檢視本場完整成績">${C.escapeHtml(rowEvName)}</button>
               <div class="flex flex-wrap items-center gap-1 mt-0.5">
                 <span class="font-black text-white text-xs">${C.escapeHtml(h.name)}</span>
                 ${dnfBadge}${dgBadge}
@@ -1650,6 +1884,12 @@
         if (nextBtn) nextBtn.onclick = () => { if (S.hisPage < totalPages) { S.hisPage++; drawHistoryTable(); } };
       }
 
+      $$('[data-sc-his-open-ev]').forEach((b) => {
+        b.onclick = () => {
+          const evKey = b.dataset.scHisOpenEv || '';
+          if (evKey) executeSearch({ event: evKey });
+        };
+      });
       $$('[data-sc-his-cert]').forEach((b) => {
         b.onclick = () => {
           const rec = all.find((x) => x.recordId === b.dataset.scHisCert);
@@ -2177,6 +2417,10 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="flex flex-wrap items-center gap-2">
+                ${S.certReturnSubTab && S.certReturnSubTab !== 'cert' ? (() => {
+                  const lblMap = { history: '← 返回歷年成績', warriors: '← 返回八百壯士', live: '← 返回即時賽事' };
+                  return `<button type="button" id="btnScCertBackOrigin" class="px-3 py-1 rounded-xl bg-slate-800 hover:bg-sky-600 border border-slate-600 hover:border-sky-400 text-sky-200 hover:text-white font-black text-xs whitespace-nowrap transition">${lblMap[S.certReturnSubTab] || '← 返回原列表'}</button>`;
+                })() : ''}
                 <h2 class="font-black text-base text-white">🏆 完賽／鼓勵完成證書下載</h2>
                 <button type="button" id="btnScFunQuoteReroll" class="hidden px-2.5 py-1 rounded-lg bg-gradient-to-r from-rose-500 to-amber-500 hover:opacity-90 text-white font-black text-[11px] shadow">✨ 換一句鼓勵語錄</button>
                 ${(() => {
@@ -2625,6 +2869,15 @@
       $('#btnScRotPhoto').onclick = () => {
         S.photoRotate = (S.photoRotate + 90) % 360;
         renderCertTab(App, box, data, unifiedHistory);
+      };
+    }
+    if ($('#btnScCertBackOrigin')) {
+      $('#btnScCertBackOrigin').onclick = () => {
+        const backTab = S.certReturnSubTab || 'history';
+        S.certReturnSubTab = '';
+        App.State.scoreSubTab = backTab;
+        if (App.switchView) App.switchView('scores');
+        else App.renderAll();
       };
     }
     if ($('#btnScFunQuoteReroll')) {
