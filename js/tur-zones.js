@@ -7047,7 +7047,9 @@
             ${unsetPassCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-black">⚠️ ${unsetPassCount} 站尚未設定密碼</span>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            ${sts.length > 0 ? `<button type="button" data-st-batch-pass class="px-2.5 py-1 rounded-lg ${unsetPassCount > 0 ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow-sm' : 'bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold'}">🔑 一鍵設定全站密碼</button>` : ''}
+            ${sts.length > 0 ? `<button type="button" data-st-batch-pass class="px-2.5 py-1 rounded-lg ${unsetPassCount > 0 ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow-sm' : 'bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold'}">🔑 一鍵統一密碼</button>` : ''}
+            ${sts.length > 0 ? '<button type="button" data-st-random-pass class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 text-indigo-900 font-bold" title="為每個站點產生不同 4 碼非連續數字，防止志工誤登別站">🎲 各站獨立隨機密碼</button>' : ''}
+            ${sts.length > 0 ? '<button type="button" data-st-copy-card class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold" title="複製各站執勤密碼清單貼給志工 LINE 群組">📋 複製派發小卡</button>' : ''}
             ${missingDefaultCps.length > 0 ? '<button type="button" data-st-fill-default-cps class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">✨ 補齊預設五站 (CP1～CP5)</button>' : ''}
             <button type="button" data-st-open-add class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">+ 新增站點</button>
           </div>
@@ -7088,8 +7090,8 @@
               <input data-st-field="distanceKm" type="text" inputmode="decimal" autocomplete="off" value="" placeholder="例：10 / 42.195" class="w-full px-2.5 py-1.5 border rounded-lg bg-white mt-0.5 mono font-bold" />
             </div>
             <div class="col-span-2 sm:col-span-1">
-              <label class="font-bold text-[11px] text-emerald-900">🔑 站點密碼 *</label>
-              <input data-st-field="passcode" type="text" autocomplete="off" value="1234" placeholder="預設 1234" class="w-full px-2.5 py-1.5 border-2 border-emerald-400 rounded-lg bg-white mt-0.5 mono font-black" />
+              <label class="font-bold text-[11px] text-emerald-900">🔑 站點密碼 *（4～6 碼非連續數字）</label>
+              <input data-st-field="passcode" type="text" inputmode="numeric" maxlength="6" autocomplete="off" value="" placeholder="例：8392" class="w-full px-2.5 py-1.5 border-2 border-emerald-400 rounded-lg bg-white mt-0.5 mono font-black" />
             </div>
           </div>
           <div data-st-lock-hint class="hidden text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"></div>
@@ -7302,7 +7304,19 @@
       const code = fCode.value.trim().toUpperCase().replace(/\s+/g, '');
       const name = fName.value.trim();
       const stationType = fType.value;
-      const passcode = String(fPass?.value || '').trim() || '1234';
+      const rawPass = String(fPass?.value || '').trim();
+      const existingSt = editId ? App.State.stations.find((x) => x.stationId === editId) : null;
+      let passcode = rawPass;
+      if (!passcode && existingSt && existingSt.hasPasscode) {
+        passcode = ''; // 修改既有站點若留空則維持雲端原密碼（防洗白）
+      } else {
+        if (!passcode) passcode = C.generateRandomStationPin ? C.generateRandomStationPin(4) : '8392';
+        const pChk = C.validateStationPasscode ? C.validateStationPasscode(passcode) : { ok: true };
+        if (!pChk.ok) {
+          if (fPass) fPass.focus();
+          return App.toast(`🔒 ${pChk.reason}`, 'error');
+        }
+      }
       const kmRaw = normalizeKmInput(fKm.value).trim();
       const kmParsed = kmRaw === '' ? 0 : Number(kmRaw);
       if (isNaN(kmParsed) || kmParsed < 0) {
@@ -7346,14 +7360,52 @@
       if (onChanged) onChanged();
     };
 
+    const buildVolunteerDispatchText = (stationList) => {
+      const base = (App.getPublicSiteUrl ? App.getPublicSiteUrl() : `${location.origin}${location.pathname}`).replace(/\/?$/, '/');
+      const ownerLbl = ev.ownerUsername || App.State.currentUser?.username || '-';
+      const lines = [
+        `【跑管家｜站點執勤密碼派發】`,
+        `🏁 活動：${ev.nameZh}`,
+        `👤 承辦歸屬：${ownerLbl}`,
+        `🔗 執勤入口：${base}`,
+        `📌 進站步驟：點首頁「站點執勤」→ 選本活動 → 點所屬站點 → 輸入下方密碼`,
+        `——————————————`
+      ];
+      stationList.forEach((s) => {
+        const pw = String(s.passcode || '').trim();
+        lines.push(`• ${s.stationCode} ${s.name}：${pw || '（雲端已加密隱藏，如需重發請點該站改密碼）'}`);
+      });
+      lines.push(`• WRITER 發卡寫入站：共用 CHECKIN 報到站密碼`);
+      lines.push(`⚠️ 活動結案後站點密碼將自動失效。`);
+      return lines.join('\n');
+    };
+
+    const copyDispatchCard = async (stationList) => {
+      const txt = buildVolunteerDispatchText(stationList);
+      try {
+        await navigator.clipboard.writeText(txt);
+        App.toast('📋 已複製「志工執勤密碼派發小卡」，可直接貼至 LINE 工作群組！', 'success');
+      } catch (_) {
+        prompt('請複製以下志工派發小卡文字：', txt);
+      }
+    };
+
+    if (q('[data-st-copy-card]')) {
+      q('[data-st-copy-card]').onclick = () => copyDispatchCard(sts);
+    }
+
     if (q('[data-st-batch-pass]')) {
       q('[data-st-batch-pass]').onclick = async () => {
         const chkSt = sts.find((x) => String(x.stationCode || '').toUpperCase() === 'CHECKIN');
-        const suggested = String(chkSt?.passcode || sts.find((x) => String(x.passcode || '').trim())?.passcode || '1234').trim();
-        const nextPw = prompt(`🔑 一鍵設定「${ev.nameZh}」全場 ${sts.length} 個站點密碼：\n（將同步套用至本場次所有站點，含報到站與發卡寫入站共用密碼）`, suggested);
+        const curExisting = String(chkSt?.passcode || sts.find((x) => String(x.passcode || '').trim())?.passcode || '').trim();
+        const suggested = (curExisting && C.validateStationPasscode?.(curExisting).ok)
+          ? curExisting
+          : (C.generateRandomStationPin ? C.generateRandomStationPin(4) : '8392');
+        const nextPw = prompt(`🔑 一鍵統一設定「${ev.nameZh}」全場 ${sts.length} 個站點密碼：\n（規則：4～6 碼非連續純數字，例：8392 或 471925；將套用至全場所有站點）`, suggested);
         if (nextPw === null) return;
         const cleaned = String(nextPw).trim();
-        if (!cleaned) return App.toast('站點密碼不可空白', 'warn');
+        const pChk = C.validateStationPasscode ? C.validateStationPasscode(cleaned) : { ok: Boolean(cleaned), reason: '站點密碼不可空白' };
+        if (!pChk.ok) return App.toast(`🔒 ${pChk.reason}`, 'error');
         const btn = q('[data-st-batch-pass]');
         if (btn) { btn.disabled = true; btn.textContent = '⏳ 批次寫入中…'; }
         try {
@@ -7371,7 +7423,40 @@
         } catch (err) {
           App.toast(`⚠️ 批次設定密碼失敗：${err?.message || '請稍後再試'}`, 'error');
         } finally {
-          if (btn) { btn.disabled = false; btn.textContent = '🔑 一鍵設定全站密碼'; }
+          if (btn) { btn.disabled = false; btn.textContent = '🔑 一鍵統一密碼'; }
+        }
+      };
+    }
+
+    if (q('[data-st-random-pass]')) {
+      q('[data-st-random-pass]').onclick = async () => {
+        if (!confirm(`🎲 確定為「${ev.nameZh}」全部 ${sts.length} 個站點分別產生獨立的 4 碼非連續隨機數字密碼嗎？\n\n（各站不同密碼可防止志工誤登別站；產生後可按「📋 複製派發小卡」貼給各站站長）`)) return;
+        const btn = q('[data-st-random-pass]');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ 配發中…'; }
+        try {
+          const used = new Set();
+          for (const stObj of sts) {
+            let pin = C.generateRandomStationPin ? C.generateRandomStationPin(4) : '8392';
+            let guard = 0;
+            while (used.has(pin) && guard < 20) {
+              pin = C.generateRandomStationPin ? C.generateRandomStationPin(4) : String(2047 + guard * 13);
+              guard++;
+            }
+            used.add(pin);
+            stObj.passcode = pin;
+            stObj.hasPasscode = true;
+            await C.TurDB.put('stations', stObj);
+            await App.enqueueSync('saveStation', { station: stObj }, false);
+          }
+          if (App.syncPushNow && App.State.syncMode === 'cloud' && App.State.gasUrl && navigator.onLine) {
+            await App.syncPushNow(true);
+          }
+          await copyDispatchCard(sts);
+          if (onChanged) onChanged();
+        } catch (err) {
+          App.toast(`⚠️ 配發獨立密碼失敗：${err?.message || '請稍後再試'}`, 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = '🎲 各站獨立隨機密碼'; }
         }
       };
     }
@@ -7381,10 +7466,14 @@
         const stObj = App.State.stations.find((x) => x.stationId === b.dataset.stQuickPass);
         if (!stObj) return;
         const curPw = String(stObj.passcode || '').trim();
-        const nextPw = prompt(`🔑 設定「${stObj.stationCode} ${stObj.name}」站點密碼：\n（志工於首頁「站點執勤」點選本站卡片後輸入此密碼即可進站）`, curPw || '1234');
+        const suggested = (curPw && C.validateStationPasscode?.(curPw).ok)
+          ? curPw
+          : (C.generateRandomStationPin ? C.generateRandomStationPin(4) : '8392');
+        const nextPw = prompt(`🔑 設定「${stObj.stationCode} ${stObj.name}」站點密碼：\n（規則：4～6 碼非連續純數字，例：8392 或 471925）`, suggested);
         if (nextPw === null) return;
         const cleaned = String(nextPw).trim();
-        if (!cleaned) return App.toast('站點密碼不可空白', 'warn');
+        const pChk = C.validateStationPasscode ? C.validateStationPasscode(cleaned) : { ok: Boolean(cleaned), reason: '站點密碼不可空白' };
+        if (!pChk.ok) return App.toast(`🔒 ${pChk.reason}`, 'error');
         stObj.passcode = cleaned;
         stObj.hasPasscode = true;
         await C.TurDB.put('stations', stObj);

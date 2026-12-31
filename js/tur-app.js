@@ -14395,8 +14395,8 @@
         routeUrl: c.routeUrl || ''
       }));
       const maxDistKm = Math.max(...cats.map((c) => Number(c.distanceKm || 0)), 42.195);
-      // 建賽自動產生 8 碼隨機強密碼（杜絕預設弱密碼 1234）
-      const defaultStrongPass = `Tur#${String(Math.floor(1000 + Math.random() * 9000))}`;
+      // 建賽自動產生 4 碼非連續隨機數字密碼（杜絕預設弱密碼 1234，方便志工手機快輸）
+      const defaultStrongPass = C.generateRandomStationPin ? C.generateRandomStationPin(4) : '8392';
       const sts = C.buildDefaultEventStations({
         eventId: evId,
         raceType,
@@ -14419,7 +14419,7 @@
       State.z1ViewMode = 'detail';
       $('#newEventModal').classList.add('hidden');
       renderAll();
-      toast(`✅ 已建立【${isLap ? '計時繞圈賽' : '一般距離賽'}】「${nameZh}」（${cats.length} 組・${sts.length} 站已自動配發強密碼 ${defaultStrongPass}）！`, 'success');
+      toast(`✅ 已建立【${isLap ? '計時繞圈賽' : '一般距離賽'}】「${nameZh}」（${cats.length} 組・${sts.length} 站已自動配發站點密碼 ${defaultStrongPass}）！`, 'success');
     };
 
     // Operator Workspace Controls

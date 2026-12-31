@@ -9,7 +9,7 @@
 
   const APP_VERSION = 'v8.0.25';
   const APP_UPDATED_AT = '2026-12-28 21:35';
-  const APP_ASSET_TAG = '8.0.25-20261231c';
+  const APP_ASSET_TAG = '8.0.25-20261231d';
   const APP_VERSION_LABEL = `${APP_VERSION} · 更新於 ${APP_UPDATED_AT}`;
   const APP_CHANGELOG = [
     {
@@ -119,6 +119,29 @@
       if (asc || desc) return true; // 連續遞增或遞減數字如 1234 / 123456 / 4321
     }
     return false;
+  }
+
+  function validateStationPasscode(raw) {
+    const s = String(raw || '').trim();
+    if (!/^\d{4,6}$/.test(s)) {
+      return { ok: false, reason: '站點密碼須為 4～6 碼純數字（例：8392 或 471925）' };
+    }
+    if (isWeakSequentialPassword(s)) {
+      return { ok: false, reason: '站點密碼不可使用連續或全相同數字（如 1234、4321、0000、111111）' };
+    }
+    return { ok: true, value: s };
+  }
+
+  function generateRandomStationPin(len = 4) {
+    const safeLen = Math.min(6, Math.max(4, Number(len) || 4));
+    for (let attempt = 0; attempt < 40; attempt++) {
+      let pin = '';
+      for (let i = 0; i < safeLen; i++) {
+        pin += String(Math.floor(Math.random() * 10));
+      }
+      if (validateStationPasscode(pin).ok) return pin;
+    }
+    return safeLen === 6 ? '839274' : (safeLen === 5 ? '83927' : '8392');
   }
 
   function getParticipantDowngrade(p) {
@@ -681,6 +704,29 @@
       return !hasCheckinInOrder;
     }
     return false;
+  }
+
+  function validateStationPasscode(raw) {
+    const s = String(raw || '').trim();
+    if (!/^\d{4,6}$/.test(s)) {
+      return { ok: false, reason: '站點密碼須為 4～6 碼純數字（例：8392 或 471925）' };
+    }
+    if (isWeakSequentialPassword(s)) {
+      return { ok: false, reason: '站點密碼不可使用連續或全相同數字（如 1234、4321、0000、111111）' };
+    }
+    return { ok: true, value: s };
+  }
+
+  function generateRandomStationPin(len = 4) {
+    const safeLen = Math.min(6, Math.max(4, Number(len) || 4));
+    for (let attempt = 0; attempt < 40; attempt++) {
+      let pin = '';
+      for (let i = 0; i < safeLen; i++) {
+        pin += String(Math.floor(Math.random() * 10));
+      }
+      if (validateStationPasscode(pin).ok) return pin;
+    }
+    return safeLen === 6 ? '839274' : (safeLen === 5 ? '83927' : '8392');
   }
 
   function checkCategoryStationSequence(category, stationCodeOrId, eventStations = [], runnerLogs = []) {
@@ -10189,6 +10235,8 @@
     DIET_OPTIONS,
     normalizeDietValue,
     isWeakSequentialPassword,
+    validateStationPasscode,
+    generateRandomStationPin,
     getParticipantDowngrade,
     parseDnfCoords,
     getParticipantDnfInfo,
